@@ -1004,6 +1004,14 @@ def get_choice_options_for_pending(choice: dict[str, Any]) -> list[dict[str, str
             tbl = LifepathTable.objects.filter(slug="skill-exotic").first()
             if tbl:
                 return [{"label": f"Exotic Skill: {e.title}", "value": f"Exotic Skill: {e.title}"} for e in tbl.entries.filter(is_active=True)]
+        if scope == "know":
+            out: list[dict[str, str]] = []
+            for slug in ("skill-know-art", "skill-know-interest", "skill-know-academic", "skill-know-profession"):
+                tbl = LifepathTable.objects.filter(slug=slug).first()
+                if tbl:
+                    out.extend([{"label": f"Know: {e.title}", "value": f"Know: {e.title}"} for e in tbl.entries.filter(is_active=True)])
+            if out:
+                return out
         if scope.startswith("know_category:"):
             cat_str = scope.split(":", 1)[1].lower()
             slugs = []
@@ -1382,7 +1390,12 @@ def finalize_and_export_session(
     character_name: str | None = None,
     create_dossier: bool = False,
 ) -> tuple[LifepathSession, GeneratedCharacter | None]:
-    """Mark session completed and export/save to GeneratedCharacter(source_system='life_path') when user exists."""
+    """Mark session completed and save to GeneratedCharacter(source_system='life_path').
+
+    Every character is saved -- linked or unlinked. When no website user is available the
+    sheet is created unclaimed (user=None, discord_owner_id set) and attaches to the
+    website user when the Discord account is later linked via /link.
+    """
     state = session.state
     if character_name and character_name.strip():
         clean_name = character_name.strip()[:160]
@@ -1395,68 +1408,44 @@ def finalize_and_export_session(
     effective_user = user if (user is not None and getattr(user, "is_authenticated", False)) else session.user
 
     gen_char = session.generated_character
-    if effective_user is not None:
-        # Build MeshNet-compatible raw_data + full lifePath payload
-        raw_data: dict[str, Any] = {
-            "pointBuy": {
-                "name": f"i_{sheet['character_name']}",
-                "concept": f"i_{sheet['career'] or sheet['background']}",
-                "egoType": f"i_{state.get('background_group') or 'Transhuman'}",
-                "description": f"h_Generated via EP2e Life Path ({sheet['background']} · {sheet['career']} · {sheet['faction']})",
-                "aptitudes": dict(sheet["aptitudes"]),
-                "flexPoints": sheet["flex"],
-                "skills": {k: v["raw"] for k, v in sheet["active_skills"].items() if v["raw"] > 0},
-                "knowSkills": {k: v["raw"] for k, v in sheet["know_skills"].items()},
-                "reputations": {
-                    f"rep_{k}": {"points": v, "isTracked": True, "design": {"uid": f"rep:ep-crb:{k}"}}
-                    for k, v in sheet["reputations"].items()
-                },
-                "languages": {f"lang_{i}": {"customName": lang} for i, lang in enumerate(sheet["languages"])},
-                "motivations": {
-                    f"mot_{i}": {
-                        "cause": f"i_{mot.lstrip('+-–− ').strip()}",
-                        "supportCause": not mot.strip().startswith(("-", "–", "−")),
-                    }
-                    for i, mot in enumerate(sheet["motivations"])
-                },
-                "morphs": (
-                    {"morph_1": {"customName": sheet["morph"].get("name")}}
-                    if sheet["morph"].get("name")
-                    else {}
-                ),
-                "egoTraits": {
-                    f"tr_{i}": {"customName": f"{t['name']} (Lvl {t['level']})"}
-                    for i, t in enumerate(sheet["traits"])
-                },
-                "sleights": {
-                    f"sl_{i}": {"customName": f"{s['name']} ({s['type']})"}
-                    for i, s in enumerate(sheet["sleights"])
-                },
-                "skillPacks": {
-                    k: {"customName": v}
-                    for k, v in (
-                        ("background", state.get("background_sub")),
-                        ("career", state.get("career_sub")),
-                        ("interest", state.get("interest")),
-                        ("faction", state.get("faction")),
-                    )
-                    if v
-                },
+    # Build MeshNet-compatible raw_data + full lifePath payload
+    raw_data: dict[str, Any] = {
+        "pointBuy": {
+            "name": f"i_{sheet['character_name']}",
+            "concept": f"i_{sheet['career'] or sheet['background']}",
+            "egoType": f"i_{state.get('background_group') or 'Transhuman'}",
+            "description": f"h_Generated via EP2e Life Path ({sheet['background']} · {sheet['career']} · {sheet['faction']})",
+            "aptitudes": dict(sheet["aptitudes"]),
+            "flexPoints": sheet["flex"],
+            "skills": {k: v["raw"] for k, v in sheet["active_skills"].items() if v["raw"] > 0},
+            "knowSkills": {k: v["raw"] for k, v in sheet["know_skills"].items()},
+            "reputations": {
+                f"rep_{k}": {"points": v, "isTracked": True, "design": {"uid": f"rep:ep-crb:{k}"}}
+                for k, v in sheet["reputations"].items()
             },
-            "lifePath": {
-                "session_id": session.pk,
-                "sheet": sheet,
-                "history": state.get("history") or [],
+            "languages": {f"lang_{i}": {"customName": lang} for i, lang in enumerate(sheet["languages"])},
+            "motivations": {
+                f"mot_{i}": {
+                    "cause": f"i_{mot.lstrip('+-–− ').strip()}",
+                    "supportCause": not mot.strip().startswith(("-", "–", "−")),
+                }
+                for i, mot in enumerate(sheet["motivations"])
             },
-        }
-        summary = {
-            "character_name": sheet["character_name"],
-            "concept": f"{sheet['background']} · {sheet['career']}".strip(" ·"),
-            "ego_type": state.get("background_group") or "Transhuman",
-            "aptitudes": sheet["aptitudes"],
-            "flex": sheet["flex"],
-            "skill_packs": {
-                k: v
+            "morphs": (
+                {"morph_1": {"customName": sheet["morph"].get("name")}}
+                if sheet["morph"].get("name")
+                else {}
+            ),
+            "egoTraits": {
+                f"tr_{i}": {"customName": f"{t['name']} (Lvl {t['level']})"}
+                for i, t in enumerate(sheet["traits"])
+            },
+            "sleights": {
+                f"sl_{i}": {"customName": f"{s['name']} ({s['type']})"}
+                for i, s in enumerate(sheet["sleights"])
+            },
+            "skillPacks": {
+                k: {"customName": v}
                 for k, v in (
                     ("background", state.get("background_sub")),
                     ("career", state.get("career_sub")),
@@ -1465,52 +1454,117 @@ def finalize_and_export_session(
                 )
                 if v
             },
-            "morphs": [sheet["morph"]["name"]] if sheet["morph"].get("name") else [],
-            "traits": [f"{t['name']} (Lvl {t['level']})" for t in sheet["traits"]],
-            "sleights": [f"{s['name']} ({s['type']})" for s in sheet["sleights"]],
-            "reputations": sheet["reputations"],
-            "languages": sheet["languages"],
-            "motivations": sheet["motivations"],
-            "skill_count": len(sheet["active_skills"]) + len(sheet["know_skills"]),
-            "derived": sheet["derived"],
-        }
-        dossier = session.dossier
-        if create_dossier and dossier is None:
-            dossier = CharacterDossier.objects.create(
-                user=effective_user,
-                discord_owner_id=session.discord_user_id,
-                character_name=sheet["character_name"],
+        },
+        "lifePath": {
+            "session_id": session.pk,
+            "sheet": sheet,
+            "history": state.get("history") or [],
+        },
+    }
+    # Normalize the legacy raw_data to a strict MeshNet loadable payload.
+    # The lifePath audit trail is preserved inside raw_data (it is stripped
+    # from the serialized MeshNet view by serialize_generated_character).
+    from spacemarches.services.character_sync_service import normalize_life_path_raw_data as _normalize_life_path
+    raw_data = _normalize_life_path(raw_data, character_name=sheet["character_name"])
+    summary = {
+        "character_name": sheet["character_name"],
+        "concept": f"{sheet['background']} · {sheet['career']}".strip(" ·"),
+        "ego_type": state.get("background_group") or "Transhuman",
+        "aptitudes": sheet["aptitudes"],
+        "flex": sheet["flex"],
+        "skill_packs": {
+            k: v
+            for k, v in (
+                ("background", state.get("background_sub")),
+                ("career", state.get("career_sub")),
+                ("interest", state.get("interest")),
+                ("faction", state.get("faction")),
             )
-            session.dossier = dossier
+            if v
+        },
+        "morphs": [sheet["morph"]["name"]] if sheet["morph"].get("name") else [],
+        "traits": [f"{t['name']} (Lvl {t['level']})" for t in sheet["traits"]],
+        "sleights": [f"{s['name']} ({s['type']})" for s in sheet["sleights"]],
+        "reputations": sheet["reputations"],
+        "languages": sheet["languages"],
+        "motivations": sheet["motivations"],
+        "skill_count": len(sheet["active_skills"]) + len(sheet["know_skills"]),
+        "derived": sheet["derived"],
+    }
+    dossier = session.dossier
+    if create_dossier and dossier is None:
+        dossier = CharacterDossier.objects.create(
+            user=effective_user,
+            discord_owner_id=session.discord_user_id,
+            character_name=sheet["character_name"],
+        )
+        session.dossier = dossier
 
-        with transaction.atomic():
-            if gen_char is None:
-                gen_char = GeneratedCharacter.objects.create(
-                    user=effective_user,
-                    dossier=dossier,
-                    character_name=sheet["character_name"],
-                    source_system=GeneratedCharacter.SOURCE_LIFE_PATH,
-                    raw_data=raw_data,
-                    summary=summary,
-                    status=GeneratedCharacter.STATUS_COMPLETED,
-                    completed_at=timezone.now(),
-                )
-            else:
-                gen_char.character_name = sheet["character_name"]
-                gen_char.dossier = dossier
-                gen_char.source_system = GeneratedCharacter.SOURCE_LIFE_PATH
-                gen_char.raw_data = raw_data
-                gen_char.summary = summary
-                gen_char.status = GeneratedCharacter.STATUS_COMPLETED
-                gen_char.completed_at = timezone.now()
-                gen_char.save()
-            session.user = effective_user
-            session.generated_character = gen_char
+    discord_owner_id = str(session.discord_user_id or "").strip()
+    with transaction.atomic():
+        if gen_char is None:
+            gen_char = GeneratedCharacter.objects.create(
+                user=effective_user,
+                discord_owner_id=discord_owner_id,
+                dossier=dossier,
+                character_name=sheet["character_name"],
+                source_system=GeneratedCharacter.SOURCE_LIFE_PATH,
+                raw_data=raw_data,
+                summary=summary,
+                status=GeneratedCharacter.STATUS_COMPLETED,
+                completed_at=timezone.now(),
+            )
+        else:
+            gen_char.character_name = sheet["character_name"]
+            gen_char.user = effective_user
+            gen_char.discord_owner_id = discord_owner_id
+            gen_char.dossier = dossier
+            gen_char.source_system = GeneratedCharacter.SOURCE_LIFE_PATH
+            gen_char.raw_data = raw_data
+            gen_char.summary = summary
+            gen_char.status = GeneratedCharacter.STATUS_COMPLETED
+            gen_char.completed_at = timezone.now()
+            gen_char.save()
+        session.user = effective_user
+        session.generated_character = gen_char
 
     session.status = LifepathSession.STATUS_COMPLETED
     session.current_step = 15
     session.save()
     return session, gen_char
+
+
+
+def format_lifepath_events(history: list[dict[str, Any]] | None) -> list[str]:
+    """Render the chronological event/incident audit trail as Markdown list lines.
+
+    Every entry in ``state["history"]`` is one narrative moment -- youth/pre-fall/fall/
+    post-fall/campaign/story events, skipped steps, choices, and flex rerolls. Returns one
+    ``- `` bullet per entry (plus an optional nested detail line), or an empty list when
+    there is no history yet.
+    """
+    lines: list[str] = []
+    for entry in history or []:
+        if not isinstance(entry, dict):
+            continue
+        raw_step = entry.get("step")
+        try:
+            step_label = f"Step {int(raw_step)}"
+        except (TypeError, ValueError):
+            step_label = "--"
+        title = str(entry.get("title") or "").strip()
+        detail = str(entry.get("detail") or "").strip()
+        roll = str(entry.get("roll") or "").strip()
+        bits = [f"**{step_label}**"]
+        if title:
+            bits.append(title)
+        if roll:
+            bits.append(f"`{roll}`")
+        line = "- " + " | ".join(bits)
+        if detail and detail != title:
+            line += "\n  " + detail
+        lines.append(line)
+    return lines
 
 
 def render_lifepath_summary_markdown(session: LifepathSession) -> str:
@@ -1526,6 +1580,9 @@ def render_lifepath_summary_markdown(session: LifepathSession) -> str:
         f"- **Faction:** {sheet['faction'] or '—'}",
         f"- **Morph:** {sheet['morph'].get('name') or '—'}",
         f"- **Flex:** {sheet['flex']} (Rerolls unused: {sheet['flex_rerolls_remaining']})",
+        "",
+        "## Events & Incidents",
+        *(format_lifepath_events(session.state.get("history")) or ["- _No events recorded yet._"]),
         "",
         "## Aptitudes & Derived Stats",
         "| COG | INT | REF | SAV | SOM | WIL | INIT | LUC | TT | IR |",

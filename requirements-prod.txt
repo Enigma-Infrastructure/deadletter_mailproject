@@ -1,0 +1,5 @@
+# Production server, MariaDB/MySQL driver, and Redis cache client
+-r requirements.txt
+gunicorn
+mysqlclient
+redis

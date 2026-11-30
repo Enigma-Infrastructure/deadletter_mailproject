@@ -14,5 +14,7 @@ __pycache__/
 # Django runtime files; existing tracked database is not removed
 media/
 staticfiles/
-db.sqlite3
-db.sqlite3-*
+db.sqlite3*
+
+#scratch files
+spacemarches/static/drafts/*

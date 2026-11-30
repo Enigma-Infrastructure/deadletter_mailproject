@@ -166,21 +166,21 @@ Determine your character's starting aptitudes (*EP2*, p. 36) from **Table 2.0**.
 
 ### Table 2.0: Random Aptitude Template (`1d10`)
 
-| d10 | Sub-Roll (`1d10`) | Aptitude Template | Description | COG | INT | REF | SAV | SOM | WIL |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 | — | **Actioneer** | You are more comfortable with physicality than talking or thinking. | 10 | 15 | 20 | 10 | 20 | 15 |
-| 2 | — | **Extrovert** | You can talk your way through most situations. | 10 | 20 | 15 | 20 | 15 | 10 |
-| 3 | — | **Facilitator** | You're good with people, planning, and seeing things through. | 15 | 15 | 10 | 20 | 10 | 20 |
-| 4 | — | **Factotum** | You've never quite stood out, but you exhibit broad competence. | 15 | 15 | 15 | 15 | 15 | 15 |
-| 5 | — | **Inquirer** | Your creative mind is good at figuring things out. | 20 | 20 | 10 | 15 | 10 | 15 |
-| 6 | — | **Survivor** | You have the will and stamina to scrape by in tough situations. | 15 | 10 | 15 | 10 | 20 | 20 |
-| 7 | — | **Thrill Seeker** | Your fast reaction time and quick thinking compensate for lack of foresight. | 20 | 10 | 20 | 15 | 15 | 10 |
-| 8 | 1–5 | **Actioneer** | You are more comfortable with physicality than talking or thinking. | 10 | 15 | 20 | 10 | 20 | 15 |
-| 8 | 6–0 | **Extrovert** | You can talk your way through most situations. | 10 | 20 | 15 | 20 | 15 | 10 |
-| 9 | 1–5 | **Facilitator** | You're good with people, planning, and seeing things through. | 15 | 15 | 10 | 20 | 10 | 20 |
-| 9 | 6–0 | **Inquirer** | Your creative mind is good at figuring things out. | 20 | 20 | 10 | 15 | 10 | 15 |
-| 0 | 1–5 | **Survivor** | You have the will and stamina to scrape by in tough situations. | 15 | 10 | 15 | 10 | 20 | 20 |
-| 0 | 6–0 | **Thrill Seeker** | Your fast reaction time and quick thinking compensate for lack of foresight. | 20 | 10 | 20 | 15 | 15 | 10 |
+| d10            | Sub-Roll (`1d10`) | Aptitude Template | Description                                                                  | COG | INT | REF | SAV | SOM | WIL |
+| -------------- | ----------------- | ----------------- | ---------------------------------------------------------------------------- | --- | --- | --- | --- | --- | --- |
+| 1              | —                 | **Actioneer**     | You are more comfortable with physicality than talking or thinking.          | 10  | 15  | 20  | 10  | 20  | 15  |
+| 2              | —                 | **Extrovert**     | You can talk your way through most situations.                               | 10  | 20  | 15  | 20  | 15  | 10  |
+| 3              | —                 | **Facilitator**   | You're good with people, planning, and seeing things through.                | 15  | 15  | 10  | 20  | 10  | 20  |
+| 4              | —                 | **Factotum**      | You've never quite stood out, but you exhibit broad competence.              | 15  | 15  | 15  | 15  | 15  | 15  |
+| 5              | —                 | **Inquirer**      | Your creative mind is good at figuring things out.                           | 20  | 20  | 10  | 15  | 10  | 15  |
+| 6              | —                 | **Survivor**      | You have the will and stamina to scrape by in tough situations.              | 15  | 10  | 15  | 10  | 20  | 20  |
+| 7              | —                 | **Thrill Seeker** | Your fast reaction time and quick thinking compensate for lack of foresight. | 20  | 10  | 20  | 15  | 15  | 10  |
+| 8 (Roll Again) | 1–5               | **Actioneer**     | You are more comfortable with physicality than talking or thinking.          | 10  | 15  | 20  | 10  | 20  | 15  |
+| 8 (Roll Again) | 6–0               | **Extrovert**     | You can talk your way through most situations.                               | 10  | 20  | 15  | 20  | 15  | 10  |
+| 9 (Roll Again) | 1–5               | **Facilitator**   | You're good with people, planning, and seeing things through.                | 15  | 15  | 10  | 20  | 10  | 20  |
+| 9 (Roll Again) | 6–0               | **Inquirer**      | Your creative mind is good at figuring things out.                           | 20  | 20  | 10  | 15  | 10  | 15  |
+| 0 (Roll Again) | 1–5               | **Survivor**      | You have the will and stamina to scrape by in tough situations.              | 15  | 10  | 15  | 10  | 20  | 20  |
+| 0 (Roll Again) | 6–0               | **Thrill Seeker** | Your fast reaction time and quick thinking compensate for lack of foresight. | 20  | 10  | 20  | 15  | 15  | 10  |
 
 ---
 

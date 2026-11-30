@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -343,9 +344,16 @@ def extract_point_buy_summary(raw_data: dict[str, Any]) -> dict[str, Any]:
     aptitudes: dict[str, int] = {}
     raw_apts = pb.get("aptitudes")
     if isinstance(raw_apts, dict):
+        for short_key in APTITUDE_SHORT_KEYS:
+            raw_v = raw_apts.get(short_key, raw_apts.get(APTITUDE_FULL_KEYS[short_key]))
+            if isinstance(raw_v, (int, float)):
+                aptitudes[short_key] = int(raw_v)
         for k, v in raw_apts.items():
+            lk = str(k).strip().lower()
+            if lk in APTITUDE_SHORT_KEYS or lk in FULL_APTITUDE_KEYS:
+                continue
             if isinstance(v, (int, float)):
-                aptitudes[str(k).lower()] = int(v)
+                aptitudes[lk] = int(v)
 
     skill_packs: dict[str, str] = {}
     raw_packs = pb.get("skillPacks")
@@ -624,7 +632,11 @@ def serialize_generated_character(character: GeneratedCharacter, *, include_raw:
     }
     if include_raw:
         raw_val = character.raw_data if isinstance(character.raw_data, dict) else {}
-        if character.source_system == GeneratedCharacter.SOURCE_POINT_BUY_V2:
+        if character.source_system == GeneratedCharacter.SOURCE_LIFE_PATH:
+            normalized = normalize_life_path_raw_data(raw_val, character_name=character.character_name)
+            normalized.pop("lifePath", None)
+            raw_val = ensure_valid_point_buy_payload(normalized, character_name=character.character_name)
+        elif character.source_system == GeneratedCharacter.SOURCE_POINT_BUY_V2:
             raw_val = ensure_valid_point_buy_payload(raw_val, character_name=character.character_name)
         data["raw_data"] = raw_val
     return data
@@ -657,6 +669,11 @@ def export_generated_character_markdown(character: GeneratedCharacter) -> str:
         for k in ("background", "career", "interest", "faction"):
             if skill_packs.get(k):
                 lines.append(f"- **{k.title()}:** {skill_packs[k]}")
+
+    history = (character.raw_data or {}).get("lifePath", {}).get("history") if isinstance(character.raw_data, dict) else None
+    if history:
+        from spacemarches.services.lifepath_service import format_lifepath_events
+        lines.extend(["", "## Events & Incidents", *format_lifepath_events(history)])
 
     apts = summary.get("aptitudes") or {}
     if apts:
@@ -823,6 +840,391 @@ def _find_morph_option(selection: str) -> dict[str, str] | None:
     return None
 
 
+
+# --- Aptitude key-family helpers (MeshNet stores full-name keys; local UI uses short keys) -------
+APTITUDE_SHORT_KEYS: tuple[str, ...] = ("cog", "int", "ref", "sav", "som", "wil")
+APTITUDE_FULL_KEYS: dict[str, str] = {
+    "cog": "cognition", "int": "intuition", "ref": "reflexes",
+    "sav": "savvy", "som": "somatics", "wil": "willpower",
+}
+FULL_APTITUDE_KEYS = frozenset(APTITUDE_FULL_KEYS.values())
+
+
+def _read_aptitude_value(aptitudes: dict | None, short_key: str, default=None):
+    if not isinstance(aptitudes, dict):
+        return default
+    full_key = APTITUDE_FULL_KEYS[short_key]
+    for key in (short_key, full_key):
+        value = aptitudes.get(key)
+        if value is not None:
+            return value
+    return default
+
+
+def _aptitude_key_family(aptitudes: dict | None) -> str:
+    if isinstance(aptitudes, dict) and aptitudes:
+        for key in aptitudes:
+            if str(key).strip().lower() in FULL_APTITUDE_KEYS:
+                return "full"
+    return "short"
+
+
+def _normalize_aptitudes_short(aptitudes: dict | None, *, default=None):
+    if not isinstance(aptitudes, dict) or not aptitudes:
+        return {}
+    out: dict[str, int] = {}
+    for short_key in APTITUDE_SHORT_KEYS:
+        raw = _read_aptitude_value(aptitudes, short_key)
+        value = None
+        if raw is not None:
+            try:
+                value = int(raw)
+            except (TypeError, ValueError):
+                value = None
+        if value is None and default is not None:
+            value = default
+        if value is not None:
+            out[short_key] = value
+    for key, value in aptitudes.items():
+        lk = str(key).strip().lower()
+        if lk in APTITUDE_SHORT_KEYS or lk in FULL_APTITUDE_KEYS:
+            continue
+        try:
+            out[lk] = int(value)
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def _write_aptitudes(aptitudes: dict, family: str) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for key, value in (aptitudes or {}).items():
+        lk = str(key).strip().lower()
+        if lk in APTITUDE_FULL_KEYS:
+            target = lk
+        elif lk in APTITUDE_SHORT_KEYS and family == "full":
+            target = APTITUDE_FULL_KEYS[lk]
+        else:
+            target = lk
+        try:
+            out[target] = int(value)
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def _skill_uid_key(uid: str, fallback_name: str) -> str:
+    key = str(uid or "").strip()
+    if key:
+        return key
+    return str(fallback_name or "skill").lower().replace(" ", "-")[:60] or "skill"
+
+
+def _design_uid_for_row(row: dict) -> str:
+    key = str(row.get("key") or "").strip()
+    pack = str(row.get("pack") or "ep-crb").strip()
+    dtype = str(row.get("design_type") or "").strip()
+    if not key or not dtype:
+        return ""
+    return f"{dtype}:{pack}:{key}"
+
+
+@lru_cache(maxsize=1)
+def _meshnet_design_index() -> dict:
+    index: dict = {}
+    for row in _load_meshnet_design_lookup().values():
+        dtype = str(row.get("design_type") or "").strip()
+        if not dtype:
+            continue
+        name = _unwrap_tagged_text(row.get("name"))
+        if not name:
+            continue
+        index.setdefault((dtype, name.casefold()), row)
+    return index
+
+
+def _lookup_design_name_by_key(key: str) -> str:
+    row = _load_meshnet_design_lookup().get(key) or {}
+    return _unwrap_tagged_text(row.get("name"))
+
+
+def _find_skill_design(name: str, *, prefer_know: bool = False):
+    raw = str(name or "").strip()
+    if not raw:
+        return "", ""
+    m = re.match(r"^Know\s*:\s*(.+)$", raw, re.I)
+    if m:
+        raw = m.group(1).strip()
+    prefix = re.match(r"^(?:Hardware|Pilot|Medicine|Exotic Skill)\s*:\s*(.+)$", raw, re.I)
+    if prefix:
+        raw = prefix.group(1).strip()
+    if not raw:
+        return "", ""
+    index = _meshnet_design_index()
+    if prefer_know:
+        row = index.get(("knowSkill", raw.casefold()))
+        if row:
+            return _design_uid_for_row(row), "knowSkill"
+        row = index.get(("activeSkill", raw.casefold()))
+        if row:
+            return _design_uid_for_row(row), "activeSkill"
+        return "", ""
+    row = index.get(("activeSkill", raw.casefold()))
+    if row:
+        return _design_uid_for_row(row), "activeSkill"
+    row = index.get(("knowSkill", raw.casefold()))
+    if row:
+        return _design_uid_for_row(row), "knowSkill"
+    return "", ""
+
+
+def normalize_life_path_raw_data(raw_data: dict | None, *, character_name: str = "") -> dict:
+    """Rebuild a Life Path GeneratedCharacter raw_data into a loadable MeshNet payload.
+
+    Legacy life-path sheets carry raw point values (skills as {name: int}, skillPacks as
+    {slot: {customName: ...}}, morphs/traits/sleights as customName objects). MeshNet requires a
+    strict PointBuyExported document with design references; anything MeshNet cannot faithfully
+    represent is preserved in the ``lifePath`` audit trail instead of fabricated.
+    """
+    raw = raw_data if isinstance(raw_data, dict) else {}
+    pb = raw.get("pointBuy") if isinstance(raw.get("pointBuy"), dict) else raw
+    if not isinstance(pb, dict):
+        pb = {}
+
+    life_path = raw.get("lifePath") if isinstance(raw.get("lifePath"), dict) else {}
+    sheet = life_path.get("sheet") if isinstance(life_path.get("sheet"), dict) else {}
+
+    name = _unwrap_tagged_text(pb.get("name")) or str(sheet.get("character_name") or character_name or "").strip() or "Unnamed Agent"
+    concept_parts = [str(sheet.get("background") or "").strip(), str(sheet.get("career") or "").strip()]
+    concept = _unwrap_tagged_text(pb.get("concept")) or " · ".join(p for p in concept_parts if p)
+    ego_type = _unwrap_tagged_text(pb.get("egoType")) or str(sheet.get("background_group") or "").strip()
+    description = _unwrap_tagged_text(pb.get("description"))
+
+    skills_out: dict = {}
+    unmatched_skills: list = []
+    used_keys: dict = {}
+
+    def _add_skill(raw_name: str, points):
+        pts = None
+        uid = ""
+        dtype = ""
+        if isinstance(points, dict):
+            design = points.get("design") if isinstance(points.get("design"), dict) else {}
+            uid = str(design.get("uid") or points.get("uid") or "").strip()
+            try:
+                pts = int(points.get("points") or 0)
+            except (TypeError, ValueError):
+                return
+            if pts <= 0:
+                return
+        elif isinstance(points, (int, float)):
+            pts = int(points)
+        else:
+            try:
+                pts = int(str(points).strip().lstrip("+"))
+            except (TypeError, ValueError):
+                return
+        if pts is None or pts <= 0:
+            return
+        if not uid:
+            uid, dtype = _find_skill_design(raw_name, prefer_know=bool(str(raw_name).strip().lower().startswith("know:")))
+        if not uid:
+            unmatched_skills.append({"name": raw_name, "points": pts})
+            return
+        if not dtype:
+            dtype = "knowSkill" if str(raw_name).strip().lower().startswith("know:") else "activeSkill"
+        base_key = _skill_uid_key(uid, raw_name)
+        count = used_keys.get(base_key, 0)
+        used_keys[base_key] = count + 1
+        key = base_key if count == 0 else f"{base_key}#{count + 1}"
+        skills_out[key] = {"design": {"uid": uid}, "points": pts, "type": dtype}
+
+    raw_skills = pb.get("skills") if isinstance(pb.get("skills"), dict) else {}
+    raw_know = pb.get("knowSkills") if isinstance(pb.get("knowSkills"), dict) else {}
+    for raw_name, raw_pts in raw_skills.items():
+        _add_skill(str(raw_name), raw_pts)
+    for raw_name, raw_pts in raw_know.items():
+        _add_skill(f"Know: {raw_name}", raw_pts)
+
+    skill_packs_out: dict = {}
+    unmatched_packs: dict = {}
+    raw_packs = pb.get("skillPacks") if isinstance(pb.get("skillPacks"), dict) else {}
+    for slot in ("background", "career", "interest", "faction"):
+        entry = raw_packs.get(slot)
+        label = ""
+        uid = ""
+        if isinstance(entry, dict):
+            design = entry.get("design") if isinstance(entry.get("design"), dict) else {}
+            label = _unwrap_tagged_text(entry.get("customName")) or _unwrap_tagged_text(entry.get("name")) or _unwrap_tagged_text(design.get("customName") or design.get("name"))
+            uid = str(design.get("uid") or entry.get("uid") or "").strip()
+            if uid:
+                skill_packs_out[slot] = {"design": {"uid": uid}, "skills": {}}
+                continue
+        elif isinstance(entry, str):
+            label = entry
+        if label:
+            opt = _find_skill_pack_option(slot, label)
+            if opt and opt.get("uid"):
+                skill_packs_out[slot] = {"design": {"uid": opt["uid"]}, "skills": {}}
+                continue
+            unmatched_packs[slot] = label
+
+    reputations_out: dict = {}
+    raw_reps = pb.get("reputations") if isinstance(pb.get("reputations"), dict) else {}
+    for raw_key, raw_rep in raw_reps.items():
+        if not isinstance(raw_rep, dict):
+            continue
+        try:
+            pts = int(raw_rep.get("points") or 0)
+        except (TypeError, ValueError):
+            continue
+        if pts == 0:
+            continue
+        design = raw_rep.get("design") if isinstance(raw_rep.get("design"), dict) else {}
+        uid = str(design.get("uid") or raw_rep.get("uid") or "").strip()
+        label = _unwrap_tagged_text(raw_rep.get("customName")) or _unwrap_tagged_text(raw_rep.get("name")) or str(raw_key)
+        opt = _find_rep_option(label) or _find_rep_option(str(raw_key).replace("rep_", ""))
+        if opt and opt.get("uid"):
+            reputations_out[str(opt["key"])] = {
+                "design": {"uid": opt["uid"]},
+                "points": pts,
+                "isTracked": True,
+                "spentFavors": {},
+            }
+            continue
+        if uid and ":" in uid and uid.split(":", 2)[0] == "rep":
+            reputations_out[str(raw_key)] = {
+                "design": {"uid": uid},
+                "points": pts,
+                "isTracked": True,
+                "spentFavors": {},
+            }
+
+    languages: list = []
+    raw_langs = pb.get("languages")
+    if isinstance(raw_langs, list):
+        for item in raw_langs:
+            text = _unwrap_tagged_text(item)
+            if text and text not in languages:
+                languages.append(text)
+    elif isinstance(raw_langs, dict):
+        for _, item in raw_langs.items():
+            text = _unwrap_tagged_text(item)
+            if text and text not in languages:
+                languages.append(text)
+
+    motivations_out: dict = {}
+    raw_mots = pb.get("motivations") if isinstance(pb.get("motivations"), dict) else {}
+    for idx, (raw_key, item) in enumerate(raw_mots.items()):
+        if not isinstance(item, dict):
+            continue
+        cause_raw = item.get("cause")
+        cause = ""
+        if isinstance(cause_raw, dict):
+            cause = _unwrap_tagged_text(cause_raw.get("custom")) or _unwrap_tagged_text(cause_raw.get("text")) or _unwrap_tagged_text(cause_raw.get("value"))
+        elif isinstance(cause_raw, str):
+            cause = _unwrap_tagged_text(cause_raw)
+        if not cause:
+            continue
+        try:
+            support = bool(item.get("supportCause", True))
+        except Exception:
+            support = True
+        motivations_out[f"mot_{idx}"] = {
+            "cause": _encode_tagged_input(cause),
+            "description": "h_",
+            "goals": {},
+            "supportCause": support,
+        }
+
+    apt_raw = pb.get("aptitudes") if isinstance(pb.get("aptitudes"), dict) else {}
+    short_apts = _normalize_aptitudes_short(apt_raw)
+    for short_key in APTITUDE_SHORT_KEYS:
+        short_apts.setdefault(short_key, 15)
+    apts = _write_aptitudes(short_apts, "full")
+
+    morph_names: list = []
+    raw_morphs = pb.get("morphs") if isinstance(pb.get("morphs"), dict) else {}
+    for _, entry in raw_morphs.items():
+        label = _unwrap_tagged_text(entry.get("customName")) if isinstance(entry, dict) else _unwrap_tagged_text(entry)
+        if label:
+            morph_names.append(label)
+    trait_names: list = []
+    raw_traits = pb.get("egoTraits") if isinstance(pb.get("egoTraits"), dict) else {}
+    for _, entry in raw_traits.items():
+        label = _unwrap_tagged_text(entry.get("customName")) if isinstance(entry, dict) else _unwrap_tagged_text(entry)
+        if label:
+            trait_names.append(label)
+    sleight_names: list = []
+    raw_sleights = pb.get("sleights") if isinstance(pb.get("sleights"), dict) else {}
+    for _, entry in raw_sleights.items():
+        label = _unwrap_tagged_text(entry.get("customName")) if isinstance(entry, dict) else _unwrap_tagged_text(entry)
+        if label:
+            sleight_names.append(label)
+
+    try:
+        flex_val = max(0, min(3, int(pb.get("flexPoints", 1) or 1)))
+    except (TypeError, ValueError):
+        flex_val = 1
+
+    full_name = _unwrap_tagged_text(pb.get("fullName"))
+    gender = _unwrap_tagged_text(pb.get("gender"))
+    muse_name = _unwrap_tagged_text(pb.get("museName"))
+
+    norm_pb: dict = {
+        "name": _encode_tagged_input(name),
+        "fullName": _encode_tagged_input(full_name) if full_name else "i_",
+        "concept": _encode_tagged_input(concept) if concept else "i_",
+        "egoType": _encode_tagged_input(ego_type) if ego_type else "i_",
+        "description": _encode_tagged_input(description) if description else "h_",
+        "gender": _encode_tagged_input(gender) if gender else "i_",
+        "museName": _encode_tagged_input(muse_name) if muse_name else "i_",
+        "aptitudes": apts,
+        "flexPoints": flex_val,
+        "config": {
+            "canDefault": True,
+            "trackMentalHealth": True,
+            "trackRezPoints": True,
+            "useThreatPool": True,
+        },
+        "currentStep": "finalize",  # MeshNet must accept this step for export sheets
+        "skills": skills_out,
+        "skillPacks": skill_packs_out,
+        "reputations": reputations_out,
+        "languages": [_encode_tagged_input(lang) for lang in languages],
+        "motivations": motivations_out,
+        "morphs": {},
+        "egoTraits": {},
+        "sleights": {},
+        "gear": pb.get("gear") if isinstance(pb.get("gear"), dict) else {},
+        "substrains": pb.get("substrains") if isinstance(pb.get("substrains"), dict) else {},
+        "expertTraining": pb.get("expertTraining") if isinstance(pb.get("expertTraining"), dict) else {},
+    }
+    apt_template = pb.get("aptitudeTemplate")
+    if apt_template not in (None, "", "i_"):
+        norm_pb["aptitudeTemplate"] = apt_template
+
+    audit = {
+        "session_id": life_path.get("session_id"),
+        "sheet": sheet or {},
+        "history": life_path.get("history") or [],
+        "unmatched_skills": unmatched_skills,
+        "unmatched_packs": unmatched_packs,
+        "morphs": morph_names,
+        "traits": trait_names,
+        "sleights": sleight_names,
+    }
+    audit = {k: v for k, v in audit.items() if v not in (None, [], {})}
+
+    return {
+        "type": "point-buy-exported",
+        "createdAt": str(raw.get("createdAt") or timezone.now().isoformat()),
+        "packs": raw.get("packs") if isinstance(raw.get("packs"), dict) else {},
+        "pointBuy": norm_pb,
+        "lifePath": audit,
+    }
+
+
 def ensure_valid_point_buy_payload(
     raw_data: dict[str, Any] | None,
     *,
@@ -836,15 +1238,11 @@ def ensure_valid_point_buy_payload(
         pb = dict(data)
         data = {}
 
-    apts = pb.get("aptitudes") if isinstance(pb.get("aptitudes"), dict) else {}
-    norm_apts: dict[str, int] = {}
-    for k in ("cog", "int", "ref", "sav", "som", "wil"):
-        raw_v = apts.get(k, 15)
-        try:
-            val = int(raw_v)
-        except (TypeError, ValueError):
-            val = 15
-        norm_apts[k] = max(0, min(30, val))
+    short_apts = _normalize_aptitudes_short(pb.get("aptitudes") if isinstance(pb.get("aptitudes"), dict) else {})
+    for short_key in APTITUDE_SHORT_KEYS:
+        short_apts.setdefault(short_key, 15)
+    apt_family = _aptitude_key_family(pb.get("aptitudes") if isinstance(pb.get("aptitudes"), dict) else {})
+    norm_apts = _write_aptitudes({k: max(0, min(30, v)) for k, v in short_apts.items() if isinstance(v, int)}, apt_family)
 
     resolved_name = _unwrap_tagged_text(pb.get("name")) or (character_name or "").strip() or "Unnamed Agent"
     flex_raw = pb.get("flexPoints", 1)
@@ -879,6 +1277,10 @@ def ensure_valid_point_buy_payload(
         "substrains": pb.get("substrains") if isinstance(pb.get("substrains"), dict) else {},
     }
 
+    # Drop keys MeshNet does not accept on the pointBuy (additionalProperties: false)
+    for key in ("knowSkills", "lifePath", "importedAt", "source"):
+        norm_pb.pop(key, None)
+
     out = {
         **{k: v for k, v in data.items() if k != "pointBuy"},
         "type": "point-buy-exported",
@@ -886,6 +1288,7 @@ def ensure_valid_point_buy_payload(
         "packs": data.get("packs") if isinstance(data.get("packs"), dict) else {},
         "pointBuy": norm_pb,
     }
+    out.pop("lifePath", None)
     return out
 
 
@@ -1043,7 +1446,8 @@ def update_sheet_profile_fields(
                 tpl = next((t for t in APTITUDE_TEMPLATES if t["key"] == tpl_needle or t["name"].casefold() == tpl_needle.casefold()), None)
                 if tpl is None:
                     raise ValueError(f"Unknown aptitude template '{tpl_needle}'.")
-                cur_apts_before = pb.get("aptitudes") if isinstance(pb.get("aptitudes"), dict) else {}
+                apt_family = _aptitude_key_family(pb.get("aptitudes") if isinstance(pb.get("aptitudes"), dict) else {})
+                cur_apts_before = _normalize_aptitudes_short(pb.get("aptitudes") if isinstance(pb.get("aptitudes"), dict) else {}, default=15)
                 tpl_changed = pb.get("aptitudeTemplate") != tpl["key"]
                 if tpl_changed:
                     pb["aptitudeTemplate"] = tpl["key"]
@@ -1054,13 +1458,14 @@ def update_sheet_profile_fields(
                     for k in ("cog", "int", "ref", "sav", "som", "wil")
                 )
                 if not aptitudes or (tpl_changed and apts_unchanged):
-                    pb["aptitudes"] = dict(tpl["aptitudes"])
+                    pb["aptitudes"] = _write_aptitudes(dict(tpl["aptitudes"]), apt_family)
                     aptitudes = None
                     if "Aptitudes" not in changed_fields:
                         changed_fields.append("Aptitudes")
 
         if isinstance(aptitudes, dict) and aptitudes:
-            cur_apts = pb.get("aptitudes") if isinstance(pb.get("aptitudes"), dict) else {}
+            apt_family = _aptitude_key_family(pb.get("aptitudes") if isinstance(pb.get("aptitudes"), dict) else {})
+            cur_apts = _normalize_aptitudes_short(pb.get("aptitudes") if isinstance(pb.get("aptitudes"), dict) else {}, default=15)
             next_apts = {k: int(cur_apts.get(k, 15)) for k in ("cog", "int", "ref", "sav", "som", "wil")}
             apt_changed = False
             for k in ("cog", "int", "ref", "sav", "som", "wil"):
@@ -1070,7 +1475,7 @@ def update_sheet_profile_fields(
                         next_apts[k] = clamped
                         apt_changed = True
             if apt_changed:
-                pb["aptitudes"] = next_apts
+                pb["aptitudes"] = _write_aptitudes(next_apts, apt_family)
                 if "Aptitudes" not in changed_fields:
                     changed_fields.append("Aptitudes")
 
@@ -1198,6 +1603,10 @@ def update_sheet_profile_fields(
 
                 opt = _find_skill_pack_option(slot, requested)
                 if opt is None:
+                    # Preserve the sheet's own custom pack label verbatim (e.g. a Life Path
+                    # pack with no official MeshNet design) instead of clobbering it.
+                    if current_label and current_label.casefold() == requested.casefold():
+                        continue
                     raise ValueError(f"Unknown {slot} skill pack option: '{requested}'.")
 
                 if opt["name"].casefold() != current_label.casefold():

@@ -43,7 +43,11 @@ def _parse_die_token(val: str, die_type: str) -> tuple[int | None, int | None]:
         lo = int(lo_s)
         hi = int(hi_s)
     else:
-        lo = int(raw_clean)
+        # Tolerate trailing annotations like "8 (Roll Again)" or "9+"
+        m_num = re.match(r"^(\d+)", raw_clean)
+        if not m_num:
+            return None, None
+        lo = int(m_num.group(1))
         hi = 10 if raw.endswith("+") else lo
     if die_type in ("d10", "d10_pair"):
         if lo == 0:
@@ -408,7 +412,7 @@ def _parse_event_effects(result_text: str) -> dict[str, Any]:
             alt = {"kind": "rep_choice", "options": list(KNOWN_REPS), "amount": -10}
         traits.append({"name": "Resources", "delta": -1, "fallback": alt})
     else:
-        for m in re.finditer(r"Gain(?: the)?\s+([A-Z][A-Za-zÀ-ÿ0-9\s/'\-–:]+?(?:\s*\([^)]+\))?)\s+trait", clean):
+        for m in re.finditer(r"Gain(?: the|a)?\s+([A-Z][A-Za-zÀ-ÿ0-9\s/'\-–:]+?(?:\s*\([^)]+\))?)\s+trait", clean, re.I):
             raw_t = m.group(1).strip()
             if raw_t.startswith("Psi (Level"):
                 continue
@@ -510,7 +514,7 @@ def _parse_event_effects(result_text: str) -> dict[str, Any]:
         choices.append({"id": "replace_know_fandom", "kind": "replace_skill", "from_scope": "know", "to_scope": "know", "prompt": "Replace 1 Know skill field with a fandom Know field"})
 
     # Generic skill choices like "+10 to two skills of your choice", "−10 to one skill of your choice"
-    for m in re.finditer(r"([+−-])(\d+)\s+to\s+(one|two)\s+(?:separate\s+)?(active\s+|Know\s+)?skills?\s+of your choice", clean, re.I):
+    for m in re.finditer(r"([+−-])(\d+)\s+to\s+(a|an|one|two|any)\s+(?:separate\s+)?(active\s+|Know\s+)?skills?\s+of your choice", clean, re.I):
         sign = -1 if m.group(1) in ("-", "−") else 1
         amt = sign * int(m.group(2))
         cnt = 2 if m.group(3).lower() == "two" else 1

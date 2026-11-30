@@ -21,6 +21,16 @@ def _absolute_path(name, default):
     return value
 
 
+def _integer(name, default):
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        return int(raw.strip())
+    except ValueError:
+        raise ImproperlyConfigured(f"{name} must be an integer.")
+
+
 DEBUG = False
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if (len(SECRET_KEY) < 50 or len(set(SECRET_KEY)) < 5
@@ -45,6 +55,19 @@ if not ALLOWED_HOSTS or any(
         "or IP addresses, without schemes, paths, or wildcard domains."
     )
 
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+if any(not origin.startswith("https://") for origin in CSRF_TRUSTED_ORIGINS):
+    raise ImproperlyConfigured(
+        "DJANGO_CSRF_TRUSTED_ORIGINS must contain comma-separated https:// origins."
+    )
+
+# Keep cookie domains None so deadletter.info and spacemarches.space maintain independent sessions
+SESSION_COOKIE_DOMAIN = None
+CSRF_COOKIE_DOMAIN = None
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
 SECURE_SSL_REDIRECT = True
@@ -58,16 +81,6 @@ SECURE_PROXY_SSL_HEADER = (
 )
 USE_X_FORWARDED_HOST = False
 
-def _integer(name, default):
-    raw = os.environ.get(name)
-    if raw is None:
-        return default
-    try:
-        return int(raw.strip())
-    except ValueError:
-        raise ImproperlyConfigured(f"{name} must be an integer.")
-
-
 # HTTP Strict Transport Security (HSTS)
 # Default to 31536000 seconds (1 year) for production SSL.
 SECURE_HSTS_SECONDS = _integer("DJANGO_SECURE_HSTS_SECONDS", 31536000)
@@ -80,15 +93,92 @@ if not SECURE_HSTS_PRELOAD:
 
 STATIC_ROOT = _absolute_path("DJANGO_STATIC_ROOT", BASE_DIR / "staticfiles")
 MEDIA_ROOT = _absolute_path("DJANGO_MEDIA_ROOT", BASE_DIR / "media")
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": _absolute_path("DJANGO_DB_PATH", BASE_DIR / "db.sqlite3"),
+
+db_engine = os.environ.get("DJANGO_DB_ENGINE", "django.db.backends.sqlite3").strip()
+if db_engine == "django.db.backends.mysql":
+    db_name = os.environ.get("DJANGO_DB_NAME", "").strip()
+    db_user = os.environ.get("DJANGO_DB_USER", "").strip()
+    db_password = os.environ.get("DJANGO_DB_PASSWORD", "")
+    if not db_name or not db_user or not db_password:
+        raise ImproperlyConfigured(
+            "MySQL/MariaDB requires DJANGO_DB_NAME, DJANGO_DB_USER, and DJANGO_DB_PASSWORD."
+        )
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.mysql",
+            "NAME": db_name,
+            "USER": db_user,
+            "PASSWORD": db_password,
+            "HOST": os.environ.get("DJANGO_DB_HOST", "127.0.0.1").strip(),
+            "PORT": str(_integer("DJANGO_DB_PORT", 3306)),
+            "OPTIONS": {
+                "charset": "utf8mb4",
+                "init_command": "SET sql_mode='STRICT_TRANS_TABLES'",
+            },
+        }
     }
-}
+elif db_engine == "django.db.backends.sqlite3":
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": _absolute_path("DJANGO_DB_PATH", BASE_DIR / "db.sqlite3"),
+        }
+    }
+else:
+    raise ImproperlyConfigured(
+        "DJANGO_DB_ENGINE must be django.db.backends.mysql or django.db.backends.sqlite3."
+    )
+
+redis_url = os.environ.get("DJANGO_REDIS_URL", "").strip()
+if redis_url:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": redis_url,
+        }
+    }
+
+EMAIL_BACKEND = os.environ.get(
+    "DJANGO_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
+).strip()
+EMAIL_HOST = os.environ.get("DJANGO_EMAIL_HOST", "localhost").strip()
+EMAIL_PORT = _integer("DJANGO_EMAIL_PORT", 25)
+EMAIL_HOST_USER = os.environ.get("DJANGO_EMAIL_HOST_USER", "").strip()
+EMAIL_HOST_PASSWORD = os.environ.get("DJANGO_EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = _boolean("DJANGO_EMAIL_USE_TLS", False)
+DEFAULT_FROM_EMAIL = os.environ.get(
+    "DJANGO_DEFAULT_FROM_EMAIL", "Deadletter Mail <noreply@deadletter.info>"
+).strip()
 
 OAUTH2_PROVIDER = {
     **OAUTH2_PROVIDER,  # noqa: F405
     "ALLOWED_REDIRECT_URI_SCHEMES": ["https"],
 }
 
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "verbose": {
+            "format": "[{asctime}] {levelname} {name}: {message}",
+            "style": "{",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "verbose",
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": "INFO",
+    },
+    "loggers": {
+        "django.request": {
+            "handlers": ["console"],
+            "level": "ERROR",
+            "propagate": False,
+        },
+    },
+}

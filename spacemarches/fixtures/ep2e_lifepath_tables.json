@@ -4138,7 +4138,14 @@
         "roll_max": 31,
         "title": "A childhood injury or disease limits your physical activities. You gain the Poor Coordination (Level 2) trait (p. 79, *E...",
         "summary": "A childhood injury or disease limits your physical activities. You gain the Poor Coordination (Level 2) trait (p. 79, *EP2*).",
-        "effects": {},
+        "effects": {
+          "traits": [
+            {
+              "name": "Poor Coordination",
+              "level": 2
+            }
+          ]
+        },
         "sort_order": 80
       },
       {
@@ -4221,7 +4228,14 @@
         "roll_max": 37,
         "title": "You skip too much school. You gain the Obtuseness (Level 2) trait (p. 79, *EP2*).",
         "summary": "You skip too much school. You gain the Obtuseness (Level 2) trait (p. 79, *EP2*).",
-        "effects": {},
+        "effects": {
+          "traits": [
+            {
+              "name": "Obtuseness",
+              "level": 2
+            }
+          ]
+        },
         "sort_order": 140
       },
       {
@@ -4598,7 +4612,14 @@
         "roll_max": 62,
         "title": "You have few friends and rarely socialize with other kids. You gain the Indifference (Level 2) trait (p. 78, *EP2*).",
         "summary": "You have few friends and rarely socialize with other kids. You gain the Indifference (Level 2) trait (p. 78, *EP2*).",
-        "effects": {},
+        "effects": {
+          "traits": [
+            {
+              "name": "Indifference",
+              "level": 2
+            }
+          ]
+        },
         "sort_order": 390
       },
       {
@@ -4669,7 +4690,14 @@
         "roll_max": 67,
         "title": "You spend too much time online, ignoring/escaping the real world. You gain the Poor Instincts (Level 2) trait (p. 80, *E...",
         "summary": "You spend too much time online, ignoring/escaping the real world. You gain the Poor Instincts (Level 2) trait (p. 80, *EP2*).",
-        "effects": {},
+        "effects": {
+          "traits": [
+            {
+              "name": "Poor Instincts",
+              "level": 2
+            }
+          ]
+        },
         "sort_order": 440
       },
       {
@@ -5489,7 +5517,18 @@
         "roll_max": 10,
         "title": "Gain +10 to a skill of your choice.",
         "summary": "Gain +10 to a skill of your choice.",
-        "effects": {},
+        "effects": {
+          "choices": [
+            {
+              "id": "pick_skill_1",
+              "kind": "skill_bonus",
+              "amount": 10,
+              "count": 1,
+              "scope": "any",
+              "prompt": "Choose 1 skill(s) for +10"
+            }
+          ]
+        },
         "sort_order": 70
       }
     ]
@@ -5653,6 +5692,12 @@
         "title": "You drop out of school to work. −10 to two skills of your choice, but gain the Resources (Level 1) trait.",
         "summary": "You drop out of school to work. −10 to two skills of your choice, but gain the Resources (Level 1) trait.",
         "effects": {
+          "traits": [
+            {
+              "name": "Resources",
+              "level": 1
+            }
+          ],
           "choices": [
             {
               "id": "pick_skill_1",
@@ -6556,6 +6601,12 @@
         "title": "You assume that you died on Earth, but you don't know for sure. Roll on the Random Morph tables (p. 50) and gain the Edi...",
         "summary": "You assume that you died on Earth, but you don't know for sure. Roll on the Random Morph tables (p. 50) and gain the Edited Memories trait (p. 77, *EP2*).",
         "effects": {
+          "traits": [
+            {
+              "name": "Edited Memories",
+              "level": 2
+            }
+          ],
           "sub_rolls": [
             {
               "table_slug": "morph-type",
@@ -6663,7 +6714,13 @@
           "skills": {
             "Guns": 10,
             "Survival": 10
-          }
+          },
+          "traits": [
+            {
+              "name": "Mental Disorder (PTSD)",
+              "level": 2
+            }
+          ]
         },
         "sort_order": 90
       },
@@ -6732,7 +6789,13 @@
         "effects": {
           "know_skills": {
             "TITANs": 20
-          }
+          },
+          "traits": [
+            {
+              "name": "Neural Damage",
+              "level": 2
+            }
+          ]
         },
         "sort_order": 130
       },
@@ -7009,6 +7072,12 @@
         "title": "You have unfortunate memories of some … thing … eating your face off. Roll on the Random Morph tables (p. 50) and gain t...",
         "summary": "You have unfortunate memories of some … thing … eating your face off. Roll on the Random Morph tables (p. 50) and gain the Timidity (Level 2) trait (p. 80, *EP2*).",
         "effects": {
+          "traits": [
+            {
+              "name": "Timidity",
+              "level": 2
+            }
+          ],
           "sub_rolls": [
             {
               "table_slug": "morph-type",
@@ -7530,6 +7599,22 @@
         "title": "You die on Earth and the backup that makes it off-world is significantly outdated. −10 to a skill of your choice, gain t...",
         "summary": "You die on Earth and the backup that makes it off-world is significantly outdated. −10 to a skill of your choice, gain the Edited Memories trait (p. 78, *EP2*), and roll on the Random Morph tables (p. 50).",
         "effects": {
+          "traits": [
+            {
+              "name": "Edited Memories",
+              "level": 2
+            }
+          ],
+          "choices": [
+            {
+              "id": "pick_skill_1",
+              "kind": "skill_bonus",
+              "amount": -10,
+              "count": 1,
+              "scope": "any",
+              "prompt": "Choose 1 skill(s) for -10"
+            }
+          ],
           "sub_rolls": [
             {
               "table_slug": "morph-type",
@@ -7919,6 +8004,12 @@
         "title": "You have died enough times that your mind really can't take it any more. Roll on the Random Morph tables (p. 50) and gai...",
         "summary": "You have died enough times that your mind really can't take it any more. Roll on the Random Morph tables (p. 50) and gain the Mental Disorder (Phobia: Death) trait (pp. 79 and 225, *EP2*).",
         "effects": {
+          "traits": [
+            {
+              "name": "Mental Disorder (Phobia: Death)",
+              "level": 2
+            }
+          ],
           "sub_rolls": [
             {
               "table_slug": "morph-type",
@@ -7997,6 +8088,12 @@
         "title": "You've gotten really good at resleeving. Roll on the Random Morph tables (p. 50) and gain the Adaptability (Level 2) tra...",
         "summary": "You've gotten really good at resleeving. Roll on the Random Morph tables (p. 50) and gain the Adaptability (Level 2) trait (p. 72, *EP2*).",
         "effects": {
+          "traits": [
+            {
+              "name": "Adaptability",
+              "level": 2
+            }
+          ],
           "sub_rolls": [
             {
               "table_slug": "morph-type",
@@ -8392,6 +8489,12 @@
         "title": "A resleeve goes particularly poorly, and now it haunts you. Roll on the Random Morph tables (p. 50) and gain the Morphin...",
         "summary": "A resleeve goes particularly poorly, and now it haunts you. Roll on the Random Morph tables (p. 50) and gain the Morphing Disorder (Level 2) trait (p. 79, *EP2*).",
         "effects": {
+          "traits": [
+            {
+              "name": "Morphing Disorder",
+              "level": 2
+            }
+          ],
           "sub_rolls": [
             {
               "table_slug": "morph-type",
@@ -8716,6 +8819,12 @@
         "title": "You have an exceptionally horrible resleeving experience and swear off that type of morph. Roll on the Random Morph tabl...",
         "summary": "You have an exceptionally horrible resleeving experience and swear off that type of morph. Roll on the Random Morph tables (p. 50) and gain the Morph Aversion (Level 2) trait (p. 140).",
         "effects": {
+          "traits": [
+            {
+              "name": "Morph Aversion",
+              "level": 2
+            }
+          ],
           "sub_rolls": [
             {
               "table_slug": "morph-type",
@@ -9146,6 +9255,12 @@
         "title": "While no specific morph outshines the others, you definitely lean towards a type. Roll on the Random Morph tables (p. 50...",
         "summary": "While no specific morph outshines the others, you definitely lean towards a type. Roll on the Random Morph tables (p. 50) and gain the Morph Mastery trait (p. 136).",
         "effects": {
+          "traits": [
+            {
+              "name": "Morph Mastery",
+              "level": 2
+            }
+          ],
           "sub_rolls": [
             {
               "table_slug": "morph-type",

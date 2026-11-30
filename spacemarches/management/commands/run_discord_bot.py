@@ -72,10 +72,11 @@ def _has_discord_st_permissions(discord_user: Any) -> bool:
 
 
 @sync_to_async
-def _complete_link_async(code: str, discord_user_id: str) -> tuple[str, str, list[str]]:
+def _complete_link_async(code: str, discord_user_id: str) -> tuple[str, str, list[str], list[str]]:
     link = complete_discord_link(code=code, discord_user_id=discord_user_id)
     claimed = [d.character_name for d in getattr(link, "claimed_dossiers", [])]
-    return str(link.user), link.discord_user_id or "", claimed
+    claimed_chars = [c.character_name for c in getattr(link, "claimed_characters", [])]
+    return str(link.user), link.discord_user_id or "", claimed, claimed_chars
 
 
 @sync_to_async
@@ -1458,7 +1459,7 @@ async def handle_persistent_component_interaction(
 
 async def handle_link_command(interaction: discord.Interaction, code: str) -> None:
     try:
-        username, discord_id, claimed = await _complete_link_async(code, str(interaction.user.id))
+        username, discord_id, claimed, claimed_chars = await _complete_link_async(code, str(interaction.user.id))
     except ValueError as err:
         await interaction.response.send_message(f"Link failed: {err}", ephemeral=True)
         return
@@ -1467,6 +1468,9 @@ async def handle_link_command(interaction: discord.Interaction, code: str) -> No
     if claimed:
         claimed_list = ", ".join(f"**{name}**" for name in claimed)
         claimed_note = f" Claimed {len(claimed)} onboarded character dossier(s): {claimed_list}."
+    if claimed_chars:
+        claimed_char_list = ", ".join(f"**{name}**" for name in claimed_chars)
+        claimed_note += f" Claimed {len(claimed_chars)} Life Path character sheet(s): {claimed_char_list}."
 
     await interaction.response.send_message(
         f"Linked Discord account `{discord_id}` to website user **{username}**.{claimed_note}",
@@ -2304,7 +2308,7 @@ async def handle_debrief_command(
 # --------------------------------------------------
 
 
-def build_bot(*, guild_id: int | None = None) -> discord.Client:
+def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> discord.Client:
     intents = discord.Intents.default()
     client = discord.Client(intents=intents)
     tree = app_commands.CommandTree(client)
@@ -2560,11 +2564,22 @@ def build_bot(*, guild_id: int | None = None) -> discord.Client:
 
     tree.add_command(lifepath_group)
 
+    _global_sync_cleared = False
+
     @client.event
     async def on_ready():
+        nonlocal _global_sync_cleared
         if guild_id:
             guild_obj = discord.Object(id=int(guild_id))
             tree.copy_global_to(guild=guild_obj)
+            if not keep_global and not _global_sync_cleared:
+                # Guild sync would otherwise double-register: stale global commands
+                # linger alongside the guild copies. Clear them once on startup so the
+                # server-scoped commands are the only registration. Pass --keep-global
+                # to leave any pre-existing global commands in place.
+                tree.clear_commands(guild=None)
+                await tree.sync()
+                _global_sync_cleared = True
             await tree.sync(guild=guild_obj)
         else:
             await tree.sync()
@@ -2604,6 +2619,12 @@ class Command(BaseCommand):
             default="",
             help="Optional Discord server (guild) ID for instant slash-command sync (defaults to env DISCORD_GUILD_ID).",
         )
+        parser.add_argument(
+            "--keep-global",
+            action="store_true",
+            default=False,
+            help="Keep pre-existing global slash commands alongside the guild sync (default: clear stale globals once on startup).",
+        )
 
     def handle(self, *args, **options):
         token = (
@@ -2628,6 +2649,6 @@ class Command(BaseCommand):
             except ValueError as err:
                 raise CommandError(f"Invalid guild ID '{raw_guild_id}': must be a numeric Discord server ID.") from err
 
-        bot = build_bot(guild_id=guild_id)
+        bot = build_bot(guild_id=guild_id, keep_global=bool(options.get('keep_global')))
         self.stdout.write(self.style.SUCCESS("Starting Spacemarches Discord bot..."))
         bot.run(token)

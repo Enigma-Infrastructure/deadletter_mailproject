@@ -376,7 +376,12 @@ def build_lifepath_embed(ctx: dict[str, Any]) -> discord.Embed:
         )
 
     if session.generated_character_id:
-        embed.set_footer(text=f"Saved as Life Path Character #{session.generated_character_id} · Session #{session.pk}")
+        gen = session.generated_character
+        if gen is not None and gen.user_id is None:
+            claim_tag = "Unclaimed (awaiting /link)"
+        else:
+            claim_tag = "Claimed"
+        embed.set_footer(text=f"Saved as Life Path Character #{session.generated_character_id} · {claim_tag} · Session #{session.pk}")
     else:
         embed.set_footer(text=f"Lifepath Session #{session.pk} · Use Flex Reroll anytime right after a roll")
     return embed
@@ -438,11 +443,7 @@ class FinalizeNameModal(discord.ui.Modal):
             create_dossier=create_dos,
         )
         ctx = await _get_render_context_async(self.session_id)
-        note = (
-            f"Saved **{session.character_name}** to your Spacemarches Character Roster (Sheet `#{gen_char.pk}`)."
-            if gen_char
-            else f"Completed **{session.character_name}**! Run `/link <code>` on the website and re-save to attach to your web account."
-        )
+        note = _save_note(session, gen_char)
         await interaction.response.edit_message(
             content=note,
             embed=build_lifepath_embed(ctx),
@@ -1024,6 +1025,18 @@ async def handle_lifepath_reroll_command(interaction: discord.Interaction) -> No
     )
 
 
+def _save_note(session, gen_char) -> str:
+    """Compose the post-save confirmation note for the /lifepath save flow."""
+    if gen_char is None:
+        return f"Completed **{session.character_name}**."
+    if gen_char.user_id is None:
+        return (
+            f"Saved **{session.character_name}** as an unclaimed sheet (Sheet `#{gen_char.pk}`) - "
+            "run `/link <code>` to claim it and attach it to your website account."
+        )
+    return f"Saved **{session.character_name}** to your Spacemarches Character Roster (Sheet `#{gen_char.pk}`)."
+
+
 async def handle_lifepath_summary_command(interaction: discord.Interaction) -> None:
     session = await _get_session_async(discord_user_id=str(interaction.user.id), include_completed=True)
     if session is None:
@@ -1063,11 +1076,7 @@ async def handle_lifepath_save_command(
         create_dossier=create_dossier,
     )
     ctx = await _get_render_context_async(session.pk)
-    note = (
-        f"Saved **{session.character_name}** to your Spacemarches Character Roster (Sheet `#{gen_char.pk}`)."
-        if gen_char
-        else f"Completed **{session.character_name}**! Run `/link <code>` and re-run `/lifepath save` to store on your web account."
-    )
+    note = _save_note(session, gen_char)
     await interaction.response.send_message(
         content=note,
         embed=build_lifepath_embed(ctx),

@@ -67,6 +67,9 @@
             <label for="sync-sheet-faction-{{ primary_sheet.pk }}" style="font-size: 0.78rem;">Faction</label>
             <select id="sync-sheet-faction-{{ primary_sheet.pk }}" name="skill_pack_faction" style="padding: 0.3rem 0.5rem; font-size: 0.84rem;">
               <option value="">&mdash; None &mdash;</option>
+              {% if sheet_context.custom_packs.faction %}
+                <option value="{{ sheet_context.custom_packs.faction }}" selected>Custom: {{ sheet_context.custom_packs.faction }}</option>
+              {% endif %}
               {% for opt in skill_pack_choices.faction %}
                 <option value="{{ opt.key }}" {% if sheet_context.faction|lower == opt.name|lower %}selected{% endif %}>{{ opt.name }}</option>
               {% endfor %}
@@ -76,6 +79,9 @@
             <label for="sync-sheet-bg-{{ primary_sheet.pk }}" style="font-size: 0.78rem;">Background</label>
             <select id="sync-sheet-bg-{{ primary_sheet.pk }}" name="skill_pack_background" style="padding: 0.3rem 0.5rem; font-size: 0.84rem;">
               <option value="">&mdash; None &mdash;</option>
+              {% if sheet_context.custom_packs.background %}
+                <option value="{{ sheet_context.custom_packs.background }}" selected>Custom: {{ sheet_context.custom_packs.background }}</option>
+              {% endif %}
               {% for opt in skill_pack_choices.background %}
                 <option value="{{ opt.key }}" {% if sheet_context.background|lower == opt.name|lower %}selected{% endif %}>{{ opt.name }}</option>
               {% endfor %}
@@ -85,6 +91,9 @@
             <label for="sync-sheet-career-{{ primary_sheet.pk }}" style="font-size: 0.78rem;">Career</label>
             <select id="sync-sheet-career-{{ primary_sheet.pk }}" name="skill_pack_career" style="padding: 0.3rem 0.5rem; font-size: 0.84rem;">
               <option value="">&mdash; None &mdash;</option>
+              {% if sheet_context.custom_packs.career %}
+                <option value="{{ sheet_context.custom_packs.career }}" selected>Custom: {{ sheet_context.custom_packs.career }}</option>
+              {% endif %}
               {% for opt in skill_pack_choices.career %}
                 <option value="{{ opt.key }}" {% if sheet_context.career|lower == opt.name|lower %}selected{% endif %}>{{ opt.name }}</option>
               {% endfor %}
@@ -94,6 +103,9 @@
             <label for="sync-sheet-interest-{{ primary_sheet.pk }}" style="font-size: 0.78rem;">Interest</label>
             <select id="sync-sheet-interest-{{ primary_sheet.pk }}" name="skill_pack_interest" style="padding: 0.3rem 0.5rem; font-size: 0.84rem;">
               <option value="">&mdash; None &mdash;</option>
+              {% if sheet_context.custom_packs.interest %}
+                <option value="{{ sheet_context.custom_packs.interest }}" selected>Custom: {{ sheet_context.custom_packs.interest }}</option>
+              {% endif %}
               {% for opt in skill_pack_choices.interest %}
                 <option value="{{ opt.key }}" {% if sheet_context.interest|lower == opt.name|lower %}selected{% endif %}>{{ opt.name }}</option>
               {% endfor %}
@@ -212,7 +224,7 @@
               Sync Character Name across Sheet, Dossier &amp; Census
             </label>
             <label style="display: inline-flex; align-items: center; gap: 0.35rem; margin: 0; font-size: 0.82rem; font-weight: 500; cursor: pointer;">
-              <input type="checkbox" name="sync_to_narratives" value="1" style="width: auto;">
+              <input type="checkbox" name="sync_to_narratives" value="1" checked style="width: auto;">
               Also sync structured notes into blank Census &amp; Dossier fields
             </label>
           </div>

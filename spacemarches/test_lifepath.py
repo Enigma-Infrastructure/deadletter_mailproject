@@ -39,6 +39,7 @@ from spacemarches.services.lifepath_service import (
     finalize_and_export_session,
     perform_step_roll,
     reallocate_step15_overflow,
+    render_lifepath_summary_markdown,
     resolve_pending_choice,
     skip_optional_step,
     start_lifepath_session,
@@ -345,3 +346,191 @@ class LifepathDiscordBotTests(TestCase):
         self.assertIsNotNone(session.generated_character)
         self.assertEqual(session.generated_character.source_system, GeneratedCharacter.SOURCE_LIFE_PATH)
         self.assertTrue(CharacterDossier.objects.filter(character_name="Vesper Final", user=self.user).exists())
+
+
+class LifepathParserEffectsTests(TestCase):
+    """Regression tests: free-text Life Path results must produce choices, not silent skips."""
+
+    def setUp(self):
+        from spacemarches.services.lifepath_parser import _parse_event_effects
+        self.parse = _parse_event_effects
+
+    def test_skill_bonus_singular_and_plural(self):
+        for text, count in (("Gain +10 to a skill of your choice.", 1),
+                            ("Gain +10 to two skills of your choice.", 2),
+                            ("You cheat your way through school. -10 to a skill of your choice.", 1),
+                            ("Gain +15 to an active skill of your choice.", 1)):
+            fx = self.parse(text)
+            choices = fx.get("choices") or []
+            self.assertTrue(choices, text)
+            bonus = next((c for c in choices if c.get("kind") == "skill_bonus"), None)
+            self.assertIsNotNone(bonus, text)
+            self.assertEqual(bonus["count"], count, text)
+
+    def test_negative_bonus_with_trait_and_roll_is_captured(self):
+        fx = self.parse(
+            "-10 to a skill of your choice, gain the Edited Memories trait (p. 78, *EP2*), "
+            "and roll on the Random Morph tables"
+        )
+        self.assertEqual(fx.get("traits"), [{"name": "Edited Memories", "level": 2}])
+        self.assertTrue(any(c.get("kind") == "skill_bonus" and c.get("amount") == -10 for c in (fx.get("choices") or [])))
+        self.assertTrue(any(s.get("table_slug") == "morph-type" for s in (fx.get("sub_rolls") or [])))
+
+    def test_fixture_6_1_9_offers_skill_choice(self):
+        import json
+        from pathlib import Path
+        fixture = Path(__file__).resolve().parent / "fixtures" / "ep2e_lifepath_tables.json"
+        rows = json.loads(fixture.read_text(encoding="utf-8"))
+        entry = next(
+            e
+            for t in rows
+            for e in t.get("entries", [])
+            if t.get("slug") == "advanced-age" and e.get("code") == "6.1-9"
+        )
+        choices = (entry.get("effects") or {}).get("choices") or []
+        self.assertTrue(choices, "6.1-9 must offer a skill choice")
+        self.assertEqual(choices[0]["kind"], "skill_bonus")
+        self.assertEqual(choices[0]["scope"], "any")
+
+    def test_get_choice_options_for_know_scope_returns_know_skills(self):
+        call_command("seed_lifepath_data", stdout=StringIO())
+        from spacemarches.services.lifepath_service import get_choice_options_for_pending
+        opts = get_choice_options_for_pending({"kind": "skill_bonus", "scope": "know", "amount": 10, "count": 1})
+        self.assertTrue(opts)
+        self.assertTrue(all(o["label"].startswith("Know: ") for o in opts))
+        self.assertTrue(any("know" in slug for slug in LifepathTable.objects.values_list("slug", flat=True).all()))
+
+    def test_get_choice_options_for_any_scope_returns_active_skills(self):
+        call_command("seed_lifepath_data", stdout=StringIO())
+        from spacemarches.services.lifepath_service import get_choice_options_for_pending
+        opts = get_choice_options_for_pending({"kind": "skill_bonus", "scope": "any", "amount": 10, "count": 1})
+        self.assertTrue(opts)
+        self.assertTrue(all(not o["label"].startswith("Know: ") for o in opts))
+
+    def test_resolve_skill_bonus_applies_to_skills_and_requeues_remainder(self):
+        from spacemarches.services.lifepath_service import (
+            compute_final_sheet,
+            resolve_pending_choice,
+            start_lifepath_session,
+        )
+        session = start_lifepath_session(character_name="Choice Tester")
+        state = session.state
+        state["pending_choices"] = [{
+            "id": "pick_skill_x",
+            "kind": "skill_bonus",
+            "amount": 5,
+            "count": 2,
+            "scope": "any",
+            "prompt": "Choose 2 skills for +5",
+        }]
+        state.setdefault("history", [])
+        session.save()
+        res = resolve_pending_choice(session, selected_value="Interface")
+        self.assertIn("Interface", res["detail"])
+        session.refresh_from_db()
+        self.assertEqual(session.state["skills"]["Interface"], 5)
+        # remainder still pending for the second pick
+        self.assertEqual(len(session.state["pending_choices"]), 1)
+        self.assertEqual(session.state["pending_choices"][0]["count"], 1)
+
+        res = resolve_pending_choice(session, selected_value="Hardware: Demolitions")
+        session.refresh_from_db()
+        self.assertEqual(session.state["skills"]["Hardware: Demolitions"], 5)
+        self.assertEqual(session.state["pending_choices"], [])
+
+
+class LifepathEventsAndUnclaimedSaveTests(TestCase):
+    """Events/incidents must render into the .md, and characters must save for unlinked users."""
+
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_lifepath_data", stdout=StringIO())
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="unclaimed-lp-user")
+
+    def _drive_two_steps(self, session):
+        perform_step_roll(session, chosen_entry_code="apt-4-0-factotum")
+        perform_step_roll(session, chosen_entry_code="lang-15-english")
+        perform_step_roll(session, chosen_entry_code="bg-colonist")
+        perform_step_roll(session, chosen_entry_code="4.1-orbital", seed=5)
+        perform_step_roll(session, seed=11)
+        while session.state["pending_choices"]:
+            resolve_pending_choice(session, auto_roll=True, seed=11)
+        while session.state["pending_sub_rolls"]:
+            perform_step_roll(session, seed=11)
+            while session.state["pending_choices"]:
+                resolve_pending_choice(session, auto_roll=True, seed=11)
+
+    def test_markdown_exports_events_and_incidents(self):
+        session = start_lifepath_session(character_name="Events Eve", discord_user_id="555000111")
+        self._drive_two_steps(session)
+        self.assertGreaterEqual(len(session.state.get("history") or []), 5)
+
+        md = render_lifepath_summary_markdown(session)
+        self.assertIn("## Events & Incidents", md)
+        self.assertIn("Factotum", md)
+        self.assertIn("English", md)
+        self.assertIn("Colonist", md)
+        self.assertIn("Orbital", md)
+        self.assertIn("Step 5", md)
+
+    def test_unlinked_character_saves_unclaimed_then_claims_on_link(self):
+        from spacemarches.services.dossier_service import complete_discord_link, generate_discord_link_code
+
+        session = start_lifepath_session(
+            character_name="Unclaimed Eve",
+            discord_user_id="555000222",
+        )
+        self._drive_two_steps(session)
+        session, gen_char = finalize_and_export_session(session, user=None)
+
+        self.assertEqual(session.status, LifepathSession.STATUS_COMPLETED)
+        self.assertIsNotNone(gen_char)
+        self.assertIsNone(gen_char.user)
+        self.assertEqual(gen_char.discord_owner_id, "555000222")
+        self.assertFalse(gen_char.is_claimed)
+        self.assertIn("555000222", gen_char.owner_display)
+        self.assertEqual(gen_char.source_system, GeneratedCharacter.SOURCE_LIFE_PATH)
+        self.assertIn("Events & Incidents", render_lifepath_summary_markdown(session))
+
+        # Claim on website link: character attaches to the website user
+        code = generate_discord_link_code(self.user)
+        link = complete_discord_link(code, "555000222")
+        gen_char.refresh_from_db()
+        self.assertEqual(gen_char.user, self.user)
+        self.assertTrue(gen_char.is_claimed)
+        self.assertIn(gen_char, link.claimed_characters)
+
+    def test_discord_save_command_reports_unclaimed_state(self):
+        from spacemarches.services.discord_lifepath import handle_lifepath_save_command
+
+        inter_start = _mock_interaction("555000333", display_name="UnclaimedBot")
+        async_to_sync(handle_lifepath_start_command)(inter_start, character_name="Bot Eve")
+        session = LifepathSession.objects.get(discord_user_id="555000333")
+
+        inter_save = _mock_interaction("555000333", display_name="UnclaimedBot")
+        async_to_sync(handle_lifepath_save_command)(inter_save, character_name="Bot Eve Final")
+        note = inter_save.response.send_message.call_args.kwargs["content"]
+        self.assertIn("unclaimed", note.lower())
+        self.assertIn("/link", note)
+
+        session.refresh_from_db()
+        self.assertEqual(session.status, LifepathSession.STATUS_COMPLETED)
+        self.assertIsNotNone(session.generated_character)
+        self.assertIsNone(session.generated_character.user)
+        self.assertEqual(session.generated_character.discord_owner_id, "555000333")
+
+    def test_claim_note_reports_claimed_characters(self):
+        from spacemarches.services.dossier_service import complete_discord_link, generate_discord_link_code
+
+        session = start_lifepath_session(character_name="Claim Eve", discord_user_id="555000444")
+        perform_step_roll(session, chosen_entry_code="apt-4-0-factotum")
+        session, gen_char = finalize_and_export_session(session, user=None)
+        self.assertIsNone(gen_char.user)
+
+        code = generate_discord_link_code(self.user)
+        link = complete_discord_link(code, "555000444")
+        self.assertIn(gen_char, link.claimed_characters)
+        gen_char.refresh_from_db()
+        self.assertEqual(gen_char.user, self.user)

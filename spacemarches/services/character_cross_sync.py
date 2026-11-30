@@ -237,8 +237,29 @@ def build_sheet_prompt_context(character: GeneratedCharacter | None) -> dict[str
         if aptitudes.get(k) is not None
     ]
 
+    # Per-slot custom-pack detection: a stored label with no matching official option is
+    # rendered as a disabled "Custom: <label>" field so it is visible but never silently
+    # replaced by the first official option on submit.
+    custom_packs: dict = {}
+    from spacemarches.services.character_sync_service import get_sheet_skill_pack_choices as _get_choices
+    try:
+        _choices = _get_choices()
+        for _slot in ("background", "career", "interest", "faction"):
+            _label = str(skill_packs.get(_slot) or "").strip()
+            if not _label:
+                continue
+            _matches = any(
+                str(opt.get("name") or "").casefold() == _label.casefold()
+                for opt in (_choices.get(_slot) or [])
+            )
+            if not _matches:
+                custom_packs[_slot] = _label
+    except Exception:
+        custom_packs = {}
+
     ctx = {
         "id": character.pk,
+        "custom_packs": custom_packs,
         "character_name": character.character_name or _pick("character_name", ""),
         "full_name": _pick("full_name", ""),
         "concept": _pick("concept", ""),

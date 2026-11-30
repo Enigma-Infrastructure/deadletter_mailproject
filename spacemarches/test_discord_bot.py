@@ -818,3 +818,50 @@ class DiscordBotTests(TestCase):
 
 
 
+
+
+class DiscordGuildSyncTests(TestCase):
+    """Guild-scoped sync must not double-register commands alongside stale global ones."""
+
+    def _build(self, **kwargs):
+        client = build_bot(guild_id=kwargs.get("guild_id", 123456789), keep_global=kwargs.get("keep_global", False))
+        self.assertGreater(len(client.tree._global_commands), 0)
+        return client
+
+    def test_guild_sync_clears_stale_globals_once_on_startup(self):
+        client = self._build(guild_id=123456789, keep_global=False)
+        tree = client.tree
+        with patch.object(tree, "sync", new=AsyncMock()) as sync_mock, patch.object(
+            tree, "clear_commands", wraps=tree.clear_commands
+        ) as clear_mock:
+            async_to_sync(client.on_ready)()
+            # Global clear + guild sync in one handler run
+            self.assertEqual(sync_mock.call_count, 2)
+            self.assertEqual(clear_mock.call_count, 1)
+            # Local global set is emptied for the second registration path
+            self.assertEqual(len(tree._global_commands), 0)
+
+            # Reconnect: guild re-syncs, but globals are NOT cleared again
+            async_to_sync(client.on_ready)()
+            self.assertEqual(clear_mock.call_count, 1)
+            self.assertEqual(sync_mock.call_count, 3)
+
+    def test_guild_sync_keep_global_preserves_globals(self):
+        client = self._build(guild_id=123456789, keep_global=True)
+        tree = client.tree
+        with patch.object(tree, "sync", new=AsyncMock()) as sync_mock, patch.object(
+            tree, "clear_commands", wraps=tree.clear_commands
+        ) as clear_mock:
+            async_to_sync(client.on_ready)()
+            self.assertEqual(clear_mock.call_count, 0)
+            # Guild sync only; global state untouched
+            self.assertEqual(sync_mock.call_count, 1)
+            self.assertGreater(len(tree._global_commands), 0)
+
+    def test_global_sync_path_unchanged(self):
+        client = build_bot(guild_id=None)
+        tree = client.tree
+        with patch.object(tree, "sync", new=AsyncMock()) as sync_mock:
+            async_to_sync(client.on_ready)()
+            self.assertEqual(sync_mock.call_count, 1)
+            sync_mock.assert_called_once_with()

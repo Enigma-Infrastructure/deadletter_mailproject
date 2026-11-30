@@ -1,6 +1,8 @@
 import json
+from io import StringIO
 
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
 from django.test import TestCase
@@ -569,3 +571,39 @@ class CrossModelSheetSyncTests(TestCase):
         self.assertIn("wrapPointBuyExported", mesh_html)
         self.assertIn("putPointBuyDraft", mesh_html)
         self.assertIn("pendingLoadId", mesh_html)
+
+
+class LifepathExportEventsTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_lifepath_data", stdout=StringIO())
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="export-events-user")
+
+    def test_lifepath_character_markdown_export_includes_events_and_incidents(self):
+        from spacemarches.services.lifepath_service import (
+            finalize_and_export_session,
+            perform_step_roll,
+            start_lifepath_session,
+        )
+
+        session = start_lifepath_session(character_name="Roster Events", user=self.user)
+        perform_step_roll(session, chosen_entry_code="apt-4-0-factotum")
+        session, ch = finalize_and_export_session(session, user=self.user)
+        self.assertIsNotNone(ch)
+        self.assertEqual(ch.source_system, GeneratedCharacter.SOURCE_LIFE_PATH)
+
+        md = export_generated_character_markdown(ch)
+        self.assertIn("## Events & Incidents", md)
+        self.assertIn("Factotum", md)
+        self.assertIn("Step 2", md)
+
+        # Unclaimed life-path sheet still exports events
+        session2 = start_lifepath_session(character_name="Roster Events Two", discord_user_id="555999001")
+        perform_step_roll(session2, chosen_entry_code="apt-4-0-factotum")
+        session2, ch2 = finalize_and_export_session(session2, user=None)
+        self.assertIsNone(ch2.user)
+        self.assertEqual(ch2.discord_owner_id, "555999001")
+        md2 = export_generated_character_markdown(ch2)
+        self.assertIn("## Events & Incidents", md2)

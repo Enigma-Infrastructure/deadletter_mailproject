@@ -30,7 +30,20 @@ if not defined DISCORD_BOT_TOKEN (
     exit /b 1
 )
 
-"%CONDA_ENV%\python.exe" manage.py run_discord_bot %*
+if not defined DISCORD_GUILD_ID if defined DISCORD_SERVER_ID (
+    set "DISCORD_GUILD_ID=%DISCORD_SERVER_ID%"
+)
+
+set "GUILD_FLAG="
+if defined DISCORD_GUILD_ID (
+    set "GUILD_FLAG=--guild-id %DISCORD_GUILD_ID%"
+    echo [INFO] Instant guild sync enabled for server ID %DISCORD_GUILD_ID%.
+) else (
+    echo [WARNING] DISCORD_GUILD_ID is not set in .env; syncing globally ^(may take up to 1 hour^).
+    echo Add DISCORD_GUILD_ID=your_server_id to .env or pass --guild-id ^<id^> for instant sync.
+)
+
+"%CONDA_ENV%\python.exe" manage.py run_discord_bot %GUILD_FLAG% %*
 pause
 goto :eof
 

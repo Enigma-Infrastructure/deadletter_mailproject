@@ -50,8 +50,16 @@ class GeneratedCharacter(models.Model):
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
         on_delete=models.CASCADE,
         related_name="generated_characters",
+    )
+    discord_owner_id = models.CharField(
+        max_length=64,
+        blank=True,
+        db_index=True,
+        help_text="Discord user that authored this sheet (unclaimed until linked on the web).",
     )
     dossier = models.ForeignKey(
         "CharacterDossier",
@@ -106,8 +114,20 @@ class GeneratedCharacter(models.Model):
             ),
         ]
 
+    @property
+    def is_claimed(self) -> bool:
+        return self.user_id is not None
+
+    @property
+    def owner_display(self) -> str:
+        if self.user_id is not None:
+            return str(self.user)
+        if self.discord_owner_id:
+            return f"Unclaimed (Discord:{self.discord_owner_id})"
+        return "Unclaimed"
+
     def __str__(self) -> str:
-        return f"{self.character_name} ({self.user})"
+        return f"{self.character_name} ({self.owner_display})"
 
 
 class OperationSession(models.Model):

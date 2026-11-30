@@ -10,7 +10,7 @@ from django.utils import timezone
 from django.utils.crypto import get_random_string
 from django.utils.text import slugify
 
-from spacemarches.models import CharacterDossier, DiscordIntakeInvite, DiscordLink
+from spacemarches.models import CharacterDossier, DiscordIntakeInvite, DiscordLink, GeneratedCharacter
 from spacemarches.questionnaire import (
     get_all_questions,
     get_attribution_notice,
@@ -301,6 +301,18 @@ def complete_discord_link(code: str, discord_user_id: str) -> DiscordLink:
             dossier.save(update_fields=["user", "slug"])
             claimed_dossiers.append(dossier)
 
+        unclaimed_characters = list(
+            GeneratedCharacter.objects.select_for_update()
+            .filter(user__isnull=True, discord_owner_id=normalized_discord_id)
+            .order_by("-updated_at")
+        )
+
+        claimed_characters: list[GeneratedCharacter] = []
+        for character in unclaimed_characters:
+            character.user = link.user
+            character.save(update_fields=["user", "updated_at"])
+            claimed_characters.append(character)
+
         link.discord_user_id = normalized_discord_id
         link.link_code = None
         link.linked_at = timezone.now()
@@ -318,6 +330,7 @@ def complete_discord_link(code: str, discord_user_id: str) -> DiscordLink:
             invite.delete()
 
         link.claimed_dossiers = claimed_dossiers
+        link.claimed_characters = claimed_characters
         return link
 
 
