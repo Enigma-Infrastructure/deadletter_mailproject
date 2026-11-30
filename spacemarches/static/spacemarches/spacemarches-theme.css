@@ -354,6 +354,51 @@ html[data-sm-contrast="high"] .dossier-card {
   flex-wrap: wrap;
 }
 
+/* Compact anonymous-mode flag shown in the header (MeshNet screen). */
+.sm-anon-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.62rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--sm-error, #ff8a8a) 45%, transparent);
+  background: color-mix(in srgb, var(--sm-error, #ff8a8a) 14%, transparent);
+  color: var(--sm-on-surface);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  max-width: 21rem;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.sm-anon-flag .sm-anon-flag-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sm-anon-flag .sm-anon-flag-count {
+  color: var(--sm-on-surface-variant);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sm-anon-flag .sm-anon-flag-icon {
+  flex-shrink: 0;
+  color: var(--sm-error);
+}
+
+@media (max-width: 900px) {
+  .sm-anon-flag .sm-anon-flag-text {
+    display: none;
+  }
+  .sm-anon-flag {
+    max-width: 12rem;
+  }
+}
+
 .sm-active-swatch-dot {
   width: 0.62rem;
   height: 0.62rem;

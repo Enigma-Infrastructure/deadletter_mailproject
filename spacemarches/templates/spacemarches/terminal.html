@@ -80,17 +80,6 @@
 <div class="sm-generator-viewport">
   {% include "spacemarches/_spacemarches_header.html" with is_meshnet_view=True %}
 
-  {% if not user.is_authenticated %}
-    <div id="sm-anon-banner" style="display:flex; align-items:center; justify-content:space-between; gap:0.6rem; flex-wrap:wrap; padding:0.3rem 1rem; border-bottom:1px solid var(--sm-border, rgba(255,255,255,0.12)); background: color-mix(in srgb, var(--sm-accent, #5ee0a0) 12%, transparent); font-size:0.8rem;">
-      <span>
-        <strong>These characters are not saved.</strong>
-        Anonymous sheets stay in this browser only. Export them, or
-        <a href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}" rel="external" style="font-weight:600;">log in to save them</a>.
-      </span>
-      <span id="sm-anon-draft-count" class="text-muted" style="flex-shrink:0;"></span>
-    </div>
-  {% endif %}
-
   <main class="sm-generator-mount">
     <div id="root" data-spacemarches-terminal="true" data-slot="{{ slot_name }}">
       {% if not meshnet_bundle.ready %}
