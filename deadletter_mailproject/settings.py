@@ -86,6 +86,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'deadletter_mailproject.host_routing.DomainRoutingMiddleware',
 ]
 
 ROOT_URLCONF = 'deadletter_mailproject.urls'
