@@ -18765,9 +18765,9 @@
         "code": "mtype-biomorph-printed-0-39-in-source",
         "roll_min": 0,
         "roll_max": 39,
-        "title": "Biomorph *(printed 0–39 in source)*",
-        "summary": "Roll on Biomorph *(printed 0–39 in source)* table.",
-        "next_table_slug": "",
+        "title": "Biomorph",
+        "summary": "Roll on the Biomorph table (0-39).",
+        "next_table_slug": "morph-biomorphs",
         "effects": {
           "morph_category": "biomorph *(printed 0–39 in source)*"
         },
@@ -18779,7 +18779,7 @@
         "roll_max": 44,
         "title": "Uplift Biomorph",
         "summary": "Roll on Uplift Biomorph table.",
-        "next_table_slug": "",
+        "next_table_slug": "morph-uplift-biomorphs",
         "effects": {
           "morph_category": "uplift biomorph"
         },
@@ -18791,7 +18791,7 @@
         "roll_max": 54,
         "title": "Pod or Exomorph Biomorph",
         "summary": "Roll on Pod or Exomorph Biomorph table.",
-        "next_table_slug": "",
+        "next_table_slug": "morph-pod-biomorphs",
         "effects": {
           "morph_category": "pod or exomorph biomorph"
         },
@@ -18815,7 +18815,7 @@
         "roll_max": 98,
         "title": "Infomorph or Core Morph",
         "summary": "Roll on Infomorph or Core Morph table.",
-        "next_table_slug": "",
+        "next_table_slug": "morph-infomorphs",
         "effects": {
           "morph_category": "infomorph or core morph"
         },

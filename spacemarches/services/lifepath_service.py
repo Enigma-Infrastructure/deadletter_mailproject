@@ -128,6 +128,48 @@ CAREER_TO_GEAR_PACK: dict[str, str] = {
     "Techie": "Techie",
 }
 
+MORPH_TYPE_CODE_TO_TABLE: dict[str, str] = {
+    "mtype-biomorph-printed-0-39-in-source": "morph-biomorphs",
+    "mtype-uplift-biomorph": "morph-uplift-biomorphs",
+    "mtype-pod-or-exomorph-biomorph": "morph-pod-biomorphs",
+    "mtype-synthmorph": "morph-synthmorphs",
+    "mtype-infomorph-or-core-morph": "morph-infomorphs",
+    "mtype-axle": "morph-axles",
+}
+MORPH_TYPE_TITLE_TO_TABLE: list[tuple[str, str]] = [
+    ("uplift", "morph-uplift-biomorphs"),
+    ("pod", "morph-pod-biomorphs"),
+    ("exomorph", "morph-pod-biomorphs"),
+    ("infomorph", "morph-infomorphs"),
+    ("core morph", "morph-infomorphs"),
+    ("synthmorph", "morph-synthmorphs"),
+    ("axle", "morph-axles"),
+    ("biomorph", "morph-biomorphs"),
+]
+
+
+def _morph_type_target_table(entry: LifepathEntry) -> str:
+    """Resolve the morph table an entry on the morph-type table points to.
+
+    Prefers the fixture's ``next_table_slug``; falls back to the entry's code
+    and title so that databases seeded before the fixture fix still chain.
+    """
+    if entry.next_table_slug:
+        return entry.next_table_slug
+    code = (entry.code or "").strip().lower()
+    if code in MORPH_TYPE_CODE_TO_TABLE:
+        return MORPH_TYPE_CODE_TO_TABLE[code]
+    title = (entry.title or "").lower()
+    for keyword, slug in MORPH_TYPE_TITLE_TO_TABLE:
+        if keyword in title:
+            return slug
+    mcat = str((entry.effects or {}).get("morph_category") or "").lower()
+    for keyword, slug in MORPH_TYPE_TITLE_TO_TABLE:
+        if keyword in mcat:
+            return slug
+    return ""
+
+
 SYNTHMORPH_KEYWORDS = (
     "case", "synth", "arachnoid", "arachnikoma", "biocore", "blackbird", "cetus",
     "cloud skimmer", "courier", "daitya", "dragonfly", "fenrir", "kite", "flexbot",
@@ -884,12 +926,15 @@ def perform_step_roll(
             state["age_label"] = "50 (Uplift max)"
 
     # Handle chaining to sub-table when entry has next_table_slug and isn't already resolved via target_entry_code
-    if entry.next_table_slug and not (entry.effects or {}).get("target_entry_code"):
+    next_table = entry.next_table_slug
+    if table.slug == "morph-type":
+        next_table = _morph_type_target_table(entry)
+    if next_table and not (entry.effects or {}).get("target_entry_code"):
         if table.slug in ("background-path", "career-path", "morph-type", "sleight-type", "trait-type"):
             if table.slug in ("morph-type", "sleight-type", "trait-type"):
-                state["pending_sub_rolls"].insert(0, {"table_slug": entry.next_table_slug, "reason": entry.title})
+                state["pending_sub_rolls"].insert(0, {"table_slug": next_table, "reason": entry.title})
             else:
-                state["active_table_slug"] = entry.next_table_slug
+                state["active_table_slug"] = next_table
                 session.save(update_fields=["current_step", "state", "updated_at"])
                 return {**state["last_roll"], "highlights": highlights}
 
@@ -1527,6 +1572,14 @@ def finalize_and_export_session(
             gen_char.save()
         session.user = effective_user
         session.generated_character = gen_char
+
+        # Save the walkthrough history onto the sheet as notes (unless the user
+        # already has notes -- e.g. manually edited, or a re-finalize).
+        if not (gen_char.notes or "").strip():
+            events = format_lifepath_events(state.get("history"))
+            if events:
+                gen_char.notes = "## History & Events" + chr(10) + chr(10) + chr(10).join(events)
+                gen_char.save(update_fields=["notes", "updated_at"])
 
     session.status = LifepathSession.STATUS_COMPLETED
     session.current_step = 15

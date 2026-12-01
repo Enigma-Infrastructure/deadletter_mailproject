@@ -16,6 +16,7 @@ class EnvironmentSettingsTests(SimpleTestCase):
         }
         environment.update(overrides)
         environment["DJANGO_SETTINGS_MODULE"] = module
+        environment["DJANGO_SKIP_DOTENV"] = "1"
         script = (
             "import json; from django.conf import settings as s; "
             "print(json.dumps({'debug': s.DEBUG, 'hosts': s.ALLOWED_HOSTS, "
@@ -49,7 +50,7 @@ class EnvironmentSettingsTests(SimpleTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         values = json.loads(result.stdout)
         self.assertTrue(values["debug"])
-        self.assertEqual(values["hosts"], ["localhost", "127.0.0.1"])
+        self.assertEqual(values["hosts"], ["localhost", "127.0.0.1", ".localhost"])
         self.assertFalse(values["session_secure"])
         self.assertFalse(values["redirect"])
 

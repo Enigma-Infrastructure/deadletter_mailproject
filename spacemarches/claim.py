@@ -13,7 +13,7 @@ from django.contrib import messages
 from .models import EclipsePhaseCensus, GeneratedCharacter, LifepathSession
 
 SESSION_CHARACTER_IDS = "unclaimed_character_ids"
-SESSION_LIFEPATH_ID = "lifepath_session_id"
+SESSION_LIFEPATH_IDS = "lifepath_ids"
 SESSION_CENSUS_ID = "census_id"
 
 
@@ -22,6 +22,20 @@ def bind_character(session, character_pk):
     if character_pk not in ids:
         ids.append(character_pk)
     session[SESSION_CHARACTER_IDS] = ids
+
+
+def bind_lifepath(session, session_pk):
+    ids = list(session.get(SESSION_LIFEPATH_IDS) or [])
+    if session_pk not in ids:
+        ids.append(session_pk)
+    session[SESSION_LIFEPATH_IDS] = ids
+
+
+def unclaimed_lifepaths(session):
+    ids = [int(x) for x in (session.get(SESSION_LIFEPATH_IDS) or []) if isinstance(x, int) or str(x).isdigit()]
+    return list(
+        LifepathSession.objects.filter(pk__in=ids, user__isnull=True).order_by("-updated_at")
+    )
 
 
 def unclaimed_characters(session):
@@ -49,20 +63,24 @@ def claim_unclaimed_records(request):
         if claimed:
             note_parts.append(f"{claimed} unclaimed character sheet{'s' if claimed != 1 else ''}")
 
-    lifepath_pk = request.session.get(SESSION_LIFEPATH_ID)
-    if isinstance(lifepath_pk, int):
-        try:
-            lifepath_session = LifepathSession.objects.get(pk=lifepath_pk)
-        except LifepathSession.DoesNotExist:
-            lifepath_session = None
-        if lifepath_session is not None and lifepath_session.user_id is None:
+    lifepath_pks = request.session.get(SESSION_LIFEPATH_IDS) or []
+    if lifepath_pks:
+        claimed_lifepaths = 0
+        for lifepath_session in LifepathSession.objects.filter(
+            pk__in=[int(x) for x in lifepath_pks if str(x).isdigit()],
+            user__isnull=True,
+        ):
             lifepath_session.user = request.user
             lifepath_session.save(update_fields=["user", "updated_at"])
             gen = lifepath_session.generated_character
             if gen is not None and gen.user_id is None:
                 gen.user = request.user
                 gen.save(update_fields=["user", "updated_at"])
-            note_parts.append("1 unclaimed Life Path character")
+            claimed_lifepaths += 1
+        if claimed_lifepaths:
+            note_parts.append(f"{claimed_lifepaths} unclaimed Life Path character{'s' if claimed_lifepaths != 1 else ''}")
+        request.session.pop(SESSION_LIFEPATH_IDS, None)
+        request.session.modified = True
 
     census_pk = request.session.get(SESSION_CENSUS_ID)
     if isinstance(census_pk, int):

@@ -1,0 +1,62 @@
+{% extends "spacemarches/base_spacemarches.html" %}
+{% load static %}
+{% block title %}Life-Path — Spacemarches{% endblock %}
+
+{% block spacemarches_content %}
+<div style="max-width: 52rem; margin: 0 auto;">
+  <p class="sm-eyebrow">Life-Path Character Creator</p>
+  <h1 style="margin: 0 0 0.35rem;">Life-Path</h1>
+  <p style="color: var(--sm-on-surface-variant); margin: 0 0 1.4rem; font-size: 0.95rem;">
+    Work a character's biography through 15 steps — starting Flex, aptitudes, background, age, career, events, gear — and end with a complete, 80-cap-checked sheet.
+  </p>
+
+  {% if messages %}
+    {% for message in messages %}
+      <div class="alert is-success" role="status">{{ message }}</div>
+    {% endfor %}
+  {% endif %}
+
+  <div class="sm-panel">
+    <p class="sm-eyebrow" style="margin: 0 0 0.55rem;">New walkthrough</p>
+    <form method="post" action="{% url 'spacemarches:lifepath_start' %}" style="display: grid; gap: 0.75rem;">
+      {% csrf_token %}
+      <div class="form-group" style="margin-bottom: 0;">
+        <label for="lp-name">Character name</label>
+        <input id="lp-name" type="text" name="character_name" maxlength="160" placeholder="e.g. Ash Korr" autocomplete="off">
+      </div>
+      <div class="form-group" style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; margin: 0;">
+        <input id="lp-hardcore" type="checkbox" name="hardcore_flex" value="1" style="width: auto;">
+        <label for="lp-hardcore" style="margin: 0; font-weight: 500; color: var(--sm-on-surface-variant);">Hardcore Flex — spending Ego Flex to reroll permanently reduces final starting Flex.</label>
+      </div>
+      <button type="submit" class="btn">Begin Life-Path</button>
+      <p style="margin: 0; font-size: 0.82rem; color: var(--sm-on-surface-variant);">
+        {% if not user.is_authenticated %}
+          <strong>Anonymous walkthrough.</strong> Progress lives in this browser session only.
+          <a href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}" rel="external">Log in</a> to save your finished sheet to your Roster — or finish anonymously and export as Markdown.
+        {% else %}
+          Logged in as <strong>{{ user.username }}</strong> — your finished sheet saves to your Character Roster.
+        {% endif %}
+      </p>
+    </form>
+  </div>
+
+  <div style="margin-top: 1.25rem;">
+    <p class="sm-eyebrow" style="margin: 0 0 0.55rem;">Your walkthroughs</p>
+    {% if sessions %}
+      <div style="display: grid; gap: 0.5rem;">
+        {% for s in sessions %}
+          <a href="{% url 'spacemarches:lifepath_detail' s.pk %}" class="sm-panel" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; text-decoration: none; color: inherit;">
+            <div>
+              <strong style="font-size: 0.98rem;">{{ s.character_name }}</strong>
+              <span class="sm-code-tag" style="margin-left: 0.35rem;">{{ s.current_step }}/15</span>
+            </div>
+            <span class="sm-status-flag {% if s.status == 'completed' %}is-ok{% endif %}">{% if s.status == 'completed' %}Completed{% else %}In progress · Step {{ s.current_step }}{% endif %}</span>
+          </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p style="color: var(--sm-on-surface-variant); font-size: 0.9rem; margin: 0;">No walkthroughs yet — start a new one above.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

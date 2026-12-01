@@ -15,7 +15,8 @@ def _boolean(name, default=False):
 
 
 def _absolute_path(name, default):
-    value = Path(os.environ.get(name, str(default)))
+    raw = os.environ.get(name, "").strip()
+    value = Path(raw if raw else str(default))
     if not value.is_absolute():
         raise ImproperlyConfigured(f"{name} must be an absolute path.")
     return value

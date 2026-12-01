@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 import os
+import sys
 from pathlib import Path
 
 from django.utils.crypto import get_random_string
@@ -20,7 +21,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Load local .env file if present (fills unset or empty OS env vars without overwriting systemd vars)
 _env_file = BASE_DIR / ".env"
-if _env_file.is_file():
+if _env_file.is_file() and "test" not in sys.argv and not os.environ.get("DJANGO_SKIP_DOTENV"):
     for _line in _env_file.read_text(encoding="utf-8").splitlines():
         _line = _line.strip()
         if _line and not _line.startswith("#") and "=" in _line:
@@ -28,11 +29,6 @@ if _env_file.is_file():
             _k = _k.strip()
             if not os.environ.get(_k):
                 os.environ[_k] = _v.strip().strip('"').strip("'")
-
-
-
-
-
 
 
 # Quick-start development settings - unsuitable for production
@@ -52,7 +48,7 @@ DEBUG = os.environ.get("DJANGO_DEBUG", "true").strip().lower() in ("1", "true", 
 
 # Local development only (personal laptop / git-synced folder). Add your domain
 # here when deploying.
-ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", ".localhost"]
 
 
 # Application definition

@@ -1,6 +1,6 @@
 {% extends "spacemarches/base_spacemarches.html" %}
 {% load static %}
-{% block title %}{% if is_start %}Life-Path Creator — Spacemarches{% else %}{{ sheet.character_name }} — Life-Path{% endif %}{% endblock %}
+{% block title %}{{ sheet.character_name }} — Life-Path{% endblock %}
 {% block spacemarches_head %}
 <style>
   .lp-shell { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
@@ -31,37 +31,10 @@
 {% endblock %}
 
 {% block spacemarches_content %}
-{% if is_start %}
-<div style="max-width: 34rem; margin: 0 auto;">
-  <p class="sm-eyebrow">Eclipse Phase 2e · Life-Path Character Creator</p>
-  <h1 style="margin-bottom: 0.3rem;">Life-Path Walkthrough</h1>
-  <p style="color: var(--sm-on-surface-variant); margin-bottom: 1.1rem; font-size: 0.92rem;">Work your character's biography through 15 steps — starting ego flex, aptitudes, background, age, career, events, gear — and end with a complete, 80-cap-checked sheet.</p>
-  <form method="post" action="{% url 'spacemarches:lifepath_start' %}" class="sm-panel">
-    {% csrf_token %}
-    <div class="form-group">
-      <label for="lp-name">Character name</label>
-      <input id="lp-name" type="text" name="character_name" maxlength="160" placeholder="e.g. Ash Korr" value="{{ character_name|default:'' }}" autocomplete="off">
-    </div>
-    <div class="form-group" style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
-      <input id="lp-hardcore" type="checkbox" name="hardcore_flex" value="1" {% if hardcore_flex %}checked{% endif %} style="width: auto;">
-      <label for="lp-hardcore" style="margin: 0; font-weight: 500; color: var(--sm-on-surface-variant);">Hardcore Flex — spending Ego Flex to reroll permanently reduces final starting Flex.</label>
-    </div>
-    <button type="submit" class="btn">Begin Life-Path</button>
-    <p style="margin: 0.85rem 0 0; font-size: 0.82rem; color: var(--sm-on-surface-variant);">
-      {% if not user.is_authenticated %}
-        <strong>Anonymous walkthrough.</strong> Progress lives in this browser session only.
-        <a href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}" rel="external">Log in</a> to save your finished sheet to your Roster — or finish anonymously and export as Markdown.
-      {% else %}
-        Logged in as <strong>{{ user.username }}</strong> — your finished sheet saves to your Character Roster.
-      {% endif %}
-    </p>
-  </form>
-</div>
-{% else %}
 {# ---------- Header ---------- #}
 <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0.75rem;">
   <div>
-    <p class="sm-eyebrow">Eclipse Phase 2e · Life-Path Character Creator</p>
+    <p class="sm-eyebrow"><a href="{% url 'spacemarches:lifepath' %}" style="color: inherit; text-decoration: none;">All Life Paths</a> · Eclipse Phase 2e · Life-Path Character Creator</p>
     <h1 style="margin: 0 0 0.25rem;">{{ sheet.character_name }}</h1>
     <div class="sm-meta-strip">
       <span><span class="sm-meta-key">Step</span> <strong>{{ current_step }}/15</strong></span>
@@ -72,12 +45,7 @@
   </div>
   <div style="display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center;">
     <span class="sm-status-flag {% if is_completed %}is-ok{% endif %}">{% if is_completed %}Completed{% else %}In Progress{% endif %}</span>
-    {% if not is_completed %}
-      <form method="post" action="{% url 'spacemarches:lifepath_new_session' session.pk %}" style="margin: 0;">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-secondary btn-sm">Start a New Life Path</button>
-      </form>
-    {% endif %}
+    <a href="{% url 'spacemarches:lifepath' %}" class="btn btn-secondary btn-sm">← All Life Paths</a>
   </div>
 </div>
 {# ---------- Steps ---------- #}
@@ -354,5 +322,4 @@
     </section>
   </aside>
 </div>
-{% endif %}
 {% endblock %}

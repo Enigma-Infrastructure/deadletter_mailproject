@@ -176,7 +176,7 @@ class UnclaimedClaimTests(TestCase):
             {"character_name": "Anon Outcast"},
         )
         self.assertEqual(start.status_code, 302)
-        binding = self.client.session["lifepath_session_id"]
+        binding = self.client.session["lifepath_ids"][0]
         lifepath = LifepathSession.objects.get(pk=binding)
         self.assertIsNone(lifepath.user_id)
 

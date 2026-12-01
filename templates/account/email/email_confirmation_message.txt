@@ -1,0 +1,14 @@
+Greetings from Enigma Infrastructure!
+
+Thank you for creating an account with us. Please confirm your email address by visiting the link below:
+
+{{ activate_url }}
+
+Your Enigma Infrastructure MESH-ID grants unified access across all our projects:
+- Deadletter Mail: https://deadletter.info/
+- Spacemarches: https://spacemarches.space/
+- Enigma Infrastructure Forums (Upcoming)
+
+This message can be safely ignored if you did not initiate this action.
+
+— Enigma Infrastructure

@@ -30,46 +30,80 @@ from .services.lifepath_service import (
 )
 
 
-def _get_web_lifepath_session(request):
-    """Resolve the active Life Path session for this browser (anon or authed).
+def _bind_browser_session(request, session):
+    """Bind the browser to a Life-Path session via the session cookie."""
+    from .claim import bind_lifepath
 
-    The cookie binding is honored only when the session is safe to show this
-    browser: it must not be archived, and it must either be unclaimed (no web
-    user) or owned by the current authenticated user. Otherwise we fall back
-    to the logged-in user's own in-progress session, or fresh start.
+    bind_lifepath(request.session, session.pk)
+    request.session.modified = True
+
+
+def _bound_lifepath_pks(request) -> list[int]:
+    """Session pks this browser has bound itself (unclaimed records)."""
+    return [int(x) for x in (request.session.get("lifepath_ids") or []) if str(x).isdigit()]
+
+
+def _get_lifepath_session_for_browser(request, session_id):
+    """Return the session if this browser may view it, else None.
+
+    Owned (authed) sessions are always viewable by their owner. Unclaimed
+    sessions are viewable only by the browser that started them (the cookie
+    binding). Anything else -> None so callers can 404.
     """
-    sid = request.session.get("lifepath_session_id")
-    if isinstance(sid, int):
-        try:
-            session = LifepathSession.objects.get(pk=sid)
-            if session.status != LifepathSession.STATUS_ARCHIVED:
-                owned_by_me = (
-                    request.user.is_authenticated
-                    and session.user_id == request.user.pk
-                )
-                if session.user_id is None or owned_by_me:
-                    return session
-            request.session.pop("lifepath_session_id", None)
-        except (LifepathSession.DoesNotExist, ValueError, TypeError):
-            request.session.pop("lifepath_session_id", None)
-
-    if request.user.is_authenticated:
-        own = (
-            LifepathSession.objects.filter(user=request.user, status=LifepathSession.STATUS_IN_PROGRESS)
-            .order_by("-updated_at")
-            .first()
-        )
-        if own is not None:
-            request.session["lifepath_session_id"] = own.pk
-            return own
+    try:
+        session = LifepathSession.objects.get(pk=session_id)
+    except LifepathSession.DoesNotExist:
+        return None
+    if session.status == LifepathSession.STATUS_ARCHIVED:
+        return None
+    if request.user.is_authenticated and session.user_id == request.user.pk:
+        return session
+    if session.user_id is None and session.pk in _bound_lifepath_pks(request):
+        return session
     return None
 
 
 def _lifepath_session_or_404(request, session_id):
-    session = _get_web_lifepath_session(request)
-    if session is None or session.pk != session_id:
+    session = _get_lifepath_session_for_browser(request, session_id)
+    if session is None:
         raise Http404("Life-Path session not found.")
     return session
+
+
+def _lifepath_index_sessions(request):
+    """Sessions this browser may see on the index page, most recent first.
+
+    Authenticated browsers see their own non-archived sessions plus any
+    unclaimed (anonymous) session they started and still have bound to their
+    browser -- that is the "continue my anonymous walkthrough" path. An
+    unclaimed session with no browser binding is not listed.
+    """
+    sessions = []
+    if request.user.is_authenticated:
+        sessions = list(
+            LifepathSession.objects.filter(
+                user=request.user,
+                status__in=[
+                    LifepathSession.STATUS_IN_PROGRESS,
+                    LifepathSession.STATUS_COMPLETED,
+                ],
+            ).order_by("-updated_at")
+        )
+
+    bound_pks = _bound_lifepath_pks(request)
+    if bound_pks:
+        unclaimed_bound = list(
+            LifepathSession.objects.filter(
+                pk__in=bound_pks,
+                user__isnull=True,
+            ).exclude(status=LifepathSession.STATUS_ARCHIVED)
+        )
+        for session in unclaimed_bound:
+            if all(s.pk != session.pk for s in sessions):
+                sessions.append(session)
+
+    sessions.sort(key=lambda s: s.updated_at, reverse=True)
+    return sessions
 
 
 def _lifepath_context(session):
@@ -168,27 +202,18 @@ def _lifepath_context(session):
     }
 
 
-def lifepath_wizard(request):
-    """Render the Life-Path character creator (start form or walkthrough)."""
-    session = _get_web_lifepath_session(request)
-    if session is None:
-        return render(
-            request,
-            "spacemarches/lifepath_wizard.html",
-            {
-                "is_start": True,
-                "character_name": "",
-                "hardcore_flex": False,
-            },
-        )
-    ctx = _lifepath_context(session)
-    ctx["is_start"] = False
-    return render(request, "spacemarches/lifepath_wizard.html", ctx)
+def lifepath_index(request):
+    """Life-Path home: existing sessions + the New walkthrough form."""
+    return render(
+        request,
+        "spacemarches/lifepath_index.html",
+        {"sessions": _lifepath_index_sessions(request)},
+    )
 
 
 @require_POST
 def lifepath_start(request):
-    """Start a new Life-Path session and remember it in the browser cookie."""
+    """Start a new Life-Path session and land on its walkthrough."""
     name = (request.POST.get("character_name") or "").strip() or "Unnamed Lifepath Ego"
     hardcore = request.POST.get("hardcore_flex") in {"1", "true", "on", "yes"}
     session = start_lifepath_session(
@@ -196,9 +221,15 @@ def lifepath_start(request):
         user=request.user if request.user.is_authenticated else None,
         hardcore_flex=hardcore,
     )
-    request.session["lifepath_session_id"] = session.pk
-    request.session.modified = True
-    return redirect("spacemarches:lifepath")
+    _bind_browser_session(request, session)
+    return redirect("spacemarches:lifepath_detail", session_id=session.pk)
+
+
+def lifepath_wizard(request, session_id):
+    """Render the Life-Path walkthrough for one specific session."""
+    session = _lifepath_session_or_404(request, session_id)
+    ctx = _lifepath_context(session)
+    return render(request, "spacemarches/lifepath_wizard.html", ctx)
 
 
 @require_POST
@@ -211,7 +242,7 @@ def lifepath_roll(request, session_id):
         perform_step_roll(session, table_slug=table_slug, chosen_entry_code=chosen_entry_code)
     except ValueError as err:
         messages.error(request, str(err))
-    return redirect("spacemarches:lifepath")
+    return redirect("spacemarches:lifepath_detail", session_id=session.pk)
 
 
 @require_POST
@@ -230,7 +261,7 @@ def lifepath_choice(request, session_id):
             resolve_pending_choice(session, selected_value=val)
     except ValueError as err:
         messages.error(request, str(err))
-    return redirect("spacemarches:lifepath")
+    return redirect("spacemarches:lifepath_detail", session_id=session.pk)
 
 
 @require_POST
@@ -243,7 +274,7 @@ def lifepath_skip(request, session_id):
         messages.success(request, f"Skipped Step {step_before}.")
     except ValueError as err:
         messages.error(request, str(err))
-    return redirect("spacemarches:lifepath")
+    return redirect("spacemarches:lifepath_detail", session_id=session.pk)
 
 
 @require_POST
@@ -255,7 +286,7 @@ def lifepath_reroll(request, session_id):
         messages.success(request, "Flex reroll spent. You can roll again.")
     except ValueError as err:
         messages.error(request, str(err))
-    return redirect("spacemarches:lifepath")
+    return redirect("spacemarches:lifepath_detail", session_id=session.pk)
 
 
 @require_POST
@@ -275,7 +306,7 @@ def lifepath_gear_packs(request, session_id):
         messages.success(request, "Gear packs and motivations saved.")
     except ValueError as err:
         messages.error(request, str(err))
-    return redirect("spacemarches:lifepath")
+    return redirect("spacemarches:lifepath_detail", session_id=session.pk)
 
 
 @require_POST
@@ -291,27 +322,16 @@ def lifepath_finalize(request, session_id):
         )
     except ValueError as err:
         messages.error(request, str(err))
-        return redirect("spacemarches:lifepath")
+        return redirect("spacemarches:lifepath_detail", session_id=session.pk)
     if not request.user.is_authenticated:
         messages.success(
             request,
             f"Saved '{gen_char.character_name}' to the site as an unclaimed record (not public). "
             "Log in to claim it and keep editing — or download the .md export.",
         )
-        return redirect("spacemarches:lifepath")
+        return redirect("spacemarches:lifepath_detail", session_id=session.pk)
     messages.success(request, f"Life Path saved as '{gen_char.character_name}'. It's in your Character Roster.")
     return redirect("spacemarches:character_roster")
-
-
-@require_POST
-def lifepath_new_session(request, session_id):
-    """Clear the browser's session binding and start fresh on the same page."""
-    session = _lifepath_session_or_404(request, session_id)
-    if session.status == LifepathSession.STATUS_IN_PROGRESS:
-        request.session.pop("lifepath_session_id", None)
-        request.session.modified = True
-        return redirect("spacemarches:lifepath")
-    return redirect("spacemarches:lifepath")
 
 
 def lifepath_export(request, session_id):

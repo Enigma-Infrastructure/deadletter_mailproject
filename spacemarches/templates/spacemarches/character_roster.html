@@ -409,13 +409,16 @@
             {% csrf_token %}
             <textarea name="notes" rows="6" maxlength="20000" placeholder="Notes, history &amp; events for this sheet (markdown-ish plain text)." style="width: 100%; min-height: 90px; font-family: inherit; font-size: 0.84rem; padding: 0.55rem; border: 1px solid var(--sm-outline-variant, #33403f); border-radius: 6px; background: var(--sm-surface-1, #18211f); color: inherit;">{{ ch.notes }}</textarea>
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-top: 0.5rem;">
-              <span class="text-muted" style="font-size: 0.72rem;">Sheet-level notes — walkthrough history for life-path characters lives here.</span>
+              <span class="text-muted" style="font-size: 0.72rem;">Sheet-level notes — the walkthrough history &amp; events are saved here automatically at finalize.</span>
               <button type="submit" class="btn btn-secondary btn-sm">Save Notes</button>
             </div>
           </form>
         </details>
 
         <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-top: auto;">
+          {% with lp_session=ch.lifepath_sessions.first.pk %}
+            {% if lp_session %}<a class="btn btn-sm" href="{% url 'spacemarches:lifepath_detail' lp_session %}">Open Walkthrough</a>{% endif %}
+          {% endwith %}
           <a class="btn btn-sm" href="{% url 'spacemarches:meshnet' %}?load={{ ch.pk }}">Open in MeshNet</a>
           <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:character_export' pk=ch.pk %}?format=html">Export HTML</a>
           <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:character_export' pk=ch.pk %}?format=md">MD</a>
