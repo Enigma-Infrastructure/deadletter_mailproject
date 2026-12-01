@@ -10,6 +10,7 @@ urlpatterns = [
     path("accounts/logout/", auth_views.LogoutView.as_view(), name="account_logout"),
     path("accounts/", include("allauth.urls")),
     path("accounts/", include("django.contrib.auth.urls")),
+    path("", spacemarches_views.index, name="home"),  # fixes {% url 'home' %} on spacemarches.space
     path("spacemarches/", include("spacemarches.urls")),
     path("", include("spacemarches.urls")),
 ]
