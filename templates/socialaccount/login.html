@@ -1,12 +1,12 @@
-{% extends 'base.html' %}
-{% block title %}Connect Discord — Enigma Infrastructure{% endblock %}
-{% block content %}
-<div class="card">
+{% extends "account/_auth_shell.html" %}
+
+{% block title %}Connect {{ provider.name }} — Enigma Infrastructure{% endblock %}
+
+{% block auth_card %}
   <h1>Sign In via {{ provider.name }}</h1>
-  <p>You are about to sign in using your {{ provider.name }} account.</p>
+  <p class="muted">You are about to sign in with your {{ provider.name }} account. This continues into {{ auth_theme.label }}.</p>
   <form method="post">
     {% csrf_token %}
     <button type="submit">Continue</button>
   </form>
-</div>
 {% endblock %}

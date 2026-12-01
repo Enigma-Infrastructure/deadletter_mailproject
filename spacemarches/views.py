@@ -73,6 +73,7 @@ from .services.clearance_service import (
     character_overlays_payload,
     submit_cipher,
 )
+from .bucket_views import handle_bucket_unlock_post, overlay_stubs_for_publication
 from .services.character_sync_service import (
     APTITUDE_TEMPLATES,
     export_generated_character_html,
@@ -1425,6 +1426,10 @@ def _handle_dossier_review(request, dossier: CharacterDossier, *, review_url: st
                 return redirect(review_url)
             messages.error(request, "Incorrect answer — the lock held.")
             return redirect(review_url)
+        # Bucket blocks (sections / timeline entries / overlays) share one cipher path.
+        handled = handle_bucket_unlock_post(request, dossier, redirect_to=review_url)
+        if handled is not None:
+            return handled
         return redirect(review_url)
 
     # Resolve per-object protection state
@@ -1459,6 +1464,9 @@ def _handle_dossier_review(request, dossier: CharacterDossier, *, review_url: st
             )
         sheet_states.append({"sheet": ch, "protection": ch_protection})
 
+    # The SCP bucket: sections, timeline rail and overlays (sealed ones already stripped).
+    bucket = bucket_payload(dossier, request, viewer, render=render_markdown_safe)
+
     return render(
         request,
         "spacemarches/dossier_review.html",
@@ -1466,6 +1474,7 @@ def _handle_dossier_review(request, dossier: CharacterDossier, *, review_url: st
             "dossier": dossier,
             "dossier_protection": dossier_protection,
             "sheets": sheet_states,
+            "bucket": bucket,
             "review_url": review_url,
             "is_anonymous": not request.user.is_authenticated,
             "attribution_notice": get_attribution_notice(),
@@ -2579,6 +2588,11 @@ def character_review_by_id(request, pk: int):
                 return redirect(review_url)
             messages.error(request, "Incorrect answer — the lock held.")
             return redirect(review_url)
+        if character.dossier_id:
+            # Hidden sub-sheet overlays unlock through the dossier's cipher path.
+            handled = handle_bucket_unlock_post(request, character.dossier, redirect_to=review_url)
+            if handled is not None:
+                return handled
         return redirect(review_url)
 
     protection = protection_state(character, request, viewer=viewer)
@@ -2629,6 +2643,8 @@ def character_review_by_id(request, pk: int):
             "rep_items": [{"key": k, "value": v} for k, v in (summary.get("reputations") or {}).items()],
             "notes": character.notes or "",
             "notes_html": "" if protection["locked"] else render_markdown_safe(character.notes or ""),
+            # Hidden sub-sheets: sealed ones arrive as stubs (no label, no payload).
+            "overlays": character_overlays_payload(character, request, viewer)["overlays"],
             "protection": protection,
             "is_owner": is_owner,
             "is_anonymous": not request.user.is_authenticated,

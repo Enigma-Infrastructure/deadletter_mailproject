@@ -1,6 +1,6 @@
 # Spacemarches — SCP Dossier Bucket: architecture & build spec
 
-**Written:** 2026-12-01 · **Branch:** `production-readiness` (the trunk) · **Status:** Phase 1 landed in code
+**Written:** 2026-12-01 · **Branch:** `production-readiness` (the trunk) · **Status:** Phases 1–3 landed; shared-login theming landed (Phase 6 first pass)
 
 This is the working spec for turning a Spacemarches character into a Django-owned **dossier bucket**
 whose subcomponents carry their own clearance locks, so the database itself becomes something players
@@ -69,17 +69,33 @@ access log), so there is one hashing and unlock implementation, not two.
 
 ---
 
+## 3b. Phase 2 — owner authoring console (landed)
+
+`spacemarches/bucket_views.py` + `templates/spacemarches/dossier_bucket.html`, linked from the dossier
+page ("Bucket console"). Owner-only (`CharacterDossier.user`, 404 for anyone else):
+
+| Route | Purpose |
+| --- | --- |
+| `GET /spacemarches/dossier/id/<pk>/bucket/` | The console: sections, timeline, overlays, your live reputation, the security log |
+| `GET …?preview=public` | **Stranger preview** — the console panels are replaced by exactly the payload an anonymous visitor receives (no session unlocks, no owner bypass) |
+| `POST …/bucket/section/`, `…/section/<pk>/`, `…/section/<pk>/delete/` | Create / edit / delete a clearance-tiered block |
+| `POST …/bucket/timeline/`, `…/timeline/<pk>/`, `…/timeline/<pk>/delete/` | The narrative rail, including forks (`parent`) |
+| `POST …/bucket/overlay/`, `…/overlay/<pk>/`, `…/overlay/<pk>/delete/` | Hidden sub-sheets, payload as validated JSON |
+
+Lock fields are shared (`_bucket_lock_fields.html`): gate kind, reputation network + threshold, public
+puzzle prompt, bypass cipher (blank keeps the existing hash), and the SCP redaction stamp. Junk input is
+clamped, never trusted — an unknown gate becomes `none` and an unparsable threshold becomes `0`.
+
+## 3c. Phase 3 — publication rendering (landed)
+
+The dossier publication renders the bucket (`_bucket_publication.html`): clearance-tiered BIO files, the
+chronological timeline rail with fork markers, and sealed sub-sheets — each locked item as a redaction
+stamp plus its public prompt/hint and a **cipher terminal** that posts `action=unlock_block`
+(sections/timeline) or `action=unlock_overlay` to the same page. Unlock, reputation release and
+Storyteller clearance are labelled on the revealed block, and ST reads are logged. The character
+publication page carries the sealed sub-sheet panel for that sheet.
+
 ## 4. Next phases
-
-**Phase 2 — owner authoring surface (next, ~day-scale).** A dossier "Bucket" panel for the owner:
-create/reorder sections and timeline entries, arm a lock (rep network + threshold, cipher, ST-only,
-rep-or-secret), write the public puzzle prompt, set the SCP-style redaction label, publish/unpublish,
-and manage overlays against a chosen sheet. Keep it HTMX/Django-template based; no new JS framework.
-
-**Phase 3 — publication rendering.** Render `bucket_payload` on `/spacemarches/character/<pk>/review/`
-and the dossier review page: redacted blocks as SCP-style stamps, a cipher terminal (POST to the bucket
-API), the chronological timeline rail, and fork branching. Reuse the existing publication page's
-protection panels rather than inventing new ones.
 
 **Phase 4 — MeshNet as an embedded sheet, not the whole app.** Narrow MeshNet's job per the handoff
 doc: mount a sheet component in the dossier template reading **only** the authorised payload from
@@ -90,6 +106,28 @@ The unminified `mesh-net` source is the place to do this; the compiled bundle in
 **Phase 5 — the "play the database" layer.** Cross-dossier cipher trails (a cipher hidden in one
 character's public BIO opens a redacted event in another), reputation-earning hooks (mission logs,
 debriefs), fork/throughline browsing, and a Firewall-threshold view that reveals a whole tier at once.
+
+**Phase 6 — shared "Enigma Infrastructure" auth pages (first pass landed).** One login serves every
+surface, but the pages used to wear Deadletter's chrome regardless of where the visitor came from. New:
+`accounts/theme.py` is the registry of surfaces, each mapping to a set of `--ei-*` CSS custom properties,
+plus `SurfaceMemoryMiddleware` (remembers the product from the path) and the `auth_theme` context
+processor. `templates/account/_auth_shell.html` renders the shared door; `account/login.html`,
+`account/signup.html`, `account/logout.html`, `socialaccount/login.html`, `registration/login.html` and
+`registration/register.html` extend it.
+
+Resolution order: `?src=`/`?surface=` → session memory → referer → `?next=` → default (`deadletter`).
+Unknown values fall back to the default; nothing unvalidated reaches a template.
+
+Why this is the right seam for the palette: Spacemarches' `--ei-*` tokens point at the live `--sm-*`
+Material tokens and the shell includes `spacemarches-theme.css` plus the pre-paint cache reader, so the
+login page inherits whatever palette preset the visitor already had inside MeshNet. Deadletter Mail has
+no Material palette yet (its tokens are literal, matching `static/css/base.css`) — when that app is wired
+to the MeshNet palette implementation, **only `accounts/theme.py` changes**; the templates already do the
+right thing. Forums become a third registry entry when SSO lands.
+
+Still open for Phase 6: give the shell a surface-coloured logo/banner per product, expose the palette
+picker on the auth page itself, and decide whether the auth shell should show the source product's nav
+stub (deliberately excluded so far — the shared door keeps its own minimal chrome).
 
 ---
 

@@ -1,0 +1,12 @@
+{% extends "account/_auth_shell.html" %}
+
+{% block title %}Sign Out — Enigma Infrastructure{% endblock %}
+
+{% block auth_card %}
+  <h1>Sign Out</h1>
+  <p class="muted">End your Enigma Infrastructure session. This signs you out of every surface, not just {{ auth_theme.label }}.</p>
+  <form method="post" action="{% url 'account_logout' %}">
+    {% csrf_token %}
+    <button type="submit">Sign Out</button>
+  </form>
+{% endblock %}

@@ -1,14 +1,28 @@
-{% extends 'base.html' %}
-{% block title %}Log in | deadletter{% endblock %}
-{% block content %}
-<section class="card" aria-labelledby="login-title">
-  <h1 id="login-title">Log in</h1>
+{% extends "account/_auth_shell.html" %}
+
+{% block title %}Log in | Enigma Infrastructure{% endblock %}
+
+{% block auth_card %}
+  <h1>Log in</h1>
+  <p class="muted">
+    {% if auth_surface == "deadletter" %}
+      Sign in to write, carry, and read letters.
+    {% else %}
+      Sign in to open your {{ auth_theme.label }} dossiers and sheets.
+    {% endif %}
+  </p>
+
+  {% if form.errors %}<div class="errorlist">{{ form.non_field_errors }}</div>{% endif %}
+
   <form method="post">
     {% csrf_token %}
     {{ form.as_p }}
     {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
     <button type="submit">Log in</button>
   </form>
-  <p style="margin-top: 1rem;">New here? <a href="{% url 'register' %}">Create an account</a>. Registration starts pending organizer approval. Signing in is not participant approval.</p>
-</section>
+
+  <p class="muted" style="margin-top: 1rem;">
+    New here? <a href="{% url 'register' %}">Create an account</a>. Registration starts pending organizer approval
+    &mdash; signing in is not participant approval.
+  </p>
 {% endblock %}

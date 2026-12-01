@@ -1,0 +1,120 @@
+{# Public rendering of a dossier bucket. Every `locked` item here is a stub the server
+   produced — its body/payload was never sent to this page. #}
+<section class="sm-panel">
+  <p class="sm-eyebrow">Core &mdash; Dossier &gt; BIO &amp; Writeups</p>
+  <h2 style="margin: 0.15rem 0 0.5rem; font-size: 1rem;">Clearance-Tiered Files</h2>
+
+  {% for item in bucket.sections %}
+    <article class="sm-panel" style="margin: 0 0 0.6rem; border-radius: 8px; background: color-mix(in srgb, var(--sm-surface-container-high) 55%, transparent);">
+      {% if item.locked %}
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;">
+          <span class="sm-code-tag" style="background: var(--sm-error-container, #4a1f1f); color: #ffd9d9;">{{ item.redaction_label }}</span>
+          <span class="text-muted" style="font-size: 0.8rem;">{{ item.clearance.reason }}</span>
+        </div>
+        {% if item.puzzle_prompt %}
+          <p style="margin: 0.5rem 0 0.2rem; font-style: italic; font-size: 0.88rem;">{{ item.puzzle_prompt }}</p>
+        {% endif %}
+        {% if item.cipher_hint %}
+          <p class="text-muted" style="margin: 0.2rem 0 0; font-size: 0.8rem;">Hint: {{ item.cipher_hint }}</p>
+        {% endif %}
+        <form method="post" action="{{ review_url }}" style="display: flex; gap: 0.5rem; margin-top: 0.55rem; flex-wrap: wrap;">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="unlock_block">
+          <input type="hidden" name="target_kind" value="dossier_section">
+          <input type="hidden" name="target_pk" value="{{ item.id }}">
+          <input type="text" name="answer" placeholder="Submit cipher" autocomplete="off" required
+                 style="flex: 1; min-width: 10rem; padding: 0.4rem 0.5rem;">
+          <button class="btn btn-secondary btn-sm" type="submit">Unlock</button>
+        </form>
+      {% else %}
+        <h3 style="margin: 0 0 0.35rem; font-size: 0.98rem;">{{ item.title }}</h3>
+        <div class="sm-primer" style="font-size: 0.86rem;">{{ item.body_html }}</div>
+        {% if item.clearance.cleared_via == "cipher" %}
+          <p class="text-muted" style="margin: 0.35rem 0 0; font-size: 0.76rem;">Cleared with a bypass cipher this session.</p>
+        {% elif item.clearance.cleared_via == "rep" %}
+          <p class="text-muted" style="margin: 0.35rem 0 0; font-size: 0.76rem;">Released on reputation.</p>
+        {% elif item.clearance.cleared_via == "st" %}
+          <p class="text-muted" style="margin: 0.35rem 0 0; font-size: 0.76rem;">Storyteller clearance (logged).</p>
+        {% endif %}
+      {% endif %}
+    </article>
+  {% empty %}
+    <p class="text-muted" style="margin: 0;">No BIO files have been published here yet.</p>
+  {% endfor %}
+</section>
+
+{% if bucket.timeline %}
+<section class="sm-panel">
+  <p class="sm-eyebrow">Core &mdash; Character &gt; Timeline (Narratives)</p>
+  <h2 style="margin: 0.15rem 0 0.5rem; font-size: 1rem;">Chronological Rail</h2>
+  <ol style="margin: 0; padding-left: 1.1rem;">
+    {% for event in bucket.timeline %}
+      <li style="margin-bottom: 0.6rem;">
+        {% if event.locked %}
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;">
+            <span class="sm-code-tag" style="background: var(--sm-error-container, #4a1f1f); color: #ffd9d9;">{{ event.redaction_label }}</span>
+            <span class="text-muted" style="font-size: 0.8rem;">{{ event.clearance.reason }}</span>
+            {% if event.occurred_on %}<span class="sm-code-tag">{{ event.occurred_on }}</span>{% endif %}
+          </div>
+          {% if event.puzzle_prompt %}<p style="margin: 0.4rem 0 0.2rem; font-style: italic; font-size: 0.86rem;">{{ event.puzzle_prompt }}</p>{% endif %}
+          {% if event.cipher_hint %}<p class="text-muted" style="margin: 0.2rem 0 0; font-size: 0.8rem;">Hint: {{ event.cipher_hint }}</p>{% endif %}
+          <form method="post" action="{{ review_url }}" style="display: flex; gap: 0.5rem; margin-top: 0.45rem; flex-wrap: wrap;">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="unlock_block">
+            <input type="hidden" name="target_kind" value="timeline_event">
+            <input type="hidden" name="target_pk" value="{{ event.id }}">
+            <input type="text" name="answer" placeholder="Submit cipher" autocomplete="off" required
+                   style="flex: 1; min-width: 10rem; padding: 0.35rem 0.45rem;">
+            <button class="btn btn-secondary btn-sm" type="submit">Unlock</button>
+          </form>
+        {% else %}
+          <strong>{{ event.title }}</strong>
+          <span class="sm-code-tag">{{ event.event_kind }}</span>
+          {% if event.occurred_on %}<span class="sm-code-tag">{{ event.occurred_on }}</span>{% endif %}
+          {% if event.fork_of %}<span class="sm-code-tag">branch</span>{% endif %}
+          <div class="sm-primer" style="font-size: 0.85rem;">{{ event.body_html }}</div>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+{% if bucket.overlays|length %}
+<section class="sm-panel">
+  <p class="sm-eyebrow">Core &mdash; Character &gt; Sheets &gt; Sealed Sub-Sheets</p>
+  <h2 style="margin: 0.15rem 0 0.5rem; font-size: 1rem;">Hidden Sub-Sheets</h2>
+  {% for overlay in bucket.overlays %}
+    <article style="margin-bottom: 0.55rem;">
+      {% if overlay.locked %}
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;">
+          <span class="sm-code-tag" style="background: var(--sm-error-container, #4a1f1f); color: #ffd9d9;">{{ overlay.redaction_label }}</span>
+          <span class="text-muted" style="font-size: 0.8rem;">{{ overlay.clearance.reason }}</span>
+        </div>
+        {% if overlay.puzzle_prompt %}<p style="margin: 0.4rem 0 0.2rem; font-style: italic; font-size: 0.86rem;">{{ overlay.puzzle_prompt }}</p>{% endif %}
+        <form method="post" action="{{ review_url }}" style="display: flex; gap: 0.5rem; margin-top: 0.45rem; flex-wrap: wrap;">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="unlock_overlay">
+          <input type="hidden" name="target_pk" value="{{ overlay.id }}">
+          <input type="text" name="answer" placeholder="Submit cipher" autocomplete="off" required
+                 style="flex: 1; min-width: 10rem; padding: 0.35rem 0.45rem;">
+          <button class="btn btn-secondary btn-sm" type="submit">Unlock</button>
+        </form>
+      {% else %}
+        <strong>{{ overlay.label }}</strong>
+        <span class="sm-code-tag">revealed</span>
+        {% if overlay.note %}<div class="sm-primer" style="font-size: 0.85rem;">{{ overlay.note|linebreaksbr }}</div>{% endif %}
+        {% if overlay.payload %}
+          <div class="sm-meta-strip" style="font-size: 0.78rem;">
+            {% for key, value in overlay.payload.items %}
+              <span><span class="sm-meta-key">{{ key }}</span>
+                {% if value.items %}{{ value }}{% elif value|length %}{{ value|join:", " }}{% else %}{{ value }}{% endif %}
+              </span>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endif %}
+    </article>
+  {% endfor %}
+</section>
+{% endif %}

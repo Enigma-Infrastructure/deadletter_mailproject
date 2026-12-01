@@ -1,0 +1,397 @@
+{% extends "spacemarches/base_spacemarches.html" %}
+{% block title %}Bucket — {{ dossier.character_name }} | Spacemarches{% endblock %}
+
+{% block spacemarches_head %}
+<style>
+  .bk-grid { display: grid; gap: 0.9rem; }
+  .bk-card { border: 1px solid var(--sm-outline-variant); border-radius: 10px; padding: 0.8rem 0.9rem; }
+  .bk-card h3 { margin: 0 0 0.3rem; font-size: 1rem; }
+  .bk-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .bk-row label { font-size: 0.78rem; color: var(--sm-on-surface-variant); }
+  .bk-field { display: flex; flex-direction: column; gap: 0.15rem; }
+  .bk-field input, .bk-field select, .bk-field textarea {
+    padding: 0.45rem 0.5rem; font: inherit; font-size: 0.88rem;
+    color: var(--sm-on-surface); background: var(--sm-surface-container-high);
+    border: 1px solid var(--sm-outline-variant); border-radius: 8px;
+  }
+  .bk-field textarea { min-height: 6rem; font-family: ui-monospace, monospace; font-size: 0.82rem; }
+  .bk-lock { border-left: 3px dashed var(--sm-tertiary); padding-left: 0.7rem; }
+  .bk-stamp {
+    font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.09em;
+    padding: 0.15rem 0.4rem; border: 1px solid currentColor; border-radius: 3px;
+  }
+  .bk-stamp.is-sealed { color: var(--sm-error); }
+  .bk-stamp.is-open { color: var(--sm-positive, #006c4d); }
+  .bk-log { font-family: ui-monospace, monospace; font-size: 0.78rem; }
+</style>
+{% endblock %}
+
+{% block spacemarches_content %}
+<div style="max-width: 900px; margin: 0 auto;">
+  <p style="margin: 0 0 0.6rem;">
+    <a href="{{ dossier_url }}">&larr; Dossier</a> ·
+    <a href="{{ review_url }}">Public review</a> ·
+    <a href="{{ bucket_url }}{% if not preview_public %}?preview=public{% endif %}">
+      {% if preview_public %}Leave stranger preview{% else %}Preview as a stranger{% endif %}
+    </a>
+  </p>
+
+  <header style="margin-bottom: 1.1rem;">
+    <p class="sm-eyebrow">Dossier bucket — owner console</p>
+    <h1 style="margin: 0.15rem 0 0.35rem;">{{ dossier.character_name }}</h1>
+    <p class="text-muted" style="margin: 0; font-size: 0.85rem;">
+      Sealed blocks are stripped server-side before anything is sent to a viewer: what a
+      stranger sees is exactly what Django clears for them.
+    </p>
+  </header>
+
+  {% if preview_public %}
+    <section class="sm-panel" style="border-color: var(--sm-tertiary);">
+      <p class="sm-eyebrow">Stranger preview</p>
+      <h2 style="margin: 0.15rem 0 0.4rem; font-size: 1rem;">What an anonymous visitor receives</h2>
+      <p class="text-muted" style="margin: 0 0 0.6rem; font-size: 0.8rem;">
+        No session unlocks, no owner bypass — every gate is resolved as if you had never logged in.
+      </p>
+      <div class="bk-grid">
+        {% for item in preview.sections %}
+          <div class="bk-card">
+            {% if item.locked %}
+              <span class="bk-stamp is-sealed">{{ item.redaction_label }}</span>
+              <p style="margin: 0.4rem 0 0; font-size: 0.85rem;">{{ item.clearance.reason }}</p>
+              {% if item.puzzle_prompt %}<p class="text-muted" style="margin: 0.3rem 0 0; font-size: 0.8rem;">Prompt: {{ item.puzzle_prompt }}</p>{% endif %}
+            {% else %}
+              <span class="bk-stamp is-open">visible</span>
+              <h3 style="margin-top: 0.4rem;">{{ item.title }}</h3>
+              <div class="sm-primer" style="font-size: 0.84rem;">{{ item.body_html }}</div>
+            {% endif %}
+          </div>
+        {% empty %}
+          <p class="text-muted">No sections are published yet.</p>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+
+  {% if not preview_public %}
+  <section class="sm-panel">
+    <p class="sm-eyebrow">Your standing — gates resolve against these</p>
+    <div class="sm-meta-strip">
+      {% for rep in my_reputation %}
+        <span><strong>{{ rep.network }}</strong> {{ rep.score }}</span>
+      {% empty %}
+        <span class="text-muted">No reputation networks on record yet.</span>
+      {% endfor %}
+    </div>
+  </section>
+
+  {# ---------------- Sections ---------------- #}
+  <section class="sm-panel">
+    <p class="sm-eyebrow">BIO &amp; dossier writeups ({{ sections|length }})</p>
+    <div class="bk-grid">
+      {% for section in sections %}
+        <form class="bk-card" method="post" action="{% url 'spacemarches:bucket_section_save' pk=dossier.pk section_pk=section.pk %}">
+          {% csrf_token %}
+          <div class="bk-row">
+            <span class="bk-stamp {% if section.is_gated %}is-sealed{% else %}is-open{% endif %}">
+              {% if section.is_gated %}{{ section.get_clearance_kind_display }}{% else %}open{% endif %}
+            </span>
+            {% if not section.is_published %}<span class="bk-stamp">draft</span>{% endif %}
+          </div>
+          <div class="bk-row" style="margin-top: 0.5rem;">
+            <div class="bk-field" style="flex: 2; min-width: 12rem;">
+              <label for="s-title-{{ section.pk }}">Title</label>
+              <input id="s-title-{{ section.pk }}" name="title" value="{{ section.title }}" required>
+            </div>
+            <div class="bk-field">
+              <label for="s-kind-{{ section.pk }}">Kind</label>
+              <select id="s-kind-{{ section.pk }}" name="kind">
+                {% for value, label in section_kinds %}
+                  <option value="{{ value }}" {% if section.kind == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="bk-field">
+              <label for="s-order-{{ section.pk }}">Order</label>
+              <input id="s-order-{{ section.pk }}" name="order" type="number" value="{{ section.order }}" style="width: 5rem;">
+            </div>
+          </div>
+          <div class="bk-field" style="margin-top: 0.45rem;">
+            <label for="s-body-{{ section.pk }}">Body (markdown)</label>
+            <textarea id="s-body-{{ section.pk }}" name="body">{{ section.body }}</textarea>
+          </div>
+          {% include "spacemarches/_bucket_lock_fields.html" with obj=section prefix="section" id_prefix=section.pk clearance_choices=clearance_choices rep_choices=rep_choices %}
+          <div class="bk-row" style="margin-top: 0.55rem;">
+            <label><input type="checkbox" name="is_published" value="1" {% if section.is_published %}checked{% endif %}> published</label>
+            <button class="btn btn-sm" type="submit">Save section</button>
+          </div>
+        </form>
+        <form method="post" action="{% url 'spacemarches:bucket_section_delete' pk=dossier.pk section_pk=section.pk %}" style="margin: -0.5rem 0 0;">
+          {% csrf_token %}
+          <button class="btn btn-secondary btn-sm" type="submit">Remove “{{ section.title }}”</button>
+        </form>
+      {% empty %}
+        <p class="text-muted">No sections yet — add a BIO block below.</p>
+      {% endfor %}
+    </div>
+
+    <details style="margin-top: 0.9rem;">
+      <summary style="cursor: pointer; font-weight: 600;">Add a section</summary>
+      <form class="bk-card" method="post" action="{% url 'spacemarches:bucket_section_create' pk=dossier.pk %}" style="margin-top: 0.6rem;">
+        {% csrf_token %}
+        <div class="bk-row">
+          <div class="bk-field" style="flex: 2; min-width: 12rem;">
+            <label for="new-s-title">Title</label>
+            <input id="new-s-title" name="title" required>
+          </div>
+          <div class="bk-field">
+            <label for="new-s-kind">Kind</label>
+            <select id="new-s-kind" name="kind">
+              {% for value, label in section_kinds %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="bk-field">
+            <label for="new-s-order">Order</label>
+            <input id="new-s-order" name="order" type="number" value="0" style="width: 5rem;">
+          </div>
+        </div>
+        <div class="bk-field" style="margin-top: 0.45rem;">
+          <label for="new-s-body">Body (markdown)</label>
+          <textarea id="new-s-body" name="body"></textarea>
+        </div>
+        {% include "spacemarches/_bucket_lock_fields.html" with obj=None prefix="new-section" id_prefix="new" clearance_choices=clearance_choices rep_choices=rep_choices %}
+        <div class="bk-row" style="margin-top: 0.55rem;">
+          <label><input type="checkbox" name="is_published" value="1" checked> published</label>
+          <button class="btn btn-sm" type="submit">Create section</button>
+        </div>
+      </form>
+    </details>
+  </section>
+
+  {# ---------------- Timeline ---------------- #}
+  <section class="sm-panel">
+    <p class="sm-eyebrow">Timeline &amp; narrative rail ({{ timeline_events|length }})</p>
+    <div class="bk-grid">
+      {% for event in timeline_events %}
+        <form class="bk-card" method="post" action="{% url 'spacemarches:bucket_timeline_save' pk=dossier.pk event_pk=event.pk %}">
+          {% csrf_token %}
+          <div class="bk-row">
+            <span class="bk-stamp {% if event.is_gated %}is-sealed{% else %}is-open{% endif %}">
+              {% if event.is_gated %}{{ event.get_clearance_kind_display }}{% else %}open{% endif %}
+            </span>
+            <span class="bk-stamp">{{ event.get_kind_display }}</span>
+            {% if not event.is_published %}<span class="bk-stamp">draft</span>{% endif %}
+            {% if event.parent %}<span class="bk-stamp">fork of “{{ event.parent.title }}”</span>{% endif %}
+          </div>
+          <div class="bk-row" style="margin-top: 0.5rem;">
+            <div class="bk-field" style="flex: 2; min-width: 12rem;">
+              <label for="t-title-{{ event.pk }}">Title</label>
+              <input id="t-title-{{ event.pk }}" name="title" value="{{ event.title }}" required>
+            </div>
+            <div class="bk-field">
+              <label for="t-kind-{{ event.pk }}">Kind</label>
+              <select id="t-kind-{{ event.pk }}" name="kind">
+                {% for value, label in timeline_kinds %}
+                  <option value="{{ value }}" {% if event.kind == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="bk-field">
+              <label for="t-date-{{ event.pk }}">Occurred on</label>
+              <input id="t-date-{{ event.pk }}" name="occurred_on" type="date" value="{{ event.occurred_on|date:'Y-m-d' }}">
+            </div>
+            <div class="bk-field">
+              <label for="t-sort-{{ event.pk }}">Sort</label>
+              <input id="t-sort-{{ event.pk }}" name="sort_order" type="number" value="{{ event.sort_order }}" style="width: 5rem;">
+            </div>
+          </div>
+          <div class="bk-field" style="margin-top: 0.45rem;">
+            <label for="t-body-{{ event.pk }}">Body (markdown)</label>
+            <textarea id="t-body-{{ event.pk }}" name="body">{{ event.body }}</textarea>
+          </div>
+          <div class="bk-row" style="margin-top: 0.45rem;">
+            <div class="bk-field">
+              <label for="t-char-{{ event.pk }}">Sheet</label>
+              <select id="t-char-{{ event.pk }}" name="character">
+                <option value="">— dossier-level —</option>
+                {% for ch in overlay_characters %}
+                  <option value="{{ ch.pk }}" {% if event.character_id == ch.pk %}selected{% endif %}>{{ ch.character_name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="bk-field">
+              <label for="t-parent-{{ event.pk }}">Fork of</label>
+              <select id="t-parent-{{ event.pk }}" name="parent">
+                <option value="">— root —</option>
+                {% for other in timeline_events %}
+                  {% if other.pk != event.pk %}
+                    <option value="{{ other.pk }}" {% if event.parent_id == other.pk %}selected{% endif %}>{{ other.title }}</option>
+                  {% endif %}
+                {% endfor %}
+              </select>
+            </div>
+            <div class="bk-field" style="flex: 1; min-width: 10rem;">
+              <label for="t-hint-{{ event.pk }}">Cipher hint (public)</label>
+              <input id="t-hint-{{ event.pk }}" name="cipher_hint" value="{{ event.cipher_hint }}">
+            </div>
+          </div>
+          {% include "spacemarches/_bucket_lock_fields.html" with obj=event prefix="event" id_prefix=event.pk clearance_choices=clearance_choices rep_choices=rep_choices %}
+          <div class="bk-row" style="margin-top: 0.55rem;">
+            <label><input type="checkbox" name="is_published" value="1" {% if event.is_published %}checked{% endif %}> published</label>
+            <button class="btn btn-sm" type="submit">Save entry</button>
+          </div>
+        </form>
+        <form method="post" action="{% url 'spacemarches:bucket_timeline_delete' pk=dossier.pk event_pk=event.pk %}" style="margin: -0.5rem 0 0;">
+          {% csrf_token %}
+          <button class="btn btn-secondary btn-sm" type="submit">Remove “{{ event.title }}”</button>
+        </form>
+      {% empty %}
+        <p class="text-muted">The rail is empty. Add the first mission log below.</p>
+      {% endfor %}
+    </div>
+
+    <details style="margin-top: 0.9rem;">
+      <summary style="cursor: pointer; font-weight: 600;">Add a timeline entry</summary>
+      <form class="bk-card" method="post" action="{% url 'spacemarches:bucket_timeline_create' pk=dossier.pk %}" style="margin-top: 0.6rem;">
+        {% csrf_token %}
+        <div class="bk-row">
+          <div class="bk-field" style="flex: 2; min-width: 12rem;">
+            <label for="new-t-title">Title</label>
+            <input id="new-t-title" name="title" required>
+          </div>
+          <div class="bk-field">
+            <label for="new-t-kind">Kind</label>
+            <select id="new-t-kind" name="kind">
+              {% for value, label in timeline_kinds %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="bk-field">
+            <label for="new-t-date">Occurred on</label>
+            <input id="new-t-date" name="occurred_on" type="date">
+          </div>
+          <div class="bk-field">
+            <label for="new-t-sort">Sort</label>
+            <input id="new-t-sort" name="sort_order" type="number" value="0" style="width: 5rem;">
+          </div>
+        </div>
+        <div class="bk-field" style="margin-top: 0.45rem;">
+          <label for="new-t-body">Body (markdown)</label>
+          <textarea id="new-t-body" name="body"></textarea>
+        </div>
+        {% include "spacemarches/_bucket_lock_fields.html" with obj=None prefix="new-timeline" id_prefix="new-t" clearance_choices=clearance_choices rep_choices=rep_choices %}
+        <div class="bk-row" style="margin-top: 0.55rem;">
+          <label><input type="checkbox" name="is_published" value="1" checked> published</label>
+          <button class="btn btn-sm" type="submit">Create entry</button>
+        </div>
+      </form>
+    </details>
+  </section>
+
+  {# ---------------- Secret overlays ---------------- #}
+  <section class="sm-panel">
+    <p class="sm-eyebrow">Secret sub-sheets ({{ overlays|length }})</p>
+    <p class="text-muted" style="font-size: 0.82rem; margin: 0 0 0.6rem;">
+      An overlay is merged onto a sheet only for viewers who cleared it. Until then even its
+      label is withheld — the label is the spoiler.
+    </p>
+    <div class="bk-grid">
+      {% for overlay in overlays %}
+        <form class="bk-card" method="post" action="{% url 'spacemarches:bucket_overlay_save' pk=dossier.pk overlay_pk=overlay.pk %}">
+          {% csrf_token %}
+          <div class="bk-row">
+            <span class="bk-stamp {% if overlay.is_gated %}is-sealed{% else %}is-open{% endif %}">
+              {% if overlay.is_gated %}{{ overlay.get_clearance_kind_display }}{% else %}open{% endif %}
+            </span>
+            <span class="bk-stamp">{{ overlay.character.character_name }}</span>
+          </div>
+          <div class="bk-row" style="margin-top: 0.5rem;">
+            <div class="bk-field" style="flex: 2; min-width: 12rem;">
+              <label for="o-label-{{ overlay.pk }}">Label</label>
+              <input id="o-label-{{ overlay.pk }}" name="label" value="{{ overlay.label }}" required>
+            </div>
+            <div class="bk-field">
+              <label for="o-char-{{ overlay.pk }}">Sheet</label>
+              <select id="o-char-{{ overlay.pk }}" name="character" required>
+                {% for ch in overlay_characters %}
+                  <option value="{{ ch.pk }}" {% if overlay.character_id == ch.pk %}selected{% endif %}>{{ ch.character_name }}</option>
+                {% endfor %}
+                {% for ch in loose_characters %}
+                  <option value="{{ ch.pk }}" {% if overlay.character_id == ch.pk %}selected{% endif %}>{{ ch.character_name }} (unlinked)</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+          <div class="bk-field" style="margin-top: 0.45rem;">
+            <label for="o-payload-{{ overlay.pk }}">Payload (JSON: traits, sleights, morph mods…)</label>
+            <textarea id="o-payload-{{ overlay.pk }}" name="payload">{{ overlay.payload }}</textarea>
+          </div>
+          <div class="bk-field" style="margin-top: 0.45rem;">
+            <label for="o-note-{{ overlay.pk }}">Note (markdown, shown once cleared)</label>
+            <textarea id="o-note-{{ overlay.pk }}" name="note" style="min-height: 3.5rem;">{{ overlay.note }}</textarea>
+          </div>
+          {% include "spacemarches/_bucket_lock_fields.html" with obj=overlay prefix="overlay" id_prefix=overlay.pk clearance_choices=clearance_choices rep_choices=rep_choices %}
+          <div class="bk-row" style="margin-top: 0.55rem;">
+            <button class="btn btn-sm" type="submit">Save overlay</button>
+          </div>
+        </form>
+        <form method="post" action="{% url 'spacemarches:bucket_overlay_delete' pk=dossier.pk overlay_pk=overlay.pk %}" style="margin: -0.5rem 0 0;">
+          {% csrf_token %}
+          <button class="btn btn-secondary btn-sm" type="submit">Remove “{{ overlay.label }}”</button>
+        </form>
+      {% empty %}
+        <p class="text-muted">No hidden sub-sheets yet.</p>
+      {% endfor %}
+    </div>
+
+    <details style="margin-top: 0.9rem;">
+      <summary style="cursor: pointer; font-weight: 600;">Add a secret sub-sheet</summary>
+      <form class="bk-card" method="post" action="{% url 'spacemarches:bucket_overlay_create' pk=dossier.pk %}" style="margin-top: 0.6rem;">
+        {% csrf_token %}
+        <div class="bk-row">
+          <div class="bk-field" style="flex: 2; min-width: 12rem;">
+            <label for="new-o-label">Label</label>
+            <input id="new-o-label" name="label" placeholder="Hidden Async Virus" required>
+          </div>
+          <div class="bk-field">
+            <label for="new-o-char">Sheet</label>
+            <select id="new-o-char" name="character" required>
+              {% for ch in overlay_characters %}
+                <option value="{{ ch.pk }}">{{ ch.character_name }}</option>
+              {% endfor %}
+              {% for ch in loose_characters %}
+                <option value="{{ ch.pk }}">{{ ch.character_name }} (unlinked)</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="bk-field" style="margin-top: 0.45rem;">
+          <label for="new-o-payload">Payload (JSON)</label>
+          <textarea id="new-o-payload" name="payload">{}</textarea>
+        </div>
+        <div class="bk-field" style="margin-top: 0.45rem;">
+          <label for="new-o-note">Note (markdown)</label>
+          <textarea id="new-o-note" name="note" style="min-height: 3.5rem;"></textarea>
+        </div>
+        {% include "spacemarches/_bucket_lock_fields.html" with obj=None prefix="new-overlay" id_prefix="new-o" clearance_choices=clearance_choices rep_choices=rep_choices %}
+        <div class="bk-row" style="margin-top: 0.55rem;">
+          <button class="btn btn-sm" type="submit">Create overlay</button>
+        </div>
+      </form>
+    </details>
+  </section>
+
+  {# ---------------- Security log ---------------- #}
+  <section class="sm-panel">
+    <p class="sm-eyebrow">Security log — who touched the seals</p>
+    {% if security_log %}
+      <ul class="bk-log" style="margin: 0; padding-left: 1.1rem;">
+        {% for entry in security_log %}
+          <li>{{ entry.created_at|date:"Y-m-d H:i" }} · {{ entry.get_target_kind_display }} #{{ entry.target_pk }} · {{ entry.protection_type }} · {{ entry.viewer|default:"anonymous" }} · {{ entry.note }}</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="text-muted" style="margin: 0;">No Storyteller or cipher access recorded yet.</p>
+    {% endif %}
+  </section>
+  {% endif %}{# /not preview_public #}
+</div>
+{% endblock %}

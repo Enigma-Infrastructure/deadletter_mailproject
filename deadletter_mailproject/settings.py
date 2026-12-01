@@ -105,6 +105,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'accounts.theme.SurfaceMemoryMiddleware',
     'spacemarches.claim.ClaimUnclaimedMiddleware',
     'deadletter_mailproject.host_routing.DomainRoutingMiddleware',
     'allauth.account.middleware.AccountMiddleware',
@@ -122,6 +123,8 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                # Shared "Enigma Infrastructure" auth pages inherit the palette of the source app.
+                "accounts.theme.auth_theme",
             ],
         },
     },

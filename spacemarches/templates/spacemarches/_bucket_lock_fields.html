@@ -1,0 +1,48 @@
+{# Shared clearance/lock form fields for a bucket block.
+   `obj` is the existing block (None when creating) and `id_prefix` keeps input ids unique. #}
+<div class="bk-lock" style="margin-top: 0.6rem;">
+  <p class="sm-eyebrow" style="margin: 0 0 0.35rem;">Clearance</p>
+  <div class="bk-row">
+    <div class="bk-field">
+      <label for="{{ id_prefix }}-clearance-kind">Gate</label>
+      <select id="{{ id_prefix }}-clearance-kind" name="clearance_kind">
+        {% for value, label in clearance_choices %}
+          <option value="{{ value }}" {% if obj and obj.clearance_kind == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="bk-field">
+      <label for="{{ id_prefix }}-rep-network">Reputation network</label>
+      <input id="{{ id_prefix }}-rep-network" name="required_rep_network" list="bk-rep-networks"
+             value="{{ obj.required_rep_network|default:'' }}" placeholder="Firewall">
+    </div>
+    <div class="bk-field">
+      <label for="{{ id_prefix }}-rep-value">Threshold</label>
+      <input id="{{ id_prefix }}-rep-value" name="required_rep_value" type="number" min="0" max="999"
+             value="{{ obj.required_rep_value|default:0 }}" style="width: 5.5rem;">
+    </div>
+  </div>
+  <div class="bk-row" style="margin-top: 0.45rem;">
+    <div class="bk-field" style="flex: 1; min-width: 14rem;">
+      <label for="{{ id_prefix }}-puzzle">Public puzzle prompt</label>
+      <input id="{{ id_prefix }}-puzzle" name="secret_puzzle_prompt"
+             value="{{ obj.secret_puzzle_prompt|default:'' }}"
+             placeholder="A word hidden in another dossier's BIO.">
+    </div>
+    <div class="bk-field">
+      <label for="{{ id_prefix }}-answer">
+        Bypass cipher {% if obj and obj.secret_answer_hash %}<span class="text-muted">(set — leave blank to keep)</span>{% endif %}
+      </label>
+      <input id="{{ id_prefix }}-answer" name="secret_answer" type="text" autocomplete="off"
+             placeholder="{% if obj and obj.secret_answer_hash %}••••••{% else %}vanish{% endif %}">
+    </div>
+    <div class="bk-field">
+      <label for="{{ id_prefix }}-redaction">Redaction stamp</label>
+      <input id="{{ id_prefix }}-redaction" name="redaction_label"
+             value="{{ obj.redaction_label|default:'REDACTED' }}" style="width: 9rem;">
+    </div>
+  </div>
+</div>
+<datalist id="bk-rep-networks">
+  {% for rep in rep_choices %}<option value="{{ rep.name }}"></option>{% endfor %}
+</datalist>

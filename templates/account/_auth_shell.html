@@ -1,0 +1,150 @@
+{% load static %}<!doctype html>
+<html lang="en"{% if auth_theme.html_class %} class="{{ auth_theme.html_class }}"{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <title>{% block title %}Sign In — Enigma Infrastructure{% endblock %}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  {% if auth_theme.prepaint_template %}{% include auth_theme.prepaint_template %}{% endif %}
+  {% if auth_theme.stylesheet %}<link rel="stylesheet" href="{% static auth_theme.stylesheet %}">{% endif %}
+  <style>
+    :root {
+      {% for name, value in auth_theme.tokens.items %}{{ name }}: {{ value }};
+      {% endfor %}
+      color-scheme: light dark;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem 1.15rem 3rem;
+      background: var(--ei-bg);
+      color: var(--ei-text);
+      font-family: var(--ei-font);
+      line-height: 1.5;
+    }
+    .ei-auth-wrap { width: 100%; max-width: 27rem; }
+    .ei-auth-brand {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 0.85rem;
+      padding-bottom: 0.6rem;
+      border-bottom: 1px solid var(--ei-border);
+    }
+    .ei-auth-foot { border-top: 1px solid var(--ei-border); padding-top: 0.6rem; }
+    .ei-auth-brand strong { font-size: 1rem; letter-spacing: 0.02em; }
+    .ei-auth-surface {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--ei-muted);
+    }
+    .ei-auth-card {
+      background: var(--ei-surface);
+      border: 1px solid var(--ei-border);
+      border-radius: var(--ei-radius);
+      padding: 1.5rem 1.35rem 1.35rem;
+    }
+    .ei-auth-card h1 { margin: 0 0 0.35rem; font-size: 1.4rem; }
+    .ei-auth-card > p.muted { margin: 0 0 1.1rem; color: var(--ei-muted); font-size: 0.88rem; }
+    .ei-auth-card hr { border: 0; border-top: 1px solid var(--ei-border); margin: 1.15rem 0; }
+    .ei-auth-card label { display: block; font-size: 0.84rem; margin: 0.6rem 0 0.2rem; color: var(--ei-muted); }
+    .ei-auth-card input[type="text"],
+    .ei-auth-card input[type="email"],
+    .ei-auth-card input[type="password"] {
+      width: 100%;
+      padding: 0.6rem 0.7rem;
+      font: inherit;
+      font-size: 0.95rem;
+      color: var(--ei-text);
+      background: var(--ei-surface-alt);
+      border: 1px solid var(--ei-border);
+      border-radius: calc(var(--ei-radius) - 4px);
+    }
+    .ei-auth-card input:focus-visible,
+    .ei-auth-card button:focus-visible,
+    .ei-auth-card a:focus-visible { outline: 2px solid var(--ei-accent); outline-offset: 2px; }
+    .ei-auth-card button[type="submit"] {
+      width: 100%;
+      margin-top: 1.05rem;
+      padding: 0.68rem 0.9rem;
+      font: inherit;
+      font-weight: 600;
+      color: var(--ei-on-primary);
+      background: var(--ei-primary);
+      border: 0;
+      border-radius: calc(var(--ei-radius) - 4px);
+      cursor: pointer;
+    }
+    .ei-auth-card button.btn-secondary {
+      width: 100%;
+      color: var(--ei-text);
+      background: transparent;
+      border: 1px solid var(--ei-border);
+    }
+    .ei-auth-card a { color: var(--ei-accent); }
+    .ei-auth-card .errorlist,
+    .ei-auth-card ul.errorlist {
+      margin: 0 0 0.8rem;
+      padding: 0.6rem 0.75rem;
+      list-style: none;
+      color: var(--ei-on-error);
+      background: var(--ei-error);
+      border-radius: calc(var(--ei-radius) - 4px);
+      font-size: 0.85rem;
+    }
+    .ei-auth-card .helptext,
+    .ei-auth-card .muted { color: var(--ei-muted); font-size: 0.8rem; }
+    .ei-auth-foot {
+      margin-top: 0.9rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.5rem;
+      font-size: 0.82rem;
+      color: var(--ei-muted);
+    }
+    .ei-auth-foot a { color: var(--ei-accent); }
+    .ei-auth-messages { margin: 0 0 0.9rem; display: grid; gap: 0.45rem; }
+    .ei-auth-messages div {
+      padding: 0.55rem 0.7rem;
+      font-size: 0.85rem;
+      background: var(--ei-surface-alt);
+      border: 1px solid var(--ei-border);
+      border-radius: calc(var(--ei-radius) - 4px);
+    }
+  </style>
+</head>
+<body>
+  {# One card inside <main>, per the account layout contract (accounts/test_account_layout.py). #}
+  <main class="ei-auth-wrap">
+    <div class="card ei-auth-card">
+      <div class="ei-auth-brand">
+        <strong>Enigma Infrastructure</strong>
+        <span class="ei-auth-surface">{{ auth_theme.label }} palette</span>
+      </div>
+
+      {% if messages %}
+        <div class="ei-auth-messages">
+          {% for message in messages %}<div>{{ message }}</div>{% endfor %}
+        </div>
+      {% endif %}
+
+      {% block auth_card %}{% endblock %}
+
+      <div class="ei-auth-foot">
+        <span>{{ auth_theme.tagline }}</span>
+        {% if auth_theme.home_url_name %}
+          <a href="{% url auth_theme.home_url_name %}">{{ auth_theme.home_label }}</a>
+        {% endif %}
+      </div>
+    </div>
+  </main>
+</body>
+</html>

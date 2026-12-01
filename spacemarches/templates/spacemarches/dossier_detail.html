@@ -69,9 +69,12 @@
 <section class="sm-panel" style="margin: 0.85rem 0;" aria-label="Protection & Review">
   <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
     <h2 style="margin: 0; font-size: 1rem;">Protection &amp; Review</h2>
-    {% if linked_completed_sheets %}
-      <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:dossier_review_by_id' pk=dossier.pk %}" target="_blank" rel="noopener">Open Public Review</a>
-    {% endif %}
+    <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+      <a class="btn btn-sm" href="{% url 'spacemarches:dossier_bucket_manage' pk=dossier.pk %}">Bucket console</a>
+      {% if linked_completed_sheets %}
+        <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:dossier_review_by_id' pk=dossier.pk %}" target="_blank" rel="noopener">Open Public Review</a>
+      {% endif %}
+    </div>
   </div>
   <p class="text-muted" style="margin: 0 0 0.55rem; font-size: 0.82rem;">
     Current: {% if dossier.protection == "none" %}<strong>None</strong>{% elif dossier.protection == "secret" %}<strong>Secret</strong>{% else %}<strong>ST-Only</strong>{% endif %}

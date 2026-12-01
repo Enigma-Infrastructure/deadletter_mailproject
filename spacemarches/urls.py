@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import views
+from . import bucket_views
 from . import lifepath_views as lp_views
 
 app_name = "spacemarches"
@@ -70,6 +71,41 @@ urlpatterns = [
     path("dossier/<slug:slug>/protection/", views.dossier_protection, name="dossier_protection"),
     path("dossier/<slug:slug>/review/", views.dossier_review, name="dossier_review"),
     path("dossier/id/<int:pk>/review/", views.dossier_review_by_id, name="dossier_review_by_id"),
+    # SCP dossier bucket — owner authoring console (sections, timeline, secret overlays)
+    path("dossier/id/<int:pk>/bucket/", bucket_views.dossier_bucket_manage, name="dossier_bucket_manage"),
+    path("dossier/id/<int:pk>/bucket/section/", bucket_views.bucket_section_save, name="bucket_section_create"),
+    path(
+        "dossier/id/<int:pk>/bucket/section/<int:section_pk>/",
+        bucket_views.bucket_section_save,
+        name="bucket_section_save",
+    ),
+    path(
+        "dossier/id/<int:pk>/bucket/section/<int:section_pk>/delete/",
+        bucket_views.bucket_section_delete,
+        name="bucket_section_delete",
+    ),
+    path("dossier/id/<int:pk>/bucket/timeline/", bucket_views.bucket_timeline_save, name="bucket_timeline_create"),
+    path(
+        "dossier/id/<int:pk>/bucket/timeline/<int:event_pk>/",
+        bucket_views.bucket_timeline_save,
+        name="bucket_timeline_save",
+    ),
+    path(
+        "dossier/id/<int:pk>/bucket/timeline/<int:event_pk>/delete/",
+        bucket_views.bucket_timeline_delete,
+        name="bucket_timeline_delete",
+    ),
+    path("dossier/id/<int:pk>/bucket/overlay/", bucket_views.bucket_overlay_save, name="bucket_overlay_create"),
+    path(
+        "dossier/id/<int:pk>/bucket/overlay/<int:overlay_pk>/",
+        bucket_views.bucket_overlay_save,
+        name="bucket_overlay_save",
+    ),
+    path(
+        "dossier/id/<int:pk>/bucket/overlay/<int:overlay_pk>/delete/",
+        bucket_views.bucket_overlay_delete,
+        name="bucket_overlay_delete",
+    ),
     # Guided Eclipse Phase Life-Path character creator (anonymous-allowed)
     path("lifepath/", lp_views.lifepath_index, name="lifepath"),
     path("lifepath/start/", lp_views.lifepath_start, name="lifepath_start"),
