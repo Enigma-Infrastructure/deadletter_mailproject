@@ -222,3 +222,85 @@ class BypassChoiceWebTests(TestCase):
         session.refresh_from_db()
         hist = [h for h in session.state["history"] if h["table"] == "choice"]
         self.assertEqual(hist[-1]["roll"], "Rolled")
+
+
+# ---------------------------------------------------------------------------
+# Discord bot: deliberate selections keep the same audit flag
+# ---------------------------------------------------------------------------
+
+import discord  # noqa: E402
+from asgiref.sync import async_to_sync  # noqa: E402
+from django.contrib.auth import get_user_model  # noqa: E402
+from unittest.mock import MagicMock, AsyncMock  # noqa: E402
+
+from spacemarches.models import DiscordLink  # noqa: E402
+from spacemarches.services.discord_lifepath import (  # noqa: E402
+    handle_lifepath_choose_command,
+    handle_lifepath_component_interaction,
+    handle_lifepath_roll_command,
+    handle_lifepath_start_command,
+)
+
+User = get_user_model()
+
+
+def _mock_interaction(discord_user_id: str, display_name: str = "LifepathPlayer"):
+    interaction = MagicMock()
+    interaction.id = 990011
+    interaction.user = MagicMock(spec=discord.Member)
+    interaction.user.id = discord_user_id
+    interaction.user.display_name = display_name
+    interaction.user.mention = f"<@{discord_user_id}>"
+    interaction.channel = MagicMock()
+    interaction.channel.id = 888777
+    interaction.response = MagicMock()
+    interaction.response.send_message = AsyncMock()
+    interaction.response.edit_message = AsyncMock()
+    interaction.response.send_modal = AsyncMock()
+    return interaction
+
+
+class BypassDiscordBotTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_lifepath_data", stdout=StringIO())
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="discord-bypass-user")
+        DiscordLink.objects.create(user=self.user, discord_user_id="555666777")
+
+    def _started_session(self):
+        inter = _mock_interaction("555666777")
+        async_to_sync(handle_lifepath_start_command)(inter, character_name="Bypass Discord")
+        return LifepathSession.objects.get(discord_user_id="555666777")
+
+    def test_choice_component_action_flags_bypass_in_history(self):
+        session = self._started_session()
+        # Step 2 is aptitude-template (allow_choice). A deliberate pick must
+        # be flagged, not recorded as a plain "Chosen".
+        inter = _mock_interaction("555666777")
+        async_to_sync(handle_lifepath_component_interaction)(
+            inter,
+            custom_id=f"sm:lp:pick:{session.pk}:aptitude-template:555666777",
+            data={"values": ["apt-4-0-factotum"]},
+        )
+        session.refresh_from_db()
+        self.assertEqual(session.state["history"][-1]["roll"], "Bypass: Choose Selection")
+
+    def test_choose_slash_command_flags_bypass_in_history(self):
+        session = self._started_session()
+        inter = _mock_interaction("555666777")
+        async_to_sync(handle_lifepath_choose_command)(inter, option="apt-4-0-factotum")
+        session.refresh_from_db()
+        self.assertEqual(session.state["history"][-1]["roll"], "Bypass: Choose Selection")
+        self.assertEqual(session.current_step, 3)
+
+    def test_roll_slash_command_never_flags_bypass(self):
+        session = self._started_session()
+        inter = _mock_interaction("555666777")
+        async_to_sync(handle_lifepath_roll_command)(inter)
+        session.refresh_from_db()
+        hist = session.state["history"][-1]
+        self.assertNotEqual(hist["roll"], "Bypass: Choose Selection")
+        self.assertNotEqual(hist["roll"], "Chosen")
+

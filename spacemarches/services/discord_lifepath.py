@@ -133,9 +133,12 @@ def _perform_roll_async(
     *,
     table_slug: str | None = None,
     chosen_entry_code: str | None = None,
+    bypass: bool = False,
 ) -> tuple[LifepathSession, dict[str, Any]]:
     session = LifepathSession.objects.get(pk=session_id)
-    res = perform_step_roll(session, table_slug=table_slug, chosen_entry_code=chosen_entry_code)
+    res = perform_step_roll(
+        session, table_slug=table_slug, chosen_entry_code=chosen_entry_code, bypass=bypass
+    )
     return session, res
 
 
@@ -152,9 +155,12 @@ def _resolve_choice_async(
     *,
     selected_value: str | None = None,
     auto_roll: bool = False,
+    bypass: bool = False,
 ) -> tuple[LifepathSession, dict[str, Any]]:
     session = LifepathSession.objects.get(pk=session_id)
-    res = resolve_pending_choice(session, selected_value=selected_value, auto_roll=auto_roll)
+    res = resolve_pending_choice(
+        session, selected_value=selected_value, auto_roll=auto_roll, bypass=bypass
+    )
     return session, res
 
 
@@ -383,7 +389,7 @@ def build_lifepath_embed(ctx: dict[str, Any]) -> discord.Embed:
             claim_tag = "Claimed"
         embed.set_footer(text=f"Saved as Life Path Character #{session.generated_character_id} · {claim_tag} · Session #{session.pk}")
     else:
-        embed.set_footer(text=f"Lifepath Session #{session.pk} · Use Flex Reroll anytime right after a roll")
+        embed.set_footer(text=f"Lifepath Session #{session.pk} · Use ⚡ Flex: Reroll Last anytime right after a roll")
     return embed
 
 
@@ -403,7 +409,7 @@ class CustomTextChoiceModal(discord.ui.Modal):
         if str(interaction.user.id) != str(self.allowed_user_id):
             await interaction.response.send_message("This Life Path session belongs to another player.", ephemeral=True)
             return
-        await _resolve_choice_async(self.session_id, selected_value=str(self.text_input.value or ""))
+        await _resolve_choice_async(self.session_id, selected_value=str(self.text_input.value or ""), bypass=True)
         ctx = await _get_render_context_async(self.session_id)
         await interaction.response.edit_message(
             embed=build_lifepath_embed(ctx),
@@ -705,7 +711,7 @@ class LifepathHubView(discord.ui.View):
                 cur_page = min(self.page, total_pages - 1)
                 slice_entries = choosable[cur_page * SELECT_PAGE_SIZE : (cur_page + 1) * SELECT_PAGE_SIZE]
                 self.add_item(_LifepathSelect(
-                    placeholder=_trunc(f"Choose from {table.name} (or click Roll)...", 100),
+                    placeholder=_trunc(f"Bypass: Choose from {table.name} (deliberate pick)", 100),
                     custom_id=f"sm:lp:pick:{sid}:{table.slug}:{self.allowed_user_id}",
                     options=[
                         discord.SelectOption(
@@ -800,7 +806,7 @@ async def handle_lifepath_component_interaction(
         elif action == "pick":
             table_slug = parts[4] if len(parts) >= 6 else None
             chosen_code = str(values[0]) if values else None
-            await _perform_roll_async(session_id, table_slug=table_slug, chosen_entry_code=chosen_code)
+            await _perform_roll_async(session_id, table_slug=table_slug, chosen_entry_code=chosen_code, bypass=True)
         elif action == "camp":
             table_slug = parts[4] if len(parts) >= 6 else "firewall-event"
             await _perform_roll_async(session_id, table_slug=table_slug)
@@ -808,7 +814,7 @@ async def handle_lifepath_component_interaction(
             await _reroll_flex_async(session_id)
         elif action == "choice":
             picked = str(values[0]) if values else ""
-            await _resolve_choice_async(session_id, selected_value=picked)
+            await _resolve_choice_async(session_id, selected_value=picked, bypass=True)
         elif action == "cauto":
             await _resolve_choice_async(session_id, auto_roll=True)
         elif action == "ckeep":
@@ -978,7 +984,7 @@ async def handle_lifepath_choose_command(
     ctx_before = await _get_render_context_async(session.pk)
     try:
         if ctx_before["active_choice"]:
-            await _resolve_choice_async(session.pk, selected_value=option)
+            await _resolve_choice_async(session.pk, selected_value=option, bypass=True)
         else:
             table = ctx_before["table"]
             if table is None:
@@ -991,7 +997,7 @@ async def handle_lifepath_choose_command(
             )
             if match is None:
                 raise ValueError(f"Option '{option}' not found in {table.name}.")
-            await _perform_roll_async(session.pk, table_slug=table.slug, chosen_entry_code=match.code)
+            await _perform_roll_async(session.pk, table_slug=table.slug, chosen_entry_code=match.code, bypass=True)
     except ValueError as err:
         await interaction.response.send_message(str(err), ephemeral=True)
         return

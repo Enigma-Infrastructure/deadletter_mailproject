@@ -2532,7 +2532,7 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
     ):
         await handle_lifepath_roll_command(interaction, campaign_table=campaign_table)
 
-    @lifepath_group.command(name="choose", description="Pick an entry or resolve a pending Life Path choice instead of rolling.")
+    @lifepath_group.command(name="choose", description="Pick an entry or resolve a pending Life Path choice instead of rolling (flagged in the audit trail as Bypass: Choose Selection).")
     @app_commands.describe(option="Package, path, or pending choice option to select")
     @app_commands.autocomplete(option=_lifepath_option_autocomplete)
     async def lifepath_choose_cmd(interaction: discord.Interaction, option: str):
