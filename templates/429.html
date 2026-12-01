@@ -1,0 +1,16 @@
+{% extends "account/_auth_shell.html" %}
+
+{% block title %}Too Many Requests — Enigma Infrastructure{% endblock %}
+
+{% block auth_card %}
+  <h1>Slow Down</h1>
+  <p class="muted">
+    You have sent too many requests in a short window, so this one was refused to keep the
+    service available for everyone. Wait a moment and try again.
+  </p>
+
+  <hr>
+  <p class="muted">
+    <a href="{% url 'account_login' %}">Return to sign in</a>
+  </p>
+{% endblock %}

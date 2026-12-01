@@ -6,6 +6,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods
+
 from .forms import EMAIL_HELP
 from .models import User
 
@@ -36,6 +37,10 @@ def update_contact_email(*, actor, email, current_password):
 @login_required
 @require_http_methods(['GET', 'POST'])
 def contact(request):
+    if request.method == 'POST':
+        from letters.ratelimit import check_rate_limit, rate_limit_response
+        if not check_rate_limit(request, 'account_contact', max_requests=10, window_seconds=60):
+            return rate_limit_response()
     account = User.objects.get(pk=request.user.pk)
     form = ContactForm(request.POST if request.method == 'POST' else None, initial={'email': account.email})
     if request.method == 'POST' and form.is_valid():
@@ -46,9 +51,3 @@ def contact(request):
         else:
             return redirect('account_contact')
     return render(request, 'registration/contact.html', {'form': form, 'contact_account': account})
-
-
-@never_cache
-@require_http_methods(['GET', 'POST'])
-def recovery_unavailable(request, **kwargs):
-    return render(request, 'registration/recovery_unavailable.html', status=503)

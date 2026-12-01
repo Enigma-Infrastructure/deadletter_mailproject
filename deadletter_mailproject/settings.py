@@ -233,8 +233,35 @@ LOGOUT_REDIRECT_URL = "/"
 ACCOUNT_SIGNUP_FIELDS = ["username*", "email*", "password1*"]
 ACCOUNT_LOGIN_METHODS = {"username", "email"}
 ACCOUNT_UNIQUE_EMAIL = True
-ACCOUNT_EMAIL_VERIFICATION = "optional"  # Switch to "mandatory" in prod once SMTP is live
+# Verification stays ``optional`` on purpose: most accounts arrive through Discord
+# (which verifies the address on its side) or through accounts.views.register,
+# which creates no allauth ``EmailAddress`` row at all. allauth's ``mandatory``
+# mode gates sign-in on an ``EmailAddress`` row being verified, so switching it on
+# without first backfilling those rows would lock every existing account out.
+ACCOUNT_EMAIL_VERIFICATION = "optional"
 ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
+
+# Never mail an address just because somebody probed it. Probing already gets the
+# same neutral answer either way (PREVENT_ENUMERATION), so this only removes the
+# "unknown account" courtesy mail an attacker could aim at a third party.
+ACCOUNT_EMAIL_UNKNOWN_ACCOUNTS = False
+
+# --- Abuse limits on the auth endpoints -------------------------------------
+# Enforced through Django's cache, so a multi-process deployment must share one
+# (production sets DJANGO_REDIS_URL; see PRODUCTION_DEPLOYMENT.md).
+# Each entry is "count/period/scope", scope being ip, key (the identifier being
+# acted on: address or MESH-ID) or user. Defaults are allauth's; the entries
+# below tighten the endpoints that send mail to arbitrary addresses and the
+# sign-in failure budget (5 tries per MESH-ID, 10 per IP, each 5 minutes).
+ACCOUNT_RATE_LIMITS = {
+    "login_failed": "10/m/ip,5/300s/key",
+    # A reset request sends mail; keep both the IP and the target address bounded
+    # so the form cannot be used to bomb a mailbox or enumerate accounts fast.
+    "reset_password": "10/h/ip,3/h/key",
+    "reset_password_from_key": "20/m/ip",
+    "signup": "10/h/ip",
+    "login": "30/m/ip",
+}
 
 SOCIALACCOUNT_AUTO_SIGNUP = True
 SOCIALACCOUNT_QUERY_EMAIL = True

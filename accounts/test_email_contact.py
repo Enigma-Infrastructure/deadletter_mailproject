@@ -1,11 +1,7 @@
 from django import forms
 from django.contrib import admin
-from django.contrib.auth.tokens import default_token_generator
-from django.core import mail
 from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
-from django.utils.encoding import force_bytes
-from django.utils.http import urlsafe_base64_encode
 from .contact import update_contact_email
 from .forms import PreferencesForm, RegistrationForm
 from .models import User
@@ -102,17 +98,6 @@ class EmailContactTests(TestCase):
         self.client.force_login(self.user)
         self.assertContains(self.client.get(reverse('account_preferences')), 'href="' + url + '"')
 
-    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
-    def test_all_recovery_routes_are_inert(self):
-        original = self.user.password
-        uid = urlsafe_base64_encode(force_bytes(self.user.pk))
-        token = default_token_generator.make_token(self.user)
-        routes = [reverse('password_reset'), reverse('password_reset_done'), reverse('password_reset_complete'), reverse('password_reset_confirm', kwargs={'uidb64': uid, 'token': token})]
-        for route in routes:
-            for method in (self.client.get, self.client.post):
-                with self.subTest(route=route, method=method.__name__):
-                    response = method(route, {'email': self.user.email, 'new_password1': 'Changed-password-79!', 'new_password2': 'Changed-password-79!'})
-                    self.assertEqual(response.status_code, 503)
-        self.user.refresh_from_db()
-        self.assertEqual(self.user.password, original)
-        self.assertEqual(len(mail.outbox), 0)
+    # Django's ``password_reset*`` routes used to answer 503 from this module. They now
+    # fold into the themed django-allauth flow; the coverage lives in
+    # accounts/test_password_reset.py.

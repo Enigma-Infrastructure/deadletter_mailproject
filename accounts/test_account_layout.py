@@ -43,6 +43,19 @@ class AccountLayoutTests(TestCase):
                 self.assert_single_card(response)
                 self.assertContains(response, 'csrfmiddlewaretoken')
 
+    def test_password_reset_pages_share_the_same_shell(self):
+        pages = {
+            'request': reverse('account_reset_password'),
+            'sent': reverse('account_reset_password_done'),
+            'expired key': reverse(
+                'account_reset_password_from_key',
+                kwargs={'uidb36': 'MQ', 'key': 'not-a-real-key'},
+            ),
+        }
+        for label, url in pages.items():
+            with self.subTest(page=label):
+                self.assert_single_card(self.client.get(url))
+
     def test_preferences_and_all_statuses_have_one_card(self):
         user = User.objects.create_user(username='layout-participant')
         self.client.force_login(user)
