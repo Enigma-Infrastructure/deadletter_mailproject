@@ -1,3 +1,4 @@
+from django.contrib.auth import views as auth_views
 from django.contrib import admin
 from django.urls import path, include
 from oauth2_provider.urls import app_name as oauth2_app_name, base_urlpatterns as oauth2_base_urlpatterns
@@ -12,6 +13,8 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('o/', include((oauth2_base_urlpatterns, oauth2_app_name), namespace='oauth2_provider')),
     path('accounts/', include('accounts.urls')),
+    path("accounts/logout/", auth_views.LogoutView.as_view(), name="account_logout"),
+    path("accounts/", include("allauth.urls")),
     path('accounts/', include('django.contrib.auth.urls')),
     path('leaderboard/', accounts_views.leaderboard, name='leaderboard'),
     path('scan/', letters_views.scan_home, name='scan_home'),

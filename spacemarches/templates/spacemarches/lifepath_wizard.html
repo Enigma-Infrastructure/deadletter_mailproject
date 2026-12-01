@@ -1,0 +1,358 @@
+{% extends "spacemarches/base_spacemarches.html" %}
+{% load static %}
+{% block title %}{% if is_start %}Life-Path Creator — Spacemarches{% else %}{{ sheet.character_name }} — Life-Path{% endif %}{% endblock %}
+{% block spacemarches_head %}
+<style>
+  .lp-shell { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+  @media (max-width: 1050px) { .lp-shell { grid-template-columns: 1fr; } }
+  .lp-steps { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.85rem 0; }
+  .lp-step { flex: 1 1 36px; min-width: 36px; text-align: center; font-size: 0.72rem; font-weight: 700; padding: 0.35rem 0.1rem; border-radius: 8px; border: 1px solid var(--sm-outline-variant); color: var(--sm-on-surface-variant); background: transparent; }
+  .lp-step small { display: block; font-size: 0.56rem; font-weight: 600; letter-spacing: 0; text-transform: none; opacity: 0.9; margin-top: 2px; max-width: 7.2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lp-step.is-done { color: var(--sm-on-surface); border-color: color-mix(in srgb, var(--sm-secondary) 45%, transparent); background: color-mix(in srgb, var(--sm-secondary) 10%, transparent); }
+  .lp-step.is-current { border-color: var(--sm-secondary); background: color-mix(in srgb, var(--sm-secondary) 22%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--sm-secondary) 55%, transparent); }
+  .lp-step.is-skipped { text-decoration: line-through; opacity: 0.55; }
+  .lp-kv { display: flex; justify-content: space-between; gap: 0.75rem; font-size: 0.8rem; padding: 0.16rem 0; border-bottom: 1px dashed var(--sm-outline-variant); }
+  .lp-kv:last-child { border-bottom: 0; }
+  .lp-kv .v { text-align: right; font-weight: 600; }
+  .lp-stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; margin: 0.5rem 0; }
+  .lp-stat { background: var(--sm-surface-container-high); border-radius: 8px; padding: 0.4rem 0.5rem; text-align: center; }
+  .lp-stat b { display: block; font-size: 0.95rem; line-height: 1.1; }
+  .lp-stat small { color: var(--sm-on-surface-variant); font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.05em; }
+  .lp-row { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.28rem 0; font-size: 0.83rem; border-bottom: 1px dashed var(--sm-outline-variant); }
+  .lp-row:last-child { border-bottom: 0; }
+  .lp-history { display: grid; gap: 0.3rem; margin-top: 0.55rem; }
+  .lp-hist { font-size: 0.8rem; padding: 0.35rem 0.55rem; border-left: 2px solid var(--sm-outline-variant); background: var(--sm-surface-container-high); border-radius: 6px; }
+  .lp-hist .hs { color: var(--sm-secondary); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.64rem; }
+  .lp-hist .hd { color: var(--sm-on-surface-variant); margin-top: 0.1rem; }
+  .lp-over-80 { color: var(--sm-error); font-weight: 700; font-size: 0.78rem; }
+  .lp-notice { border-left: 3px solid color-mix(in srgb, var(--sm-secondary) 60%, transparent); background: color-mix(in srgb, var(--sm-secondary) 12%, transparent); border-radius: 8px; padding: 0.5rem 0.65rem; font-size: 0.82rem; margin: 0 0 0.6rem; }
+  .lp-warn { border-left: 3px solid var(--sm-error); background: color-mix(in srgb, var(--sm-error) 10%, transparent); border-radius: 8px; padding: 0.5rem 0.65rem; font-size: 0.82rem; margin: 0 0 0.6rem; color: var(--sm-on-surface); }
+</style>
+{% endblock %}
+
+{% block spacemarches_content %}
+{% if is_start %}
+<div style="max-width: 34rem; margin: 0 auto;">
+  <p class="sm-eyebrow">Eclipse Phase 2e · Life-Path Character Creator</p>
+  <h1 style="margin-bottom: 0.3rem;">Life-Path Walkthrough</h1>
+  <p style="color: var(--sm-on-surface-variant); margin-bottom: 1.1rem; font-size: 0.92rem;">Work your character's biography through 15 steps — starting ego flex, aptitudes, background, age, career, events, gear — and end with a complete, 80-cap-checked sheet.</p>
+  <form method="post" action="{% url 'spacemarches:lifepath_start' %}" class="sm-panel">
+    {% csrf_token %}
+    <div class="form-group">
+      <label for="lp-name">Character name</label>
+      <input id="lp-name" type="text" name="character_name" maxlength="160" placeholder="e.g. Ash Korr" value="{{ character_name|default:'' }}" autocomplete="off">
+    </div>
+    <div class="form-group" style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+      <input id="lp-hardcore" type="checkbox" name="hardcore_flex" value="1" {% if hardcore_flex %}checked{% endif %} style="width: auto;">
+      <label for="lp-hardcore" style="margin: 0; font-weight: 500; color: var(--sm-on-surface-variant);">Hardcore Flex — spending Ego Flex to reroll permanently reduces final starting Flex.</label>
+    </div>
+    <button type="submit" class="btn">Begin Life-Path</button>
+    <p style="margin: 0.85rem 0 0; font-size: 0.82rem; color: var(--sm-on-surface-variant);">
+      {% if not user.is_authenticated %}
+        <strong>Anonymous walkthrough.</strong> Progress lives in this browser session only.
+        <a href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}" rel="external">Log in</a> to save your finished sheet to your Roster — or finish anonymously and export as Markdown.
+      {% else %}
+        Logged in as <strong>{{ user.username }}</strong> — your finished sheet saves to your Character Roster.
+      {% endif %}
+    </p>
+  </form>
+</div>
+{% else %}
+{# ---------- Header ---------- #}
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0.75rem;">
+  <div>
+    <p class="sm-eyebrow">Eclipse Phase 2e · Life-Path Character Creator</p>
+    <h1 style="margin: 0 0 0.25rem;">{{ sheet.character_name }}</h1>
+    <div class="sm-meta-strip">
+      <span><span class="sm-meta-key">Step</span> <strong>{{ current_step }}/15</strong></span>
+      <span><span class="sm-meta-key">Flex</span> {{ sheet.flex }}{% if session.hardcore_flex %} <span class="sm-code-tag">hardcore</span>{% endif %}</span>
+      <span><span class="sm-meta-key">Rerolls</span> {{ sheet.flex_rerolls_remaining }}</span>
+      {% if sheet.age_label %}<span><span class="sm-meta-key">Age</span> {{ sheet.age_label }}</span>{% endif %}
+    </div>
+  </div>
+  <div style="display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center;">
+    <span class="sm-status-flag {% if is_completed %}is-ok{% endif %}">{% if is_completed %}Completed{% else %}In Progress{% endif %}</span>
+    {% if not is_completed %}
+      <form method="post" action="{% url 'spacemarches:lifepath_new_session' session.pk %}" style="margin: 0;">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-secondary btn-sm">Start a New Life Path</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+{# ---------- Steps ---------- #}
+<div class="lp-steps" aria-label="Life-Path progress">
+  {% for step in steps %}<span class="lp-step is-{{ step.status }}" title="{{ step.title }}">{{ step.n }}<small>{{ step.short_title }}</small></span>{% endfor %}
+</div>
+{% if is_completed %}
+  <div class="lp-notice">
+    <strong>Life-Path complete.</strong>
+    {% if user.is_authenticated %}Your sheet is saved to your Roster. <a href="{% url 'spacemarches:character_roster' %}">View Roster</a>.
+    {% else %}<a href="{% url 'spacemarches:lifepath_export' session.pk %}">Download the Markdown sheet</a> to keep it. <a href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}" rel="external">Log in to save to your Roster</a>.
+    {% endif %}
+  </div>
+{% endif %}
+<div class="lp-shell">
+  <div style="display: grid; gap: 0.85rem;">
+    {% if is_completed %}
+      <section class="sm-panel">
+        <p class="sm-eyebrow" style="margin: 0 0 0.35rem;">Walkthrough Complete</p>
+        <h2 style="margin: 0 0 0.4rem; font-size: 1.15rem;">{{ sheet.character_name }}</h2>
+        <p style="color: var(--sm-on-surface-variant); font-size: 0.88rem;">Final stats and gear are in the sheet on the right. <a href="{% url 'spacemarches:lifepath_export' session.pk %}">Download the Markdown sheet</a> to keep it.</p>
+      </section>
+    {% elif active_choice %}
+      <section class="sm-panel">
+        <p class="sm-eyebrow" style="margin: 0 0 0.35rem;">Choice — {{ step_short }}</p>
+        <h2 style="margin: 0 0 0.4rem; font-size: 1.1rem;">{{ active_choice.prompt|default:"Resolve the pending choice" }}</h2>
+        <form method="post" action="{% url 'spacemarches:lifepath_choice' session.pk %}" style="display: grid; gap: 0.55rem; margin-top: 0.6rem;">
+          {% csrf_token %}
+          {% if choice_options %}
+            <div class="form-group" style="margin-bottom: 0;">
+              <label for="lp-choice-value">Choose</label>
+              <select id="lp-choice-value" name="value">
+                {% for opt in choice_options %}<option value="{{ opt.value }}">{{ opt.label }}</option>{% endfor %}
+              </select>
+            </div>
+          {% else %}
+            <div class="form-group" style="margin-bottom: 0;">
+              <label for="lp-choice-value">Enter value</label>
+              <input id="lp-choice-value" type="text" name="value" maxlength="160" autocomplete="off">
+            </div>
+          {% endif %}
+          <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
+            <button type="submit" class="btn btn-sm">Confirm</button>
+            {% if active_choice.allow_roll and choice_options %}
+              <button type="submit" name="auto" value="1" class="btn btn-secondary btn-sm">🎲 Roll Randomly</button>
+            {% endif %}
+            {% if active_choice.kind == "replace_skill" or active_choice.kind == "exchange_60_for_skill" %}
+              <button type="submit" name="keep" value="1" class="btn btn-secondary btn-sm">Keep Existing</button>
+            {% endif %}
+          </div>
+        </form>
+        {% if can_reroll %}
+          <form method="post" action="{% url 'spacemarches:lifepath_reroll' session.pk %}" style="margin-top: 0.55rem;">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-secondary btn-sm">⚡ Flex Reroll ({{ flex_rerolls }})</button>
+          </form>
+        {% endif %}
+      </section>
+    {% elif is_step_13 %}
+      <section class="sm-panel">
+        <p class="sm-eyebrow" style="margin: 0 0 0.35rem;">Step 13 — Campaign Event</p>
+        <h2 style="margin: 0 0 0.35rem; font-size: 1.1rem;">Choose your Campaign Event</h2>
+        <p style="color: var(--sm-on-surface-variant); font-size: 0.88rem; margin: 0 0 0.6rem;">Pick which campaign table matches your game — or skip Step 13 entirely.</p>
+        <div style="display: grid; gap: 0.45rem;">
+          {% for camp in step13_campaigns %}
+            <form method="post" action="{% url 'spacemarches:lifepath_roll' session.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="table_slug" value="{{ camp.slug }}">
+              <button type="submit" class="btn btn-sm">{{ camp.label }}</button>
+            </form>
+          {% endfor %}
+          <form method="post" action="{% url 'spacemarches:lifepath_skip' session.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-secondary btn-sm">⏭️ Skip Step 13</button>
+          </form>
+          {% if can_reroll %}
+            <form method="post" action="{% url 'spacemarches:lifepath_reroll' session.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-secondary btn-sm">⚡ Flex Reroll ({{ flex_rerolls }})</button>
+            </form>
+          {% endif %}
+        </div>
+      </section>
+    {% elif is_step_15 %}
+      <section class="sm-panel">
+        <p class="sm-eyebrow" style="margin: 0 0 0.35rem;">Step 15 — Gear, Motivations &amp; Save</p>
+        <h2 style="margin: 0 0 0.35rem; font-size: 1.1rem;">Finalize your Life-Path</h2>
+        {% if sheet.skill_overflows or sheet.rep_overflows %}
+          <p class="lp-warn">⚠️ Over 80: {{ sheet.skill_overflows|length }} skill(s), {{ sheet.rep_overflows|length }} rep(s) — reassign overflows in the sheet before saving.</p>
+        {% endif %}
+        <form method="post" action="{% url 'spacemarches:lifepath_gear_packs' session.pk %}" style="display: grid; gap: 0.5rem;">
+          {% csrf_token %}
+          {% if camp_packs %}
+            <div class="form-group" style="margin-bottom: 0;">
+              <label for="lp-camp">Campaign Gear Pack</label>
+              <select id="lp-camp" name="campaign_pack">
+                <option value="">— Choose —</option>
+                {% for e in camp_packs %}<option value="{{ e.title }}" {% if sheet.gear_pack_campaign == e.title %}selected{% endif %}>{{ e.title }}</option>{% endfor %}
+              </select>
+            </div>
+          {% endif %}
+          {% if prof_packs %}
+            <div class="form-group" style="margin-bottom: 0;">
+              <label for="lp-prof">Profession Gear Pack{% if career_recommended_pack %} <span class="sm-code-tag">{{ career_recommended_pack }} recommended</span>{% endif %}</label>
+              <select id="lp-prof" name="profession_pack">
+                <option value="">— Choose —</option>
+                {% for e in prof_packs %}<option value="{{ e.title }}" {% if sheet.gear_pack_profession == e.title %}selected{% endif %}>{{ e.title }}{% if career_recommended_pack == e.title %} (Recommended){% endif %}</option>{% endfor %}
+              </select>
+            </div>
+          {% endif %}
+          {% if sheet.motivations_pool %}
+            <div class="form-group" style="margin-bottom: 0;">
+              <label>Motivations <span style="color: var(--sm-on-surface-variant); font-weight: 400;">(up to 3)</span></label>
+              <div style="display: flex; flex-wrap: wrap; gap: 0.4rem;">
+                {% for m in sheet.motivations_pool %}<label style="display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.22rem 0.55rem; border: 1px solid var(--sm-outline-variant); border-radius: 999px; font-size: 0.78rem; font-weight: 400; cursor: pointer;"><input type="checkbox" name="motivations" value="{{ m }}" {% if m in sheet.motivations %}checked{% endif %} style="width: auto;"> {{ m }}</label>{% endfor %}
+              </div>
+            </div>
+          {% endif %}
+          <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
+            <button type="submit" class="btn btn-secondary btn-sm">Save Gear &amp; Motivations</button>
+            {% if can_reroll %}<button type="submit" name="reroll" value="1" class="btn btn-secondary btn-sm" formaction="{% url 'spacemarches:lifepath_reroll' session.pk %}">⚡ Flex Reroll ({{ flex_rerolls }})</button>{% endif %}
+          </div>
+        </form>
+        <form method="post" action="{% url 'spacemarches:lifepath_finalize' session.pk %}" style="margin-top: 0.7rem; display: grid; gap: 0.5rem;">
+          {% csrf_token %}
+          {% if user.is_authenticated %}
+            <div class="form-group" style="margin-bottom: 0;">
+              <label for="lp-final-name">Character name</label>
+              <input id="lp-final-name" type="text" name="character_name" value="{{ sheet.character_name }}" maxlength="160" autocomplete="off">
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
+              <button type="submit" class="btn">✅ Finalize &amp; Save to Roster</button>
+              <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:lifepath_export' session.pk %}">📄 Export Markdown</a>
+            </div>
+          {% else %}
+            <p style="color: var(--sm-on-surface-variant); font-size: 0.85rem; margin: 0;">Finish stays private — log in to save to your Roster, or export now.</p>
+            <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
+              <a class="btn" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}" rel="external">🔑 Log in to Save</a>
+              <button type="submit" class="btn btn-secondary btn-sm">📄 Export Markdown</button>
+            </div>
+          {% endif %}
+        </form>
+      </section>
+    {% elif pending_sub_rolls or table %}
+      <section class="sm-panel">
+        {% if pending_sub_rolls %}
+          <p class="sm-eyebrow" style="margin: 0 0 0.35rem;">Follow-up Roll — {{ step_short }}</p>
+          <h2 style="margin: 0 0 0.35rem; font-size: 1.1rem;">{{ pending_sub_rolls.0.reason|default:pending_sub_rolls.0.table_slug }}</h2>
+          <p style="color: var(--sm-on-surface-variant); font-size: 0.85rem; margin: 0 0 0.6rem;">A chained roll is queued. Roll to resolve it.</p>
+        {% else %}
+          <p class="sm-eyebrow" style="margin: 0 0 0.35rem;">{{ step_title }}</p>
+          {% if table %}
+            <h2 style="margin: 0 0 0.35rem; font-size: 1.1rem;">{{ table.name }}</h2>
+            <p style="color: var(--sm-on-surface-variant); font-size: 0.85rem; margin: 0 0 0.6rem;">{% if table.die_type %}<span class="sm-code-tag">{{ table.die_type }}</span> {% endif %}{{ table.description|default:'' }}</p>
+          {% endif %}
+        {% endif %}
+        {% if state.last_roll %}
+          <div class="lp-result" style="border-left: 3px solid var(--sm-secondary); background: var(--sm-surface-container-high); border-radius: 8px; padding: 0.5rem 0.7rem; margin: 0 0 0.6rem; font-size: 0.85rem;">
+            <p style="margin: 0; font-weight: 700;">{{ state.last_roll.entry_title|default:state.last_roll.table_name }}</p>
+            <p style="margin: 0; color: var(--sm-on-surface-variant); font-size: 0.8rem;">{{ state.last_roll.roll }}{% if state.last_roll.summary %} · {{ state.last_roll.summary }}{% endif %}</p>
+            {% if state.last_roll.highlights %}
+              <ul style="margin: 0.2rem 0 0 1rem; padding: 0; font-size: 0.8rem; color: var(--sm-on-surface-variant);">{% for h in state.last_roll.highlights %}<li>{{ h }}</li>{% endfor %}</ul>
+            {% endif %}
+          </div>
+        {% endif %}
+        <form method="post" action="{% url 'spacemarches:lifepath_roll' session.pk %}" style="display: grid; gap: 0.5rem;">
+          {% csrf_token %}
+          <input type="hidden" name="table_slug" value="{{ active_slug }}">
+          {% if table and table.allow_choice and not pending_sub_rolls and table_entries %}
+            <div class="form-group" style="margin-bottom: 0;">
+              <label for="lp-entry-choice">Or choose a row</label>
+              <select id="lp-entry-choice" name="chosen_entry_code">
+                <option value="">— Random roll —</option>
+                {% for e in table_entries %}<option value="{{ e.code }}">{{ e.title }}</option>{% endfor %}
+              </select>
+            </div>
+          {% endif %}
+          <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
+            <button type="submit" class="btn btn-sm">🎲 Roll</button>
+            {% if is_step_14 %}
+              <button type="submit" formaction="{% url 'spacemarches:lifepath_skip' session.pk %}" class="btn btn-secondary btn-sm">⏭️ Skip Story Event</button>
+            {% endif %}
+            {% if can_reroll %}
+              <button type="submit" formaction="{% url 'spacemarches:lifepath_reroll' session.pk %}" class="btn btn-secondary btn-sm">⚡ Flex Reroll ({{ flex_rerolls }})</button>
+            {% endif %}
+          </div>
+        </form>
+      </section>
+    {% endif %}
+  </div>
+  <aside style="display: grid; gap: 0.85rem;">
+    <section class="sm-panel" aria-label="Sheet">
+      <p class="sm-eyebrow" style="margin: 0 0 0.4rem;">Life-Path Sheet</p>
+      <div style="font-size: 0.88rem;">
+        {% if sheet.background %}<p style="margin: 0 0 0.25rem;"><span class="sm-meta-key">Background</span> {{ sheet.background }}</p>{% endif %}
+        {% if sheet.career %}<p style="margin: 0 0 0.25rem;"><span class="sm-meta-key">Career</span> {{ sheet.career }}</p>{% endif %}
+        {% if sheet.interest %}<p style="margin: 0 0 0.25rem;"><span class="sm-meta-key">Interest</span> {{ sheet.interest }}</p>{% endif %}
+        {% if sheet.faction %}<p style="margin: 0 0 0.25rem;"><span class="sm-meta-key">Faction</span> {{ sheet.faction }}</p>{% endif %}
+        {% if sheet.strain %}<p style="margin: 0 0 0.25rem;"><span class="sm-meta-key">Strain</span> {{ sheet.strain }}</p>{% endif %}
+        {% if sheet.languages %}<p style="margin: 0 0 0.25rem;"><span class="sm-meta-key">Languages</span> {{ sheet.languages|join:", " }}</p>{% endif %}
+      </div>
+      <hr>
+      <div class="lp-stat-grid">
+        <div class="lp-stat"><b>{{ sheet.flex }}</b><small>Flex</small></div>
+        <div class="lp-stat"><b>{{ sheet.derived.initiative }}</b><small>Initiative</small></div>
+        <div class="lp-stat"><b>{{ sheet.derived.lucidity }}</b><small>Lucidity</small></div>
+        <div class="lp-stat"><b>{{ sheet.derived.trauma_threshold }}</b><small>Trauma</small></div>
+        <div class="lp-stat"><b>{{ sheet.derived.insanity_rating }}</b><small>Insanity</small></div>
+        <div class="lp-stat"><b>{{ sheet.derived.infection_rating }}</b><small>Infection</small></div>
+      </div>
+      <p class="sm-eyebrow" style="margin: 0.4rem 0 0.3rem;">Aptitudes <span style="opacity:0.7;">(×3 = checks)</span></p>
+      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.2rem 0.6rem; font-size: 0.78rem;">
+        {% for key, apt in sheet.aptitudes.items %}<div style="display:flex; justify-content:space-between; border-bottom: 1px dashed var(--sm-outline-variant); padding: 0.14rem 0;"><span>{{ key|upper }}</span><b>{{ apt }}</b></div>{% endfor %}
+      </div>
+      <hr>
+      <p class="sm-eyebrow" style="margin: 0.4rem 0 0.3rem;">Active Skills</p>
+      {% for sk, v in sheet.active_skills.items %}
+        <div class="lp-row"><span>{{ sk }} <span style="color: var(--sm-on-surface-variant); font-size: 0.75rem;">{{ v.aptitude }}+{{ v.apt_bonus }}</span></span><span>{{ v.total }}{% if v.uncapped_total > 80 %} <span class="lp-over-80">({{ v.uncapped_total }})</span>{% endif %}</span></div>
+      {% empty %}<p style="color: var(--sm-on-surface-variant); font-size: 0.85rem;">No skills yet.</p>{% endfor %}
+      {% if sheet.know_skills %}
+        <p class="sm-eyebrow" style="margin: 0.5rem 0 0.3rem;">Know Skills</p>
+        {% for sk, v in sheet.know_skills.items %}
+          <div class="lp-row"><span>Know: {{ sk }}</span><span>{{ v.total }}{% if v.uncapped_total > 80 %} <span class="lp-over-80">({{ v.uncapped_total }})</span>{% endif %}</span></div>
+        {% endfor %}
+      {% endif %}
+      {% if sheet.reputations %}
+        <p class="sm-eyebrow" style="margin: 0.5rem 0 0.3rem;">Reputations</p>
+        {% for rep, val in sheet.reputations.items %}
+          <div class="lp-kv"><span>{{ rep }}</span><span class="v">{{ val }}</span></div>
+        {% endfor %}
+      {% endif %}
+      {% if sheet.traits %}
+        <p class="sm-eyebrow" style="margin: 0.5rem 0 0.3rem;">Traits</p>
+        <p style="margin: 0; font-size: 0.85rem;">{% for t in sheet.traits %}<span class="sm-code-tag" style="margin: 0.15rem 0.2rem 0.15rem 0;">{{ t.name }} (Lvl {{ t.level }})</span>{% endfor %}</p>
+      {% endif %}
+      {% if sheet.sleights %}
+        <p class="sm-eyebrow" style="margin: 0.5rem 0 0.3rem;">Sleights</p>
+        <p style="margin: 0; font-size: 0.85rem;">{% for s in sheet.sleights %}<span class="sm-code-tag" style="margin: 0.15rem 0.2rem 0.15rem 0;">{{ s.name }} ({{ s.type }})</span>{% endfor %}</p>
+      {% endif %}
+      {% if sheet.specializations %}
+        <p style="margin: 0.5rem 0 0; font-size: 0.8rem; color: var(--sm-on-surface-variant);">Specs: {% for sp in sheet.specializations %}<strong>{{ sp.skill }}</strong> ({{ sp.specialization }}){% if not forloop.last %}; {% endif %}{% endfor %}</p>
+      {% endif %}
+      {% if sheet.gear_pack_campaign or sheet.gear_pack_profession %}
+        <p class="sm-eyebrow" style="margin: 0.5rem 0 0.3rem;">Gear Packs</p>
+        {% if sheet.gear_pack_campaign %}<p style="margin: 0 0 0.2rem; font-size: 0.85rem;"><span class="sm-meta-key">Campaign</span> {{ sheet.gear_pack_campaign }}</p>{% endif %}
+        {% if sheet.gear_pack_profession %}<p style="margin: 0 0 0.2rem; font-size: 0.85rem;"><span class="sm-meta-key">Profession</span> {{ sheet.gear_pack_profession }}</p>{% endif %}
+      {% endif %}
+      {% if sheet.motivations %}
+        <p class="sm-eyebrow" style="margin: 0.5rem 0 0.3rem;">Motivations</p>
+        <p style="margin: 0; font-size: 0.85rem;">{{ sheet.motivations|join:" · " }}</p>
+      {% endif %}
+      {% if sheet.morph and sheet.morph.name %}
+        <p style="margin: 0.5rem 0 0; font-size: 0.8rem; color: var(--sm-on-surface-variant);">Morph: <strong>{{ sheet.morph.name }}</strong></p>
+      {% endif %}
+      {% if sheet.skill_debt or sheet.know_debt or sheet.rep_debt %}
+        <hr>
+        <p style="margin: 0 0 0.3rem; font-size: 0.78rem; color: var(--sm-on-surface-variant);"><strong>Debts</strong> (above 80): {% for k, v in sheet.skill_debt.items %}{{ k }} +{{ v }}{% if not forloop.last %}; {% endif %}{% endfor %}{% if sheet.know_debt %} Know: {% for k, v in sheet.know_debt.items %}{{ k }} +{{ v }}{% if not forloop.last %}; {% endif %}{% endfor %}{% endif %}{% if sheet.rep_debt %} Rep: {% for k, v in sheet.rep_debt.items %}{{ k }} +{{ v }}{% if not forloop.last %}; {% endif %}{% endfor %}{% endif %}</p>
+      {% endif %}
+    </section>
+    <section class="sm-panel" aria-label="History">
+      <p class="sm-eyebrow" style="margin: 0 0 0.3rem;">History</p>
+      {% if history %}
+        <div class="lp-history">
+          {% for h in history %}
+            <div class="lp-hist">
+              <span class="hs">Step {{ h.step }}</span>{% if h.table %} · {{ h.table }}{% endif %}
+              <div class="hd"><strong>{{ h.title }}</strong>{% if h.detail %} — {{ h.detail }}{% endif %}</div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p style="color: var(--sm-on-surface-variant); font-size: 0.85rem;">No rolls yet. Base Fray (REF×2) and Perceive (INT×2) are always included.</p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endif %}
+{% endblock %}

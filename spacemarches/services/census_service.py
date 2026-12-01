@@ -67,11 +67,15 @@ def create_census(
     show_sexuality_sections: bool = True,
     show_sensitive_appendix: bool = False,
 ) -> EclipsePhaseCensus:
-    if dossier is not None and dossier.user_id not in (None, user.pk) and not (
-        getattr(user, "is_staff", False) or getattr(user, "is_superuser", False)
-    ):
-        raise ValueError("Selected Character Dossier is not accessible to this user.")
-    if character is not None and character.user_id != user.pk:
+    """Create a Census. ``user=None`` yields an unclaimed census bound to the browser session."""
+    actor_pk = getattr(user, "pk", None) if user is not None else None
+    if dossier is not None:
+        owns_dossier = dossier.user_id is None or (actor_pk and dossier.user_id == actor_pk)
+        if not owns_dossier and not (
+            getattr(user, "is_staff", False) or getattr(user, "is_superuser", False)
+        ):
+            raise ValueError("Selected Character Dossier is not accessible to this user.")
+    if character is not None and (actor_pk is None or character.user_id != actor_pk):
         raise ValueError("Selected Character Sheet does not belong to this user.")
 
     resolved_name = (character_name or "").strip()
@@ -86,7 +90,7 @@ def create_census(
         dossier = character.dossier
 
     census = EclipsePhaseCensus.objects.create(
-        user=user,
+        user=user if actor_pk else None,
         dossier=dossier,
         character=character,
         character_name=resolved_name[:160],
@@ -95,7 +99,7 @@ def create_census(
         show_sexuality_sections=bool(show_sexuality_sections),
         show_sensitive_appendix=bool(show_sensitive_appendix),
     )
-    if dossier is not None:
+    if dossier is not None and actor_pk:
         from spacemarches.services.character_cross_sync import backfill_linked_census_and_dossier
 
         backfill_linked_census_and_dossier(census, dossier)

@@ -84,6 +84,11 @@ class GeneratedCharacter(models.Model):
         help_text="Draft until the sheet is Finalized; completion is a soft, reviewable state.",
     )
     completed_at = models.DateTimeField(null=True, blank=True)
+    notes = models.TextField(
+        blank=True,
+        default="",
+        help_text="Free-form notes and imported/saved history/events for the sheet (markdown).",
+    )
     public_view = models.BooleanField(
         default=False,
         help_text="Allow the completed sheet to be publicly Reviewed (with protected sections locked).",
@@ -421,8 +426,11 @@ class EclipsePhaseCensus(models.Model):
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
         on_delete=models.CASCADE,
         related_name="eclipse_phase_censuses",
+        help_text="Null for unclaimed censuses created by anonymous visitors (bound to the browser session).",
     )
     dossier = models.ForeignKey(
         "CharacterDossier",

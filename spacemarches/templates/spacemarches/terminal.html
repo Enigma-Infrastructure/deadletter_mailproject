@@ -288,18 +288,112 @@
     const pendingLoadId = String((bootData && bootData.initial_load_id) || "");
     const isAnonDraft = Boolean(bootData && !bootData.authenticated);
     if (isAnonDraft) {
-      openPointBuyDb().then((db) => {
-        if (!db) return;
-        listPointBuyDrafts(db).then((rows) => {
-          const countEl = document.getElementById("sm-anon-draft-count");
-          if (!countEl) return;
-          if (rows.length > 0) {
-            countEl.textContent = rows.length + " unsaved sheet" + (rows.length === 1 ? "" : "s") + " in this browser.";
+      // Immediate save for anonymous visitors: every sheet in this browser is
+      // saved to the site as an *unclaimed* record (never public) -- it claims
+      // itself on login. Poll on load, on a short interval, and on page hide.
+      const charactersApiUrl = bootData.characters_api_url || "/spacemarches/api/characters/";
+      const anonHashKey = "sm_anon_saved_hashes_v1";
+      let anonSaveInFlight = false;
+
+      function loadAnonHashes() {
+        try {
+          const raw = window.localStorage.getItem(anonHashKey);
+          const parsed = raw ? JSON.parse(raw) : {};
+          return parsed && typeof parsed === "object" ? parsed : {};
+        } catch (_err) {
+          return {};
+        }
+      }
+      function saveAnonHashes(map) {
+        try {
+          window.localStorage.setItem(anonHashKey, JSON.stringify(map));
+        } catch (_err) {
+          // Ignore storage quota errors
+        }
+      }
+      function updateAnonStatus(total, saved) {
+        const countEl = document.getElementById("sm-anon-draft-count");
+        const flagEl = document.getElementById("sm-anon-flag");
+        if (countEl) {
+          if (total === 0) {
+            countEl.textContent = "No sheets yet.";
+          } else if (total === 1 && saved) {
+            countEl.textContent = "1 sheet saved";
+          } else if (total > 1 && saved) {
+            countEl.textContent = total + " sheets saved";
           } else {
-            countEl.textContent = "No unsaved sheets yet.";
+            countEl.textContent = total + " sheet" + (total === 1 ? "" : "s") + " not saved yet";
           }
-        });
-      }).catch(() => {});
+        }
+        if (flagEl) {
+          flagEl.setAttribute(
+            "title",
+            saved
+              ? "Sheets are saved to the site as unclaimed records (hidden from public view). Log in to claim them and keep editing."
+              : "Sheets are saved as unclaimed records (not public). Log in to claim them and keep editing."
+          );
+        }
+      }
+      async function flushAnonDrafts() {
+        if (anonSaveInFlight) return;
+        anonSaveInFlight = true;
+        try {
+          const db = await openPointBuyDb();
+          if (!db) return;
+          const rows = await listPointBuyDrafts(db);
+          const savedHashes = loadAnonHashes();
+          let savedCount = 0;
+          let changed = false;
+          for (const row of rows) {
+            const extId = String(row.id || "");
+            if (!extId) continue;
+            const pb = (row && row.pointBuy && typeof row.pointBuy === "object") ? row.pointBuy : {};
+            const name = extractPointBuyName(pb);
+            const hasApts = pb && pb.aptitudes && Object.keys(pb.aptitudes).length > 0;
+            const hasSkills = pb && pb.skills && Object.keys(pb.skills).length > 0;
+            const hasName = Boolean(name);
+            if (!hasName && !hasApts && !hasSkills) continue; // effectively empty draft
+            const fp = hashDraftPayload({ character_name: name, pointBuy: pb });
+            const meta = savedHashes[extId];
+            if (meta && meta.hash === fp) { savedCount += 1; continue; } // unchanged since last save
+            let resp = null;
+            try {
+              resp = await fetch(charactersApiUrl, {
+                method: "POST",
+                credentials: "same-origin",
+                keepalive: true,
+                headers: { "Content-Type": "application/json", "X-CSRFToken": getCookie("csrftoken") },
+                body: JSON.stringify({
+                  external_id: extId,
+                  character_name: name,
+                  source_system: "point_buy_v2",
+                  raw_data: wrapPointBuyExported(row),
+                }),
+              });
+            } catch (_err) { resp = null; }
+            if (!resp) continue;
+            let data = null;
+            try { data = await resp.json(); } catch (_err) { data = null; }
+            if (resp.ok && data && data.status === "ok") {
+              savedHashes[extId] = { hash: fp, syncedAt: Date.now() };
+              savedCount += 1;
+              changed = true;
+            }
+          }
+          if (changed) saveAnonHashes(savedHashes);
+          updateAnonStatus(rows.length, savedCount);
+        } catch (_err) {
+          // fall through — local export remains available
+        } finally {
+          anonSaveInFlight = false;
+        }
+      }
+      flushAnonDrafts();
+      const anonPoll = window.setInterval(flushAnonDrafts, 5000);
+      window.addEventListener("pagehide", () => { window.clearInterval(anonPoll); flushAnonDrafts(); });
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) flushAnonDrafts();
+      });
     } else if (bootData && bootData.authenticated) {
       // Bidirectional sync between MeshNet IndexedDB and Django account sheets:
       // 1) Respect ?load=<pk> cleanly without pushing stale IndexedDB drafts over it.

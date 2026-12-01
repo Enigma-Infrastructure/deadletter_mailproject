@@ -53,6 +53,13 @@ class User(EmailStateMixin, AbstractUser):
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
         related_name="participant_reviews",
     )
+    discord_id = models.CharField(
+        max_length=32,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="Discord snowflake user ID linked via OAuth2.",
+    )
     participant_reviewed_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self) -> str:

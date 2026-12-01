@@ -1,11 +1,13 @@
 from django.urls import path
 
 from . import views
+from . import lifepath_views as lp_views
 
 app_name = "spacemarches"
 
 urlpatterns = [
     # Public routes
+    path("about/", views.about_page, name="about"),
     path("", views.portal, name="portal"),
     path("archives/", views.archive_list, name="archive_list"),
     path("archives/<slug:slug>/", views.archive_detail, name="archive_detail"),
@@ -29,6 +31,7 @@ urlpatterns = [
     path("characters/<int:pk>/link/", views.character_link_dossier, name="character_link_dossier"),
     path("characters/<int:pk>/sync-profile/", views.character_sync_profile, name="character_sync_profile"),
     path("characters/<int:pk>/delete/", views.character_delete, name="character_delete"),
+    path("characters/<int:pk>/notes/", views.character_notes, name="character_notes"),
     path("characters/<int:pk>/complete/", views.character_complete, name="character_complete"),
     path("characters/<int:pk>/public/", views.character_public_toggle, name="character_public_toggle"),
     path("characters/<int:pk>/protection/", views.character_protection, name="character_protection"),
@@ -60,6 +63,17 @@ urlpatterns = [
     path("dossier/<slug:slug>/protection/", views.dossier_protection, name="dossier_protection"),
     path("dossier/<slug:slug>/review/", views.dossier_review, name="dossier_review"),
     path("dossier/id/<int:pk>/review/", views.dossier_review_by_id, name="dossier_review_by_id"),
+    # Guided Eclipse Phase Life-Path character creator (anonymous-allowed)
+    path("lifepath/", lp_views.lifepath_wizard, name="lifepath"),
+    path("lifepath/start/", lp_views.lifepath_start, name="lifepath_start"),
+    path("lifepath/<int:session_id>/roll/", lp_views.lifepath_roll, name="lifepath_roll"),
+    path("lifepath/<int:session_id>/choice/", lp_views.lifepath_choice, name="lifepath_choice"),
+    path("lifepath/<int:session_id>/skip/", lp_views.lifepath_skip, name="lifepath_skip"),
+    path("lifepath/<int:session_id>/reroll/", lp_views.lifepath_reroll, name="lifepath_reroll"),
+    path("lifepath/<int:session_id>/gear-packs/", lp_views.lifepath_gear_packs, name="lifepath_gear_packs"),
+    path("lifepath/<int:session_id>/finalize/", lp_views.lifepath_finalize, name="lifepath_finalize"),
+    path("lifepath/<int:session_id>/new/", lp_views.lifepath_new_session, name="lifepath_new_session"),
+    path("lifepath/<int:session_id>/export/", lp_views.lifepath_export, name="lifepath_export"),
     # Guided Eclipse Phase Census (community questionnaire walkthrough)
     path("census/", views.census_list, name="census_list"),
     path("census/<int:pk>/", views.census_detail, name="census_detail"),

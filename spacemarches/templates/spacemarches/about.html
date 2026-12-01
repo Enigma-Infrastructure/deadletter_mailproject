@@ -1,0 +1,133 @@
+{% extends "spacemarches/base_spacemarches.html" %}
+{% block title %}About — Spacemarches{% endblock %}
+
+{% block spacemarches_content %}
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 1rem; margin-bottom: 1.25rem;">
+  <div>
+    <p class="sm-eyebrow">Orientation &amp; Credits</p>
+    <h1>About Spacemarches</h1>
+    <p class="text-muted" style="max-width: 66ch;">What this project is, what Eclipse Phase is, who made it, and where to start if you know nothing at all. The short version: a collection of tools and shared narrative for the Eclipse Phase setting — not a TTRPG generator, not an LLM.</p>
+  </div>
+</div>
+
+<nav aria-label="About page sections" class="sm-meta-strip" style="margin-bottom: 1.25rem;">
+  <a href="#what-is">What is Spacemarches</a>
+  <a href="#eclipse-phase">What is Eclipse Phase</a>
+  <a href="#attribution">Attribution</a>
+  <a href="#start-here">Start here</a>
+  <a href="#faq">FAQ</a>
+  <a href="#get-involved">Get involved</a>
+</nav>
+
+<div style="display: flex; flex-direction: column; gap: 1.4rem; max-width: 860px;">
+
+  {# 1. WHAT IS SPACEMARCHES — the document #}
+  <section class="sm-panel" id="what-is" style="padding: 1.1rem 1.25rem; scroll-margin-top: 1rem;">
+    <p class="sm-eyebrow">§ 1 — The Document</p>
+    <h2 style="margin: 0.2rem 0 0.6rem;">What is Spacemarches?</h2>
+    <p><strong>Spacemarches</strong> is an Eclipse Phase narrative and character-creation shell built around the static setting <strong>10AF</strong> — the moment where transhumanity, already over the edge, keeps going. It is an SCP-Foundation-style shared-narrative environment: a place where people build sheets, dossiers, walkthroughs and lore together, rather than a solitary adventure console.</p>
+    <p class="text-muted">It is not a TTRPG tool. It is a community home for shared fiction: a character builder (MeshNet, the Eclipse Phase Point-Buy v2 character sheet), narrative dossiers, the guided Eclipse Phase Census walkthrough, public archives and forums, an EP2E compendium, and a space for community-made stories. The long-term vision is narrative tracking in the spirit of Twine modules and Fate Core/Microscope — sourced, hyperlinked notes where handoffs and reuse are the point.</p>
+    <div class="sm-meta-strip" style="margin-top: 0.6rem;">
+      <span><span class="sm-meta-key">Setting</span> <span class="sm-meta-val">Eclipse Phase · static 10AF</span></span>
+      <span><span class="sm-meta-key">Spirit</span> <span class="sm-meta-val">SCP-style shared narrative + character tools</span></span>
+      <span><span class="sm-meta-key">Not</span> <span class="sm-meta-val">An LLM · a TTRPG · an AI dungeon master</span></span>
+    </div>
+  </section>
+
+  {# 2. WHAT IS ECLIPSE PHASE #}
+  <section class="sm-panel" id="eclipse-phase" style="padding: 1.1rem 1.25rem; scroll-margin-top: 1rem;">
+    <p class="sm-eyebrow">§ 2 — The Setting</p>
+    <h2 style="margin: 0.2rem 0 0.6rem;">What is Eclipse Phase?</h2>
+    <blockquote style="border-left: 3px solid var(--sm-border-strong, #33403f); margin: 0 0 0.7rem; padding: 0.35rem 0 0.35rem 0.85rem; font-style: italic;">
+      <p style="margin: 0;">Eclipse Phase is a detailed science-fiction exploration of uncertain futures. It investigates the nature of transhumanity as it transforms itself, physically and mentally, into something posthuman.</p>
+    </blockquote>
+    <p class="text-muted" style="font-size: 0.84rem;">— <a href="https://eclipsephase.com/game/">eclipsephase.com/game/</a> (Posthuman Studios), via the <a href="https://eclipsephase.com/">EP website</a></p>
+    <p>The default campaign casts characters as agents of <strong>Firewall</strong>, a secretive conspiracy that works to save transhumanity from existential threats — the “x-risks”. The setting is built for other campaign styles too, from high-tech criminal operations and faction-based intrigues to dangerous alien-world exploration.</p>
+    <p class="text-muted">Transhumanity ended in the Fall: a war against super-intelligent AIs, infected with an alien virus, wiped out 95% of the population. The remnants — bio-engineered humans, uplifted animals, infolife — spread across the Solar System, using the AIs’ wormhole gates to colonize distant exoplanets, while a new cabal of hypercorps and oligarchs works to preserve the old order and radical techno-anarchists experiment with new ones.</p>
+    <p style="margin-top: 0.7rem;"><a class="btn btn-sm" href="https://eclipsephase.com/game/" rel="external">The Game</a> <a class="btn btn-secondary btn-sm" href="https://eclipsephase.com/faq/" rel="external">FAQ</a> <a class="btn btn-secondary btn-sm" href="https://eclipsephase.com/qsr/" rel="external">Quick-Start</a> <a class="btn btn-secondary btn-sm" href="https://eclipsephase.com/shop/" rel="external">Shop</a> <a class="btn btn-secondary btn-sm" href="https://eclipsephase.com/links/" rel="external">Credits &amp; Links</a></p>
+  </section>
+
+  {# 3. ATTRIBUTION #}
+  <section class="sm-panel" id="attribution" style="padding: 1.1rem 1.25rem; scroll-margin-top: 1rem;">
+    <p class="sm-eyebrow">§ 3 — Credits</p>
+    <h2 style="margin: 0.2rem 0 0.6rem;">Attribution</h2>
+    <p class="text-muted">Everything here builds on others’ work. If you contribute, take that seriously — this is a shared project.</p>
+    <ul style="margin: 0.4rem 0 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: 0.5rem;">
+      <li>
+        <strong>Spacemarches</strong> — MetaWizard<br>
+        <span class="text-muted" style="font-size: 0.82rem;">The shell, the site, the Spacemarches brand, the Census integration, and the onboarding experience.</span>
+      </li>
+      <li>
+        <strong>MeshNet</strong> — <a href="https://github.com/Enigma-Infrastructure" rel="external">Bubz</a><br>
+        <span class="text-muted" style="font-size: 0.82rem;">The MeshNet Point-Buy v2 character builder and the palette &amp; contrast engine (<code>spacemarches-palette.js</code>).</span>
+      </li>
+      <li>
+        <strong>Eclipse Phase</strong> — <a href="https://eclipsephase.com/" rel="external">Posthuman Studios</a> (Rob Boyle, Davidson Cole, Brian Cross, Adam Jury)<br>
+        <span class="text-muted" style="font-size: 0.82rem;">The setting, the rules system, the fiction.</span>
+      </li>
+      <li>
+        <strong>EP2e reference data</strong> — <a href="https://github.com/Bubz43/ep2e" rel="external">Bubz43 / the ep2e project</a><br>
+        <span class="text-muted" style="font-size: 0.82rem;">1,042 pack/entry conversions, CC BY 4.0 (<a href="https://github.com/TheGam1ngWizard/ep2e-virtual" rel="external">credits file</a>).</span>
+      </li>
+      <li>
+        <strong>Eclipse Phase Character Questionnaire &amp; Census</strong> — <a href="https://docs.google.com/document/d/16xufvywcntUv75oW-LBOKab536s1vkZEq_fF8jXMe4g/edit#heading=h.yfxvgs50z90t" rel="external">ShadowDragon8685</a> (original) &amp; <a href="https://docs.google.com/document/d/1XiHbqf5WCdJNzzdggdZcrKyabY_V1-mKFXUMBad1lOw/edit" rel="external">GearheadLydia</a> (editor)<br>
+        <span class="text-muted" style="font-size: 0.82rem;">Adapted for Spacemarches by MetaWizard · CC BY-NC-SA 3.0 (<a href="https://creativecommons.org/licenses/by-nc-sa/3.0/" rel="external">license</a>).</span>
+      </li>
+      <li>
+        <strong>Community content</strong> — the community<br>
+        <span class="text-muted" style="font-size: 0.82rem;">Every character, story, thread, and note contributed by real people. <a href="https://discord.gg/68y7uX6EV6" rel="external">Discord</a> is where it happens.</span>
+      </li>
+    </ul>
+  </section>
+
+  {# 4. START HERE — the onboarding #}
+  <section class="sm-panel" id="start-here" style="padding: 1.1rem 1.25rem; scroll-margin-top: 1rem;">
+    <p class="sm-eyebrow">§ 4 — Start Here</p>
+    <h2 style="margin: 0.2rem 0 0.35rem;">I know nothing — start here</h2>
+    <p class="text-muted" style="margin-bottom: 0.7rem;">Pick a line. You do not need an account to start; you will need one to keep things.</p>
+    <ol style="margin: 0; padding-left: 1.5rem; display: flex; flex-direction: column; gap: 0.45rem;">
+      <li><strong>Build a character</strong> — <a href="{% url 'spacemarches:meshnet' %}">MeshNet</a> (Point-Buy v2) or the <a href="{% url 'spacemarches:lifepath' %}">Life-Path wizard</a>. Either one saves immediately, unclaimed, to this site — nothing lives only in your browser.</li>
+      <li><strong>Walk the setting</strong> — the <a href="{% url 'spacemarches:census_list' %}">Eclipse Phase Census</a> is a guided questionnaire-to-storytelling walkthrough. Anonymous-allowed; claim it on login.</li>
+      <li><strong>Learn the setting</strong> — read <a href="https://eclipsephase.com/game/" rel="external">The Game</a> and the <a href="{% url 'spacemarches:compendium_list' %}">EP2E Compendium</a> (reference data: gear, morphs, traits, sleights…).</li>
+      <li><strong>Keep or publish</strong> — <a href="{% url 'spacemarches:character_roster' %}">Sign in</a> to claim your work, edit it in your Roster, link it to a <a href="{% url 'spacemarches:dossier_list' %}">Dossier</a>, or publish it for public review.</li>
+      <li><strong>Join the community</strong> — <a href="https://discord.gg/68y7uX6EV6" rel="external">Discord</a>, then the <a href="{% url 'spacemarches:forum_list' %}">forums</a> and <a href="{% url 'spacemarches:archive_list' %}">archives</a>.</li>
+    </ol>
+    <p class="text-muted" style="margin-top: 0.6rem; font-size: 0.84rem;"><a href="{% url 'spacemarches:portal' %}">← Portal</a> · <a href="{% url 'spacemarches:meshnet' %}">Open MeshNet</a></p>
+  </section>
+
+  {# 5. FAQ — stub #}
+  <section class="sm-panel" id="faq" style="padding: 1.1rem 1.25rem; scroll-margin-top: 1rem;">
+    <p class="sm-eyebrow">§ 5 — FAQ</p>
+    <h2 style="margin: 0.2rem 0 0.6rem;">Frequently Asked Questions</h2>
+    <div class="sm-alert" style="border-color: var(--sm-border-strong, #33403f);">
+      <strong>To sync from Discord.</strong> The canonical FAQ lives in the
+      <a href="https://discord.gg/68y7uX6EV6" rel="external">community Discord</a>.
+      This section is staged — the full text is pending a sync.
+    </div>
+    <p class="text-muted" style="margin-top: 0.6rem;">While that is being synced: the short version is — no account is needed to start, you can claim or edit your work by signing in, nothing published is ever read-only, and everything here serves the Eclipse Phase setting and community.</p>
+  </section>
+
+  {# 6. GET INVOLVED — stub #}
+  <section class="sm-panel" id="get-involved" style="padding: 1.1rem 1.25rem; scroll-margin-top: 1rem;">
+    <p class="sm-eyebrow">§ 6 — Get Involved</p>
+    <h2 style="margin: 0.2rem 0 0.6rem;">How to get involved</h2>
+    <div class="sm-alert" style="border-color: var(--sm-border-strong, #33403f);">
+      <strong>To sync from Discord.</strong> The canonical list of how to contribute (bug reports, content, lore, characters, translations) lives in the
+      <a href="https://discord.gg/68y7uX6EV6" rel="external">community Discord</a>.
+      This section is staged — the full text is pending a sync.
+    </div>
+    <ul style="margin: 0.6rem 0 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: 0.4rem;">
+      <li><strong>Join the community</strong> — <a href="https://discord.gg/68y7uX6EV6" rel="external">Discord</a> (the home of the project).</li>
+      <li><strong>Read &amp; write</strong> — <a href="{% url 'spacemarches:forum_list' %}">Forums</a>, <a href="{% url 'spacemarches:archive_list' %}">Archives</a>, <a href="{% url 'spacemarches:compendium_list' %}">Compendium</a>.</li>
+      <li><strong>Contribute to the code</strong> — <a href="https://github.com/Enigma-Infrastructure" rel="external">Enigma Infrastructure on GitHub</a>.</li>
+    </ul>
+  </section>
+
+  <section class="sm-panel" style="padding: 1.1rem 1.25rem;">
+    <p class="sm-eyebrow">§ 7 — Colophon</p>
+    <h2 style="margin: 0.2rem 0 0.5rem;">About this page</h2>
+    <p class="text-muted" style="font-size: 0.9rem;">Built for people who know nothing at first. Spacemarches is a living project — this page is the map, not the destination. If something here is wrong, please say so on the <a href="https://discord.gg/68y7uX6EV6" rel="external">Discord</a> or on <a href="https://github.com/Enigma-Infrastructure" rel="external">GitHub</a>.</p>
+  </section>
+
+</div>
+{% endblock %}

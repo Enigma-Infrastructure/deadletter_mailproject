@@ -4,6 +4,12 @@
 {% block spacemarches_content %}
 <p><a href="{% url 'spacemarches:census_list' %}">&larr; All Eclipse Phase Censuses</a></p>
 
+{% if census.user_id is None %}
+  <div class="sm-alert" style="border: 1px solid var(--sm-border-strong, #33403f); padding: 0.65rem 0.85rem; margin: 0.25rem 0 0.75rem; font-size: 0.9rem;">
+    This census is saved as an <strong>unclaimed</strong> record (not public). Log in to claim it — then you can edit, link, and publish it.
+  </div>
+{% endif %}
+
 <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0.75rem;">
   <div>
     <p class="sm-eyebrow">Eclipse Phase Census</p>

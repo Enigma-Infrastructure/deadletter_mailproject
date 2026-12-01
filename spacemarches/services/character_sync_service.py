@@ -1678,3 +1678,89 @@ def update_sheet_profile_fields(
             sync_sheet_updates_to_narratives(character, changed_fields)
 
     return character, changed_fields
+
+
+def save_unclaimed_character(
+    session,
+    *,
+    external_id: str = "",
+    character_name: str = "",
+    source_system: str = GeneratedCharacter.SOURCE_POINT_BUY_V2,
+    raw_data: dict[str, Any] | None = None,
+) -> tuple[GeneratedCharacter, bool]:
+    """Create or update an *unclaimed* character bound to the browser session.
+
+    Anonymous visitors generate sheets immediately; the record lives on the site
+    (documentation/posterity) with ``user=None`` -- never public, never shown
+    outside this browser session until claimed on login. Re-saving the same
+    ``external_id`` only ever touches the session-bound record (never another
+    browser's), so an anon browser cannot overwrite or claim another browser's sheet.
+    """
+    payload = {} if raw_data is None else raw_data
+    if not isinstance(payload, dict):
+        raise ValueError("raw_data must be a JSON object.")
+
+    encoded = json.dumps(payload, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > MAX_RAW_CHARACTER_BYTES:
+        raise ValueError("Character payload exceeds maximum allowed size (2 MB).")
+
+    valid_sources = {choice[0] for choice in GeneratedCharacter.SOURCE_SYSTEM_CHOICES}
+    norm_source = str(source_system or GeneratedCharacter.SOURCE_POINT_BUY_V2).strip()
+    if norm_source not in valid_sources:
+        norm_source = GeneratedCharacter.SOURCE_POINT_BUY_V2
+
+    if norm_source == GeneratedCharacter.SOURCE_POINT_BUY_V2:
+        payload = ensure_valid_point_buy_payload(payload, character_name=character_name)
+    summary = extract_point_buy_summary(payload)
+    resolved_name = (character_name or "").strip() or summary.get("character_name") or "Unnamed Agent"
+    resolved_name = resolved_name[:160]
+    summary["character_name"] = resolved_name
+
+    norm_ext_id = str(external_id or "").strip()[:64]
+
+    session_bound_pks = [
+        int(pk) for pk in (session.get("unclaimed_character_ids") or []) if _is_int_like(pk)
+    ]
+    existing = None
+    if norm_ext_id and session_bound_pks:
+        existing = (
+            GeneratedCharacter.objects.filter(
+                pk__in=session_bound_pks, external_id=norm_ext_id, user__isnull=True
+            )
+            .first()
+        )
+
+    with transaction.atomic():
+        if existing is not None:
+            existing.character_name = resolved_name
+            existing.source_system = norm_source
+            existing.raw_data = payload
+            existing.summary = summary
+            if norm_ext_id:
+                existing.external_id = norm_ext_id
+            existing.save()
+            return existing, False
+
+        created_obj = GeneratedCharacter.objects.create(
+            user=None,
+            external_id=norm_ext_id,
+            character_name=resolved_name,
+            source_system=norm_source,
+            raw_data=payload,
+            summary=summary,
+            status=GeneratedCharacter.STATUS_COMPLETED,
+            completed_at=timezone.now(),
+        )
+        ids = list(session.get("unclaimed_character_ids") or [])
+        if created_obj.pk not in ids:
+            ids.append(created_obj.pk)
+            session["unclaimed_character_ids"] = ids
+        return created_obj, True
+
+
+def _is_int_like(value) -> bool:
+    try:
+        int(str(value))
+        return True
+    except (TypeError, ValueError):
+        return False

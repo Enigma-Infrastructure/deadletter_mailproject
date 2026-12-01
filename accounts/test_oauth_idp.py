@@ -96,6 +96,7 @@ class OAuth2IdentityProviderTests(TestCase):
                 "name": "enigma-agent",
                 "email": "agent@example.org",
                 "email_verified": True,
+            "discord_id": None,
                 "participant_status": "approved",
                 "is_collaborator": True,
                 "is_staff": False,

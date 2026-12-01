@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Connect Discord — Enigma Infrastructure{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Sign In via {{ provider.name }}</h1>
+  <p>You are about to sign in using your {{ provider.name }} account.</p>
+  <form method="post">
+    {% csrf_token %}
+    <button type="submit">Continue</button>
+  </form>
+</div>
+{% endblock %}

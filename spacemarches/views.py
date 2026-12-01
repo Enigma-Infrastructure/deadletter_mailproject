@@ -77,6 +77,7 @@ from .services.character_sync_service import (
     get_sheet_skill_pack_choices,
     link_character_to_dossier,
     save_generated_character,
+    save_unclaimed_character,
     serialize_generated_character,
     update_sheet_profile_fields,
 )
@@ -136,6 +137,18 @@ User = get_user_model()
 # --------------------------------------------------
 # Public Portal, Archives & Forum Reading
 # --------------------------------------------------
+
+
+def about_page(request):
+    """High-level About page: what Spacemarches is, what Eclipse Phase is,
+    attribution, onboarding, and the FAQ/Get-involved shells."""
+    return render(request, "spacemarches/about.html")
+
+
+def about_page(request):
+    """High-level About page: what Spacemarches is, what Eclipse Phase is,
+    attribution, onboarding, and the FAQ/Get-involved shells."""
+    return render(request, "spacemarches/about.html")
 
 
 def portal(request):
@@ -319,6 +332,7 @@ def _build_generator_boot_payload(request, *, route_url: str) -> dict[str, Any]:
         "meshnet_packs_api_url": reverse("spacemarches:api_meshnet_packs"),
         "packs_url": reverse("spacemarches:design_pack_list"),
         "compendium_url": reverse("spacemarches:compendium_list"),
+        "lifepath_url": reverse("spacemarches:lifepath"),
         "saved_characters": saved_characters,
         "dossiers": dossiers,
         "initial_load_id": (request.GET.get("load") or "").strip(),
@@ -426,29 +440,37 @@ def _sheet_tool_catalog_context() -> dict[str, Any]:
 def character_roster(request):
     """Authenticated Django roster of generated EP2E characters with Dossier matching and exports."""
     if request.method == "POST":
-        uploaded = request.FILES.get("character_json")
+        uploaded = request.FILES.get("character_json") or request.FILES.get("character_file")
         if uploaded is None:
-            messages.error(request, "Select a Point-Buy JSON export file to import.")
+            messages.error(request, "Select a Point-Buy JSON or Life-Path Markdown export file to import.")
             return redirect("spacemarches:character_roster")
         if uploaded.size > 2_000_000:
-            messages.error(request, "Uploaded JSON file exceeds 2 MB limit.")
+            messages.error(request, "Uploaded file exceeds 2 MB limit.")
             return redirect("spacemarches:character_roster")
+        filename = (uploaded.name or "").lower()
+        is_markdown = filename.endswith(".md") or filename.endswith(".markdown")
         try:
-            raw_data = json.loads(uploaded.read().decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            messages.error(request, "Uploaded file is not valid JSON.")
-            return redirect("spacemarches:character_roster")
-        if not isinstance(raw_data, dict):
-            messages.error(request, "Character JSON root must be an object.")
-            return redirect("spacemarches:character_roster")
-        try:
-            char, _ = save_generated_character(
-                request.user,
-                raw_data=raw_data,
-                dossier_id=request.POST.get("dossier_id") or None,
-            )
-            messages.success(request, f"Saved {char.character_name} to your Spacemarches account.")
-        except ValueError as err:
+            if is_markdown:
+                text = uploaded.read().decode("utf-8")
+                from .services.lifepath_import import save_lifepath_import
+
+                char = save_lifepath_import(
+                    request.user,
+                    text,
+                    dossier_id=request.POST.get("dossier_id") or None,
+                )
+                messages.success(request, f"Imported {char.character_name} from the Life-Path export to your Spacemarches account.")
+            else:
+                raw_data = json.loads(uploaded.read().decode("utf-8"))
+                if not isinstance(raw_data, dict):
+                    raise ValueError("Character JSON root must be an object.")
+                char, _ = save_generated_character(
+                    request.user,
+                    raw_data=raw_data,
+                    dossier_id=request.POST.get("dossier_id") or None,
+                )
+                messages.success(request, f"Saved {char.character_name} to your Spacemarches account.")
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as err:
             messages.error(request, str(err))
         return redirect("spacemarches:character_roster")
 
@@ -680,6 +702,21 @@ def character_sync_profile(request, pk: int):
 
 @login_required
 @require_POST
+def character_notes(request, pk: int):
+    """Save free-form notes/history for a saved sheet (owned by the user)."""
+    character = get_object_or_404(GeneratedCharacter, pk=pk, user=request.user)
+    notes = (request.POST.get("notes") or "")
+    if len(notes) > 20000:
+        messages.error(request, "Notes are limited to 20,000 characters.")
+        return redirect("spacemarches:character_roster")
+    character.notes = notes
+    character.save(update_fields=["notes", "updated_at"])
+    messages.success(request, f"Notes saved for {character.character_name}.")
+    return redirect("spacemarches:character_roster")
+
+
+@login_required
+@require_POST
 def character_delete(request, pk: int):
     """Delete a saved GeneratedCharacter owned by the user."""
     character = get_object_or_404(GeneratedCharacter, pk=pk, user=request.user)
@@ -802,16 +839,36 @@ def dossier_protection(request, slug: str):
     return redirect("spacemarches:dossier_detail", slug=dossier.slug)
 
 
-@login_required
 @require_http_methods(["GET", "POST"])
 def api_characters(request):
-    """JSON endpoint listing or saving/importing Point-Buy v2 characters for the authenticated user."""
+    """JSON endpoint listing or saving/importing Point-Buy v2 characters.
+
+    Authenticated POST: owned-only, existing behavior, plus batch import.
+    Anonymous POST: immediate-save of a session-bound unclaimed
+    character (never public); claimed on login by the session binding.
+    Anonymous GET: returns the unclaimed session-bound records.
+    """
     if request.method == "GET":
+        if not request.user.is_authenticated:
+            bound_pks = [
+                int(pk)
+                for pk in (request.session.get("unclaimed_character_ids") or [])
+                if str(pk).isdigit()
+            ]
+            chars = GeneratedCharacter.objects.filter(pk__in=bound_pks, user__isnull=True).order_by("-updated_at")
+            return JsonResponse(
+                {
+                    "characters": [serialize_generated_character(c, include_raw=False) for c in chars],
+                    "dossiers": [],
+                    "claimed": False,
+                }
+            )
         chars = GeneratedCharacter.objects.filter(user=request.user).select_related("dossier").order_by("-updated_at")
         dossiers = CharacterDossier.objects.filter(user=request.user).order_by("-updated_at")
         return JsonResponse(
             {
                 "characters": [serialize_generated_character(c, include_raw=False) for c in chars],
+                "claimed": True,
                 "dossiers": [
                     {
                         "id": d.pk,
@@ -821,6 +878,36 @@ def api_characters(request):
                     }
                     for d in dossiers
                 ],
+            }
+        )
+
+    if not request.user.is_authenticated:
+        try:
+            payload = json.loads(request.body.decode("utf-8") or "{}")
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return JsonResponse({"error": "Invalid JSON payload."}, status=400)
+        if not isinstance(payload, dict):
+            return JsonResponse({"error": "JSON payload must be an object."}, status=400)
+        raw_data = payload.get("raw_data")
+        if raw_data is None:
+            return JsonResponse({"error": "Missing raw_data field."}, status=400)
+        try:
+            char, created = save_unclaimed_character(
+                request.session,
+                external_id=str(payload.get("external_id") or ""),
+                character_name=str(payload.get("character_name") or ""),
+                source_system=str(payload.get("source_system") or GeneratedCharacter.SOURCE_POINT_BUY_V2),
+                raw_data=raw_data,
+            )
+        except ValueError as err:
+            return JsonResponse({"error": str(err)}, status=400)
+        request.session.modified = True
+        return JsonResponse(
+            {
+                "status": "ok",
+                "created": created,
+                "claimed": False,
+                "character": serialize_generated_character(char, include_raw=False),
             }
         )
 
@@ -1292,7 +1379,9 @@ def _handle_dossier_review(request, dossier: CharacterDossier, *, review_url: st
     """Shared public read-only review handler for slug and PK dossier review routes."""
     review_sheets = [
         ch for ch in dossier.generated_characters.order_by("-updated_at")
-        if ch.status == GeneratedCharacter.STATUS_COMPLETED and ch.public_view
+        if ch.status == GeneratedCharacter.STATUS_COMPLETED
+        and ch.public_view
+        and ch.user_id is not None
     ]
 
     # POST: secret unlock attempt
@@ -1962,11 +2051,25 @@ def api_meshnet_packs(request):
 # --------------------------------------------------
 
 
-def _get_accessible_census(user, *, pk: int) -> EclipsePhaseCensus:
+def _get_accessible_census(request, pk: int) -> EclipsePhaseCensus:
+    """Resolve a census for the current browser.
+
+    Anonymous browsers may access only their session-bound unclaimed census.
+    Authenticated users may access their own, and admins anything.
+    """
     qs = EclipsePhaseCensus.objects.select_related("user", "dossier", "character")
-    if _is_admin(user):
+    if _is_admin(request.user):
         return get_object_or_404(qs, pk=pk)
-    return get_object_or_404(qs, pk=pk, user=user)
+    census = get_object_or_404(qs, pk=pk)
+    if request.user.is_authenticated and census.user_id == request.user.pk:
+        return census
+    if (
+        not request.user.is_authenticated
+        and census.user_id is None
+        and request.session.get("census_id") == census.pk
+    ):
+        return census
+    raise Http404("Eclipse Phase Census not found.")
 
 
 def _log_census_st_only_access(request, census: EclipsePhaseCensus) -> None:
@@ -2029,12 +2132,25 @@ def _build_census_question_nodes(
     return nodes
 
 
-@login_required
 @require_http_methods(["GET", "POST"])
 def census_list(request):
-    """List user's Eclipse Phase Census documents and initialize a new Census walkthrough."""
-    user_dossiers = list(CharacterDossier.objects.filter(user=request.user).order_by("-updated_at"))
-    user_characters = list(GeneratedCharacter.objects.filter(user=request.user).order_by("-updated_at"))
+    """List the user's Eclipse Phase Census documents and initialize a new Census walkthrough.
+
+    Anonymous browsers get only the session-bound unclaimed census (if any) and
+    the start form, which creates an unclaimed census bound to the browser
+    session. Claiming happens on login via the session binding.
+    """
+    is_anon_viewer = not request.user.is_authenticated
+    user_dossiers = (
+        list(CharacterDossier.objects.filter(user=request.user).order_by("-updated_at"))
+        if not is_anon_viewer
+        else []
+    )
+    user_characters = (
+        list(GeneratedCharacter.objects.filter(user=request.user).order_by("-updated_at"))
+        if not is_anon_viewer
+        else []
+    )
 
     if request.method == "POST":
         character_name = (request.POST.get("character_name") or "").strip()
@@ -2045,15 +2161,15 @@ def census_list(request):
         show_appendix = _truthy_param(request.POST.get("show_sensitive_appendix"))
 
         dossier = None
-        if dossier_id:
+        if dossier_id and not is_anon_viewer:
             dossier = get_object_or_404(CharacterDossier, pk=dossier_id, user=request.user)
         character = None
-        if character_id:
+        if character_id and not is_anon_viewer:
             character = get_object_or_404(GeneratedCharacter, pk=character_id, user=request.user)
 
         try:
             census = create_census(
-                request.user,
+                request.user if not is_anon_viewer else None,
                 character_name=character_name,
                 narrative_voice=narrative_voice,
                 dossier=dossier,
@@ -2064,13 +2180,24 @@ def census_list(request):
         except ValueError as err:
             messages.error(request, str(err))
             return redirect("spacemarches:census_list")
+        if is_anon_viewer:
+            request.session["census_id"] = census.pk
+            request.session.modified = True
         return redirect("spacemarches:census_detail", pk=census.pk)
 
-    censuses = list(
-        EclipsePhaseCensus.objects.filter(user=request.user)
-        .select_related("dossier", "character")
-        .order_by("-updated_at")
-    )
+    censuses = []
+    if is_anon_viewer:
+        bound_pk = request.session.get("census_id")
+        if isinstance(bound_pk, int):
+            bound = EclipsePhaseCensus.objects.filter(pk=bound_pk, user__isnull=True).first()
+            if bound is not None:
+                censuses = [bound]
+    else:
+        censuses = list(
+            EclipsePhaseCensus.objects.filter(user=request.user)
+            .select_related("dossier", "character")
+            .order_by("-updated_at")
+        )
     census_cards = [{"census": c, "stats": compute_census_stats(c)} for c in censuses]
     meta = get_census_meta()
     return render(
@@ -2090,10 +2217,9 @@ def census_list(request):
     )
 
 
-@login_required
 def census_detail(request, pk: int):
     """Guided chapter-by-chapter Eclipse Phase Census walkthrough."""
-    census = _get_accessible_census(request.user, pk=pk)
+    census = _get_accessible_census(request, pk=pk)
     _log_census_st_only_access(request, census)
 
     meta = get_census_meta()
@@ -2102,7 +2228,10 @@ def census_detail(request, pk: int):
     include_sexuality = bool(census.show_sexuality_sections)
     include_appendix = bool(census.show_sensitive_appendix)
 
-    is_owner_view = census.user_id == request.user.pk
+    is_owner_view = (
+        (census.user_id is not None and census.user_id == request.user.pk)
+        or (census.user_id is None and request.session.get("census_id") == census.pk)
+    )
     primary_sheet = get_primary_linked_character_for_census(census)
     if primary_sheet is not None and not is_owner_view:
         primary_prot = protection_state(primary_sheet, request, viewer=request.user)
@@ -2169,14 +2298,15 @@ def census_detail(request, pk: int):
         if is_owner_view
         else []
     )
+    is_authed_owner = is_owner_view and request.user.is_authenticated
     user_dossiers = (
         list(CharacterDossier.objects.filter(user=request.user).order_by("-updated_at"))
-        if is_owner_view
+        if is_authed_owner
         else []
     )
     user_characters = (
         list(GeneratedCharacter.objects.filter(user=request.user).order_by("-updated_at"))
-        if is_owner_view
+        if is_authed_owner
         else []
     )
 
@@ -2217,11 +2347,10 @@ def census_detail(request, pk: int):
     )
 
 
-@login_required
 @require_POST
 def census_answer(request, pk: int):
     """Save or clear an individual Eclipse Phase Census question response (JSON or form POST)."""
-    census = _get_accessible_census(request.user, pk=pk)
+    census = _get_accessible_census(request, pk=pk)
     wants_json = (
         request.headers.get("x-requested-with") == "XMLHttpRequest"
         or "application/json" in (request.content_type or "")
@@ -2264,11 +2393,10 @@ def census_answer(request, pk: int):
     return redirect(f"{target}?chapter={active_chapter}" if active_chapter else target)
 
 
-@login_required
 @require_POST
 def census_settings(request, pk: int):
     """Update Census metadata, linked Dossier/Character, and optional section visibility toggles."""
-    census = _get_accessible_census(request.user, pk=pk)
+    census = _get_accessible_census(request, pk=pk)
     active_chapter = (request.POST.get("chapter") or "").strip()
     action = (request.POST.get("action") or "update_settings").strip()
 
@@ -2291,6 +2419,9 @@ def census_settings(request, pk: int):
             else "Sensitive Topics appendix hidden.",
         )
     elif action == "toggle_public":
+        if census.user_id is None:
+            messages.error(request, "Unclaimed censuses cannot be published. Log in to claim it first.")
+            return redirect(reverse("spacemarches:census_detail", kwargs={"pk": census.pk}))
         census.public_view = not census.public_view
         census.save(update_fields=["public_view", "updated_at"])
         messages.success(
@@ -2324,7 +2455,7 @@ def census_settings(request, pk: int):
             census.show_sexuality_sections = _truthy_param(request.POST.get("show_sexuality_sections"))
         if "show_sensitive_appendix" in request.POST:
             census.show_sensitive_appendix = _truthy_param(request.POST.get("show_sensitive_appendix"))
-        if "public_view" in request.POST:
+        if "public_view" in request.POST and census.user_id is not None:
             census.public_view = _truthy_param(request.POST.get("public_view"))
         census.save()
         if census.dossier_id and census.dossier is not None:
@@ -2335,11 +2466,10 @@ def census_settings(request, pk: int):
     return redirect(f"{target}?chapter={active_chapter}" if active_chapter else target)
 
 
-@login_required
 @require_POST
 def census_protection(request, pk: int):
     """Set the protection lock on an EclipsePhaseCensus, or unlock it with the cipher."""
-    census = get_object_or_404(EclipsePhaseCensus, pk=pk, user=request.user)
+    census = _get_accessible_census(request, pk=pk)
     active_chapter = (request.POST.get("chapter") or "").strip()
     target = reverse("spacemarches:census_detail", kwargs={"pk": census.pk})
     back_url = f"{target}?chapter={active_chapter}" if active_chapter else target
@@ -2373,10 +2503,9 @@ def census_protection(request, pk: int):
     return redirect(back_url)
 
 
-@login_required
 def census_export(request, pk: int):
     """Export an accessible EclipsePhaseCensus in Markdown, HTML, or JSON format."""
-    census = _get_accessible_census(request.user, pk=pk)
+    census = _get_accessible_census(request, pk=pk)
     fmt = (request.GET.get("format") or "md").strip().lower()
     include_unanswered = _truthy_param(request.GET.get("include_unanswered"))
 
@@ -2405,6 +2534,9 @@ def census_review(request, pk: int):
     )
     viewer = request.user if request.user.is_authenticated else None
     is_owner = viewer is not None and viewer.pk == census.user_id
+    if census.user_id is None:
+        # Unclaimed censuses never appear on shared/public surfaces.
+        raise Http404("Eclipse Phase Census is private.")
     if not census.public_view and not is_owner:
         raise Http404("Eclipse Phase Census is private.")
 
@@ -2478,11 +2610,10 @@ def census_review(request, pk: int):
     )
 
 
-@login_required
 @require_POST
 def census_delete(request, pk: int):
     """Delete an owned Eclipse Phase Census."""
-    census = get_object_or_404(EclipsePhaseCensus, pk=pk, user=request.user)
+    census = _get_accessible_census(request, pk=pk)
     name = census.character_name
     census.delete()
     messages.info(request, f"Removed Census '{name}'.")

@@ -171,8 +171,11 @@ class CensusViewsAndProtectionTests(TestCase):
     def test_auth_gating_and_user_isolation(self):
         list_url = reverse("spacemarches:census_list")
         detail_url = reverse("spacemarches:census_detail", kwargs={"pk": self.census.pk})
-        self.assertEqual(self.client.get(list_url).status_code, 302)
-        self.assertEqual(self.client.get(detail_url).status_code, 302)
+        # Anon browsers get only their own session-bound unclaimed census (none here), never others'.
+        resp = self.client.get(list_url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotContains(resp, self.census.slug)
+        self.assertEqual(self.client.get(detail_url).status_code, 404)
 
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(detail_url).status_code, 404)

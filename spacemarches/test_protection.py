@@ -196,8 +196,8 @@ class ReviewSurfaceTests(TestCase):
     def test_anon_flag_server_rendered_for_anonymous_users(self):
         resp = self.client.get(reverse("spacemarches:meshnet"))
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "sm-anon-flag")
-        self.assertContains(resp, "These characters are not saved")
+        self.assertContains(resp, '<span id="sm-anon-flag"')
+        self.assertContains(resp, "Saved as unclaimed")
         # No full-width banner block may remain on the meshnet screen.
         self.assertNotContains(resp, "sm-anon-banner")
 
@@ -205,8 +205,8 @@ class ReviewSurfaceTests(TestCase):
         self.client.login(username="owner", password="pw12345!")
         resp = self.client.get(reverse("spacemarches:meshnet"))
         self.assertEqual(resp.status_code, 200)
-        self.assertNotContains(resp, "sm-anon-flag")
-        self.assertNotContains(resp, "These characters are not saved")
+        self.assertNotContains(resp, '<span id="sm-anon-flag"')
+        self.assertNotContains(resp, "Saved as unclaimed")
 
 
 class SheetLifecycleTests(TestCase):

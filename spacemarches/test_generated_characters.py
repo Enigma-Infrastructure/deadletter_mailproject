@@ -152,7 +152,7 @@ class GeneratedCharacterTests(TestCase):
             self.assertEqual(gen_resp.status_code, 200)
             self.assertContains(gen_resp, "spacemarches-generator-boot")
             self.assertContains(gen_resp, '"authenticated": false')
-            self.assertContains(gen_resp, "Log in to Save")
+            self.assertContains(gen_resp, "Log in to claim")
             self.assertContains(gen_resp, "sm-palette-panel")
             self.assertContains(gen_resp, "spacemarches-palette.js")
             self.assertContains(gen_resp, 'Mesh<span class="sm-brand-sector-accent">Net</span>')
@@ -178,16 +178,39 @@ class GeneratedCharacterTests(TestCase):
             self.assertContains(resp, f'href="{reverse("spacemarches:meshnet")}" rel="external"')
 
     def test_anonymous_blocked_from_cloud_roster_and_apis(self):
-        protected = [
-            ("GET", reverse("spacemarches:character_roster")),
-            ("POST", reverse("spacemarches:character_roster")),
-            ("GET", reverse("spacemarches:api_characters")),
-            ("POST", reverse("spacemarches:api_characters")),
-        ]
-        for method, url in protected:
-            resp = self.client.get(url) if method == "GET" else self.client.post(url, {})
-            self.assertEqual(resp.status_code, 302)
-            self.assertIn("/accounts/login/", resp["Location"])
+        # The roster (cloud saves) stays login-gated.
+        resp = self.client.get(reverse("spacemarches:character_roster"))
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn("/accounts/login/", resp["Location"])
+        resp = self.client.post(reverse("spacemarches:character_roster"), {})
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn("/accounts/login/", resp["Location"])
+
+        # The API now serves anonymous browsers: GET returns only session-bound
+        # unclaimed characters; POST saves one (never public, never yours).
+        resp = self.client.get(reverse("spacemarches:api_characters"))
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertFalse(payload["claimed"])
+        self.assertEqual(payload["characters"], [])
+
+        resp = self.client.post(
+            reverse("spacemarches:api_characters"),
+            data=json.dumps(
+                {
+                    "external_id": "anon-sheet-1",
+                    "character_name": "Anon Draft",
+                    "source_system": "point_buy_v2",
+                    "raw_data": {"name": "Anon Draft", "concept": "test"},
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertFalse(payload["claimed"])
+        self.assertTrue(payload["character"]["id"])
+        self.assertIsNone(GeneratedCharacter.objects.get(pk=payload["character"]["id"]).user_id)
 
     def test_authenticated_api_crud_batch_link_and_isolation(self):
         self.client.force_login(self.user)

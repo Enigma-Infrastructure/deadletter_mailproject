@@ -1,0 +1,324 @@
+"""Web views for the EP2e Life-Path Character Creator.
+
+Anonymous-allowed: anonymous browsers drive the wizard with an unclaimed
+LifepathSession row bound to the browser's Django session cookie. Saving a
+finished Life-Path to the Roster requires a login -- finalize redirects anon
+walkthroughs to the export download instead of creating a GeneratedCharacter.
+"""
+from __future__ import annotations
+
+from django.contrib import messages
+from django.http import Http404, HttpResponse
+from django.shortcuts import redirect, render
+from django.utils.text import slugify
+from django.views.decorators.http import require_POST
+
+from .models import LifepathSession, LifepathTable
+from .services.lifepath_service import (
+    STEP_TITLES,
+    CAREER_TO_GEAR_PACK,
+    apply_step15_gear_packs,
+    compute_final_sheet,
+    finalize_and_export_session,
+    get_choice_options_for_pending,
+    perform_step_roll,
+    render_lifepath_summary_markdown,
+    resolve_pending_choice,
+    skip_optional_step,
+    start_lifepath_session,
+    use_flex_reroll,
+)
+
+
+def _get_web_lifepath_session(request):
+    """Resolve the active Life Path session for this browser (anon or authed).
+
+    The cookie binding is honored only when the session is safe to show this
+    browser: it must not be archived, and it must either be unclaimed (no web
+    user) or owned by the current authenticated user. Otherwise we fall back
+    to the logged-in user's own in-progress session, or fresh start.
+    """
+    sid = request.session.get("lifepath_session_id")
+    if isinstance(sid, int):
+        try:
+            session = LifepathSession.objects.get(pk=sid)
+            if session.status != LifepathSession.STATUS_ARCHIVED:
+                owned_by_me = (
+                    request.user.is_authenticated
+                    and session.user_id == request.user.pk
+                )
+                if session.user_id is None or owned_by_me:
+                    return session
+            request.session.pop("lifepath_session_id", None)
+        except (LifepathSession.DoesNotExist, ValueError, TypeError):
+            request.session.pop("lifepath_session_id", None)
+
+    if request.user.is_authenticated:
+        own = (
+            LifepathSession.objects.filter(user=request.user, status=LifepathSession.STATUS_IN_PROGRESS)
+            .order_by("-updated_at")
+            .first()
+        )
+        if own is not None:
+            request.session["lifepath_session_id"] = own.pk
+            return own
+    return None
+
+
+def _lifepath_session_or_404(request, session_id):
+    session = _get_web_lifepath_session(request)
+    if session is None or session.pk != session_id:
+        raise Http404("Life-Path session not found.")
+    return session
+
+
+def _lifepath_context(session):
+    """Build the template context for the wizard page."""
+    state = session.state or {}
+    pending_choices = state.get("pending_choices") or []
+    pending_sub_rolls = state.get("pending_sub_rolls") or []
+    active_choice = pending_choices[0] if pending_choices else None
+    choice_options = get_choice_options_for_pending(active_choice) if active_choice else []
+
+    active_slug = ""
+    if pending_sub_rolls:
+        active_slug = pending_sub_rolls[0].get("table_slug", "")
+    elif not active_choice:
+        active_slug = state.get("active_table_slug") or ""
+
+    table = None
+    table_entries = []
+    if active_slug:
+        table = LifepathTable.objects.filter(slug=active_slug, is_active=True).first()
+        if table is not None:
+            table_entries = list(table.entries.filter(is_active=True).order_by("sort_order", "id"))
+
+    camp_packs = []
+    prof_packs = []
+    if session.current_step >= 15:
+        camp_tbl = LifepathTable.objects.filter(slug="gear-pack-campaign", is_active=True).first()
+        prof_tbl = LifepathTable.objects.filter(slug="gear-pack-profession", is_active=True).first()
+        if camp_tbl:
+            camp_packs = list(camp_tbl.entries.filter(is_active=True).order_by("sort_order", "id"))
+        if prof_tbl:
+            prof_packs = list(prof_tbl.entries.filter(is_active=True).order_by("sort_order", "id"))
+
+    sheet = compute_final_sheet(state)
+    history = list(reversed(state.get("history") or []))
+    skipped_steps = set((state.get("flags") or {}).get("skip_steps") or [])
+
+    steps = []
+    current = int(session.current_step)
+    for n in range(1, 16):
+        title = STEP_TITLES.get(n, f"Step {n}")
+        short = title.split(": ", 1)[1] if ": " in title else title
+        if n < current:
+            status = "done"
+        elif n == current:
+            status = "current"
+        else:
+            status = "upcoming"
+        if n in skipped_steps:
+            status = "skipped"
+        steps.append({"n": n, "status": status, "title": title, "short_title": short})
+
+    is_step_13 = current == 13 and table is None and not pending_sub_rolls
+    is_step_14 = current == 14 and table is not None and not pending_sub_rolls
+    is_step_15 = current >= 15 and not pending_sub_rolls and not pending_sub_rolls
+
+    rerolls = int(state.get("flex_rerolls_remaining", 0))
+    can_reroll = (
+        session.status == LifepathSession.STATUS_IN_PROGRESS
+        and bool(state.get("step_snapshot"))
+        and bool(state.get("last_roll"))
+        and rerolls > 0
+    )
+
+    return {
+        "session": session,
+        "state": state,
+        "sheet": sheet,
+        "active_choice": active_choice,
+        "choice_options": choice_options,
+        "pending_sub_rolls": pending_sub_rolls,
+        "active_slug": active_slug,
+        "table": table,
+        "table_entries": table_entries,
+        "camp_packs": camp_packs,
+        "prof_packs": prof_packs,
+        "history": history,
+        "steps": steps,
+        "current_step": current,
+        "step_title": STEP_TITLES.get(current, f"Step {current}"),
+        "step_short": (STEP_TITLES.get(current, f"Step {current}").split(": ", 1)[1] if ": " in STEP_TITLES.get(current, "") else STEP_TITLES.get(current, f"Step {current}")),
+        "can_reroll": can_reroll,
+        "flex_rerolls": rerolls,
+        "is_step_13": is_step_13,
+        "is_step_14": is_step_14,
+        "is_step_15": is_step_15,
+        "is_completed": session.status == LifepathSession.STATUS_COMPLETED,
+        "is_in_progress": session.status == LifepathSession.STATUS_IN_PROGRESS,
+        "skip_steps": skipped_steps,
+        "step13_campaigns": [
+            {"slug": "firewall-event", "label": "🎲 Firewall Event"},
+            {"slug": "gatecrashing-event", "label": "🎲 Gatecrashing Event"},
+            {"slug": "crime-event", "label": "🎲 Crime Event"},
+        ],
+        "career_recommended_pack": CAREER_TO_GEAR_PACK.get((sheet.get("career") or "").split(" — ")[0].strip(), ""),
+    }
+
+
+def lifepath_wizard(request):
+    """Render the Life-Path character creator (start form or walkthrough)."""
+    session = _get_web_lifepath_session(request)
+    if session is None:
+        return render(
+            request,
+            "spacemarches/lifepath_wizard.html",
+            {
+                "is_start": True,
+                "character_name": "",
+                "hardcore_flex": False,
+            },
+        )
+    ctx = _lifepath_context(session)
+    ctx["is_start"] = False
+    return render(request, "spacemarches/lifepath_wizard.html", ctx)
+
+
+@require_POST
+def lifepath_start(request):
+    """Start a new Life-Path session and remember it in the browser cookie."""
+    name = (request.POST.get("character_name") or "").strip() or "Unnamed Lifepath Ego"
+    hardcore = request.POST.get("hardcore_flex") in {"1", "true", "on", "yes"}
+    session = start_lifepath_session(
+        character_name=name,
+        user=request.user if request.user.is_authenticated else None,
+        hardcore_flex=hardcore,
+    )
+    request.session["lifepath_session_id"] = session.pk
+    request.session.modified = True
+    return redirect("spacemarches:lifepath")
+
+
+@require_POST
+def lifepath_roll(request, session_id):
+    """Roll (or choose from) the active table."""
+    session = _lifepath_session_or_404(request, session_id)
+    table_slug = (request.POST.get("table_slug") or "").strip() or None
+    chosen_entry_code = (request.POST.get("chosen_entry_code") or "").strip() or None
+    try:
+        perform_step_roll(session, table_slug=table_slug, chosen_entry_code=chosen_entry_code)
+    except ValueError as err:
+        messages.error(request, str(err))
+    return redirect("spacemarches:lifepath")
+
+
+@require_POST
+def lifepath_choice(request, session_id):
+    """Resolve a pending choice (player pick, auto roll, or keep)."""
+    session = _lifepath_session_or_404(request, session_id)
+    auto = request.POST.get("auto") in {"1", "true", "on"}
+    keep = request.POST.get("keep") in {"1", "true", "on"}
+    val = (request.POST.get("value") or "").strip()
+    try:
+        if auto:
+            resolve_pending_choice(session, auto_roll=True)
+        elif keep:
+            resolve_pending_choice(session, selected_value="keep")
+        else:
+            resolve_pending_choice(session, selected_value=val)
+    except ValueError as err:
+        messages.error(request, str(err))
+    return redirect("spacemarches:lifepath")
+
+
+@require_POST
+def lifepath_skip(request, session_id):
+    """Skip an optional step (13/14)."""
+    session = _lifepath_session_or_404(request, session_id)
+    step_before = session.current_step
+    try:
+        skip_optional_step(session)
+        messages.success(request, f"Skipped Step {step_before}.")
+    except ValueError as err:
+        messages.error(request, str(err))
+    return redirect("spacemarches:lifepath")
+
+
+@require_POST
+def lifepath_reroll(request, session_id):
+    """Spend 1 Ego Flex charge to revert the last step and re-roll."""
+    session = _lifepath_session_or_404(request, session_id)
+    try:
+        use_flex_reroll(session)
+        messages.success(request, "Flex reroll spent. You can roll again.")
+    except ValueError as err:
+        messages.error(request, str(err))
+    return redirect("spacemarches:lifepath")
+
+
+@require_POST
+def lifepath_gear_packs(request, session_id):
+    """Pick Step 15 gear packs and up to 3 motivations."""
+    session = _lifepath_session_or_404(request, session_id)
+    campaign_pack = (request.POST.get("campaign_pack") or "").strip() or None
+    profession_pack = (request.POST.get("profession_pack") or "").strip() or None
+    motivations = [m.strip() for m in request.POST.getlist("motivations") if m.strip()]
+    try:
+        apply_step15_gear_packs(
+            session,
+            campaign_pack_title=campaign_pack,
+            profession_pack_title=profession_pack,
+            selected_motivations=motivations or None,
+        )
+        messages.success(request, "Gear packs and motivations saved.")
+    except ValueError as err:
+        messages.error(request, str(err))
+    return redirect("spacemarches:lifepath")
+
+
+@require_POST
+def lifepath_finalize(request, session_id):
+    """Finalize the walkthrough: the roster (authed) or the unclaimed save (anon)."""
+    session = _lifepath_session_or_404(request, session_id)
+    name = (request.POST.get("character_name") or "").strip() or session.character_name
+    try:
+        session, gen_char = finalize_and_export_session(
+            session,
+            user=request.user if request.user.is_authenticated else None,
+            character_name=name,
+        )
+    except ValueError as err:
+        messages.error(request, str(err))
+        return redirect("spacemarches:lifepath")
+    if not request.user.is_authenticated:
+        messages.success(
+            request,
+            f"Saved '{gen_char.character_name}' to the site as an unclaimed record (not public). "
+            "Log in to claim it and keep editing — or download the .md export.",
+        )
+        return redirect("spacemarches:lifepath")
+    messages.success(request, f"Life Path saved as '{gen_char.character_name}'. It's in your Character Roster.")
+    return redirect("spacemarches:character_roster")
+
+
+@require_POST
+def lifepath_new_session(request, session_id):
+    """Clear the browser's session binding and start fresh on the same page."""
+    session = _lifepath_session_or_404(request, session_id)
+    if session.status == LifepathSession.STATUS_IN_PROGRESS:
+        request.session.pop("lifepath_session_id", None)
+        request.session.modified = True
+        return redirect("spacemarches:lifepath")
+    return redirect("spacemarches:lifepath")
+
+
+def lifepath_export(request, session_id):
+    """Download the Life-Path sheet as Markdown."""
+    session = _lifepath_session_or_404(request, session_id)
+    cname, md_text = session.character_name, render_lifepath_summary_markdown(session)
+    fname = f"{slugify(cname) or 'lifepath'}-sheet.md"
+    response = HttpResponse(md_text, content_type="text/markdown; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{fname}"'
+    return response

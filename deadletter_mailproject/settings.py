@@ -18,6 +18,22 @@ from django.utils.crypto import get_random_string
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Load local .env file if present (fills unset or empty OS env vars without overwriting systemd vars)
+_env_file = BASE_DIR / ".env"
+if _env_file.is_file():
+    for _line in _env_file.read_text(encoding="utf-8").splitlines():
+        _line = _line.strip()
+        if _line and not _line.startswith("#") and "=" in _line:
+            _k, _v = _line.split("=", 1)
+            _k = _k.strip()
+            if not os.environ.get(_k):
+                os.environ[_k] = _v.strip().strip('"').strip("'")
+
+
+
+
+
+
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
@@ -49,6 +65,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.sites",
 
 
     # Third-party
@@ -56,6 +73,10 @@ INSTALLED_APPS = [
     "easymde",
     "qr_code",
     "oauth2_provider",
+    "allauth",
+    "allauth.account",
+    "allauth.socialaccount",
+    "allauth.socialaccount.providers.discord",
 
     # Project apps
     "accounts",
@@ -65,6 +86,8 @@ INSTALLED_APPS = [
     "media_app",
     "spacemarches",
 ]
+
+SITE_ID = 1
 
 AUTH_USER_MODEL = "accounts.User"
 
@@ -86,7 +109,9 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'spacemarches.claim.ClaimUnclaimedMiddleware',
     'deadletter_mailproject.host_routing.DomainRoutingMiddleware',
+    'allauth.account.middleware.AccountMiddleware',
 ]
 
 ROOT_URLCONF = 'deadletter_mailproject.urls'
@@ -191,5 +216,41 @@ OAUTH2_PROVIDER = {
     "ACCESS_TOKEN_EXPIRE_SECONDS": 3600,
     "REFRESH_TOKEN_EXPIRE_SECONDS": 2592000,
 }
+AUTHENTICATION_BACKENDS = [
+    "django.contrib.auth.backends.ModelBackend",
+    "allauth.account.auth_backends.AuthenticationBackend",
+]
+
+# --- Authentication, Email Confirmation & Discord OAuth2 (django-allauth) ---
+LOGOUT_REDIRECT_URL = "/"
+
+ACCOUNT_SIGNUP_FIELDS = ["username*", "email*"]
+ACCOUNT_LOGIN_METHODS = {"username", "email"}
+ACCOUNT_UNIQUE_EMAIL = True
+ACCOUNT_EMAIL_VERIFICATION = "optional"  # Switch to "mandatory" in prod once SMTP is live
+ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
+
+SOCIALACCOUNT_AUTO_SIGNUP = True
+SOCIALACCOUNT_QUERY_EMAIL = True
+SOCIALACCOUNT_EMAIL_AUTHENTICATION = True
+SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = True
+
+SOCIALACCOUNT_PROVIDERS = {
+    "discord": {
+        "SCOPE": ["identify", "email"],
+        "APP": {
+            "client_id": os.environ.get("DISCORD_CLIENT_ID", ""),
+            "secret": os.environ.get("DISCORD_CLIENT_SECRET", ""),
+        },
+    }
+}
+
+EMAIL_BACKEND = os.environ.get(
+    "DJANGO_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
+)
+DEFAULT_FROM_EMAIL = os.environ.get(
+    "DJANGO_DEFAULT_FROM_EMAIL", "Enigma Infrastructure <noreply@enigmainfrastructure.com>"
+)
 
 
+ACCOUNT_LOGOUT_ON_GET = False

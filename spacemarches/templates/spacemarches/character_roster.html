@@ -33,13 +33,13 @@
 </div>
 
 <details class="sm-panel" style="margin-bottom: 1.25rem;">
-  <summary style="cursor: pointer; font-weight: 600;">+ Import Point-Buy JSON File</summary>
+  <summary style="cursor: pointer; font-weight: 600;">+ Import File (Point-Buy JSON or Life-Path Markdown)</summary>
   <form method="post" action="{% url 'spacemarches:character_roster' %}" enctype="multipart/form-data" style="margin-top: 0.85rem;">
     {% csrf_token %}
     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.85rem; align-items: end;">
       <div class="form-group" style="margin: 0;">
-        <label for="id_character_json">Point-Buy Export (.json)</label>
-        <input id="id_character_json" type="file" name="character_json" accept=".json,application/json" required>
+        <label for="id_character_json">Point-Buy Export (.json) or Life-Path Export (.md)</label>
+        <input id="id_character_json" type="file" name="character_file" accept=".json,.md,.markdown,application/json,text/markdown" required>
       </div>
       {% if dossiers %}
         <div class="form-group" style="margin: 0;">
@@ -399,6 +399,21 @@
             </form>
           {% endif %}
         </div>
+
+        <details class="sm-panel" style="padding: 0.7rem 0.85rem; margin: 0;" {% if ch.notes %}open{% endif %}>
+          <summary style="cursor: pointer; font-weight: 600; font-size: 0.86rem;">
+            Notes &amp; History
+            <span class="text-muted" style="font-weight: 400; font-size: 0.75rem; margin-left: 0.35rem;">free-form notes, walkthroughs &amp; imported events</span>
+          </summary>
+          <form method="post" action="{% url 'spacemarches:character_notes' pk=ch.pk %}" style="margin-top: 0.6rem;">
+            {% csrf_token %}
+            <textarea name="notes" rows="6" maxlength="20000" placeholder="Notes, history &amp; events for this sheet (markdown-ish plain text)." style="width: 100%; min-height: 90px; font-family: inherit; font-size: 0.84rem; padding: 0.55rem; border: 1px solid var(--sm-outline-variant, #33403f); border-radius: 6px; background: var(--sm-surface-1, #18211f); color: inherit;">{{ ch.notes }}</textarea>
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-top: 0.5rem;">
+              <span class="text-muted" style="font-size: 0.72rem;">Sheet-level notes — walkthrough history for life-path characters lives here.</span>
+              <button type="submit" class="btn btn-secondary btn-sm">Save Notes</button>
+            </div>
+          </form>
+        </details>
 
         <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-top: auto;">
           <a class="btn btn-sm" href="{% url 'spacemarches:meshnet' %}?load={{ ch.pk }}">Open in MeshNet</a>

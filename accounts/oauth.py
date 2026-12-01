@@ -8,6 +8,7 @@ def build_oauth_userinfo_payload(user) -> dict:
     """Return stable identity and status claims for OAuth2 clients (e.g. Misago)."""
     email = (getattr(user, "email", "") or "").strip()
     email_verified = bool(email and getattr(user, "email_verified", False))
+    discord_id = (getattr(user, "discord_id", "") or "").strip() or None
     return {
         "id": str(user.pk),
         "sub": str(user.pk),
@@ -15,6 +16,7 @@ def build_oauth_userinfo_payload(user) -> dict:
         "name": user.username,
         "email": email,
         "email_verified": email_verified,
+        "discord_id": discord_id,
         "participant_status": getattr(user, "participant_status", "pending"),
         "is_collaborator": bool(getattr(user, "is_collaborator", False)),
         "is_staff": bool(getattr(user, "is_staff", False)),

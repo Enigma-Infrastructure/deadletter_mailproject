@@ -16,6 +16,7 @@
       <a class="sm-nav-link {% if 'forum' in request.resolver_match.url_name %}is-active{% endif %}" href="{% url 'spacemarches:forum_list' %}" rel="external">Forums</a>
       <a class="sm-nav-link {% if request.resolver_match.url_name == 'meshnet' or request.resolver_match.url_name == 'generator' or request.resolver_match.url_name == 'terminal' %}is-active{% endif %}" href="{% url 'spacemarches:meshnet' %}" rel="external">MeshNet</a>
       <a class="sm-nav-link {% if 'compendium' in request.resolver_match.url_name %}is-active{% endif %}" href="{% url 'spacemarches:compendium_list' %}" rel="external">Compendium</a>
+      <a class="sm-nav-link {% if request.resolver_match.url_name == 'about' %}is-active{% endif %}" href="{% url 'spacemarches:about' %}" rel="external">About</a>
       {% if user.is_authenticated %}
         <a class="sm-nav-link {% if 'character' in request.resolver_match.url_name %}is-active{% endif %}" href="{% url 'spacemarches:character_roster' %}" rel="external">Characters</a>
         <a class="sm-nav-link {% if 'dossier' in request.resolver_match.url_name %}is-active{% endif %}" href="{% url 'spacemarches:dossier_list' %}" rel="external">Dossiers</a>
@@ -49,18 +50,18 @@
         <form method="post" action="{% url 'logout' %}" style="margin: 0;">{% csrf_token %}<button class="btn btn-secondary btn-sm" type="submit">Log out</button></form>
       {% else %}
         {% if is_meshnet_view %}
-          <span id="sm-anon-flag" class="sm-anon-flag" role="status" title="These characters are not saved. Anonymous sheets stay in this browser only. Export them, or log in to save them.">
+          <span id="sm-anon-flag" class="sm-anon-flag" role="status" title="Sheets are saved to the site as unclaimed records — hidden from public view. Log in to claim them and keep editing.">
             <svg class="sm-anon-flag-icon" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="9"></circle>
               <line x1="12" y1="8" x2="12" y2="13"></line>
               <circle cx="12" cy="16.4" r="0.6"></circle>
             </svg>
-            <span class="sm-anon-flag-text">These characters are not saved</span>
+            <span class="sm-anon-flag-text">Saved as unclaimed</span>
             <span id="sm-anon-draft-count" class="sm-anon-flag-count"></span>
           </span>
         {% endif %}
         <a class="btn btn-secondary btn-sm" href="{% url 'register' %}?next={{ request.get_full_path|urlencode }}" rel="external">Register</a>
-        <a class="btn btn-sm" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}" rel="external">{% if is_meshnet_view %}Log in to Save{% else %}Log in{% endif %}</a>
+        <a class="btn btn-sm" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}" rel="external">{% if is_meshnet_view %}Log in to claim{% else %}Log in{% endif %}</a>
       {% endif %}
     </div>
   </div>
