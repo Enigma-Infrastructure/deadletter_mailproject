@@ -1,0 +1,35 @@
+{% load static %}
+<!doctype html>
+<html lang="en" class="ep">
+<head>
+  <meta charset="utf-8">
+  <title>{% block title %}Spacemarches{% endblock %}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% include "spacemarches/_spacemarches_head_theme.html" %}
+  <link rel="stylesheet" href="{% static 'spacemarches/spacemarches-theme.css' %}">
+  {% block spacemarches_head %}{% endblock %}
+</head>
+<body class="sm-body">
+<div class="sm-shell">
+  {% include "spacemarches/_spacemarches_header.html" with is_meshnet_view=False %}
+
+  <main class="sm-main">
+    <div class="sm-surface-frame">
+      {% if messages %}
+        <div style="margin-bottom: 1rem;">
+          {% for message in messages %}
+            <div class="sm-alert {% if message.tags == 'error' %}is-error{% elif message.tags == 'success' %}is-success{% endif %}">
+              {{ message }}
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      {% block spacemarches_content %}{% endblock %}
+    </div>
+  </main>
+</div>
+
+<script src="{% static 'spacemarches/spacemarches-palette.js' %}"></script>
+</body>
+</html>

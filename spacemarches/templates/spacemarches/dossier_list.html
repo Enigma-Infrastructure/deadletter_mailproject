@@ -1,0 +1,109 @@
+{% extends "spacemarches/base_spacemarches.html" %}
+{% block title %}Character Dossiers | Spacemarches{% endblock %}
+
+{% block spacemarches_content %}
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 0.75rem;">
+  <div>
+    <p class="sm-eyebrow">Narrative Tracking</p>
+    <h1>Character Dossiers &amp; Discord Link</h1>
+    <p class="text-muted">Manage your Eclipse Phase / Spacemarches narrativization dossiers and sync responses between web and Discord.</p>
+  </div>
+  <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:character_roster' %}">Saved Point-Buy Characters</a>
+</div>
+
+<div class="sm-panel" style="margin: 1rem 0;">
+  <h2 style="font-size: 1.05rem; margin-bottom: 0.4rem;">Discord Account Link</h2>
+  {% if discord_link and discord_link.discord_user_id %}
+    <p style="margin-bottom: 0.5rem;">
+      Status: <span class="sm-status-flag is-ok">Linked</span> (Discord ID: <code>{{ discord_link.discord_user_id }}</code>,
+      linked {{ discord_link.linked_at|date:"Y-m-d H:i" }})
+    </p>
+  {% elif discord_link and discord_link.link_code %}
+    <p style="margin-bottom: 0.5rem;">
+      Pending link code: <code class="sm-code-tag">{{ discord_link.link_code }}</code>
+      &mdash; run <code>/link {{ discord_link.link_code }}</code> in Discord.
+    </p>
+  {% else %}
+    <p class="text-muted" style="margin-bottom: 0.5rem;">Not yet linked. Generate a one-time code to bind your Discord user via <code>/link &lt;code&gt;</code>.</p>
+  {% endif %}
+  <form method="post" action="{% url 'spacemarches:generate_discord_code' %}" style="margin: 0;">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-secondary btn-sm">
+      {% if discord_link and discord_link.link_code %}Regenerate Link Code{% else %}Generate Discord Link Code{% endif %}
+    </button>
+  </form>
+</div>
+
+<details class="sm-panel" style="margin: 1rem 0;">
+  <summary style="cursor: pointer; font-weight: 600;">+ Create New Character Dossier</summary>
+  <form method="post" action="{% url 'spacemarches:dossier_list' %}" style="margin-top: 0.85rem;">
+    {% csrf_token %}
+    <div class="form-group">
+      <label for="id_character_name">Character Name / Callsign</label>
+      <input id="id_character_name" type="text" name="character_name" required maxlength="160" placeholder="e.g. Dr. Elena Vance // 'Specter'">
+    </div>
+    <div class="form-group">
+      <label for="id_narrative_voice">Narrative Voice</label>
+      <select id="id_narrative_voice" name="narrative_voice">
+        {% for val, label in voice_choices %}
+          <option value="{{ val }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn">Initialize Dossier</button>
+  </form>
+</details>
+
+<h2 style="margin-top: 1.35rem;">Your Active Dossiers ({{ dossier_cards|length }})</h2>
+{% if dossier_cards %}
+  <div class="sm-card-grid">
+    {% for card in dossier_cards %}
+      <article class="sm-card" style="display: flex; flex-direction: column; gap: 0.5rem;">
+        <h3 style="margin: 0;">
+          <a href="{% url 'spacemarches:dossier_detail' slug=card.dossier.slug %}">{{ card.dossier.character_name }}</a>
+        </h3>
+        <div class="sm-meta-strip">
+          <span><span class="sm-meta-key">Voice</span> {{ card.dossier.get_narrative_voice_display }}</span>
+          <span><span class="sm-meta-key">Core</span> <span class="sm-meta-val">{{ card.stats.core_answered }}/{{ card.stats.core_total }}</span></span>
+          <span><span class="sm-meta-key">Total</span> <span class="sm-meta-val">{{ card.stats.answered_count }}/{{ card.stats.total_questions }} ({{ card.stats.completion_percent }}%)</span></span>
+        </div>
+        <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; margin-top: auto;">
+          <a class="btn btn-sm" href="{% url 'spacemarches:dossier_detail' slug=card.dossier.slug %}">Open Dossier</a>
+          <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:dossier_export' slug=card.dossier.slug %}">Export MD</a>
+        </div>
+      </article>
+    {% endfor %}
+  </div>
+{% else %}
+  <p class="text-muted">You do not have any character dossiers yet. Create one above to begin.</p>
+{% endif %}
+
+{% if is_gm_or_admin %}
+  <h2 style="margin-top: 2rem;">GM / Admin Roster ({{ gm_dossier_cards|length }})</h2>
+  <p class="text-muted" style="margin-bottom: 0.75rem;">View and update any unclaimed Discord onboarding dossier or player-controlled character sheet.</p>
+  {% if gm_dossier_cards %}
+    <div class="sm-card-grid">
+      {% for card in gm_dossier_cards %}
+        <article class="sm-card" style="{% if not card.dossier.is_claimed %}border-color: var(--sm-tertiary);{% endif %} display: flex; flex-direction: column; gap: 0.5rem;">
+          <h3 style="margin: 0;">
+            <a href="{% url 'spacemarches:dossier_detail_by_id' pk=card.dossier.pk %}">{{ card.dossier.character_name }}</a>
+          </h3>
+          <div class="sm-meta-strip">
+            <span><span class="sm-meta-key">Control</span> <strong>{{ card.dossier.owner_display }}</strong></span>
+            {% if card.dossier.invited_by %}<span><span class="sm-meta-key">Invited</span> {{ card.dossier.invited_by }}</span>{% endif %}
+            <span><span class="sm-meta-key">Voice</span> {{ card.dossier.get_narrative_voice_display }}</span>
+            <span><span class="sm-meta-key">Core</span> {{ card.stats.core_answered }}/{{ card.stats.core_total }}</span>
+            <span><span class="sm-meta-key">Total</span> {{ card.stats.answered_count }}/{{ card.stats.total_questions }} ({{ card.stats.completion_percent }}%)</span>
+          </div>
+          <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; margin-top: auto;">
+            <a class="btn btn-sm" href="{% url 'spacemarches:dossier_detail_by_id' pk=card.dossier.pk %}">Open / Edit</a>
+            <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:dossier_export_by_id' pk=card.dossier.pk %}?include_private=1">Export MD</a>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="text-muted">No other player or unclaimed dossiers exist yet.</p>
+  {% endif %}
+{% endif %}
+{% endblock %}

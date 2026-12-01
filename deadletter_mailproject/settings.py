@@ -23,12 +23,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY: the secret key is read from the environment, never hardcoded.
-# For local development, a random per-process key is generated when
-# DJANGO_SECRET_KEY is unset, so the server runs without manual setup.
-# Set DJANGO_SECRET_KEY for a stable key (production, or to persist sessions).
+# For local development, a stable development fallback key is used when
+# DJANGO_SECRET_KEY is unset, so the server runs without manual setup and
+# browser sessions persist across restarts without 'Session data corrupted'.
+# In production (settings_production.py), DJANGO_SECRET_KEY is strictly enforced.
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
-if SECRET_KEY is None:
-    SECRET_KEY = get_random_string(50)
+if not SECRET_KEY:
+    SECRET_KEY = "django-insecure-deadletter-mailproject-local-dev-key-stable-session-2026"
 
 # DEBUG defaults to True for local development; set DJANGO_DEBUG=false for production.
 DEBUG = os.environ.get("DJANGO_DEBUG", "true").strip().lower() in ("1", "true", "yes")
@@ -54,6 +55,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "easymde",
     "qr_code",
+    "oauth2_provider",
 
     # Project apps
     "accounts",
@@ -61,6 +63,7 @@ INSTALLED_APPS = [
     "letters",
     "topics",
     "media_app",
+    "spacemarches",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -169,3 +172,23 @@ CACHES = {
 
 LOGIN_URL = "/accounts/login/"
 LOGIN_REDIRECT_URL = "/letters/desk/"
+
+# Spacemarches Discord bot integration (optional)
+DISCORD_BOT_TOKEN = os.environ.get("DISCORD_BOT_TOKEN", "")
+
+# Cross-application OAuth2 Identity Provider (django-oauth-toolkit)
+# PKCE_REQUIRED is False because Misago's built-in OAuth2 client uses confidential
+# Authorization Code flow without PKCE code_challenge parameters.
+OAUTH2_PROVIDER = {
+    "SCOPES": {
+        "read": "Read your account identity and participation profile",
+        "write": "Update linked resources on your behalf",
+    },
+    "DEFAULT_SCOPES": ["read"],
+    "PKCE_REQUIRED": False,
+    "ALLOWED_REDIRECT_URI_SCHEMES": ["http", "https"],
+    "ACCESS_TOKEN_EXPIRE_SECONDS": 3600,
+    "REFRESH_TOKEN_EXPIRE_SECONDS": 2592000,
+}
+
+

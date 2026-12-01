@@ -1,0 +1,241 @@
+{% load static %}
+<!doctype html>
+<html lang="en" class="ep">
+<head>
+  <meta charset="utf-8">
+  <title>{% if is_public_generator %}MeshNet | Spacemarches{% else %}MeshNet // {{ user.username }} | Spacemarches{% endif %}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% include "spacemarches/_spacemarches_head_theme.html" %}
+  {% if meshnet_bundle.ready %}
+    {% for css_path in meshnet_bundle.css_entries %}
+      <link rel="stylesheet" href="{% static css_path %}">
+    {% endfor %}
+  {% endif %}
+  <link rel="stylesheet" href="{% static 'spacemarches/spacemarches-theme.css' %}">
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+    }
+    .sm-generator-viewport {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      height: 100dvh;
+      max-height: 100dvh;
+      width: 100%;
+      overflow: hidden;
+      background: var(--sm-surface);
+      color: var(--sm-on-surface);
+    }
+    .sm-generator-mount {
+      min-height: 0;
+      min-width: 0;
+      display: grid;
+      grid-template-rows: minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr);
+      overflow: hidden;
+      position: relative;
+      color: var(--sm-on-surface);
+      background: var(--sm-surface);
+    }
+    .sm-generator-mount > #root {
+      min-height: 0;
+      min-width: 0;
+      display: grid;
+      grid-template-rows: minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr);
+      overflow: hidden;
+      color: var(--sm-on-surface);
+    }
+  </style>
+</head>
+<body class="sm-body">
+<div class="sm-generator-viewport">
+  {% include "spacemarches/_spacemarches_header.html" with is_meshnet_view=True %}
+
+  <main class="sm-generator-mount">
+    <div id="root" data-spacemarches-terminal="true" data-slot="{{ slot_name }}">
+      {% if not meshnet_bundle.ready %}
+        <div style="padding: 2rem; max-width: 780px; margin: 2rem auto;">
+          <section class="sm-surface-frame">
+            <p class="sm-eyebrow">MeshNet // Point-Buy v2</p>
+            <h1>Mesh-Net Bundle Pending</h1>
+            <p class="text-muted">
+              Build the Mesh-Net frontend assets into <code>spacemarches/static/spacemarches/assets/</code> so the interactive Point-Buy v2 character generator mounts here.
+            </p>
+            {% if not user.is_authenticated %}
+              <p style="margin-top: 1rem;">
+                <a class="btn btn-sm" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}" rel="external">Log in to Save Characters</a>
+              </p>
+            {% endif %}
+          </section>
+        </div>
+      {% endif %}
+    </div>
+  </main>
+</div>
+
+{{ initial_save|json_script:"spacemarches-initial-save" }}
+{{ generator_boot|json_script:"spacemarches-generator-boot" }}
+
+<script src="{% static 'spacemarches/spacemarches-palette.js' %}"></script>
+<script>
+  (function () {
+    // Ensure SolidJS HashRouter never intercepts Django header links outside #root
+    document.addEventListener("click", function (ev) {
+      var target = ev.target;
+      if (!target || !target.closest) return;
+      var anchor = target.closest(".sm-header a[href]");
+      if (!anchor) return;
+      if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+      ev.stopPropagation();
+    }, true);
+
+    const bootScript = document.getElementById("spacemarches-generator-boot");
+    const bootData = bootScript ? JSON.parse(bootScript.textContent || "{}") : {};
+    window.__SPACEMARCHES_BOOT__ = bootData;
+
+    const isAuthenticated = Boolean(bootData.authenticated);
+    const syncUrl = "{% url 'spacemarches:api_sync' %}";
+    const slotName = "{{ slot_name|escapejs }}";
+    const initialScript = document.getElementById("spacemarches-initial-save");
+    const initialData = initialScript ? JSON.parse(initialScript.textContent || "{}") : {};
+    const statusEl = document.getElementById("bridge-status");
+
+    function getCookie(name) {
+      const parts = (document.cookie || "").split(";");
+      for (const part of parts) {
+        const trimmed = part.trim();
+        if (trimmed.startsWith(name + "=")) {
+          return decodeURIComponent(trimmed.slice(name.length + 1));
+        }
+      }
+      return "";
+    }
+
+    function snapshotLocalStorage() {
+      const state = {};
+      try {
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const key = window.localStorage.key(i);
+          if (key !== null) {
+            state[key] = window.localStorage.getItem(key);
+          }
+        }
+      } catch (err) {
+        console.warn("SpacemarchesBridge localStorage read unavailable:", err);
+      }
+      return state;
+    }
+
+    function applyStateToLocalStorage(rawState) {
+      if (!rawState || typeof rawState !== "object") return;
+      try {
+        for (const [k, v] of Object.entries(rawState)) {
+          if (typeof v === "string") {
+            originalSetItem(k, v);
+          } else {
+            originalSetItem(k, JSON.stringify(v));
+          }
+        }
+      } catch (err) {
+        console.warn("SpacemarchesBridge hydrate error:", err);
+      }
+    }
+
+    const originalSetItem = window.localStorage.setItem.bind(window.localStorage);
+    const originalRemoveItem = window.localStorage.removeItem.bind(window.localStorage);
+    let syncTimer = null;
+    let latestSummary = initialData.clearance_summary || {};
+
+    async function syncNow(overrideRawState, overrideSummary) {
+      if (!isAuthenticated) {
+        return { status: "anonymous-local-only" };
+      }
+      if (statusEl) statusEl.textContent = "Syncing...";
+      const payload = {
+        slot_name: slotName,
+        raw_state: overrideRawState || snapshotLocalStorage(),
+        clearance_summary: overrideSummary || latestSummary || {}
+      };
+      try {
+        const resp = await fetch(syncUrl, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": getCookie("csrftoken")
+          },
+          body: JSON.stringify(payload)
+        });
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        const data = await resp.json();
+        if (statusEl) statusEl.textContent = "Synced";
+        return data;
+      } catch (err) {
+        if (statusEl) statusEl.textContent = "Sync error";
+        console.error("SpacemarchesBridge sync failed:", err);
+        throw err;
+      }
+    }
+
+    function scheduleSync() {
+      if (!isAuthenticated) return;
+      if (syncTimer) window.clearTimeout(syncTimer);
+      syncTimer = window.setTimeout(() => { syncNow().catch(() => {}); }, 800);
+    }
+
+    if (isAuthenticated) {
+      window.localStorage.setItem = function (key, value) {
+        originalSetItem(key, value);
+        scheduleSync();
+      };
+      window.localStorage.removeItem = function (key) {
+        originalRemoveItem(key);
+        scheduleSync();
+      };
+      if (initialData && initialData.exists && initialData.raw_state) {
+        applyStateToLocalStorage(initialData.raw_state);
+      }
+    }
+
+    window.SpacemarchesBridge = {
+      slotName: slotName,
+      syncUrl: syncUrl,
+      authenticated: isAuthenticated,
+      getBoot: function () { return bootData; },
+      getInitialSave: function () { return initialData; },
+      hydrateFromServer: async function () {
+        if (!isAuthenticated) return initialData;
+        const resp = await fetch(syncUrl + "?slot=" + encodeURIComponent(slotName), {
+          credentials: "same-origin"
+        });
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        const data = await resp.json();
+        if (data.raw_state) applyStateToLocalStorage(data.raw_state);
+        return data;
+      },
+      sync: function (rawState, clearanceSummary) {
+        if (clearanceSummary) latestSummary = clearanceSummary;
+        return syncNow(rawState, clearanceSummary);
+      },
+      setClearanceSummary: function (summary) {
+        latestSummary = summary || {};
+        scheduleSync();
+      }
+    };
+
+    const manualBtn = document.getElementById("bridge-manual-sync");
+    if (manualBtn) {
+      manualBtn.addEventListener("click", () => {
+        syncNow().catch(() => {});
+      });
+    }
+  })();
+</script>
+
+{% if meshnet_bundle.ready %}
+  <script type="module" src="{% static meshnet_bundle.js_entry %}"></script>
+{% endif %}
+</body>
+</html>

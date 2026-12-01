@@ -1,0 +1,117 @@
+<article
+  class="dossier-card"
+  data-question-id="{{ node.id }}"
+  data-tier="{{ node.tier }}"
+  data-category="{{ node.category }}"
+  data-temporal-scope="{{ node.temporal_scope|default:'present' }}"
+  data-answered="{% if node.is_answered %}true{% else %}false{% endif %}"
+  data-gm-only="{% if node.is_gm_only %}true{% else %}false{% endif %}"
+  data-entry-kind="{{ node.entry_kind|default:'' }}"
+  data-stardate-era="{{ node.stardate_era|default:'' }}"
+  data-sol-date="{{ node.sol_date|default:'' }}"
+>
+  <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.45rem; margin-bottom: 0.45rem;">
+    <div>
+      <code class="sm-code-tag">[{{ node.id }}]</code>
+      <span class="text-muted" style="font-size: 0.8rem; margin-left: 0.35rem;">{{ node.category }}</span>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center;">
+      <span class="sm-status-flag {% if node.tier == 'sensitive_appendix' %}is-danger{% endif %}">
+        {% if node.tier == 'sensitive_appendix' %}Sensitive Appendix{% elif node.tier == 'deep' %}Dive Deeper{% else %}Core{% endif %}
+      </span>
+      <span class="sm-status-flag" title="{{ node.temporal_scope_label }}">
+        {% if node.temporal_scope == 'origin' %}Origin &middot; Pre-Fall Default{% elif node.temporal_scope == 'fall' %}Fall Era{% elif node.temporal_scope == 'timeless' %}Voice &amp; OOC{% else %}Now &middot; 10 AF+{% endif %}
+      </span>
+      <span
+        class="card-version-badge sm-status-flag {% if node.entry_kind == 'post_action_report' %}is-ok{% endif %}"
+        style="{% if not node.is_answered %}display: none;{% endif %}"
+      >
+        {% if node.is_answered %}{{ node.entry_kind_label }} &middot; {{ node.version_label }}{% endif %}
+      </span>
+      <span class="card-gm-badge sm-status-flag is-warn" style="{% if not node.is_gm_only %}display: none;{% endif %}">
+        GM Eyes Only
+      </span>
+      <span class="card-save-status text-muted" style="font-size: 0.78rem;">
+        {% if node.is_answered %}Saved ({{ node.version_label }}){% else %}Unanswered{% endif %}
+      </span>
+    </div>
+  </div>
+
+  <p style="font-weight: 600; margin-bottom: 0.3rem;">{{ node.prompt }}</p>
+  {% if node.lore_text %}
+    <p class="text-muted" style="font-size: 0.84rem; margin-bottom: 0.65rem;">{{ node.lore_text }}</p>
+  {% endif %}
+
+  <div class="card-redacted-notice sm-alert" style="display: none; border-style: dashed; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.84rem; margin-bottom: 0.5rem;">
+    [REDACTED &mdash; GM EYES ONLY] Turn off "Preview GM Redaction" to view or edit this entry.
+  </div>
+
+  <form class="dossier-answer-form" method="post" action="{{ dossier_answer_url }}" style="margin: 0;">
+    {% csrf_token %}
+    <input type="hidden" name="question_id" value="{{ node.id }}">
+    <input type="hidden" name="entry_kind" class="card-entry-kind-input" value="{{ node.entry_kind|default:'character_creation' }}">
+    <input type="hidden" name="stardate_era" class="card-stardate-era-input" value="{{ node.stardate_era|default:node.default_stardate_era }}">
+    <input type="hidden" name="sol_date" class="card-sol-date-input" value="{{ node.sol_number|default:node.default_sol_number }}">
+    <input type="hidden" name="is_gm_only_present" value="1">
+    <div class="dossier-answer-input-wrap">
+      <textarea
+        name="answer_text"
+        rows="3"
+        style="min-height: 5.5rem;"
+        placeholder="Write your character's response for [{{ node.id }}]..."
+      >{{ node.answer }}</textarea>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-top: 0.5rem;">
+      <label style="display: inline-flex; align-items: center; gap: 0.35rem; margin: 0; font-size: 0.85rem; cursor: pointer;">
+        <input type="checkbox" name="is_gm_only" value="1" {% if node.is_gm_only %}checked{% endif %} style="width: auto;">
+        GM Eyes Only (redact from public exports)
+      </label>
+      <div style="display: flex; align-items: center; gap: 0.5rem;">
+        <span class="text-muted card-revision-count" style="font-size: 0.8rem; {% if not node.revision_count %}display: none;{% endif %}">
+          {% if node.revision_count %}{{ node.revision_count }} prior version{{ node.revision_count|pluralize }}{% endif %}
+        </span>
+        <button type="submit" class="btn btn-sm">Save Update</button>
+      </div>
+    </div>
+  </form>
+
+  <div class="card-revision-container">
+    {% if node.revisions %}
+      <details class="card-revision-history" style="margin-top: 0.55rem;">
+        <summary class="text-muted" style="cursor: pointer; font-size: 0.8rem;">Progression History ({{ node.revisions|length }} prior version{{ node.revisions|length|pluralize }})</summary>
+        <ul style="margin: 0.4rem 0 0; padding-left: 1.2rem; font-size: 0.82rem;">
+          {% for rev in node.revisions %}
+            <li style="margin-bottom: 0.45rem;">
+              <strong>{{ rev.version_label }}</strong>
+              <span>&middot; {{ rev.entry_kind_label }}</span>
+              <span class="text-muted">({{ rev.source|default:"web" }} &middot; {{ rev.updated_at }})</span>:
+              <span>{{ rev.answer }}</span>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm clarify-version-btn"
+                data-entry-kind="{{ rev.entry_kind }}"
+                data-stardate-era="{{ rev.stardate_era }}"
+                data-sol-number="{{ rev.sol_number }}"
+                data-answer="{{ rev.answer }}"
+                style="padding: 0.12rem 0.45rem; font-size: 0.74rem; margin-left: 0.35rem;"
+              >Clarify this Stardate</button>
+            </li>
+          {% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+  </div>
+
+  {% if node.children %}
+    <details class="dive-deeper" style="margin-top: 0.85rem; border-top: 1px dashed var(--sm-outline-variant); padding-top: 0.75rem;">
+      <summary style="cursor: pointer; font-weight: 600; font-size: 0.9rem; color: var(--sm-primary);">
+        Dive Deeper ({{ node.children|length }} follow-up prompt{{ node.children|length|pluralize }})
+      </summary>
+      <div class="sm-subbranch">
+        {% for child in node.children %}
+          {% include "spacemarches/_dossier_question_card.html" with node=child dossier=dossier dossier_answer_url=dossier_answer_url %}
+        {% endfor %}
+      </div>
+    </details>
+  {% endif %}
+</article>

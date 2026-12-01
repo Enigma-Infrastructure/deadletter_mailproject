@@ -3,6 +3,7 @@
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -16,7 +17,15 @@ from media_app.models import MediaItem
 from people.models import Person, Place
 from topics.models import Topic
 from .forms import LetterBodyForm, ScanUpdateForm
-from .models import LetterConcept, LetterInstance, LetterHop, Stamp, StampUpdate
+from .models import (
+    Letter,
+    LetterConcept,
+    LetterHop,
+    LetterInstance,
+    LetterRequest,
+    Stamp,
+    StampUpdate,
+)
 from .serializers import LetterInstanceSerializer
 
 
@@ -31,6 +40,10 @@ def write_read_home(request):
     """
     concepts = (
         LetterConcept.objects.filter(instances__isnull=True)
+        .exclude(linked_requests__automatically_restricted=True)
+        .exclude(linked_requests__is_open=False)
+        .exclude(migrated_request__automatically_restricted=True)
+        .exclude(migrated_request__is_open=False)
         .select_related("created_for", "destination_place")
         .order_by("-created_at")
     )
@@ -54,6 +67,10 @@ def letter_write_queue(request):
 
     concepts = (
         LetterConcept.objects.filter(instances__isnull=True)
+        .exclude(linked_requests__automatically_restricted=True)
+        .exclude(linked_requests__is_open=False)
+        .exclude(migrated_request__automatically_restricted=True)
+        .exclude(migrated_request__is_open=False)
         .select_related("created_for", "destination_place")
         .order_by("-created_at")
     )
@@ -69,19 +86,95 @@ def letter_write_claim(request, pk: int):
     person = concept.created_for
 
     if request.method == "POST":
+        from .ratelimit import check_rate_limit, rate_limit_response
+        if not check_rate_limit(request, "desk_claim", max_requests=15, window_seconds=60):
+            return rate_limit_response()
+
         form = LetterBodyForm(request.POST)
         if form.is_valid():
-            instance = LetterInstance.objects.create(
-                concept=concept,
-                recipient=person,
-                body_text=form.cleaned_data["body_text"],
-                current_place=concept.destination_place,
-                current_city=concept.destination_city or (person.city if person else ""),
-                status="waiting_print",
-                origin="online",
-                needs_printing=True,
-                created_by=request.user if request.user.is_authenticated else None,
-            )
+            body_text = form.cleaned_data["body_text"]
+
+            from .content_screening import screen_content
+            is_restricted, restriction_reason = screen_content(body_text)
+
+            with transaction.atomic():
+                dest_place = concept.destination_place
+                dest_city = concept.destination_city or (person.city if person else "")
+                dest_label = (dest_place.name.strip() if dest_place else "") + (f" · {dest_city}" if dest_city else "")
+                author = request.user if request.user.is_authenticated else None
+
+                # Find or create linked LetterRequest for provenance (checking both concept and legacy_source)
+                letter_req = LetterRequest.objects.filter(
+                    Q(concept=concept) | Q(legacy_source=concept)
+                ).first()
+                if letter_req is not None:
+                    update_fields = []
+                    if letter_req.concept_id != concept.pk:
+                        letter_req.concept = concept
+                        update_fields.append("concept")
+                    if letter_req.is_open:
+                        letter_req.is_open = False
+                        update_fields.append("is_open")
+                    if not letter_req.is_published and not letter_req.automatically_restricted:
+                        letter_req.is_published = True
+                        update_fields.append("is_published")
+                    if letter_req.requested_visibility != "public":
+                        letter_req.requested_visibility = "public"
+                        update_fields.append("requested_visibility")
+                    if update_fields:
+                        letter_req.save(update_fields=update_fields)
+                else:
+                    has_legacy = LetterRequest.objects.filter(legacy_source=concept).exists()
+                    letter_req = LetterRequest.objects.create(
+                        prompt=concept.write_prompt,
+                        recipient=person,
+                        recipient_alias=person.nickname if person else "A Stranger",
+                        destination_place=dest_place,
+                        destination_city=dest_city,
+                        destination_label=dest_label,
+                        concept=concept,
+                        legacy_source=concept if not has_legacy else None,
+                        submitted_by=concept.created_by,
+                        owner=concept.created_by,
+                        requested_visibility="public",
+                        automatically_restricted=False,
+                        is_published=True,
+                        is_open=False,
+                    )
+
+                # Create the domain Letter (authored work)
+                letter = Letter.objects.create(
+                    request=letter_req,
+                    concept=concept,
+                    writer=author,
+                    body_text=body_text,
+                    prompt_snapshot=letter_req.prompt or concept.write_prompt,
+                    recipient=person,
+                    recipient_alias=letter_req.recipient_alias or (person.nickname if person else "A Stranger"),
+                    destination_place=dest_place,
+                    destination_city=dest_city,
+                    destination_label=dest_label,
+                    requested_visibility="public",
+                    automatically_restricted=is_restricted,
+                    restriction_reason=restriction_reason,
+                    is_published=not is_restricted,
+                    finalized_at=timezone.now() if not is_restricted else None,
+                )
+
+                # Create physical LetterInstance linked to authored_letter
+                instance = LetterInstance.objects.create(
+                    authored_letter=letter,
+                    concept=concept,
+                    recipient=person,
+                    body_text=body_text,
+                    current_place=dest_place,
+                    current_city=dest_city,
+                    status="waiting_print" if not is_restricted else "created",
+                    origin="online",
+                    needs_printing=True,
+                    is_public=not is_restricted,
+                    created_by=author,
+                )
             return redirect("letter_write_confirm", code=instance.code)
     else:
         form = LetterBodyForm()
@@ -97,6 +190,72 @@ def letter_write_confirm(request, code: str):
     """Show confirmation + links after a letter instance is created."""
     letter = get_object_or_404(LetterInstance, code=code)
     return render(request, "letter_write_confirm.html", {"letter": letter})
+
+
+# --------------------------------------------------
+# Staff moderation and content review pipeline
+# --------------------------------------------------
+
+@staff_member_required
+def letter_review_queue(request):
+    """
+    Staff moderation queue for inspecting, approving, and restricting
+    submitted requests and authored letters.
+    """
+    if request.method == "POST":
+        action = request.POST.get("action")
+        record_id = request.POST.get("record_id")
+        reason = request.POST.get("reason", "").strip() or "Moderator review"
+        try:
+            record_id_int = int(record_id)
+        except (TypeError, ValueError):
+            messages.error(request, "Invalid record ID.")
+            return redirect("letter_review_queue")
+
+        from django.core.exceptions import ValidationError
+        from .domain_review import publish_letter, publish_request, restrict_content
+
+        try:
+            if action == "approve_request":
+                publish_request(request.user, record_id_int)
+                messages.success(request, f"Request #{record_id_int} approved and published.")
+            elif action == "restrict_request":
+                restrict_content(request.user, "request", record_id_int, reason=reason)
+                messages.warning(request, f"Request #{record_id_int} restricted.")
+            elif action == "approve_letter":
+                publish_letter(request.user, record_id_int)
+                messages.success(request, f"Letter #{record_id_int} approved and released to print queue.")
+            elif action == "restrict_letter":
+                restrict_content(request.user, "letter", record_id_int, reason=reason)
+                messages.warning(request, f"Letter #{record_id_int} restricted.")
+            else:
+                messages.error(request, f"Unknown action: {action}")
+        except ValidationError as err:
+            messages.error(request, str(err.message if hasattr(err, "message") else err))
+        except Exception as err:
+            messages.error(request, f"Review action failed: {err}")
+
+        return redirect("letter_review_queue")
+
+    unreviewed_requests = (
+        LetterRequest.objects.filter(Q(is_published=False) | Q(automatically_restricted=True))
+        .select_related("recipient", "destination_place")
+        .order_by("-created_at")[:50]
+    )
+    unreviewed_letters = (
+        Letter.objects.filter(Q(is_published=False) | Q(automatically_restricted=True))
+        .select_related("recipient", "destination_place", "request")
+        .order_by("-created_at")[:50]
+    )
+
+    return render(
+        request,
+        "letters/review_queue.html",
+        {
+            "requests": unreviewed_requests,
+            "letters": unreviewed_letters,
+        },
+    )
 
 
 # --------------------------------------------------
@@ -245,7 +404,8 @@ def scan_stamp(request, number: str):
     updates = stamp.updates.select_related("place", "media", "submitted_by")
 
     if request.method == "POST":
-        if not _rate_limit_check(request):
+        from .ratelimit import check_rate_limit
+        if not check_rate_limit(request, "scan_stamp", max_requests=RATE_LIMIT_MAX, window_seconds=RATE_LIMIT_WINDOW):
             messages.error(request, "Too many updates from your address. Please wait a minute.")
             return redirect("scan_stamp", number=stamp.number)
 
@@ -268,6 +428,11 @@ def scan_stamp(request, number: str):
         if kind not in dict(StampUpdate.KIND_CHOICES):
             kind = "spotted"
         note = form.cleaned_data.get("note", "").strip()
+        if note:
+            from .content_screening import screen_content
+            note_flagged, _ = screen_content(note)
+            if note_flagged:
+                note = "[Note held for review]"
         place_name = form.cleaned_data.get("place_name", "").strip()
         place_kind = form.cleaned_data.get("place_kind", "other")
         city = form.cleaned_data.get("city", "").strip()
@@ -360,6 +525,32 @@ def scan_stamp(request, number: str):
 # Carry / courier list
 # --------------------------------------------------
 
+def _is_approved_participant(user):
+    return (
+        user is not None
+        and getattr(user, "is_authenticated", False)
+        and getattr(user, "is_active", False)
+        and getattr(user, "participant_status", None) == "approved"
+    )
+
+
+def _filter_readable_letters(qs, user):
+    """
+    Apply domain privacy rules to LetterInstance querysets:
+    1. Only public instances (is_public=True).
+    2. Exclude unpublished or restricted authored letters.
+    3. If user is not an approved participant, exclude participants_only authored letters.
+    """
+    qs = qs.filter(is_public=True).exclude(
+        authored_letter__is_published=False
+    ).exclude(
+        authored_letter__automatically_restricted=True
+    )
+    if not _is_approved_participant(user):
+        qs = qs.exclude(authored_letter__requested_visibility="participants_only")
+    return qs
+
+
 def carry_list(request):
     """
     Letters that have been printed/stamped and are ready to be picked
@@ -373,6 +564,8 @@ def carry_list(request):
             stamps__is_active=True,
             status__in=["waiting_carrier", "traveling", "left"],
         )
+        .exclude(authored_letter__is_published=False)
+        .exclude(authored_letter__automatically_restricted=True)
         .select_related("recipient", "current_place")
         .distinct()
     )
@@ -399,11 +592,16 @@ class LettersInMyAreaAPIView(APIView):
         city = request.query_params.get("city")
         place = request.query_params.get("place")
 
-        qs = LetterInstance.objects.filter(
-            is_public=True,
-            stamps__is_active=True,
-            status__in=["waiting_carrier", "traveling", "left"],
-        ).select_related("current_place", "recipient")
+        qs = (
+            LetterInstance.objects.filter(
+                is_public=True,
+                stamps__is_active=True,
+                status__in=["waiting_carrier", "traveling", "left"],
+            )
+            .exclude(authored_letter__is_published=False)
+            .exclude(authored_letter__automatically_restricted=True)
+            .select_related("current_place", "recipient")
+        )
 
         if city:
             qs = qs.filter(
@@ -423,17 +621,50 @@ class LettersInMyAreaAPIView(APIView):
 def letter_public_page(request, code: str):
     """HTML page for QR scans: minimal story / info about the letter.
 
-    Respects the explicit `is_public=False` opt-out: a letter that has been
-    marked non-public is not readable here (404).
+    Respects domain access policy: unpublished, restricted, or participants_only
+    content (for unapproved viewers) returns 404. Social destination address
+    is only visible to approved participants.
     """
+    from django.http import Http404
+    from .access_policy import Viewer, ContentAccess, can_read_body, can_read_social_address
+
     letter = get_object_or_404(
         LetterInstance.objects.select_related(
-            "concept", "recipient", "recipient__pirate_place", "current_place"
+            "concept", "recipient", "recipient__pirate_place", "current_place", "authored_letter", "authored_letter__request"
         ),
         code=code,
         is_public=True,
     )
-    return render(request, "letter_public.html", {"letter": letter})
+
+    is_approved = _is_approved_participant(request.user)
+    show_address = is_approved
+
+    if letter.authored_letter:
+        viewer = Viewer(
+            authenticated=request.user.is_authenticated,
+            active=request.user.is_active if request.user.is_authenticated else False,
+            status=getattr(request.user, "participant_status", "pending") if request.user.is_authenticated else "pending",
+        )
+        req = letter.authored_letter.request
+        req_access = (
+            ContentAccess(
+                visibility=req.requested_visibility,
+                restricted=req.automatically_restricted,
+                published=req.is_published,
+            )
+            if req
+            else ContentAccess(visibility="public", restricted=False, published=True)
+        )
+        body_access = ContentAccess(
+            visibility=letter.authored_letter.requested_visibility,
+            restricted=letter.authored_letter.automatically_restricted,
+            published=letter.authored_letter.is_published,
+        )
+        if not can_read_body(viewer, req_access, body_access):
+            raise Http404("This letter is not available for public reading.")
+        show_address = can_read_social_address(viewer, req_access)
+
+    return render(request, "letter_public.html", {"letter": letter, "show_address": show_address})
 
 
 def letter_read_list(request):
@@ -447,11 +678,10 @@ def letter_read_list(request):
     view = request.GET.get("view", "list")
     page = request.GET.get("page", 1)
 
-    qs = (
-        LetterInstance.objects.filter(is_public=True, body_text__gt="")
-        .select_related("concept", "recipient", "recipient__pirate_place")
-        .order_by("-created_at")
-    )
+    qs = LetterInstance.objects.filter(body_text__gt="")
+    qs = _filter_readable_letters(qs, request.user).select_related(
+        "concept", "recipient", "recipient__pirate_place", "authored_letter"
+    ).order_by("-created_at")
 
     if topic_id:
         qs = qs.filter(concept__letter_topics__topic_id=topic_id)
@@ -496,9 +726,8 @@ def desk_read_list(request):
     Desk-only reading view: show recent public letters
     using the desk skin.
     """
-    letters = (
-        LetterInstance.objects.filter(is_public=True, body_text__gt="")
-        .select_related("concept", "recipient", "recipient__pirate_place")
-        .order_by("-created_at")[:50]
-    )
+    qs = LetterInstance.objects.filter(body_text__gt="")
+    letters = _filter_readable_letters(qs, request.user).select_related(
+        "concept", "recipient", "recipient__pirate_place", "authored_letter"
+    ).order_by("-created_at")[:50]
     return render(request, "desk/desk_read_list.html", {"letters": letters})
