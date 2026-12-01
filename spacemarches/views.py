@@ -17,6 +17,7 @@ from django.utils.safestring import mark_safe
 from django.utils.text import slugify
 from django.views.decorators.http import require_http_methods, require_POST
 
+from .http import json_response_with_etag
 from .markdown_utils import render_markdown_inline_safe, render_markdown_safe
 from .models import (
     ArchiveEntry,
@@ -2062,13 +2063,14 @@ def api_ep2_entries(request, entry_id: str | None = None):
     except (TypeError, ValueError):
         offset = 0
     entries = order_ep2_queryset(qs)[offset:offset + limit]
-    return JsonResponse(
+    return json_response_with_etag(
+        request,
         {
             "count": total,
             "limit": limit,
             "offset": offset,
             "results": [_serialize_ep2_entry(e) for e in entries],
-        }
+        },
     )
 
 
@@ -2282,7 +2284,9 @@ def api_meshnet_packs(request):
     """Return visible DesignPacks formatted as MeshNet DesignPackPartial payloads."""
     include_storyteller = True if "storyteller" not in request.GET else _truthy_param(request.GET.get("storyteller"))
     packs = get_meshnet_packs_payload(request.user, include_storyteller=include_storyteller)
-    return JsonResponse({"count": len(packs), "packs": packs})
+    # ~1MB of JSON that the client re-reads on every MeshNet page load: hand out an
+    # ETag so a repeat visit can answer 304 instead of re-transferring it.
+    return json_response_with_etag(request, {"count": len(packs), "packs": packs})
 
 
 # --------------------------------------------------

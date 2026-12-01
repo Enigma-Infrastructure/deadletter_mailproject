@@ -19,6 +19,20 @@ from django.utils.crypto import get_random_string
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+
+def _env_flag(name: str, default: bool = False) -> bool:
+    value = os.environ.get(name)
+    if value is None or value.strip() == "":
+        return default
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(str(os.environ.get(name, "")).strip() or default)
+    except (TypeError, ValueError):
+        return default
+
 # Load local .env file if present (fills unset or empty OS env vars without overwriting systemd vars)
 _env_file = BASE_DIR / ".env"
 if _env_file.is_file() and "test" not in sys.argv and not os.environ.get("DJANGO_SKIP_DOTENV"):
@@ -99,6 +113,9 @@ REST_FRAMEWORK = {
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # Compress responses before they leave: the MeshNet pack payload is ~1MB of JSON
+    # that compresses to roughly a tenth of that, and crawlers pay the same tax.
+    'django.middleware.gzip.GZipMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -108,8 +125,17 @@ MIDDLEWARE = [
     'accounts.theme.SurfaceMemoryMiddleware',
     'spacemarches.claim.ClaimUnclaimedMiddleware',
     'deadletter_mailproject.host_routing.DomainRoutingMiddleware',
+    # After auth (the throttle exempts staff/ST) and after the domain router, so
+    # both see the final path.
+    'deadletter_mailproject.middleware.NoIndexMiddleware',
+    'deadletter_mailproject.middleware.ApiThrottleMiddleware',
     'allauth.account.middleware.AccountMiddleware',
 ]
+
+# Paths crawlers should ignore, and the per-caller ceiling on the JSON APIs.
+# See deadletter_mailproject/middleware.py and templates/robots.txt.
+API_THROTTLE_MAX_REQUESTS = _env_int("DJANGO_API_THROTTLE_MAX_REQUESTS", 120)
+API_THROTTLE_WINDOW_SECONDS = _env_int("DJANGO_API_THROTTLE_WINDOW_SECONDS", 60)
 
 ROOT_URLCONF = 'deadletter_mailproject.urls'
 
@@ -246,6 +272,11 @@ ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
 # "unknown account" courtesy mail an attacker could aim at a third party.
 ACCOUNT_EMAIL_UNKNOWN_ACCOUNTS = False
 
+# Tell an account owner when their password or address changes, and from where
+# (IP, browser, timestamp in the message). Recipients fall back to User.email, so
+# participant accounts are covered without an allauth EmailAddress row.
+ACCOUNT_EMAIL_NOTIFICATIONS = True
+
 # --- Abuse limits on the auth endpoints -------------------------------------
 # Enforced through Django's cache, so a multi-process deployment must share one
 # (production sets DJANGO_REDIS_URL; see PRODUCTION_DEPLOYMENT.md).
@@ -280,20 +311,6 @@ SOCIALACCOUNT_PROVIDERS = {
 
 
 # --- Email -------------------------------------------------------------------
-
-
-def _env_flag(name: str, default: bool = False) -> bool:
-    value = os.environ.get(name)
-    if value is None or value.strip() == "":
-        return default
-    return value.strip().lower() in ("1", "true", "yes", "on")
-
-
-def _env_int(name: str, default: int) -> int:
-    try:
-        return int(str(os.environ.get(name, "")).strip() or default)
-    except (TypeError, ValueError):
-        return default
 
 
 # Console by default so a local checkout never needs a mail server. Point

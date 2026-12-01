@@ -5,9 +5,11 @@ from oauth2_provider.urls import app_name as oauth2_app_name, base_urlpatterns a
 from accounts import views as accounts_views
 from letters import views as letters_views
 from letters.privacy import public_stamp_required
+from .middleware import robots_txt
 from .views import home, admin_hub
 
 urlpatterns = [
+    path('robots.txt', robots_txt, name='robots_txt'),
     path('', home, name='home'),
     path('admin/hub/', admin_hub, name='admin_hub'),
     path('admin/', admin.site.urls),

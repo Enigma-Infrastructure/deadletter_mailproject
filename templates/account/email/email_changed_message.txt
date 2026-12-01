@@ -1,0 +1,13 @@
+Greetings from Enigma Infrastructure!
+
+The contact address on your account was changed from {{ from_email }} to {{ to_email }}.
+
+If you did not make this change, secure the account immediately: reset the password and
+contact the administrators. The change came from:
+
+- IP address: {{ ip }}
+- Browser: {{ user_agent }}
+- Date: {{ timestamp }}
+
+— Enigma Infrastructure
+

@@ -124,6 +124,13 @@ DJANGO_DB_PORT=3306
 
 DJANGO_REDIS_URL=redis://127.0.0.1:6379/1
 
+# Abuse limits (allauth + letters.ratelimit) and the JSON API ceiling are enforced
+# through Django's cache, so worker processes must share one: with only the default
+# per-process cache the limits apply per worker instead of per site. Pointing
+# DJANGO_REDIS_URL at Redis above is what makes them meaningful in production.
+DJANGO_API_THROTTLE_MAX_REQUESTS=120
+DJANGO_API_THROTTLE_WINDOW_SECONDS=60
+
 # Mail. The console backend prints mail to the log and needs no relay, but
 # django-allauth sends verification and password-reset mail, so set the SMTP
 # block below before switching ACCOUNT_EMAIL_VERIFICATION to "mandatory".

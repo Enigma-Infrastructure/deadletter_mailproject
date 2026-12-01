@@ -56,6 +56,10 @@ def participant_status(request):
 @login_required
 @require_http_methods(['GET', 'POST'])
 def preferences(request):
+    if request.method == 'POST':
+        from letters.ratelimit import check_rate_limit, rate_limit_response
+        if not check_rate_limit(request, 'account_preferences', max_requests=20, window_seconds=60):
+            return rate_limit_response(request=request)
     form = PreferencesForm(request.POST if request.method == 'POST' else None, instance=request.user)
     if request.method == 'POST' and form.is_valid():
         form.save()

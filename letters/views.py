@@ -88,7 +88,7 @@ def letter_write_claim(request, pk: int):
     if request.method == "POST":
         from .ratelimit import check_rate_limit, rate_limit_response
         if not check_rate_limit(request, "desk_claim", max_requests=15, window_seconds=60):
-            return rate_limit_response()
+            return rate_limit_response(request=request)
 
         form = LetterBodyForm(request.POST)
         if form.is_valid():

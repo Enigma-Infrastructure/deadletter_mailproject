@@ -1,0 +1,18 @@
+User-agent: *
+# Public reading surfaces stay crawlable.
+Allow: /
+Allow: /spacemarches/
+Allow: /about/
+
+# Session-bound, machine-facing or private surfaces.
+Disallow: /accounts/
+Disallow: /admin/
+Disallow: /o/
+Disallow: /write/
+Disallow: /letters/
+Disallow: /scan/
+Disallow: /spacemarches/api/
+Disallow: /api/
+
+# Bulk JSON is metered per caller; see ApiThrottleMiddleware.
+Crawl-delay: 5

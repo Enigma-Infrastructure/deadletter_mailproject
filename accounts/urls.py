@@ -32,4 +32,11 @@ urlpatterns = [
     path('password_reset/done/', _fold_into_reset_flow('account_reset_password_done'), name='password_reset_done'),
     path('reset/done/', _fold_into_reset_flow('account_reset_password_from_key_done'), name='password_reset_complete'),
     path('reset/<uidb64>/<token>/', _fold_into_reset_flow('account_reset_password'), name='password_reset_confirm'),
+
+    # The same applies to django.contrib.auth's change-password names: they render
+    # the admin's own template when left alone, which is the wrong surface for a
+    # player. allauth has no separate "done" page (it redirects after the change),
+    # so both names land on the themed form.
+    path('password_change/', _fold_into_reset_flow('account_change_password'), name='password_change'),
+    path('password_change/done/', _fold_into_reset_flow('account_change_password'), name='password_change_done'),
 ]

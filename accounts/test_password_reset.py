@@ -202,6 +202,15 @@ class LegacyResetRouteTests(PasswordResetTestCase):
             with self.subTest(route=name):
                 response = self.client.get(reverse(name, kwargs=kwargs))
                 self.assertRedirects(response, target, fetch_redirect_response=False)
+        # django.contrib.auth's change-password names fold the same way.
+        for name in ("password_change", "password_change_done"):
+            with self.subTest(route=name):
+                response = self.client.get(reverse(name))
+                self.assertRedirects(
+                    response,
+                    reverse("account_change_password"),
+                    fetch_redirect_response=False,
+                )
         # None of the legacy names may touch a password or send mail.
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(self.password))

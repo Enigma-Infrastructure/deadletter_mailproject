@@ -40,7 +40,7 @@ def contact(request):
     if request.method == 'POST':
         from letters.ratelimit import check_rate_limit, rate_limit_response
         if not check_rate_limit(request, 'account_contact', max_requests=10, window_seconds=60):
-            return rate_limit_response()
+            return rate_limit_response(request=request)
     account = User.objects.get(pk=request.user.pk)
     form = ContactForm(request.POST if request.method == 'POST' else None, initial={'email': account.email})
     if request.method == 'POST' and form.is_valid():
