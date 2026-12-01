@@ -68,6 +68,11 @@ from .services.character_cross_sync import (
     get_primary_linked_character_for_census,
     get_primary_linked_character_for_dossier,
 )
+from .services.clearance_service import (
+    bucket_payload,
+    character_overlays_payload,
+    submit_cipher,
+)
 from .services.character_sync_service import (
     APTITUDE_TEMPLATES,
     export_generated_character_html,
@@ -2534,7 +2539,6 @@ def census_export(request, pk: int):
 
 
 @require_http_methods(["GET", "POST"])
-@require_http_methods(["GET", "POST"])
 def character_review_by_id(request, pk: int):
     """Public read-only publication surface for a completed, public_view sheet.
 
@@ -2637,6 +2641,7 @@ def character_review_by_id(request, pk: int):
     )
 
 
+@require_http_methods(["GET", "POST"])
 def census_review(request, pk: int):
     """Public read-only review surface for a shared EclipsePhaseCensus, honoring protection locks."""
     census = get_object_or_404(
@@ -2729,3 +2734,99 @@ def census_delete(request, pk: int):
     census.delete()
     messages.info(request, f"Removed Census '{name}'.")
     return redirect("spacemarches:census_list")
+
+
+# --------------------------------------------------
+# SCP-style dossier bucket API (clearance-filtered JSON)
+# --------------------------------------------------
+
+
+@require_http_methods(["GET", "POST"])
+def api_dossier_bucket(request, pk: int):
+    """Return the dossier bucket JSON for this viewer, with sealed blocks stripped.
+
+    GET  - sections / timeline / secret overlays the viewer actually cleared.
+    POST - submit ``action=cipher`` with ``target_kind`` + ``target_pk`` + ``answer``
+           to try a bypass cipher (owner, ST, rep and cipher paths are all resolved
+           server-side; the answer hash never leaves Django).
+
+    Unclaimed dossiers are never served here, and unpublished blocks stay owner-only.
+    """
+    dossier = get_object_or_404(
+        CharacterDossier.objects.select_related("user"),
+        pk=pk,
+    )
+    viewer = request.user if request.user.is_authenticated else None
+    is_owner = viewer is not None and dossier.user_id is not None and dossier.user_id == viewer.pk
+    if dossier.user_id is None and not is_owner:
+        # Unclaimed dossiers live only inside their own session-bound surfaces.
+        raise Http404("Dossier is private.")
+
+    if request.method == "POST":
+        action = (request.POST.get("action") or "").strip()
+        if action != "cipher":
+            return JsonResponse({"error": "Unsupported action."}, status=400)
+        target_kind = (request.POST.get("target_kind") or "").strip()
+        target_pk = (request.POST.get("target_pk") or "").strip()
+        answer = (request.POST.get("answer") or "").strip()
+        # target_kind is a slug such as "dossier_section"; only target_pk must be numeric.
+        if not target_pk.isdigit():
+            return JsonResponse({"error": "target_pk must be numeric."}, status=400)
+        target = _bucket_target(dossier, target_kind, int(target_pk))
+        if target is None:
+            return JsonResponse({"error": "Block not found in this bucket."}, status=404)
+        if submit_cipher(target, request, viewer, answer):
+            return JsonResponse(
+                {
+                    "status": "unlocked",
+                    "target_kind": target_kind,
+                    "target_pk": int(target_pk),
+                    "bucket": bucket_payload(
+                        dossier,
+                        request,
+                        viewer,
+                        render=render_markdown_safe,
+                    ),
+                }
+            )
+        return JsonResponse({"status": "sealed", "error": "Incorrect cipher — the lock held."}, status=403)
+
+    return JsonResponse(
+        bucket_payload(dossier, request, viewer, render=render_markdown_safe)
+    )
+
+
+def _bucket_target(dossier: CharacterDossier, target_kind: str, target_pk: int):
+    """Resolve a gated block inside a bucket by kind + pk (never crosses dossiers)."""
+    if target_kind == ProtectionAccessLog.TARGET_DOSSIER_SECTION or target_kind == "section":
+        return dossier.sections.filter(pk=target_pk).first()
+    if target_kind == ProtectionAccessLog.TARGET_TIMELINE_EVENT or target_kind == "timeline":
+        return dossier.timeline_events.filter(pk=target_pk).first()
+    if target_kind == ProtectionAccessLog.TARGET_SECRET_OVERLAY or target_kind == "overlay":
+        return dossier.secret_overlays.filter(pk=target_pk).first()
+    return None
+
+
+@require_http_methods(["GET"])
+def api_character_secret_overlays(request, pk: int):
+    """Cleared secret overlays for one character sheet (sealed ones returned as stubs).
+
+    This is the projection a sheet endpoint should hand to MeshNet: the browser
+    only ever receives overlays the viewer earned, hacked, or owns.
+    """
+    character = get_object_or_404(
+        GeneratedCharacter.objects.select_related("user", "dossier"),
+        pk=pk,
+    )
+    viewer = request.user if request.user.is_authenticated else None
+    is_owner = viewer is not None and character.user_id is not None and character.user_id == viewer.pk
+    is_st = bool(viewer is not None and getattr(viewer, "is_st", False))
+    is_public = bool(
+        character.user_id is not None
+        and character.public_view
+        and character.status == GeneratedCharacter.STATUS_COMPLETED
+    )
+    # Same audience as the publication page: owner, Storyteller, or a published sheet.
+    if not (is_owner or is_st or is_public):
+        raise Http404("Sheet is private.")
+    return JsonResponse(character_overlays_payload(character, request, viewer))

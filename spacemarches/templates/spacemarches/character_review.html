@@ -72,7 +72,7 @@
       <ul style="margin: 0; padding-left: 1.2rem;">
         <li><strong>{{ character.character_name }}</strong> <span class="sm-code-tag">{{ source_label }}</span> — this page</li>
         {% for sibling in siblings %}
-          <li><a href="{% url 'spacemarches:character_review_by_id' pk=sibling.pk %}">{{ sibling.character_name }}</a> <span class="sm-code-tag">{{ source_label }}</span></li>
+          <li><a href="{% url 'spacemarches:character_review_by_id' pk=sibling.pk %}">{{ sibling.character_name }}</a> <span class="sm-code-tag">{{ sibling.get_source_system_display }}</span></li>
         {% empty %}
           <li class="text-muted">No other public sheets are linked to this character.</li>
         {% endfor %}

@@ -4,9 +4,12 @@ from .models import (
     AgentSaveSlot,
     ArchiveEntry,
     CharacterDossier,
+    CharacterSecretOverlay,
     DesignPack,
     DiscordIntakeInvite,
     DiscordLink,
+    DossierSection,
+    DossierTimelineEvent,
     EclipsePhaseCensus,
     Ep2Entry,
     FieldAgent,
@@ -18,6 +21,7 @@ from .models import (
     LifepathTable,
     OperationSession,
     ProtectionAccessLog,
+    ReputationGrant,
 )
 
 
@@ -32,6 +36,34 @@ class GeneratedCharacterAdmin(admin.ModelAdmin):
     list_display = ("character_name", "user", "dossier", "status", "public_view", "protection", "source_system", "updated_at")
     list_filter = ("source_system", "status", "protection")
     search_fields = ("character_name", "external_id", "user__username", "dossier__character_name")
+
+
+@admin.register(DossierSection)
+class DossierSectionAdmin(admin.ModelAdmin):
+    list_display = ("title", "dossier", "kind", "clearance_kind", "required_rep_network", "required_rep_value", "order", "is_published")
+    list_filter = ("kind", "clearance_kind", "is_published")
+    search_fields = ("title", "body", "dossier__character_name")
+
+
+@admin.register(DossierTimelineEvent)
+class DossierTimelineEventAdmin(admin.ModelAdmin):
+    list_display = ("title", "dossier", "kind", "occurred_on", "sort_order", "clearance_kind", "is_published")
+    list_filter = ("kind", "clearance_kind", "is_published")
+    search_fields = ("title", "body", "dossier__character_name")
+
+
+@admin.register(CharacterSecretOverlay)
+class CharacterSecretOverlayAdmin(admin.ModelAdmin):
+    list_display = ("label", "character", "dossier", "clearance_kind", "required_rep_network", "required_rep_value")
+    list_filter = ("clearance_kind",)
+    search_fields = ("label", "note", "character__character_name")
+
+
+@admin.register(ReputationGrant)
+class ReputationGrantAdmin(admin.ModelAdmin):
+    list_display = ("user", "network", "points", "reason", "granted_by", "created_at")
+    list_filter = ("network",)
+    search_fields = ("user__username", "network", "reason")
 
 
 @admin.register(ProtectionAccessLog)

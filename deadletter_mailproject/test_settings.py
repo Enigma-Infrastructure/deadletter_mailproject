@@ -18,7 +18,6 @@ class EnvironmentSettingsTests(SimpleTestCase):
         environment["DJANGO_SKIP_DOTENV"] = "1"
         environment.update(overrides)
         environment["DJANGO_SETTINGS_MODULE"] = module
-        environment["DJANGO_SKIP_DOTENV"] = "1"
         script = (
             "import json; from django.conf import settings as s; "
             "print(json.dumps({'debug': s.DEBUG, 'hosts': s.ALLOWED_HOSTS, "

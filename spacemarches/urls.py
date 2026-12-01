@@ -42,6 +42,13 @@ urlpatterns = [
     path("api/packs/<slug:slug>/", views.api_design_pack_detail, name="api_design_pack_detail"),
     path("api/meshnet/packs/", views.api_meshnet_packs, name="api_meshnet_packs"),
     path("api/characters/", views.api_characters, name="api_characters"),
+    # SCP-style dossier bucket: clearance-filtered JSON (sealed blocks are stripped server-side)
+    path("api/dossier/<int:pk>/bucket/", views.api_dossier_bucket, name="api_dossier_bucket"),
+    path(
+        "api/characters/<int:pk>/secret-overlays/",
+        views.api_character_secret_overlays,
+        name="api_character_secret_overlays",
+    ),
     path("api/characters/<int:pk>/", views.api_character_detail, name="api_character_detail"),
     path("api/characters/<int:pk>/link-dossier/", views.api_character_link_dossier, name="api_character_link_dossier"),
     # Authenticated character dossiers & Discord linking

@@ -514,10 +514,16 @@ class ProtectionAccessLog(models.Model):
     TARGET_CHARACTER = "character"
     TARGET_DOSSIER = "dossier"
     TARGET_CENSUS = "census"
+    TARGET_DOSSIER_SECTION = "dossier_section"
+    TARGET_SECRET_OVERLAY = "secret_overlay"
+    TARGET_TIMELINE_EVENT = "timeline_event"
     TARGET_CHOICES = [
         (TARGET_CHARACTER, "Character Sheet"),
         (TARGET_DOSSIER, "Character Dossier"),
         (TARGET_CENSUS, "Eclipse Phase Census"),
+        (TARGET_DOSSIER_SECTION, "Dossier Section"),
+        (TARGET_SECRET_OVERLAY, "Secret Sub-Sheet Overlay"),
+        (TARGET_TIMELINE_EVENT, "Timeline Event"),
     ]
 
     target_kind = models.CharField(max_length=16, choices=TARGET_CHOICES)
@@ -896,3 +902,251 @@ class LifepathSession(models.Model):
     def __str__(self) -> str:
         owner = str(self.user) if self.user_id else (f"discord:{self.discord_user_id}" if self.discord_user_id else "anon")
         return f"{self.character_name} (Step {self.current_step}, {owner})"
+
+
+# --------------------------------------------------
+# SCP-style dossier bucket: clearance-gated sections, secret sub-sheet
+# overlays, and the narrative timeline rail.
+#
+# Design rule (the reason this lives in Django at all): a viewer only ever
+# receives content the server cleared for them. Locked blocks are reduced to
+# a redacted stub (label + public puzzle prompt) *before* the payload leaves
+# Django, so nothing secret is ever shipped to the browser to be "hidden".
+# --------------------------------------------------
+
+
+class ClearanceGated(models.Model):
+    """Abstract base for a content block whose visibility Django decides.
+
+    Clearance kinds:
+      none          - visible inside its container (default).
+      rep           - viewer needs ``required_rep_value`` in ``required_rep_network``.
+      secret        - viewer needs the bypass cipher (answer is hashed; only the prompt is public).
+      rep_or_secret - either of the above clears it ("hack it or earn it").
+      st_only       - Storyteller accounts only; every access is logged.
+    """
+
+    CLEARANCE_NONE = "none"
+    CLEARANCE_REP = "rep"
+    CLEARANCE_SECRET = "secret"
+    CLEARANCE_REP_OR_SECRET = "rep_or_secret"
+    CLEARANCE_ST_ONLY = "st_only"
+    CLEARANCE_CHOICES = [
+        (CLEARANCE_NONE, "None (public in container)"),
+        (CLEARANCE_REP, "Reputation gate"),
+        (CLEARANCE_SECRET, "Secret cipher"),
+        (CLEARANCE_REP_OR_SECRET, "Reputation or cipher"),
+        (CLEARANCE_ST_ONLY, "Storyteller only"),
+    ]
+
+    clearance_kind = models.CharField(max_length=16, choices=CLEARANCE_CHOICES, default=CLEARANCE_NONE)
+    required_rep_network = models.CharField(
+        max_length=64,
+        blank=True,
+        help_text="EP2e reputation network the viewer must hold, e.g. Firewall (case-insensitive).",
+    )
+    required_rep_value = models.PositiveIntegerField(
+        default=0,
+        help_text="Reputation score needed in that network, e.g. 30 for Firewall >= 30.",
+    )
+    secret_puzzle_prompt = models.TextField(
+        blank=True,
+        help_text="Secret lock: the puzzle/prompt shown publicly while the block stays sealed.",
+    )
+    secret_answer_hash = models.CharField(
+        max_length=256,
+        blank=True,
+        help_text="Secret lock: hashed bypass cipher. Never exposed to clients.",
+    )
+    redaction_label = models.CharField(
+        max_length=120,
+        blank=True,
+        default="REDACTED",
+        help_text="SCP-style stamp shown in place of locked content.",
+    )
+
+    class Meta:
+        abstract = True
+
+    @property
+    def is_gated(self) -> bool:
+        return self.clearance_kind not in ("", self.CLEARANCE_NONE)
+
+
+class DossierSection(ClearanceGated):
+    """Clearance-tiered BIO / writeup / appendix block inside a dossier bucket.
+
+    Designed to carry SCP-style redacted sub-blocks (a hidden Async strain, a
+    Firewall-only debrief) that the owner can seal behind reputation or a cipher.
+    """
+
+    PROTECTION_TARGET_KIND = "dossier_section"
+
+    KIND_BIO = "bio"
+    KIND_WRITEUP = "writeup"
+    KIND_SECRET_NOTE = "secret_note"
+    KIND_APPENDIX = "appendix"
+    KIND_CHOICES = [
+        (KIND_BIO, "BIO"),
+        (KIND_WRITEUP, "Dossier writeup"),
+        (KIND_SECRET_NOTE, "Secret note"),
+        (KIND_APPENDIX, "Appendix"),
+    ]
+
+    dossier = models.ForeignKey(
+        CharacterDossier,
+        on_delete=models.CASCADE,
+        related_name="sections",
+    )
+    kind = models.CharField(max_length=16, choices=KIND_CHOICES, default=KIND_BIO)
+    title = models.CharField(max_length=200)
+    body = models.TextField(blank=True, help_text="Markdown body, rendered server-side.")
+    order = models.IntegerField(default=0)
+    is_published = models.BooleanField(
+        default=True,
+        help_text="Unpublished sections are visible to the owner only.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+    def __str__(self) -> str:
+        return f"{self.title} [{self.get_kind_display()}] ({self.dossier.character_name})"
+
+
+class CharacterSecretOverlay(ClearanceGated):
+    """A hidden sub-sheet merged onto the base character sheet once cleared.
+
+    Example: a concealed Async virus — its traits/sleights live here, not in the
+    sheet the browser normally receives. Django merges the payload only for
+    viewers who hold the reputation or submitted the cipher.
+    """
+
+    PROTECTION_TARGET_KIND = "secret_overlay"
+
+    character = models.ForeignKey(
+        GeneratedCharacter,
+        on_delete=models.CASCADE,
+        related_name="secret_overlays",
+    )
+    dossier = models.ForeignKey(
+        CharacterDossier,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="secret_overlays",
+    )
+    label = models.CharField(max_length=200, help_text="What the sheet reveals once cleared, e.g. Hidden Async Virus.")
+    payload = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Shallow-merged onto the sheet payload when cleared: traits, sleights, morph mods, notes.",
+    )
+    note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self) -> str:
+        return f"{self.label} -> {self.character.character_name}"
+
+
+class DossierTimelineEvent(ClearanceGated):
+    """One node on the narrative rail: a mission log, decision, fork, or throughline.
+
+    Individual entries carry their own clearance, so a redacted event can unlock
+    when a cipher found elsewhere (another dossier's public BIO, say) is submitted.
+    """
+
+    PROTECTION_TARGET_KIND = "timeline_event"
+
+    KIND_EVENT = "event"
+    KIND_FORK = "fork"
+    KIND_MISSION_LOG = "mission_log"
+    KIND_DEBRIEF = "debrief"
+    KIND_THROUGHLINE = "throughline"
+    KIND_CHOICES = [
+        (KIND_EVENT, "Event"),
+        (KIND_FORK, "Fork"),
+        (KIND_MISSION_LOG, "Mission log"),
+        (KIND_DEBRIEF, "Debrief"),
+        (KIND_THROUGHLINE, "Throughline"),
+    ]
+
+    dossier = models.ForeignKey(
+        CharacterDossier,
+        on_delete=models.CASCADE,
+        related_name="timeline_events",
+    )
+    character = models.ForeignKey(
+        GeneratedCharacter,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="timeline_events",
+    )
+    parent = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="branches",
+        help_text="Set for forks: the event this branch diverges from.",
+    )
+    kind = models.CharField(max_length=16, choices=KIND_CHOICES, default=KIND_EVENT)
+    title = models.CharField(max_length=200)
+    body = models.TextField(blank=True, help_text="Markdown body, rendered server-side.")
+    occurred_on = models.DateField(null=True, blank=True)
+    sort_order = models.IntegerField(default=0, help_text="Tie-breaker within the same date.")
+    cipher_hint = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Optional public hint pointing at where the bypass cipher is hidden.",
+    )
+    is_published = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["occurred_on", "sort_order", "id"]
+
+    def __str__(self) -> str:
+        return f"{self.title} [{self.get_kind_display()}]"
+
+
+class ReputationGrant(models.Model):
+    """Append-only clearance reputation ledger for a viewer (the "play the database" currency).
+
+    Distinct from the EP reputation printed on a character sheet: this is what a
+    *player* holds site-side, so Firewall/other networks can gate content the way
+    the SCP-style dossiers need. Dossier clearance sums these grants and the
+    viewer's own claimed sheet reputations, and never stores a running total.
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="spacemarches_reputation_grants",
+    )
+    network = models.CharField(max_length=64, help_text="Reputation network, e.g. Firewall.")
+    points = models.IntegerField(help_text="Signed points; negative values are corrections.")
+    reason = models.CharField(max_length=200, blank=True)
+    granted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="spacemarches_reputation_granted",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["user", "network"], name="sm_repgrant_user_net_idx")]
+
+    def __str__(self) -> str:
+        return f"{self.user} {self.network} {self.points:+d}"

@@ -1,0 +1,125 @@
+# Spacemarches — SCP Dossier Bucket: architecture & build spec
+
+**Written:** 2026-12-01 · **Branch:** `production-readiness` (the trunk) · **Status:** Phase 1 landed in code
+
+This is the working spec for turning a Spacemarches character into a Django-owned **dossier bucket**
+whose subcomponents carry their own clearance locks, so the database itself becomes something players
+can probe, hack and unlock. It also records the branch-merge decision that made a by-hand rebuild
+necessary.
+
+---
+
+## 1. Why Django holds the secrets (non-negotiable)
+
+If a hidden Async strain, a Firewall-only timeline entry or a bypass cipher lives in the JS bundle's
+client state, `F12 → Network/Memory` reads it without any "hacking". Hiding a block with CSS hides it
+only from the eye, never from the browser.
+
+**Rule:** MeshNet (and every other client) receives only the JSON Django authorized for that viewer.
+Locked blocks are reduced to a **redacted stub** — id, label, public puzzle prompt, requirement — before
+serialization. No sealed body, no overlay payload, no answer hash, ever.
+
+The single choke point is `spacemarches/services/clearance_service.py::bucket_payload()`; every bucket
+consumer must go through it (or through `serialize_*`), and it is what the tests in
+`spacemarches/test_dossier_bucket.py` pin down.
+
+---
+
+## 2. Component map (target architecture → concrete Django)
+
+| Dossier subcomponent | Lives in | Lock mechanism |
+| --- | --- | --- |
+| BIO / dossier writeups | `DossierSection` (markdown, `kind`, `order`) | `clearance_kind` = none / rep / secret / rep_or_secret / st_only |
+| Secret sub-sheets (hidden Async virus, concealed morph mods) | `CharacterSecretOverlay.payload` (JSON) on `GeneratedCharacter` | same clearance fields; payload is shallow-merged onto the sheet **only** when cleared |
+| Rollable character sheet (dice, pools, point-buy UI) | MeshNet, embedded as a component inside the dossier page | receives only the server-cleared payload + cleared overlays |
+| Timeline / narrative throughlines | `DossierTimelineEvent` (`kind`: event / fork / mission_log / debrief / throughline, `parent` for forks) | per-entry clearance, plus `cipher_hint` pointing at where a cipher is hidden |
+| Reputation that gates all of it | `ReputationGrant` (append-only ledger) + the viewer's own claimed sheet reputations | `reputation_score(viewer, network)`; never a stored running total |
+
+Clearance paths, first match wins: **owner → Storyteller (`st_only`) → reputation → cipher → public**.
+Every ST-only read and every accepted cipher is written to the existing `ProtectionAccessLog` security
+log (`target_kind` now also accepts `dossier_section`, `secret_overlay`, `timeline_event`).
+
+### Reputation semantics
+
+`reputation_score(viewer, network)` = **sum of grants** (negative points are corrections) **+ the highest
+score across the viewer's own claimed sheets** for that network. Owning three Firewall-20 sheets is
+Firewall-20, not 60 — a sheet is a standing, not a stack of votes.
+
+---
+
+## 3. What Phase 1 shipped (this commit)
+
+- `spacemarches/models.py` — `ClearanceGated` (abstract), `DossierSection`, `CharacterSecretOverlay`,
+  `DossierTimelineEvent`, `ReputationGrant`; `ProtectionAccessLog.TARGET_CHOICES` extended.
+- `spacemarches/migrations/0014_scp_dossier_bucket.py`.
+- `spacemarches/services/clearance_service.py` — `clearance_state`, `reputation_score`, `set_clearance`,
+  `clear_clearance`, `submit_cipher`, `log_st_access`, `serialize_section` / `serialize_timeline_event` /
+  `serialize_overlay`, `merge_overlay_payload`, `bucket_payload`, `character_overlays_payload`.
+- `spacemarches/views.py` + `urls.py` — `GET|POST /spacemarches/api/dossier/<pk>/bucket/`
+  (read the filtered bucket; `POST action=cipher` tries a bypass cipher) and
+  `GET /spacemarches/api/characters/<pk>/secret-overlays/` (the projection to hand to MeshNet;
+  audience = owner, Storyteller, or a published sheet — same as the publication page).
+- `spacemarches/admin.py` — all four models registered, filterable by clearance and reputation network.
+- `spacemarches/test_dossier_bucket.py` — 21 tests covering rep/cipher/rep_or_secret/st_only gates,
+  owner preview, unpublished blocks, overlay payload merging, redacted stubs, cross-dossier isolation,
+  unclaimed-dossier refusal and cipher rotation.
+
+Ciphers reuse the existing `protection_service` primitives (Django password hashing, session unlock,
+access log), so there is one hashing and unlock implementation, not two.
+
+---
+
+## 4. Next phases
+
+**Phase 2 — owner authoring surface (next, ~day-scale).** A dossier "Bucket" panel for the owner:
+create/reorder sections and timeline entries, arm a lock (rep network + threshold, cipher, ST-only,
+rep-or-secret), write the public puzzle prompt, set the SCP-style redaction label, publish/unpublish,
+and manage overlays against a chosen sheet. Keep it HTMX/Django-template based; no new JS framework.
+
+**Phase 3 — publication rendering.** Render `bucket_payload` on `/spacemarches/character/<pk>/review/`
+and the dossier review page: redacted blocks as SCP-style stamps, a cipher terminal (POST to the bucket
+API), the chronological timeline rail, and fork branching. Reuse the existing publication page's
+protection panels rather than inventing new ones.
+
+**Phase 4 — MeshNet as an embedded sheet, not the whole app.** Narrow MeshNet's job per the handoff
+doc: mount a sheet component in the dossier template reading **only** the authorised payload from
+`api_character_secret_overlays` + the sheet endpoint, and strip its own routing/roster/full-page shell.
+The unminified `mesh-net` source is the place to do this; the compiled bundle in
+`spacemarches/static/spacemarches/assets/` stays a drop-in build artifact.
+
+**Phase 5 — the "play the database" layer.** Cross-dossier cipher trails (a cipher hidden in one
+character's public BIO opens a redacted event in another), reputation-earning hooks (mission logs,
+debriefs), fork/throughline browsing, and a Firewall-threshold view that reveals a whole tier at once.
+
+---
+
+## 5. Branch decision (2026-12-01)
+
+`origin/main` (`bfb2baa` "AI STUDIO MERGE") was a **stale-base snapshot**: 1 commit off the common base
+`3cd4abc` versus `production-readiness`'s 98; its `spacemarches` stopped at migration 0005; its MeshNet
+bundle had no Django adapter wiring; and it contained **none** of the `DossierSection` /
+`CharacterSecretOverlay` / `DossierTimelineEvent` work its own message claimed (the referenced commit
+`46b17fa` was never pushed here — the push failed with HTTP 401 on an expired PAT).
+
+Merging it as-is would have deleted 115 trunk files including migrations 0006–0013. Decision: **do not
+merge content from `main`.** Its only unique assets — a React/Vite scaffold (`package.json`, `bun.lock`)
+— were quarantined under `archive/ai-studio-webapp/` with a provenance README; the licence-heavy PDFs and
+the duplicate handoff `.md` were deliberately left out. The SCP bucket was then rebuilt by hand in
+Django, which is what this document specifies.
+
+---
+
+## 6. Validation
+
+```powershell
+conda activate DeadletterMail
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py migrate --plan          # expect 0014_scp_dossier_bucket
+python manage.py migrate
+python manage.py test spacemarches.test_dossier_bucket
+python manage.py test spacemarches
+```
+
+Verified 2026-12-01 on `production-readiness`: `check` clean, `makemigrations --check` clean,
+`test spacemarches` 218 tests OK (197 pre-existing + 21 new).
