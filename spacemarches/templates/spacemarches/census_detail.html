@@ -18,7 +18,7 @@
       <span><span class="sm-meta-key">Voice</span> {{ census.get_narrative_voice_display }}</span>
       <span><span class="sm-meta-key">Answered</span> <strong id="census-stat-answered">{{ stats.answered_count }}</strong>/<strong id="census-stat-total">{{ stats.total_questions }}</strong> (<span id="census-stat-pct">{{ stats.completion_percent }}</span>%)</span>
       {% if census.dossier %}
-        <span><span class="sm-meta-key">Dossier</span> <a href="{% url 'spacemarches:dossier_detail' slug=census.dossier.slug %}">{{ census.dossier.character_name }}</a></span>
+        <span><span class="sm-meta-key">Dossier</span> <a href="{% url 'spacemarches:dossier_hub' slug=census.dossier.slug %}">{{ census.dossier.character_name }}</a></span>
       {% endif %}
       {% if primary_sheet %}
         <span><span class="sm-meta-key">Sheet</span> <a href="{% url 'spacemarches:character_roster' %}">{{ primary_sheet.character_name }}</a></span>

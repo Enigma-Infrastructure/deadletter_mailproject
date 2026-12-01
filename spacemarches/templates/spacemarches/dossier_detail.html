@@ -2,16 +2,15 @@
 {% block title %}{{ dossier.character_name }} | Dossier{% endblock %}
 
 {% block spacemarches_content %}
-<p><a href="{% url 'spacemarches:dossier_list' %}">&larr; All Character Dossiers</a></p>
+<p>
+  <a href="{% url 'spacemarches:dossier_list' %}">&larr; All Character Dossiers</a>
+  &middot; <a href="{{ urls.hub }}">&#8962; {{ dossier.character_name }} hub</a>
+</p>
 
 <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0.75rem;">
   <div>
     <h1 style="margin-bottom: 0.25rem;">{{ dossier.character_name }}</h1>
-    <div class="sm-meta-strip" style="margin-bottom: 0.3rem;">
-      <span>Control: <strong>{% if dossier.is_claimed %}{{ dossier.user }}{% else %}Unclaimed (Discord {{ dossier.discord_owner_id|default:"pending" }} &middot; awaiting /link){% endif %}</strong></span>
-      {% if dossier.invited_by %}<span>Intake initiated by <strong>{{ dossier.invited_by }}</strong></span>{% endif %}
-      {% if is_admin_override %}<span class="sm-status-flag is-warn">Admin View</span>{% endif %}
-    </div>
+    {% include "spacemarches/_dossier_identity_strip.html" %}
     <p class="text-muted" id="dossier-progress-line">
       Voice: {{ dossier.get_narrative_voice_display }} &middot;
       Core: <strong id="stat-core">{{ stats.core_answered }}/{{ stats.core_total }}</strong> &middot;
@@ -33,92 +32,11 @@
   </div>
 </div>
 
-{% if can_admin_reassign %}
-  <details class="sm-panel" style="border-color: var(--sm-tertiary); margin: 0.85rem 0;">
-    <summary style="cursor: pointer; font-weight: 600; font-size: 0.88rem;">
-      Admin: Reassign Control ({{ dossier.owner_display }})
-    </summary>
-    <form method="post" action="{{ dossier_reassign_url }}" style="display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: flex-end; margin-top: 0.65rem;">
-      {% csrf_token %}
-      <div>
-        <label for="reassign-target-user" style="font-size: 0.78rem;">Website Owner</label>
-        <select id="reassign-target-user" name="target_user_id" style="width: auto; min-width: 210px; padding: 0.35rem 0.6rem; font-size: 0.85rem;">
-          <option value="" {% if not dossier.is_claimed %}selected{% endif %}>&mdash; Unclaimed (Discord Onboarding Only) &mdash;</option>
-          {% for u in reassign_users %}
-            <option value="{{ u.pk }}" {% if dossier.user_id == u.pk %}selected{% endif %}>{{ u.username }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div>
-        <label for="reassign-discord-id" style="font-size: 0.78rem;">Discord Owner ID (optional)</label>
-        <input
-          type="text"
-          id="reassign-discord-id"
-          name="discord_owner_id"
-          value="{% if not dossier.is_claimed %}{{ dossier.discord_owner_id }}{% endif %}"
-          placeholder="Auto-fills if linked; required if Unclaimed"
-          style="width: 240px; padding: 0.35rem 0.6rem; font-size: 0.85rem;"
-        >
-      </div>
-      <button type="submit" class="btn btn-admin btn-sm">Reassign Control</button>
-    </form>
-  </details>
-{% endif %}
+{% include "spacemarches/_dossier_reassign_panel.html" %}
 
-{% if dossier.user_id == user.pk %}
-<section class="sm-panel" style="margin: 0.85rem 0;" aria-label="Protection & Review">
-  <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
-    <h2 style="margin: 0; font-size: 1rem;">Protection &amp; Review</h2>
-    <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
-      <a class="btn btn-sm" href="{% url 'spacemarches:dossier_bucket_manage' pk=dossier.pk %}">Bucket console</a>
-      {% if linked_completed_sheets %}
-        <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:dossier_review_by_id' pk=dossier.pk %}" target="_blank" rel="noopener">Open Public Review</a>
-      {% endif %}
-    </div>
-  </div>
-  <p class="text-muted" style="margin: 0 0 0.55rem; font-size: 0.82rem;">
-    Current: {% if dossier.protection == "none" %}<strong>None</strong>{% elif dossier.protection == "secret" %}<strong>Secret</strong>{% else %}<strong>ST-Only</strong>{% endif %}
-    {% if dossier.protection == "secret" %} — sealed for everyone until the cipher is entered{% endif %}
-    {% if dossier.protection == "st_only" %} — storyteller accounts only; views are logged{% endif %}
-  </p>
-  <form method="post" action="{% url 'spacemarches:dossier_protection' slug=dossier.slug %}" style="display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center;">
-    {% csrf_token %}
-    <select name="protection" aria-label="Protection" style="width: auto; min-width: 130px; padding: 0.3rem 0.5rem; font-size: 0.82rem;">
-      <option value="none" {% if dossier.protection == "none" %}selected{% endif %}>None</option>
-      <option value="secret" {% if dossier.protection == "secret" %}selected{% endif %}>Secret</option>
-      <option value="st_only" {% if dossier.protection == "st_only" %}selected{% endif %}>ST-Only</option>
-    </select>
-    <input type="text" name="secret_puzzle_prompt" placeholder="Secret puzzle prompt (e.g. 'What does the muse recall?')" value="{{ dossier.secret_puzzle_prompt }}" style="flex: 1; min-width: 200px; padding: 0.3rem 0.5rem; font-size: 0.82rem;">
-    <input type="password" name="secret_answer" placeholder="Secret answer (leave blank to keep)" autocomplete="new-password" style="flex: 1; min-width: 160px; padding: 0.3rem 0.5rem; font-size: 0.82rem;">
-    <button type="submit" class="btn btn-secondary btn-sm">Apply</button>
-  </form>
-  {% if dossier.protection == "secret" %}
-    <form method="post" action="{% url 'spacemarches:dossier_protection' slug=dossier.slug %}" style="display: flex; gap: 0.4rem; align-items: center; margin-top: 0.45rem;">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="unlock">
-      <input type="password" name="answer" placeholder="Enter the cipher to authenticate" autocomplete="off" required style="flex: 1; padding: 0.3rem 0.5rem; font-size: 0.82rem;">
-      <button type="submit" class="btn btn-secondary btn-sm">Authenticate</button>
-    </form>
-  {% endif %}
-</section>
-{% endif %}
+{% include "spacemarches/_dossier_protection_panel.html" %}
 
-{% if access_log %}
-<section class="sm-panel" style="margin: 0.85rem 0;" aria-label="Security Log">
-  <h2 style="margin: 0 0 0.5rem; font-size: 1rem;">Security Log</h2>
-  <p class="text-muted" style="margin: 0 0 0.5rem; font-size: 0.82rem;">ST views of this section — an Eclipse Phase-themed observation log.</p>
-  <ul style="margin: 0; padding-left: 1.2rem; font-size: 0.84rem;">
-    {% for entry in access_log %}
-      <li style="margin-bottom: 0.3rem;">
-        <strong>{{ entry.viewer|default:"Anonymous" }}</strong>
-        &middot; {{ entry.created_at|date:"Y-m-d H:i" }}
-        &middot; <span class="sm-code-tag">{{ entry.get_target_kind_display }}</span> <span class="sm-code-tag">{{ entry.protection_type }}</span>
-        {% if entry.note %}<span class="text-muted">— {{ entry.note }}</span>{% endif %}
-      </li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
+{% include "spacemarches/_dossier_access_log.html" %}
 
 <section class="sm-panel" style="margin: 0.85rem 0;" aria-label="Linked Point-Buy Characters">
   <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">

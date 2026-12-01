@@ -50,12 +50,26 @@ urlpatterns = [
         views.api_character_secret_overlays,
         name="api_character_secret_overlays",
     ),
+    # The single authorized payload an embedded MeshNet sheet may read.
+    path("api/characters/<int:pk>/sheet/", views.api_character_sheet, name="api_character_sheet"),
     path("api/characters/<int:pk>/", views.api_character_detail, name="api_character_detail"),
     path("api/characters/<int:pk>/link-dossier/", views.api_character_link_dossier, name="api_character_link_dossier"),
     # Authenticated character dossiers & Discord linking
     path("dossier/", views.dossier_list, name="dossier_list"),
     path("dossier/discord-link/", views.generate_discord_code, name="generate_discord_code"),
-    path("dossier/id/<int:pk>/", views.dossier_detail_by_id, name="dossier_detail_by_id"),
+    # The character's holding cell: identity, governance, and the exploration menu.
+    path("dossier/id/<int:pk>/", views.dossier_hub_by_id, name="dossier_hub_by_id"),
+    path("dossier/id/<int:pk>/questionnaire/", views.dossier_detail_by_id, name="dossier_detail_by_id"),
+    path(
+        "dossier/id/<int:pk>/census/<int:census_pk>/",
+        views.dossier_census_by_id,
+        name="dossier_census_by_id",
+    ),
+    path(
+        "dossier/id/<int:pk>/sheet/<int:sheet_pk>/",
+        views.dossier_sheet_embed_by_id,
+        name="dossier_sheet_embed_by_id",
+    ),
     path("dossier/id/<int:pk>/answer/", views.dossier_answer_by_id, name="dossier_answer_by_id"),
     path("dossier/id/<int:pk>/export/", views.dossier_export_by_id, name="dossier_export_by_id"),
     path(
@@ -64,7 +78,18 @@ urlpatterns = [
         name="dossier_toggle_sensitive_by_id",
     ),
     path("dossier/id/<int:pk>/reassign/", views.dossier_reassign_by_id, name="dossier_reassign_by_id"),
-    path("dossier/<slug:slug>/", views.dossier_detail, name="dossier_detail"),
+    path("dossier/<slug:slug>/", views.dossier_hub, name="dossier_hub"),
+    path("dossier/<slug:slug>/questionnaire/", views.dossier_detail, name="dossier_detail"),
+    path(
+        "dossier/<slug:slug>/census/<int:census_pk>/",
+        views.dossier_census,
+        name="dossier_census",
+    ),
+    path(
+        "dossier/<slug:slug>/sheet/<int:sheet_pk>/",
+        views.dossier_sheet_embed,
+        name="dossier_sheet_embed",
+    ),
     path("dossier/<slug:slug>/answer/", views.dossier_answer, name="dossier_answer"),
     path("dossier/<slug:slug>/export/", views.dossier_export, name="dossier_export"),
     path("dossier/<slug:slug>/toggle-sensitive/", views.dossier_toggle_sensitive, name="dossier_toggle_sensitive"),

@@ -90,7 +90,7 @@
         <div class="sm-meta-strip">
           <span><span class="sm-meta-key">Voice</span> {{ c.get_narrative_voice_display }}</span>
           <span><span class="sm-meta-key">Progress</span> <span class="sm-meta-val">{{ card.stats.answered_count }}/{{ card.stats.total_questions }} ({{ card.stats.completion_percent }}%)</span></span>
-          {% if c.dossier %}<span><span class="sm-meta-key">Dossier</span> <a href="{% url 'spacemarches:dossier_detail' slug=c.dossier.slug %}">{{ c.dossier.character_name }}</a></span>{% endif %}
+          {% if c.dossier %}<span><span class="sm-meta-key">Dossier</span> <a href="{% url 'spacemarches:dossier_hub' slug=c.dossier.slug %}">{{ c.dossier.character_name }}</a></span>{% endif %}
           {% if c.character %}<span><span class="sm-meta-key">Sheet</span> {{ c.character.character_name }}</span>{% endif %}
         </div>
         <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; margin-top: auto;">

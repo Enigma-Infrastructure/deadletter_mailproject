@@ -605,7 +605,7 @@ def serialize_generated_character(character: GeneratedCharacter, *, include_raw:
         dossier_id = character.dossier_id
         dossier_slug = character.dossier.slug
         dossier_name = character.dossier.character_name
-        dossier_url = reverse("spacemarches:dossier_detail", kwargs={"slug": dossier_slug})
+        dossier_url = reverse("spacemarches:dossier_hub", kwargs={"slug": dossier_slug})
         dossier_data = {
             "id": dossier_id,
             "character_name": dossier_name,

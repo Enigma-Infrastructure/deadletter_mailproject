@@ -1,0 +1,155 @@
+{% extends "spacemarches/base_spacemarches.html" %}
+{% block title %}{{ dossier.character_name }} | Dossier Hub{% endblock %}
+
+{% block spacemarches_head %}
+<style>
+  .hub-shelf { display: grid; gap: 0.75rem; }
+  .hub-card {
+    border: 1px solid var(--sm-outline-variant);
+    border-radius: 12px;
+    padding: 0.8rem 0.9rem;
+    background: color-mix(in srgb, var(--sm-surface-container-high) 55%, transparent);
+  }
+  .hub-card > header {
+    display: flex; flex-wrap: wrap; gap: 0.5rem;
+    justify-content: space-between; align-items: flex-start;
+  }
+  .hub-card h3 { margin: 0; font-size: 1rem; }
+  .hub-card .hub-kind { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.09em; }
+  .hub-card p.hub-summary { margin: 0.25rem 0 0; font-size: 0.84rem; }
+  .hub-state { font-size: 0.78rem; }
+  .hub-sealed { color: var(--sm-error); }
+  .hub-entry {
+    display: flex; flex-wrap: wrap; gap: 0.4rem;
+    justify-content: space-between; align-items: baseline;
+    padding: 0.3rem 0; border-top: 1px dashed var(--sm-outline-variant);
+    font-size: 0.84rem;
+  }
+  .hub-entry:first-of-type { border-top: 0; }
+  .hub-counts { display: flex; flex-wrap: wrap; gap: 0.45rem; font-size: 0.76rem; }
+  .hub-counts span { border: 1px solid var(--sm-outline-variant); border-radius: 999px; padding: 0.05rem 0.5rem; }
+</style>
+{% endblock %}
+
+{% block spacemarches_content %}
+<p><a href="{% url 'spacemarches:dossier_list' %}">&larr; All Character Dossiers</a></p>
+
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0.75rem;">
+  <div>
+    <p class="sm-eyebrow" style="margin: 0;">Holding cell &middot; the record the rest extends</p>
+    <h1 style="margin: 0.1rem 0 0.25rem;">{{ dossier.character_name }}</h1>
+    {% include "spacemarches/_dossier_identity_strip.html" %}
+    <p class="text-muted" style="margin: 0; font-size: 0.84rem;">
+      Voice: {{ dossier.get_narrative_voice_display }}
+      &middot; opened {{ dossier.created_at|date:"Y-m-d" }}
+      &middot; updated {{ dossier.updated_at|date:"Y-m-d" }}
+      &middot; instantiated {{ dossier.slug }}
+    </p>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 0.45rem; align-items: flex-end;">
+    <div class="hub-counts">
+      <span>{{ hub.counts.sheets }} sheets</span>
+      <span>{{ hub.counts.censuses }} censuses</span>
+      <span>{{ hub.counts.sections }} BIO files</span>
+      <span>{{ hub.counts.overlays }} hidden sub-sheets</span>
+      <span>{{ hub.counts.events }} rail entries</span>
+      {% if hub.counts.sealed %}<span class="hub-sealed">{{ hub.counts.sealed }} sealed from you</span>{% endif %}
+    </div>
+    <div style="display: flex; gap: 0.4rem; flex-wrap: wrap; justify-content: flex-end;">
+      {% if is_owner_view %}<a class="btn btn-sm" href="{{ urls.console }}">Bucket console</a>{% endif %}
+      <a class="btn btn-secondary btn-sm" href="{{ urls.review }}" target="_blank" rel="noopener">Public review</a>
+      {% if primary_sheet_embed_url %}
+        <a class="btn btn-secondary btn-sm" href="{{ primary_sheet_embed_url }}">Embedded sheet</a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<section class="sm-panel" style="margin: 0.9rem 0;" aria-label="Dossier explorations">
+  <p class="sm-eyebrow" style="margin: 0;">Explorations of this character</p>
+  <h2 style="margin: 0.1rem 0 0.45rem; font-size: 1.05rem;">What this dossier holds</h2>
+  <p class="text-muted" style="margin: 0 0 0.7rem; font-size: 0.85rem;">
+    The dossier is the holding cell. Each entry below is an extension of it &mdash; its own
+    page, its own lock, its own progress &mdash; so the character stays the single
+    authoritative source instead of being re-declared in each instrument.
+  </p>
+
+  {% for category in hub.categories %}
+    <h3 class="sm-eyebrow" style="margin: 0.85rem 0 0.4rem;">{{ category.label }}</h3>
+    <div class="hub-shelf">
+      {% for instrument in category.instruments %}
+        <article class="hub-card">
+          <header>
+            <div style="flex: 1; min-width: 14rem;">
+              <span class="hub-kind text-muted">{{ instrument.kind }}</span>
+              <h3>{{ instrument.label }}</h3>
+              <p class="hub-summary text-muted">{{ instrument.summary }}</p>
+            </div>
+            <div style="text-align: right;">
+              <p class="hub-state" style="margin: 0 0 0.4rem;
+                 {% if instrument.tone == 'ok' %}color: var(--sm-positive, #4caf7d);
+                 {% elif instrument.tone == 'warn' %}color: var(--sm-tertiary);
+                 {% endif %}">{{ instrument.state }}</p>
+              <div style="display: flex; gap: 0.35rem; flex-wrap: wrap; justify-content: flex-end;">
+                {% if instrument.primary_url %}
+                  <a class="btn btn-sm" href="{{ instrument.primary_url }}">{{ instrument.primary_label }}</a>
+                {% endif %}
+                {% for action in instrument.actions %}
+                  <a class="btn btn-secondary btn-sm" href="{{ action.url }}">{{ action.label }}</a>
+                {% endfor %}
+              </div>
+            </div>
+          </header>
+
+          {% if instrument.chips %}
+            <div class="hub-counts" style="margin-top: 0.5rem;">
+              {% for chip in instrument.chips %}<span>{{ chip.value }} {{ chip.label }}</span>{% endfor %}
+            </div>
+          {% endif %}
+
+          {% if instrument.entries %}
+            <div style="margin-top: 0.5rem;">
+              <p class="sm-eyebrow" style="margin: 0 0 0.15rem;">{{ instrument.entry_label }}</p>
+              {% for entry in instrument.entries %}
+                <div class="hub-entry">
+                  <div>
+                    {% if entry.url %}<a href="{{ entry.url }}"><strong>{{ entry.label }}</strong></a>{% else %}<strong class="{% if entry.tone == 'sealed' %}hub-sealed{% endif %}">{{ entry.label }}</strong>{% endif %}
+                    {% for bit in entry.meta %}<span class="text-muted"> &middot; {{ bit }}</span>{% endfor %}
+                  </div>
+                  <span class="{% if entry.tone == 'sealed' %}hub-sealed{% else %}text-muted{% endif %}">{{ entry.state }}</span>
+                </div>
+              {% endfor %}
+            </div>
+          {% elif instrument.empty_note %}
+            <p class="text-muted" style="margin: 0.5rem 0 0; font-size: 0.82rem;">{{ instrument.empty_note }}</p>
+          {% endif %}
+
+          {% if instrument.can_start and not instrument.entries %}
+            <p style="margin: 0.5rem 0 0;">
+              <a class="btn btn-sm" href="{{ instrument.start_url }}">Start a census for this character</a>
+            </p>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+  {% endfor %}
+
+  <details style="margin-top: 0.9rem;">
+    <summary style="cursor: pointer; font-size: 0.85rem; font-weight: 600;">More instruments planned</summary>
+    <p class="text-muted" style="margin: 0.5rem 0 0; font-size: 0.82rem;">
+      A scenario-path interview &mdash; a branching instrument that walks this character
+      through decisions rather than asking about them &mdash; slots in here as one more
+      entry in the hub registry, alongside the questionnaire and the census. The rail
+      already records where those paths forked; this is where a path would be authored.
+    </p>
+  </details>
+</section>
+
+{% include "spacemarches/_dossier_protection_panel.html" %}
+
+{% include "spacemarches/_dossier_reassign_panel.html" %}
+
+{% include "spacemarches/_dossier_access_log.html" %}
+
+<p class="text-muted" style="margin-top: 1.1rem; font-size: 0.76rem;">{{ rendered_attribution|default:attribution_notice }}</p>
+{% endblock %}

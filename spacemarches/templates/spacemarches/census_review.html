@@ -3,7 +3,10 @@
 
 {% block spacemarches_content %}
 <div style="max-width: 880px; margin: 0 auto;">
-  <p style="margin: 0 0 0.6rem;"><a href="{% url 'spacemarches:portal' %}">&larr; Back to Portal</a></p>
+  <p style="margin: 0 0 0.6rem;">
+    <a href="{% url 'spacemarches:portal' %}">&larr; Back to Portal</a>
+    {% if dossier_hub_url %}&middot; <a href="{{ dossier_hub_url }}">{{ census.dossier.character_name }} hub</a>{% endif %}
+  </p>
 
   <header style="margin-bottom: 1.25rem;">
     <p class="sm-eyebrow">Public Review &mdash; Eclipse Phase Census</p>

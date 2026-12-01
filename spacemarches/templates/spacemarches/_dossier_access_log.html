@@ -1,0 +1,17 @@
+{# The owner's view of who cleared which lock (Storyteller reads are logged). #}
+{% if access_log %}
+<section class="sm-panel" style="margin: 0.85rem 0;" aria-label="Security Log">
+  <h2 style="margin: 0 0 0.5rem; font-size: 1rem;">Security Log</h2>
+  <p class="text-muted" style="margin: 0 0 0.5rem; font-size: 0.82rem;">ST views of this section — an Eclipse Phase-themed observation log.</p>
+  <ul style="margin: 0; padding-left: 1.2rem; font-size: 0.84rem;">
+    {% for entry in access_log %}
+      <li style="margin-bottom: 0.3rem;">
+        <strong>{{ entry.viewer|default:"Anonymous" }}</strong>
+        &middot; {{ entry.created_at|date:"Y-m-d H:i" }}
+        &middot; <span class="sm-code-tag">{{ entry.get_target_kind_display }}</span> <span class="sm-code-tag">{{ entry.protection_type }}</span>
+        {% if entry.note %}<span class="text-muted">— {{ entry.note }}</span>{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}

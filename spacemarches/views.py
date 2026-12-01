@@ -73,6 +73,8 @@ from .services.clearance_service import (
     character_overlays_payload,
     submit_cipher,
 )
+from .services.dossier_hub_service import build_dossier_hub
+from .services.sheet_embed_service import SheetNotVisible, sheet_embed_payload
 from .bucket_views import handle_bucket_unlock_post, overlay_stubs_for_publication
 from .services.character_sync_service import (
     APTITUDE_TEMPLATES,
@@ -327,7 +329,7 @@ def _build_generator_boot_payload(request, *, route_url: str) -> dict[str, Any]:
                 "id": d.pk,
                 "character_name": d.character_name,
                 "slug": d.slug,
-                "url": reverse("spacemarches:dossier_detail", kwargs={"slug": d.slug}),
+                "url": reverse("spacemarches:dossier_hub", kwargs={"slug": d.slug}),
             }
             for d in user_dossiers
         ]
@@ -829,10 +831,10 @@ def dossier_protection(request, slug: str):
         answer = (request.POST.get("answer") or "").strip()
         if not verify_secret(dossier, answer):
             messages.error(request, "Incorrect answer — the lock held.")
-            return redirect("spacemarches:dossier_detail", slug=dossier.slug)
+            return redirect("spacemarches:dossier_hub", slug=dossier.slug)
         mark_unlocked(request, "dossier", dossier.pk)
         messages.success(request, f"Authenticated — dossier unlocked.")
-        return redirect("spacemarches:dossier_detail", slug=dossier.slug)
+        return redirect("spacemarches:dossier_hub", slug=dossier.slug)
 
     protection = (request.POST.get("protection") or "none").strip()
     if protection not in {choice[0] for choice in GeneratedCharacter.PROTECTION_CHOICES}:
@@ -850,7 +852,7 @@ def dossier_protection(request, slug: str):
     else:
         clear_secret(dossier)
         messages.success(request, f"Protection set to {protection}.")
-    return redirect("spacemarches:dossier_detail", slug=dossier.slug)
+    return redirect("spacemarches:dossier_hub", slug=dossier.slug)
 
 
 @require_http_methods(["GET", "POST"])
@@ -888,7 +890,7 @@ def api_characters(request):
                         "id": d.pk,
                         "character_name": d.character_name,
                         "slug": d.slug,
-                        "url": reverse("spacemarches:dossier_detail", kwargs={"slug": d.slug}),
+                        "url": reverse("spacemarches:dossier_hub", kwargs={"slug": d.slug}),
                     }
                     for d in dossiers
                 ],
@@ -1212,12 +1214,72 @@ def _log_st_only_access(request, dossier: CharacterDossier) -> None:
     )
 
 
-def _render_dossier_detail(request, dossier: CharacterDossier, *, by_id: bool = False):
-    _log_st_only_access(request, dossier)
-    responses = dossier.responses if isinstance(dossier.responses, dict) else {}
-    private_keys = set(dossier.private_keys or [])
-    include_sensitive = bool(dossier.show_sensitive_appendix)
+def _dossier_hub_link(request, dossier_id: int | None) -> str:
+    """The hub URL for a related dossier, but only if this viewer could open it.
 
+    The hub is an authenticated controller page (owner or staff override), so
+    public surfaces must not advertise a link that would 404.
+    """
+    if not dossier_id or not request.user.is_authenticated:
+        return ""
+    dossier = CharacterDossier.objects.filter(pk=dossier_id).first()
+    if dossier is None:
+        return ""
+    if dossier.user_id == request.user.pk or _is_admin(request.user):
+        return reverse("spacemarches:dossier_hub_by_id", kwargs={"pk": dossier.pk})
+    return ""
+
+
+def _use_id_routes(dossier: CharacterDossier, request, by_id: bool) -> bool:
+    """Serve pk routes for admin overrides and pk-addressed pages, slug routes otherwise."""
+    return bool(by_id or dossier.user_id != request.user.pk)
+
+
+def _dossier_urls(dossier: CharacterDossier, request, *, by_id: bool) -> dict[str, Any]:
+    """Every route the hub and the dossier console link to, in this page's route form.
+
+    Owners browsing their own dossier stay on the readable slug URLs; the pk routes
+    are the stable form used for admin overrides, so each nested instrument page has
+    both spellings and this helper keeps the two pages agreeing on which one applies.
+    """
+    use_id = _use_id_routes(dossier, request, by_id)
+    slug, pk = dossier.slug, dossier.pk
+
+    def per_page(name: str, **kwargs) -> str:
+        """Reverse a dossier route that exists in both slug and pk spellings."""
+        if use_id:
+            return reverse(f"spacemarches:{name}_by_id", kwargs={"pk": pk, **kwargs})
+        return reverse(f"spacemarches:{name}", kwargs={"slug": slug, **kwargs})
+
+    def census_url(census) -> str:
+        return per_page("dossier_census", census_pk=census.pk)
+
+    def sheet_url(sheet) -> str:
+        return per_page("dossier_sheet_embed", sheet_pk=sheet.pk)
+
+    return {
+        "route_form": "id" if use_id else "slug",
+        "hub": per_page("dossier_hub"),
+        "questionnaire": per_page("dossier_detail"),
+        "answer": per_page("dossier_answer"),
+        "export": per_page("dossier_export"),
+        "toggle": per_page("dossier_toggle_sensitive"),
+        "census": census_url,
+        "sheet": sheet_url,
+        "census_start": f"{reverse('spacemarches:census_list')}?dossier_id={pk}",
+        "review": reverse("spacemarches:dossier_review_by_id", kwargs={"pk": pk}),
+        "console": reverse("spacemarches:dossier_bucket_manage", kwargs={"pk": pk}),
+        "roster": reverse("spacemarches:character_roster"),
+        "meshnet": reverse("spacemarches:meshnet"),
+    }
+
+
+def _dossier_console_context(request, dossier: CharacterDossier, *, by_id: bool) -> dict[str, Any]:
+    """State shared by the dossier hub and the questionnaire console.
+
+    Protection, per-sheet visibility (including Storyteller reads, which are logged
+    here and only here), the security log, admin reassignment and the route set.
+    """
     is_owner_view = dossier.user_id == request.user.pk
     primary_sheet = get_primary_linked_character_for_dossier(dossier)
     if primary_sheet is not None and not is_owner_view:
@@ -1229,60 +1291,14 @@ def _render_dossier_detail(request, dossier: CharacterDossier, *, by_id: bool = 
             primary_sheet = None
     sheet_ctx = build_sheet_prompt_context(primary_sheet)
     linked_censuses = list(dossier.censuses.order_by("-updated_at"))
-    core_nodes = [
-        _build_question_node(
-            q,
-            responses,
-            private_keys,
-            include_sensitive,
-            sheet_ctx=sheet_ctx,
-            has_linked_census=bool(linked_censuses),
-        )
-        for q in get_core_questions()
-    ]
-    all_questions = get_all_questions(include_sensitive=include_sensitive)
-    categories = get_categories(include_sensitive=include_sensitive)
-    stats = compute_dossier_stats(dossier)
-    progression = get_dossier_progression_summary(dossier)
-
-    default_entry_kind = (
-        ENTRY_KIND_POST_ACTION_REPORT
-        if stats["answered_count"] > 0
-        else ENTRY_KIND_CHARACTER_CREATION
-    )
-    default_stardate_era = (
-        STARDATE_ERA_POST_FALL
-        if stats["answered_count"] > 0
-        else STARDATE_ERA_AUTO
-    )
-
-    use_id_routes = by_id or dossier.user_id != request.user.pk
-    if use_id_routes:
-        dossier_answer_url = reverse("spacemarches:dossier_answer_by_id", kwargs={"pk": dossier.pk})
-        dossier_export_url = reverse("spacemarches:dossier_export_by_id", kwargs={"pk": dossier.pk})
-        dossier_toggle_url = reverse("spacemarches:dossier_toggle_sensitive_by_id", kwargs={"pk": dossier.pk})
-    else:
-        dossier_answer_url = reverse("spacemarches:dossier_answer", kwargs={"slug": dossier.slug})
-        dossier_export_url = reverse("spacemarches:dossier_export", kwargs={"slug": dossier.slug})
-        dossier_toggle_url = reverse("spacemarches:dossier_toggle_sensitive", kwargs={"slug": dossier.slug})
 
     can_admin_reassign = _is_admin(request.user)
-    reassign_users = list(User.objects.order_by("username")) if can_admin_reassign else []
-    dossier_reassign_url = (
-        reverse("spacemarches:dossier_reassign_by_id", kwargs={"pk": dossier.pk})
-        if can_admin_reassign
-        else ""
-    )
-
     protection = protection_state(dossier, request, viewer=request.user)
     protected_sheets = [
         ch for ch in dossier.generated_characters.order_by("-updated_at")
         if ch.protection != GeneratedCharacter.PROTECTION_NONE
     ]
-
-    linked_characters = list(
-        dossier.generated_characters.order_by("-updated_at")
-    )
+    linked_characters = list(dossier.generated_characters.order_by("-updated_at"))
 
     # Per-sheet protection states: owner always sees their own sheets; non-owners
     # (admin override) see protected sheets as locked cards. ST-only access is
@@ -1333,18 +1349,111 @@ def _render_dossier_detail(request, dossier: CharacterDossier, *, by_id: bool = 
         if primary_sheet is not None
         else {"has_pending": False, "count": 0, "items": [], "suggested_name": ""}
     )
+
+    return {
+        "urls": _dossier_urls(dossier, request, by_id=by_id),
+        "is_owner_view": is_owner_view,
+        "is_admin_override": dossier.user_id != request.user.pk,
+        "primary_sheet": primary_sheet,
+        "sheet_context": sheet_ctx,
+        "pending_sheet_changes": pending_sheet_changes,
+        "linked_censuses": linked_censuses,
+        "can_start_census": is_owner_view and dossier.user_id is not None,
+        "protection": protection,
+        "protected_sheets": protected_sheets,
+        "linked_characters": linked_characters,
+        "sheet_states": sheet_states,
+        "linked_completed_sheets": [
+            ch for ch in linked_characters
+            if ch.status == GeneratedCharacter.STATUS_COMPLETED and ch.public_view
+        ],
+        "access_log": access_log,
+        "available_characters": available_characters,
+        "can_admin_reassign": can_admin_reassign,
+        "reassign_users": list(User.objects.order_by("username")) if can_admin_reassign else [],
+        "dossier_reassign_url": (
+            reverse("spacemarches:dossier_reassign_by_id", kwargs={"pk": dossier.pk})
+            if can_admin_reassign
+            else ""
+        ),
+    }
+
+
+def _render_dossier_hub(request, dossier: CharacterDossier, *, by_id: bool = False):
+    """The character's holding cell: identity, governance, and the exploration menu."""
+    _log_st_only_access(request, dossier)
+    console = _dossier_console_context(request, dossier, by_id=by_id)
+    stats = compute_dossier_stats(dossier)
+    hub = build_dossier_hub(
+        request,
+        dossier,
+        console=console,
+        urls=console["urls"],
+        stats=stats,
+    )
+    return render(
+        request,
+        "spacemarches/dossier_hub.html",
+        {
+            **console,
+            "dossier": dossier,
+            "stats": stats,
+            "hub": hub,
+            "primary_sheet_embed_url": (
+                console["urls"]["sheet"](console["primary_sheet"])
+                if console["primary_sheet"] is not None
+                else ""
+            ),
+            "attribution_notice": get_attribution_notice(),
+            "rendered_attribution": mark_safe(render_markdown_inline_safe(get_attribution_notice())),
+        },
+    )
+
+
+def _render_dossier_detail(request, dossier: CharacterDossier, *, by_id: bool = False):
+    _log_st_only_access(request, dossier)
+    responses = dossier.responses if isinstance(dossier.responses, dict) else {}
+    private_keys = set(dossier.private_keys or [])
+    include_sensitive = bool(dossier.show_sensitive_appendix)
+
+    console = _dossier_console_context(request, dossier, by_id=by_id)
+    urls = console["urls"]
+    primary_sheet = console["primary_sheet"]
+    sheet_ctx = console["sheet_context"]
+    core_nodes = [
+        _build_question_node(
+            q,
+            responses,
+            private_keys,
+            include_sensitive,
+            sheet_ctx=sheet_ctx,
+            has_linked_census=bool(console["linked_censuses"]),
+        )
+        for q in get_core_questions()
+    ]
+    all_questions = get_all_questions(include_sensitive=include_sensitive)
+    categories = get_categories(include_sensitive=include_sensitive)
+    stats = compute_dossier_stats(dossier)
+    progression = get_dossier_progression_summary(dossier)
+
+    default_entry_kind = (
+        ENTRY_KIND_POST_ACTION_REPORT
+        if stats["answered_count"] > 0
+        else ENTRY_KIND_CHARACTER_CREATION
+    )
+    default_stardate_era = (
+        STARDATE_ERA_POST_FALL
+        if stats["answered_count"] > 0
+        else STARDATE_ERA_AUTO
+    )
+
     return render(
         request,
         "spacemarches/dossier_detail.html",
         {
+            **console,
             "dossier": dossier,
-            "linked_censuses": linked_censuses,
-            "primary_sheet": primary_sheet,
-            "sheet_context": sheet_ctx,
             **_sheet_tool_catalog_context(),
-            "pending_sheet_changes": pending_sheet_changes,
-            "linked_characters": linked_characters,
-            "available_characters": available_characters,
             "core_nodes": core_nodes,
             "core_question_count": len(core_nodes),
             "all_question_count": len(all_questions),
@@ -1358,35 +1467,143 @@ def _render_dossier_detail(request, dossier: CharacterDossier, *, by_id: bool = 
             "default_sol_number": progression["latest_sol_number"],
             "attribution_notice": get_attribution_notice(),
             "rendered_attribution": mark_safe(render_markdown_inline_safe(get_attribution_notice())),
-            "dossier_answer_url": dossier_answer_url,
-            "dossier_export_url": dossier_export_url,
-            "dossier_toggle_url": dossier_toggle_url,
-            "is_admin_override": dossier.user_id != request.user.pk,
-            "can_admin_reassign": can_admin_reassign,
-            "reassign_users": reassign_users,
-            "dossier_reassign_url": dossier_reassign_url,
-            "protection": protection,
-            "protected_sheets": protected_sheets,
-            "linked_completed_sheets": [ch for ch in linked_characters if ch.status == GeneratedCharacter.STATUS_COMPLETED and ch.public_view],
-            "sheet_states": sheet_states,
-            "is_owner_view": is_owner_view,
-            "access_log": access_log,
+            "dossier_answer_url": urls["answer"],
+            "dossier_export_url": urls["export"],
+            "dossier_toggle_url": urls["toggle"],
         },
     )
 
 
 @login_required
+def dossier_hub(request, slug: str):
+    """The holding cell: one character, its governance, and the explorations of it."""
+    dossier = _get_accessible_dossier(request.user, slug=slug)
+    return _render_dossier_hub(request, dossier, by_id=False)
+
+
+@login_required
+def dossier_hub_by_id(request, pk: int):
+    """Primary-key hub, supporting admin access to unclaimed or player-owned dossiers."""
+    dossier = _get_accessible_dossier(request.user, pk=pk)
+    return _render_dossier_hub(request, dossier, by_id=True)
+
+
+@login_required
 def dossier_detail(request, slug: str):
-    """Interactive progressive-disclosure questionnaire view for an accessible CharacterDossier."""
+    """The profile questionnaire: the character's intake interview, one prompt at a time."""
     dossier = _get_accessible_dossier(request.user, slug=slug)
     return _render_dossier_detail(request, dossier, by_id=False)
 
 
 @login_required
 def dossier_detail_by_id(request, pk: int):
-    """Primary-key dossier view supporting admin access to unclaimed or player-owned dossiers."""
+    """Primary-key questionnaire view supporting admin access to unclaimed or player-owned dossiers."""
     dossier = _get_accessible_dossier(request.user, pk=pk)
     return _render_dossier_detail(request, dossier, by_id=True)
+
+
+def _nested_census_or_404(dossier: CharacterDossier, census_pk: int) -> EclipsePhaseCensus:
+    """A census reached through its character's hub must actually belong to it."""
+    return get_object_or_404(EclipsePhaseCensus, pk=census_pk, dossier=dossier)
+
+
+@login_required
+def dossier_census(request, slug: str, census_pk: int):
+    """A census page nested under its character's hub (slug form)."""
+    dossier = _get_accessible_dossier(request.user, slug=slug)
+    _nested_census_or_404(dossier, census_pk)
+    return census_detail(request, census_pk)
+
+
+@login_required
+def dossier_census_by_id(request, pk: int, census_pk: int):
+    """A census page nested under its character's hub (primary-key form)."""
+    dossier = _get_accessible_dossier(request.user, pk=pk)
+    _nested_census_or_404(dossier, census_pk)
+    return census_detail(request, census_pk)
+
+
+def _render_sheet_embed(request, character: GeneratedCharacter):
+    """Render one sheet as an embedded component, cleared for this viewer.
+
+    The same service that feeds the JSON endpoint feeds this page, so there is a
+    single authorization choke point: what the template renders is exactly what
+    the viewer is entitled to read.
+    """
+    viewer = request.user if request.user.is_authenticated else None
+    try:
+        payload = sheet_embed_payload(character, request, viewer)
+    except SheetNotVisible as err:
+        raise Http404(str(err))
+
+    if request.method == "POST":
+        # A sealed sub-sheet on this sheet unlocks through the dossier's cipher path,
+        # the same verification used by every other publication surface.
+        if character.dossier_id:
+            handled = handle_bucket_unlock_post(request, character.dossier, redirect_to=request.path)
+            if handled is not None:
+                return handled
+        return redirect(request.path)
+
+    clearance = payload["clearance"]
+    if clearance["protection"] == GeneratedCharacter.PROTECTION_ST_ONLY and not clearance["is_owner"]:
+        log_protection_access(
+            target_kind=ProtectionAccessLog.TARGET_CHARACTER,
+            target_pk=character.pk,
+            owner=character.user,
+            viewer=viewer,
+            protection_type=GeneratedCharacter.PROTECTION_ST_ONLY,
+            note="Embedded sheet view",
+        )
+
+    return render(
+        request,
+        "spacemarches/dossier_sheet_embed.html",
+        {
+            "character": character,
+            "dossier": character.dossier,
+            "payload": payload,
+            "sheet": payload["sheet"],
+            "summary": payload["sheet"]["summary"],
+            "merged": payload["merged"],
+            "overlays": payload["overlays"],
+            "locked_overlays": payload["locked_overlays"],
+            "clearance": clearance,
+            "is_owner": clearance["is_owner"],
+            "sheet_payload_json": json.dumps(payload, default=str),
+            "sheet_api_url": reverse("spacemarches:api_character_sheet", kwargs={"pk": character.pk}),
+            "review_url": reverse("spacemarches:character_review_by_id", kwargs={"pk": character.pk}),
+            "dossier_hub_url": _dossier_hub_link(request, character.dossier_id),
+            "attribution_notice": get_attribution_notice(),
+        },
+    )
+
+
+@require_http_methods(["GET", "POST"])
+def dossier_sheet_embed(request, slug: str, sheet_pk: int):
+    """Embedded sheet for a sheet that belongs to this dossier (slug form).
+
+    Deliberately not ``@login_required``: the authorization is the service, not the
+    decorator, so a shared public sheet can be embedded on a public page while a
+    private one 404s whether or not the visitor is signed in.
+    """
+    character = get_object_or_404(
+        GeneratedCharacter.objects.select_related("dossier", "user"),
+        pk=sheet_pk,
+        dossier__slug=slug,
+    )
+    return _render_sheet_embed(request, character)
+
+
+@require_http_methods(["GET", "POST"])
+def dossier_sheet_embed_by_id(request, pk: int, sheet_pk: int):
+    """Embedded sheet for a sheet that belongs to this dossier (primary-key form)."""
+    character = get_object_or_404(
+        GeneratedCharacter.objects.select_related("dossier", "user"),
+        pk=sheet_pk,
+        dossier_id=pk,
+    )
+    return _render_sheet_embed(request, character)
 
 
 def _handle_dossier_review(request, dossier: CharacterDossier, *, review_url: str):
@@ -1677,7 +1894,7 @@ def dossier_reassign_by_id(request, pk: int):
             target_user = None
         if target_user is None:
             messages.error(request, "Selected website user account was not found.")
-            return redirect("spacemarches:dossier_detail_by_id", pk=dossier.pk)
+            return redirect("spacemarches:dossier_hub_by_id", pk=dossier.pk)
 
     reassign_dossier_control(
         dossier,
@@ -1688,7 +1905,7 @@ def dossier_reassign_by_id(request, pk: int):
         request,
         f"Updated control for {dossier.character_name}: {dossier.owner_display}.",
     )
-    return redirect("spacemarches:dossier_detail_by_id", pk=dossier.pk)
+    return redirect("spacemarches:dossier_hub_by_id", pk=dossier.pk)
 
 
 # --------------------------------------------------
@@ -2362,6 +2579,10 @@ def census_detail(request, pk: int):
             "is_admin_override": not is_owner_view,
             "protection": protection,
             "access_log": access_log,
+            # A census is an exploration of a character, so when it is bound to a
+            # dossier the page points back up at that character's hub — provided the
+            # hub would actually open for this viewer.
+            "dossier_hub_url": _dossier_hub_link(request, census.dossier_id),
             "attribution_notice": get_census_attribution(),
             "rendered_attribution": mark_safe(render_markdown_inline_safe(get_census_attribution())),
             "rendered_source_credits": mark_safe(render_markdown_inline_safe(meta.get("source_credits") or "")),
@@ -2735,6 +2956,7 @@ def census_review(request, pk: int):
             "grouped_chapters": grouped_chapters,
             "meta": meta,
             "review_url": review_url,
+            "dossier_hub_url": _dossier_hub_link(request, census.dossier_id),
             "attribution_notice": get_census_attribution(),
             "rendered_attribution": mark_safe(render_markdown_inline_safe(get_census_attribution())),
             "rendered_source_credits": mark_safe(render_markdown_inline_safe(meta.get("source_credits") or "")),
@@ -2846,3 +3068,34 @@ def api_character_secret_overlays(request, pk: int):
     if not (is_owner or is_st or is_public):
         raise Http404("Sheet is private.")
     return JsonResponse(character_overlays_payload(character, request, viewer))
+
+
+@require_http_methods(["GET"])
+def api_character_sheet(request, pk: int):
+    """The one payload an embedded sheet may read, cleared for this viewer.
+
+    MeshNet narrowed to a component means it no longer owns the data: it asks here
+    and renders what comes back. Sealed overlays arrive as stubs, ``raw_data`` only
+    ever travels to the sheet's owner, and a viewer with no claim on the sheet at all
+    gets a 404 rather than a redacted record that still confirms it exists.
+    """
+    character = get_object_or_404(
+        GeneratedCharacter.objects.select_related("user", "dossier"),
+        pk=pk,
+    )
+    viewer = request.user if request.user.is_authenticated else None
+    try:
+        payload = sheet_embed_payload(character, request, viewer)
+    except SheetNotVisible as err:
+        raise Http404(str(err))
+
+    if payload["clearance"]["protection"] == GeneratedCharacter.PROTECTION_ST_ONLY and not payload["clearance"]["is_owner"]:
+        log_protection_access(
+            target_kind=ProtectionAccessLog.TARGET_CHARACTER,
+            target_pk=character.pk,
+            owner=character.user,
+            viewer=viewer,
+            protection_type=GeneratedCharacter.PROTECTION_ST_ONLY,
+            note="Embedded sheet read",
+        )
+    return JsonResponse(payload)

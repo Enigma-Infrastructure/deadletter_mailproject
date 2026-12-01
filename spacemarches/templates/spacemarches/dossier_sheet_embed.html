@@ -1,0 +1,128 @@
+{% extends "spacemarches/base_spacemarches.html" %}
+{% block title %}{{ character.character_name }} | Sheet{% endblock %}
+
+{% block spacemarches_head %}
+<style>
+  .sheet-embed-field {
+    display: flex; flex-wrap: wrap; gap: 0.5rem;
+    justify-content: space-between; align-items: baseline;
+    padding: 0.3rem 0; border-top: 1px dashed var(--sm-outline-variant);
+    font-size: 0.86rem;
+  }
+  .sheet-embed-field:first-of-type { border-top: 0; }
+  .sheet-embed-key { color: var(--sm-on-surface-variant); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.07em; }
+  .sheet-embed-mount { min-height: 4rem; }
+  .sheet-embed-mount[data-meshnet="pending"]::before {
+    content: "MeshNet will take over this mount once the embed build ships; the sheet below is the server-rendered copy of exactly what it will be given.";
+    display: block; font-size: 0.78rem; color: var(--sm-on-surface-variant);
+    border: 1px dashed var(--sm-outline-variant); border-radius: 8px; padding: 0.4rem 0.55rem;
+  }
+</style>
+{% endblock %}
+
+{% block spacemarches_content %}
+<p>
+  {% if dossier_hub_url %}<a href="{{ dossier_hub_url }}">&larr; {{ dossier.character_name }} hub</a> &middot; {% endif %}
+  <a href="{{ review_url }}">Publication view</a>
+</p>
+
+<h1 style="margin-bottom: 0.2rem;">{{ character.character_name }}</h1>
+<p class="text-muted" style="margin: 0 0 0.6rem; font-size: 0.85rem;">
+  {{ sheet.source_label }} &middot; {{ character.get_status_display }}
+  {% if clearance.editable %}&middot; you own this sheet{% else %}&middot; read-only for you{% endif %}
+</p>
+
+{% if clearance.locked %}
+  <section class="sm-panel" style="border-color: var(--sm-error);">
+    <p class="sm-eyebrow">Sealed sheet</p>
+    <p style="margin: 0.3rem 0 0;">{{ clearance.reason|default:"This sheet is protected." }}</p>
+  </section>
+{% endif %}
+
+{#
+  The embedded component's contract.
+
+  Django clears the payload; MeshNet only renders it. The mount carries the URL of
+  the single authorized endpoint and the JSON it was already given, so the bundle
+  can hydrate without a second request and without ever holding a sealed record.
+  Deliberately no navigation, no roster hero, no save slots: this is one sheet.
+#}
+<div
+  id="meshnet-sheet"
+  class="sm-panel sheet-embed-mount"
+  data-meshnet="pending"
+  data-sheet-api="{{ sheet_api_url }}"
+  data-sheet-id="{{ sheet.id }}"
+  data-sheet-mode="{% if clearance.editable %}edit{% else %}read{% endif %}"
+  aria-label="{{ character.character_name }} sheet"
+>
+  {% if not clearance.locked %}
+    <p class="sm-eyebrow" style="margin: 0 0 0.35rem;">Sheet as cleared for you</p>
+    {% for key, value in merged.items %}
+      {% if key != "secret_overlays_applied" %}
+        <div class="sheet-embed-field">
+          <div class="sheet-embed-key">{{ key|capfirst }}</div>
+          <div style="text-align: right; max-width: 62%;">
+            {% if value.items %}
+              {% for k, v in value.items %}<span class="sm-code-tag">{{ k }} {{ v }}</span> {% endfor %}
+            {% elif value|length %}
+              {{ value|join:" · " }}
+            {% else %}
+              {{ value|default:"—" }}
+            {% endif %}
+          </div>
+        </div>
+      {% endif %}
+    {% empty %}
+      <p class="text-muted" style="margin: 0;">This sheet has no summarized fields yet.</p>
+    {% endfor %}
+    {% if merged.secret_overlays_applied %}
+      <p class="text-muted" style="margin: 0.5rem 0 0; font-size: 0.78rem;">
+        Includes hidden sub-sheets you cleared: {{ merged.secret_overlays_applied|join:", " }}.
+      </p>
+    {% endif %}
+  {% endif %}
+</div>
+
+{% if locked_overlays %}
+  <section class="sm-panel" style="margin-top: 0.85rem;" aria-label="Sealed sub-sheets">
+    <p class="sm-eyebrow" style="margin: 0;">Hidden sub-sheets on this sheet</p>
+    <p class="text-muted" style="margin: 0.2rem 0 0.5rem; font-size: 0.82rem;">
+      Sealed here as stubs: the label of a hidden sub-sheet is itself the spoiler, so it
+      never leaves the server until you clear it.
+    </p>
+    {% for overlay in locked_overlays %}
+      <article style="margin-bottom: 0.55rem;">
+        <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
+          <span class="sm-code-tag" style="background: var(--sm-error-container, #4a1f1f); color: #ffd9d9;">{{ overlay.redaction_label }}</span>
+          <span class="text-muted" style="font-size: 0.8rem;">{{ overlay.clearance.reason }}</span>
+        </div>
+        {% if overlay.puzzle_prompt %}<p style="margin: 0.35rem 0 0.2rem; font-style: italic; font-size: 0.85rem;">{{ overlay.puzzle_prompt }}</p>{% endif %}
+        {% if overlay.cipher_hint %}<p class="text-muted" style="margin: 0.15rem 0 0; font-size: 0.8rem;">Hint: {{ overlay.cipher_hint }}</p>{% endif %}
+        {% if request.user.is_authenticated or request.session %}
+          <form method="post" style="display: flex; gap: 0.5rem; margin-top: 0.4rem; flex-wrap: wrap;">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="unlock_overlay">
+            <input type="hidden" name="target_pk" value="{{ overlay.id }}">
+            <input type="text" name="answer" placeholder="Submit cipher" autocomplete="off" required
+                   style="flex: 1; min-width: 10rem; padding: 0.35rem 0.45rem;">
+            <button class="btn btn-secondary btn-sm" type="submit">Unlock</button>
+          </form>
+        {% endif %}
+      </article>
+    {% endfor %}
+  </section>
+{% endif %}
+
+{% if overlays and not locked_overlays %}
+  <p class="text-muted" style="margin-top: 0.6rem; font-size: 0.78rem;">
+    Every hidden sub-sheet on this sheet is clear to you.
+  </p>
+{% endif %}
+
+{{ payload|json_script:"meshnet-sheet-payload" }}
+<p class="text-muted" style="margin-top: 1rem; font-size: 0.76rem;">
+  {{ attribution_notice }}
+  &middot; payload source: <code>{{ sheet_api_url }}</code>
+</p>
+{% endblock %}

@@ -174,7 +174,7 @@ def dossier_bucket_manage(request, pk: int):
             "preview_public": preview_public,
             "preview": preview,
             "bucket_url": _bucket_url(dossier),
-            "dossier_url": reverse("spacemarches:dossier_detail", kwargs={"slug": dossier.slug}),
+            "dossier_url": reverse("spacemarches:dossier_hub", kwargs={"slug": dossier.slug}),
             "review_url": reverse("spacemarches:dossier_review_by_id", kwargs={"pk": dossier.pk}),
         },
     )

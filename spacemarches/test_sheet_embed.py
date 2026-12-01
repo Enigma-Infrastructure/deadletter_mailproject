@@ -1,0 +1,308 @@
+"""Tests for the embedded-sheet contract (Phase 4).
+
+MeshNet is narrowed to one component inside a dossier: a ``<div id="meshnet-sheet">``
+that renders a single sheet and reads only the payload Django cleared for that
+viewer. These tests pin the authorization matrix, that ``raw_data`` only ever
+travels to the sheet's owner, and that a sealed sub-sheet stays a stub — no label,
+no payload, no answer hash — on both the JSON endpoint and the rendered mount.
+"""
+from __future__ import annotations
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from spacemarches.models import (
+    CharacterDossier,
+    CharacterSecretOverlay,
+    GeneratedCharacter,
+    ProtectionAccessLog,
+    ReputationGrant,
+)
+from spacemarches.services.clearance_service import set_clearance
+
+User = get_user_model()
+
+SECRET_LABEL = "Hidden Async Virus"
+SECRET_TRAIT = "Async Virus Conduit"
+
+
+class SheetEmbedTestCase(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(username="embed-owner", password="pw-embed-12345")
+        self.stranger = User.objects.create_user(username="embed-stranger", password="pw-embed-12345")
+        self.admin = User.objects.create_superuser(
+            username="embed-admin", password="pw-embed-12345", email="embed@example.com"
+        )
+        self.dossier = CharacterDossier.objects.create(user=self.owner, character_name="Ryker Hendrix")
+        self.sheet = GeneratedCharacter.objects.create(
+            user=self.owner,
+            dossier=self.dossier,
+            character_name="Ryker Hendrix",
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+            raw_data={"aptitudes": {"COG": 15}, "internal_notes": "EDITABLE STATE"},
+            summary={
+                "character_name": "Ryker Hendrix",
+                "concept": "Async infiltrator",
+                "reputations": {"Firewall": 30},
+            },
+            status=GeneratedCharacter.STATUS_COMPLETED,
+            public_view=True,
+        )
+        self.api = reverse("spacemarches:api_character_sheet", kwargs={"pk": self.sheet.pk})
+        self.embed = reverse(
+            "spacemarches:dossier_sheet_embed",
+            kwargs={"slug": self.dossier.slug, "sheet_pk": self.sheet.pk},
+        )
+        self.embed_pk = reverse(
+            "spacemarches:dossier_sheet_embed_by_id",
+            kwargs={"pk": self.dossier.pk, "sheet_pk": self.sheet.pk},
+        )
+
+    def _grant(self, user, *, network="Firewall", points=30):
+        ReputationGrant.objects.create(user=user, network=network, points=points)
+
+
+class SheetPayloadVisibilityTests(SheetEmbedTestCase):
+    def test_owner_receives_the_editable_state(self):
+        self.client.force_login(self.owner)
+        payload = self.client.get(self.api).json()
+        self.assertEqual(payload["sheet"]["id"], self.sheet.pk)
+        self.assertEqual(payload["sheet"]["raw_data"]["aptitudes"]["COG"], 15)
+        self.assertTrue(payload["clearance"]["editable"])
+        self.assertTrue(payload["clearance"]["is_owner"])
+
+    def test_anonymous_viewer_of_a_public_sheet_gets_the_summary_only(self):
+        payload = self.client.get(self.api).json()
+        self.assertEqual(payload["sheet"]["summary"]["concept"], "Async infiltrator")
+        self.assertNotIn("raw_data", payload["sheet"])
+        self.assertFalse(payload["clearance"]["editable"])
+
+    def test_signed_in_visitor_also_gets_no_editable_state(self):
+        self.client.force_login(self.stranger)
+        payload = self.client.get(self.api).json()
+        self.assertNotIn("raw_data", payload["sheet"])
+
+    def test_private_sheet_404s_for_everyone_else(self):
+        self.sheet.public_view = False
+        self.sheet.save(update_fields=["public_view"])
+        self.assertEqual(self.client.get(self.api).status_code, 404)
+        self.client.force_login(self.stranger)
+        self.assertEqual(self.client.get(self.api).status_code, 404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(self.api).status_code, 200)
+
+    def test_draft_sheet_is_not_published_to_viewers(self):
+        self.sheet.status = GeneratedCharacter.STATUS_DRAFT
+        self.sheet.save(update_fields=["status"])
+        self.assertEqual(self.client.get(self.api).status_code, 404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(self.api).status_code, 200)
+
+    def test_unclaimed_sheet_never_appears(self):
+        self.sheet.user = None
+        self.sheet.save(update_fields=["user"])
+        self.assertEqual(self.client.get(self.api).status_code, 404)
+
+    def test_st_only_sheet_is_sealed_from_viewers_and_logged_for_storytellers(self):
+        self.sheet.protection = GeneratedCharacter.PROTECTION_ST_ONLY
+        self.sheet.save(update_fields=["protection"])
+        self.assertEqual(self.client.get(self.api).status_code, 404)
+
+        storyteller = User.objects.create_user(
+            username="embed-st", password="pw-embed-12345", is_st=True
+        )
+        self.client.force_login(storyteller)
+        self.assertEqual(self.client.get(self.api).status_code, 200)
+        self.assertEqual(
+            ProtectionAccessLog.objects.filter(
+                target_kind=ProtectionAccessLog.TARGET_CHARACTER,
+                target_pk=self.sheet.pk,
+                note="Embedded sheet read",
+            ).count(),
+            1,
+        )
+
+    def test_secret_locked_sheet_opens_when_the_cipher_is_entered(self):
+        self.sheet.protection = GeneratedCharacter.PROTECTION_SECRET
+        self.sheet.secret_puzzle_prompt = "What did the muse forget?"
+        self.sheet.save(update_fields=["protection", "secret_puzzle_prompt"])
+        from spacemarches.services.protection_service import set_secret
+
+        set_secret(self.sheet, "What did the muse forget?", "vanish")
+
+        self.client.force_login(self.stranger)
+        self.assertEqual(self.client.get(self.api).status_code, 404)
+        self.client.post(
+            reverse("spacemarches:character_review_by_id", kwargs={"pk": self.sheet.pk}),
+            {"action": "unlock_character", "answer": "vanish"},
+        )
+        self.assertEqual(self.client.get(self.api).status_code, 200)
+
+
+class SealedOverlayOnSheetTests(SheetEmbedTestCase):
+    def setUp(self):
+        super().setUp()
+        self.overlay = CharacterSecretOverlay.objects.create(
+            character=self.sheet,
+            dossier=self.dossier,
+            label=SECRET_LABEL,
+            payload={"traits": [SECRET_TRAIT]},
+            note="Surfaces under stress.",
+        )
+        set_clearance(self.overlay, kind="secret", puzzle="A word hidden elsewhere.", answer="vanish")
+
+    def test_sealed_overlay_is_a_stub_with_no_label_payload_or_answer(self):
+        response = self.client.get(self.api)
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode()
+        self.assertNotIn(SECRET_LABEL, body)
+        self.assertNotIn(SECRET_TRAIT, body)
+        self.assertNotIn("vanish", body)
+
+        payload = response.json()
+        self.assertEqual(len(payload["locked_overlays"]), 1)
+        stub = payload["locked_overlays"][0]
+        self.assertTrue(stub["locked"])
+        self.assertEqual(stub["id"], self.overlay.pk)
+        self.assertNotIn("label", stub)
+        self.assertNotIn("payload", stub)
+        self.assertEqual(stub["puzzle_prompt"], "A word hidden elsewhere.")
+
+    def test_the_owner_always_sees_their_own_overlay(self):
+        self.client.force_login(self.owner)
+        payload = self.client.get(self.api).json()
+        self.assertEqual(payload["clearance"]["is_owner"], True)
+        cleared = [o for o in payload["overlays"] if not o["locked"]]
+        self.assertEqual(cleared[0]["label"], SECRET_LABEL)
+        self.assertEqual(payload["merged"]["traits"], [SECRET_TRAIT])
+
+    def test_reputation_releases_the_overlay_onto_the_sheet(self):
+        self.overlay.clearance_kind = "rep"
+        self.overlay.required_rep_network = "Firewall"
+        self.overlay.required_rep_value = 30
+        self.overlay.save(update_fields=["clearance_kind", "required_rep_network", "required_rep_value"])
+
+        self.client.force_login(self.stranger)
+        sealed = self.client.get(self.api).json()
+        self.assertEqual(len(sealed["locked_overlays"]), 1)
+        self.assertNotIn("traits", sealed["merged"])
+
+        self._grant(self.stranger)
+        released = self.client.get(self.api).json()
+        self.assertEqual(released["locked_overlays"], [])
+        self.assertEqual(released["merged"]["traits"], [SECRET_TRAIT])
+        self.assertEqual(released["merged"]["secret_overlays_applied"], [SECRET_LABEL])
+
+    def test_cipher_entered_on_the_embed_page_releases_the_overlay(self):
+        self.client.force_login(self.stranger)
+        self.client.post(self.embed, {"action": "unlock_overlay", "target_pk": str(self.overlay.pk), "answer": "vanish"})
+        payload = self.client.get(self.api).json()
+        self.assertEqual(payload["locked_overlays"], [])
+        self.assertEqual(payload["merged"]["traits"], [SECRET_TRAIT])
+
+    def test_wrong_cipher_leaves_the_seal_in_place(self):
+        self.client.force_login(self.stranger)
+        self.client.post(self.embed, {"action": "unlock_overlay", "target_pk": str(self.overlay.pk), "answer": "nope"})
+        payload = self.client.get(self.api).json()
+        self.assertEqual(len(payload["locked_overlays"]), 1)
+        self.assertNotIn("traits", payload["merged"])
+
+    def test_clearing_a_sibling_sheets_overlay_does_not_leak_onto_this_mount(self):
+        other_sheet = GeneratedCharacter.objects.create(
+            user=self.owner,
+            dossier=self.dossier,
+            character_name="Other",
+            status=GeneratedCharacter.STATUS_COMPLETED,
+            public_view=True,
+        )
+        foreign = CharacterSecretOverlay.objects.create(
+            character=other_sheet, dossier=self.dossier, label="Foreign", payload={"traits": ["Sibling Trait"]}
+        )
+        set_clearance(foreign, kind="secret", puzzle="p", answer="vanish")
+
+        self.client.force_login(self.stranger)
+        self.client.post(self.embed, {"action": "unlock_overlay", "target_pk": str(foreign.pk), "answer": "vanish"})
+
+        # The cipher is accepted for the dossier, but this mount reads one sheet: the
+        # sibling's overlay must not surface here.
+        mine = self.client.get(self.api).json()
+        self.assertEqual(len(mine["locked_overlays"]), 1)
+        self.assertNotIn("traits", mine["merged"])
+
+        sibling = self.client.get(
+            reverse("spacemarches:api_character_sheet", kwargs={"pk": other_sheet.pk})
+        ).json()
+        self.assertEqual(sibling["locked_overlays"], [])
+        self.assertEqual(sibling["merged"]["traits"], ["Sibling Trait"])
+
+
+class SheetEmbedPageTests(SheetEmbedTestCase):
+    def test_page_renders_the_embed_mount_and_its_cleared_payload(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(self.embed)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="meshnet-sheet"')
+        self.assertContains(response, f'data-sheet-api="{self.api}"')
+        self.assertContains(response, 'id="meshnet-sheet-payload"')
+        self.assertContains(response, "Async infiltrator")
+        self.assertContains(response, 'data-sheet-mode="edit"')
+
+    def test_viewer_page_is_read_only_and_carries_no_editable_state(self):
+        self.client.force_login(self.stranger)
+        response = self.client.get(self.embed)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'data-sheet-mode="read"')
+        self.assertNotContains(response, "EDITABLE STATE")
+
+    def test_page_is_reachable_anonymously_for_a_shared_public_sheet(self):
+        response = self.client.get(self.embed)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Async infiltrator")
+
+    def test_page_404s_for_a_sheet_that_is_not_this_dossier(self):
+        other_dossier = CharacterDossier.objects.create(user=self.stranger, character_name="Other Character")
+        other_sheet = GeneratedCharacter.objects.create(
+            user=self.stranger,
+            dossier=other_dossier,
+            character_name="Other Sheet",
+            status=GeneratedCharacter.STATUS_COMPLETED,
+            public_view=True,
+        )
+        response = self.client.get(
+            reverse(
+                "spacemarches:dossier_sheet_embed",
+                kwargs={"slug": self.dossier.slug, "sheet_pk": other_sheet.pk},
+            )
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_pk_form_of_the_mount_works_too(self):
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(self.embed_pk).status_code, 200)
+
+    def test_owner_mount_links_back_to_the_dossier_hub(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(self.embed)
+        self.assertContains(
+            response, reverse("spacemarches:dossier_hub_by_id", kwargs={"pk": self.dossier.pk})
+        )
+
+    def test_a_stranger_gets_no_dead_hub_link(self):
+        self.client.force_login(self.stranger)
+        response = self.client.get(self.embed)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(
+            response, reverse("spacemarches:dossier_hub_by_id", kwargs={"pk": self.dossier.pk})
+        )
+
+    def test_sealed_overlay_is_shown_as_a_stub_with_its_prompt_only(self):
+        overlay = CharacterSecretOverlay.objects.create(
+            character=self.sheet, dossier=self.dossier, label=SECRET_LABEL, payload={"traits": [SECRET_TRAIT]}
+        )
+        set_clearance(overlay, kind="secret", puzzle="A word hidden elsewhere.", answer="vanish")
+        response = self.client.get(self.embed)
+        self.assertContains(response, "A word hidden elsewhere.")
+        self.assertContains(response, "Submit cipher")
+        self.assertNotContains(response, SECRET_LABEL)
+        self.assertNotContains(response, SECRET_TRAIT)

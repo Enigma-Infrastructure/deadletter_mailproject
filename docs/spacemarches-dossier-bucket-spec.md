@@ -1,6 +1,6 @@
 # Spacemarches — SCP Dossier Bucket: architecture & build spec
 
-**Written:** 2026-12-01 · **Branch:** `production-readiness` (the trunk) · **Status:** Phases 1–3 landed; shared-login theming landed (Phase 6 first pass)
+**Written:** 2026-12-01 · **Branch:** `production-readiness` (the trunk) · **Status:** Phases 1–3 + the dossier hub (Phase 3b) landed; Phase 4's Django half landed (the bundle half is blocked on the `mesh-net` source); shared-login theming landed (Phase 6 first pass)
 
 This is the working spec for turning a Spacemarches character into a Django-owned **dossier bucket**
 whose subcomponents carry their own clearance locks, so the database itself becomes something players
@@ -95,13 +95,75 @@ stamp plus its public prompt/hint and a **cipher terminal** that posts `action=u
 Storyteller clearance are labelled on the revealed block, and ST reads are logged. The character
 publication page carries the sealed sub-sheet panel for that sheet.
 
+## 3d. The dossier hub: the holding cell (landed)
+
+The old single dossier page (identity + questionnaire + census buttons + governance) has been split
+so one character owns **one authoritative record** and every exploration of it lives on a nested page:
+
+| Route | Page | Name |
+| --- | --- | --- |
+| `dossier/<slug>/` · `dossier/id/<pk>/` | **Hub**: identity, governance, instrument menu | `dossier_hub` / `dossier_hub_by_id` |
+| `dossier/<slug>/questionnaire/` · `dossier/id/<pk>/questionnaire/` | Profile questionnaire (old page, unchanged) | `dossier_detail` / `dossier_detail_by_id` |
+| `dossier/<slug>/census/<census_pk>/` · `dossier/id/<pk>/census/<census_pk>/` | A census nested under its character | `dossier_census` / `dossier_census_by_id` |
+| `dossier/<slug>/sheet/<sheet_pk>/` · `dossier/id/<pk>/sheet/<sheet_pk>/` | Embedded sheet (Phase 4) | `dossier_sheet_embed` / `..._id` |
+
+The names `dossier_detail`/`dossier_detail_by_id` were kept pointing at the questionnaire, so every
+existing link and test that means "read this dossier's answers" still resolves correctly and did not
+have to be rewritten.
+
+`services/dossier_hub_service.py` is the registry: each instrument declares its category
+(**Questionnaires** / **Scenario paths** / **Records**), its state line for *this* viewer, a primary
+action and sub-entries. Today's entries are Profile Questionnaire, Eclipse Phase Census, Narrative Rail
+(mission logs · debriefs · throughlines · branches), Clearance-Tiered Files, and Point-Buy Sheets —
+adding a scenario-path instrument is one builder plus one card, not a new navigation story.
+
+Shared console state lives in `_dossier_console_context()` (protection, per-sheet visibility with ST
+reads logged, security log, admin reassignment, route form) and in four partials
+(`_dossier_identity_strip`, `_dossier_protection_panel`, `_dossier_reassign_panel`,
+`_dossier_access_log`), so the hub and the questionnaire page cannot drift apart. Route form follows
+the same rule as everything else: owners stay on slug URLs, admin overrides and nested pages use pk,
+resolved once by `_dossier_urls()`.
+
+## 3e. Phase 4 — the embedded sheet, Django half (landed)
+
+MeshNet is being narrowed from "the whole app" to one component inside a dossier, and the data half of
+that is done:
+
+- `services/sheet_embed_service.py::sheet_embed_payload(character, request, viewer)` is the single
+  authorization point for both the JSON endpoint and the rendered mount. It mirrors the publication
+  rules (unclaimed → 404, non-public / draft → 404 unless owner, `st_only` → 404 unless ST) and returns
+  `{sheet, overlays, cleared_overlays, locked_overlays, merged, clearance, sources}`.
+- `GET /spacemarches/api/characters/<pk>/sheet/` (`api_character_sheet`) — the only payload an embedded
+  sheet may read. `raw_data` travels **only to the sheet's owner**; everyone else gets the public
+  `summary`. Sealed overlays arrive as stubs: no label, no payload, no answer hash — the label of a
+  hidden sub-sheet *is* the secret. An ST read is written to the security log with note
+  "Embedded sheet read".
+- The rendered mount (`templates/spacemarches/dossier_sheet_embed.html`) is a server-side copy of the
+  same payload, standing in until the bundle supports embed mode.
+
+**Bundle contract (needs the `mesh-net` source, which is not in this repo and not on this machine):**
+
+```html
+<div id="meshnet-sheet" data-sheet-api="/spacemarches/api/characters/<pk>/sheet/"
+     data-sheet-id="<pk>" data-sheet-mode="edit|read"></div>
+<script type="application/json" id="meshnet-sheet-payload">{…}</script>
+```
+
+The bundle must, in embed mode: mount to `#meshnet-sheet`, hydrate from
+`#meshnet-sheet-payload` (falling back to `data-sheet-api`), and render **only** the sheet — no
+HashRouter navigation, no roster/hero, no save-slot chrome, no writes back to `raw_data` outside
+`data-sheet-mode="edit"`. Anything else the component needs must come from this payload, because the
+payload is all Django will ever give it. The compiled bundle in
+`spacemarches/static/spacemarches/assets/` stays a drop-in build artifact until that build exists.
+
 ## 4. Next phases
 
-**Phase 4 — MeshNet as an embedded sheet, not the whole app.** Narrow MeshNet's job per the handoff
-doc: mount a sheet component in the dossier template reading **only** the authorised payload from
-`api_character_secret_overlays` + the sheet endpoint, and strip its own routing/roster/full-page shell.
-The unminified `mesh-net` source is the place to do this; the compiled bundle in
-`spacemarches/static/spacemarches/assets/` stays a drop-in build artifact.
+**Phase 4 — remaining bundle half.** The Django side above is landed; what remains is editing the
+unminified `mesh-net` source to honour the embed contract (mount to `#meshnet-sheet`, hydrate from the
+server payload, drop routing/roster/save-slot chrome) and rebuilding the drop-in bundle. That source
+is not checked out on this machine — only `Code Bases/mesh-net.netlify.app` (a published build for
+reference) and the compiled `static/spacemarches/assets/` bundle are. Until it is available, the
+server-rendered mount is the working embedded sheet.
 
 **Phase 5 — the "play the database" layer.** Cross-dossier cipher trails (a cipher hidden in one
 character's public BIO opens a redacted event in another), reputation-earning hooks (mission logs,
@@ -155,9 +217,13 @@ python manage.py check
 python manage.py makemigrations --check --dry-run
 python manage.py migrate --plan          # expect 0014_scp_dossier_bucket
 python manage.py migrate
-python manage.py test spacemarches.test_dossier_bucket
-python manage.py test spacemarches
+python manage.py test spacemarches.test_dossier_bucket   # Phase 1
+python manage.py test spacemarches.test_bucket_console    # Phases 2-3
+python manage.py test spacemarches.test_dossier_hub       # the holding cell
+python manage.py test spacemarches.test_sheet_embed       # Phase 4, Django half
+python manage.py test spacemarches accounts
 ```
 
 Verified 2026-12-01 on `production-readiness`: `check` clean, `makemigrations --check` clean,
-`test spacemarches` 218 tests OK (197 pre-existing + 21 new).
+`test spacemarches accounts` **353 tests OK** (307 prior + 24 hub + 22 sheet-embed); of those 290 are
+`spacemarches` and 63 `accounts`. Earlier in the same build: 218 OK after Phase 1.

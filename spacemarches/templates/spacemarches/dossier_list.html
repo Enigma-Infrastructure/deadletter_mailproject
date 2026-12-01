@@ -63,7 +63,7 @@
     {% for card in dossier_cards %}
       <article class="sm-card" style="display: flex; flex-direction: column; gap: 0.5rem;">
         <h3 style="margin: 0;">
-          <a href="{% url 'spacemarches:dossier_detail' slug=card.dossier.slug %}">{{ card.dossier.character_name }}</a>
+          <a href="{% url 'spacemarches:dossier_hub' slug=card.dossier.slug %}">{{ card.dossier.character_name }}</a>
         </h3>
         <div class="sm-meta-strip">
           <span><span class="sm-meta-key">Voice</span> {{ card.dossier.get_narrative_voice_display }}</span>
@@ -71,7 +71,7 @@
           <span><span class="sm-meta-key">Total</span> <span class="sm-meta-val">{{ card.stats.answered_count }}/{{ card.stats.total_questions }} ({{ card.stats.completion_percent }}%)</span></span>
         </div>
         <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; margin-top: auto;">
-          <a class="btn btn-sm" href="{% url 'spacemarches:dossier_detail' slug=card.dossier.slug %}">Open Dossier</a>
+          <a class="btn btn-sm" href="{% url 'spacemarches:dossier_hub' slug=card.dossier.slug %}">Open hub</a>
           <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:dossier_export' slug=card.dossier.slug %}">Export MD</a>
         </div>
       </article>
@@ -89,7 +89,7 @@
       {% for card in gm_dossier_cards %}
         <article class="sm-card" style="{% if not card.dossier.is_claimed %}border-color: var(--sm-tertiary);{% endif %} display: flex; flex-direction: column; gap: 0.5rem;">
           <h3 style="margin: 0;">
-            <a href="{% url 'spacemarches:dossier_detail_by_id' pk=card.dossier.pk %}">{{ card.dossier.character_name }}</a>
+            <a href="{% url 'spacemarches:dossier_hub_by_id' pk=card.dossier.pk %}">{{ card.dossier.character_name }}</a>
           </h3>
           <div class="sm-meta-strip">
             <span><span class="sm-meta-key">Control</span> <strong>{{ card.dossier.owner_display }}</strong></span>
@@ -99,7 +99,7 @@
             <span><span class="sm-meta-key">Total</span> {{ card.stats.answered_count }}/{{ card.stats.total_questions }} ({{ card.stats.completion_percent }}%)</span>
           </div>
           <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; margin-top: auto;">
-            <a class="btn btn-sm" href="{% url 'spacemarches:dossier_detail_by_id' pk=card.dossier.pk %}">Open / Edit</a>
+            <a class="btn btn-sm" href="{% url 'spacemarches:dossier_hub_by_id' pk=card.dossier.pk %}">Open hub / Edit</a>
             <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:dossier_export_by_id' pk=card.dossier.pk %}?include_private=1">Export MD</a>
           </div>
         </article>

@@ -335,7 +335,7 @@
           {% if ch.dossier %}
             <p style="font-size: 0.84rem; margin-bottom: 0.45rem;">
               <span class="sm-status-flag is-ok">Linked Dossier</span>
-              <a href="{% url 'spacemarches:dossier_detail' slug=ch.dossier.slug %}" style="margin-left: 0.35rem; font-weight: 600;">{{ ch.dossier.character_name }}</a>
+              <a href="{% url 'spacemarches:dossier_hub' slug=ch.dossier.slug %}" style="margin-left: 0.35rem; font-weight: 600;">{{ ch.dossier.character_name }}</a>
             </p>
           {% endif %}
           <form method="post" action="{% url 'spacemarches:character_link_dossier' pk=ch.pk %}" style="display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0;">
