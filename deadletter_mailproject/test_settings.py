@@ -14,6 +14,8 @@ class EnvironmentSettingsTests(SimpleTestCase):
             key: value for key, value in os.environ.items()
             if not key.startswith("DJANGO_")
         }
+        # hermetic: never let the local .env leak into subprocess settings
+        environment["DJANGO_SKIP_DOTENV"] = "1"
         environment.update(overrides)
         environment["DJANGO_SETTINGS_MODULE"] = module
         environment["DJANGO_SKIP_DOTENV"] = "1"

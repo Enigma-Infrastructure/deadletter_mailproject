@@ -585,7 +585,7 @@ class LifepathHubView(discord.ui.View):
                 ))
             if can_reroll:
                 self.add_item(_LifepathButton(
-                    label=f"⚡ Flex Reroll ({state.get('flex_rerolls_remaining', 0)})",
+                    label=f"⚡ Flex: Reroll Last ({state.get('flex_rerolls_remaining', 0)} left)",
                     style=discord.ButtonStyle.danger,
                     custom_id=f"sm:lp:reroll:{sid}:{self.allowed_user_id}",
                 ))
@@ -615,7 +615,7 @@ class LifepathHubView(discord.ui.View):
             ))
             if can_reroll:
                 self.add_item(_LifepathButton(
-                    label=f"⚡ Flex Reroll ({state.get('flex_rerolls_remaining', 0)})",
+                    label=f"⚡ Flex: Reroll Last ({state.get('flex_rerolls_remaining', 0)} left)",
                     style=discord.ButtonStyle.danger,
                     custom_id=f"sm:lp:reroll:{sid}:{self.allowed_user_id}",
                 ))
@@ -671,7 +671,7 @@ class LifepathHubView(discord.ui.View):
                 ))
             if can_reroll:
                 self.add_item(_LifepathButton(
-                    label=f"⚡ Flex Reroll ({state.get('flex_rerolls_remaining', 0)})",
+                    label=f"⚡ Flex: Reroll Last ({state.get('flex_rerolls_remaining', 0)} left)",
                     style=discord.ButtonStyle.danger,
                     custom_id=f"sm:lp:reroll:{sid}:{self.allowed_user_id}",
                 ))
@@ -744,7 +744,7 @@ class LifepathHubView(discord.ui.View):
                 ))
             if can_reroll:
                 self.add_item(_LifepathButton(
-                    label=f"⚡ Flex Reroll ({state.get('flex_rerolls_remaining', 0)})",
+                    label=f"⚡ Flex: Reroll Last ({state.get('flex_rerolls_remaining', 0)} left)",
                     style=discord.ButtonStyle.danger,
                     custom_id=f"sm:lp:reroll:{sid}:{self.allowed_user_id}",
                 ))

@@ -1,0 +1,120 @@
+{% extends "spacemarches/base_spacemarches.html" %}
+{% block title %}{{ character.character_name }} — Review | Spacemarches{% endblock %}
+
+{% block spacemarches_content %}
+<div style="max-width: 880px; margin: 0 auto;">
+  <p style="margin: 0 0 0.6rem;"><a href="{% url 'spacemarches:archive_list' %}">&larr; All Declassified Archives</a> · <a href="{% url 'spacemarches:portal' %}">Portal</a></p>
+
+  <header style="margin-bottom: 1.25rem;">
+    <p class="sm-eyebrow">Public Review &mdash; Declassified Publication</p>
+    <h1 style="margin: 0.15rem 0 0.35rem;">{{ character.character_name }}</h1>
+    <div class="sm-meta-strip" style="margin-bottom: 0.4rem;">
+      <span>Owner: <strong>{{ character.user|default:"Unclaimed" }}</strong></span>
+      <span>Source: <strong>{{ source_label }}</strong></span>
+      {% for s in statuses %}<span class="sm-status-flag is-ok">{{ s }}</span>{% endfor %}
+      {% if protection.locked and protection.protection == "secret" %}
+        <span class="sm-status-flag is-warn">Sealed &mdash; Secret</span>
+      {% elif protection.locked and protection.protection == "st_only" %}
+        <span class="sm-status-flag is-warn">ST-Only</span>
+      {% endif %}
+    </div>
+    <p class="text-muted" style="margin: 0;">{{ rendered_attribution|default:attribution_notice }}</p>
+  </header>
+
+  {% if protection.locked and protection.protection == "secret" %}
+    <section class="sm-panel" aria-label="Secret lock" style="border-color: var(--sm-tertiary);">
+      <p class="sm-eyebrow">Secret Locked</p>
+      <h2 style="margin: 0.3rem 0 0.6rem; font-size: 1.05rem;">This publication is sealed.</h2>
+      {% if protection.secret_puzzle_prompt %}
+        <p style="font-size: 0.92rem; font-style: italic;">{{ protection.secret_puzzle_prompt }}</p>
+      {% else %}
+        <p class="text-muted">The content is locked behind a secret cipher.</p>
+      {% endif %}
+      <form method="post" action="{{ review_url|default:request.path }}" style="display: flex; gap: 0.5rem; margin-top: 0.85rem; align-items: center; flex-wrap: wrap;">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="unlock_character">
+        <input type="text" name="answer" placeholder="Enter the cipher" autocomplete="off"
+               style="flex: 1; min-width: 180px;" required>
+        <button type="submit" class="btn">Unlock</button>
+      </form>
+      <p class="text-muted" style="font-size: 0.78rem; margin-top: 0.7rem;">
+        This is a secret lock on the whole section. The owner must use the same cipher to bypass the lock.
+      </p>
+    </section>
+  {% elif protection.locked and protection.protection == "st_only" %}
+    <section class="sm-panel" aria-label="ST-only lock" style="border-color: var(--sm-tertiary);">
+      <p class="sm-eyebrow">ST-Only</p>
+      <h2 style="margin: 0.3rem 0 0.5rem; font-size: 1.05rem;">Storyteller Access Required</h2>
+      <p class="text-muted" style="margin: 0;">This publication is restricted to Storyteller accounts. Storyteller views are logged in the eclipse-phase security log for the owner.</p>
+    </section>
+  {% else %}
+
+    <section class="sm-panel">
+      <p class="sm-eyebrow">Core &mdash; Character</p>
+      <h2 style="margin: 0.15rem 0 0.6rem; font-size: 1.15rem;">{{ summary.character_name|default:character.character_name }}</h2>
+      {% if summary.concept %}<p style="margin: 0 0 0.6rem;"><strong>Concept:</strong> {{ summary.concept }}</p>{% endif %}
+      <div class="sm-meta-strip" style="margin-bottom: 0.6rem;">
+        {% if summary.ego_type %}<span><strong>Ego:</strong> {{ summary.ego_type }}</span>{% endif %}
+        {% if summary.flex is not None %}<span><strong>Flex:</strong> {{ summary.flex }}</span>{% endif %}
+        {% if summary.skill_count is not None %}<span><strong>Skills:</strong> {{ summary.skill_count }}</span>{% endif %}
+        {% if summary.aptitudes %}<span>COG {{ summary.aptitudes.cog|default:"-" }} · INT {{ summary.aptitudes.int|default:"-" }} · REF {{ summary.aptitudes.ref|default:"-" }} · SAV {{ summary.aptitudes.sav|default:"-" }} · SOM {{ summary.aptitudes.som|default:"-" }} · WIL {{ summary.aptitudes.wil|default:"-" }}</span>{% endif %}
+      </div>
+      {% if summary.morphs %}<p style="margin: 0.35rem 0 0;"><strong>Morphs:</strong> {{ summary.morphs|join:", " }}</p>{% endif %}
+      {% if summary.traits %}<p style="margin: 0.35rem 0 0;"><strong>Traits:</strong> {{ summary.traits|join:", " }}</p>{% endif %}
+      {% if summary.sleights %}<p style="margin: 0.35rem 0 0;"><strong>Sleights:</strong> {{ summary.sleights|join:", " }}</p>{% endif %}
+      {% if summary.languages %}<p style="margin: 0.35rem 0 0;"><strong>Languages:</strong> {{ summary.languages|join:", " }}</p>{% endif %}
+      {% if summary.motivations %}<p style="margin: 0.35rem 0 0;"><strong>Motivations:</strong> {{ summary.motivations|join:" · " }}</p>{% endif %}
+    </section>
+
+    <section class="sm-panel">
+      <p class="sm-eyebrow">Core &mdash; Character &gt; Sheets</p>
+      <h2 style="margin: 0.15rem 0 0.4rem; font-size: 1rem;">Associated Sheets</h2>
+      <ul style="margin: 0; padding-left: 1.2rem;">
+        <li><strong>{{ character.character_name }}</strong> <span class="sm-code-tag">{{ source_label }}</span> — this page</li>
+        {% for sibling in siblings %}
+          <li><a href="{% url 'spacemarches:character_review_by_id' pk=sibling.pk %}">{{ sibling.character_name }}</a> <span class="sm-code-tag">{{ source_label }}</span></li>
+        {% empty %}
+          <li class="text-muted">No other public sheets are linked to this character.</li>
+        {% endfor %}
+      </ul>
+      {% if dossier %}
+        <p style="margin: 0.55rem 0 0;"><strong>Associated Dossier:</strong> <a href="{% url 'spacemarches:dossier_review_by_id' pk=dossier.pk %}">{{ dossier.character_name }}</a></p>
+      {% endif %}
+    </section>
+
+    <section class="sm-panel">
+      <p class="sm-eyebrow">Core &mdash; Character &gt; Timeline (Narratives)</p>
+      <h2 style="margin: 0.15rem 0 0.4rem; font-size: 1rem;">History &amp; Events</h2>
+      {% if notes_html %}
+        <div class="sm-primer" style="font-size: 0.86rem;">{{ notes_html }}</div>
+      {% else %}
+        <p class="text-muted" style="margin: 0;">No walkthrough history has been recorded yet.</p>
+      {% endif %}
+      <p class="text-muted" style="font-size: 0.78rem; margin: 0.5rem 0 0;">Timeline tracking (narratives) is coming — this panel is the seam where narratives and story events will slot in.</p>
+    </section>
+
+    <section class="sm-panel">
+      <p class="sm-eyebrow">Reputation Networks</p>
+      <h2 style="margin: 0.15rem 0 0.4rem; font-size: 1rem;">Network Standings</h2>
+      {% if rep_items %}
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.45rem;">
+          {% for rep in rep_items %}
+            <div class="sm-panel" style="padding: 0.55rem 0.65rem; border-radius: 8px; background: color-mix(in srgb, var(--sm-surface-container-high) 60%, transparent);">
+              <strong style="font-size: 1.05rem;">{{ rep.value }}</strong>
+              <span class="sm-code-tag" style="display: block; margin-top: 0.2rem;">{{ rep.key }}</span>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="text-muted" style="margin: 0;">No reputation networks recorded.</p>
+      {% endif %}
+    </section>
+
+    <p class="text-muted" style="font-size: 0.78rem; margin-top: 1.25rem;">
+      Secrecy: this publication is gated by a secret lock or ST-only lock when one is armed — clearance is not reputation-based yet; reputation-based secrecy pages are planned and will slot into this page.
+    </p>
+  {% endif %}
+
+  <p class="text-muted" style="margin-top: 1.5rem; font-size: 0.75rem;">{{ rendered_attribution|default:attribution_notice }}</p>
+</div>
+{% endblock %}

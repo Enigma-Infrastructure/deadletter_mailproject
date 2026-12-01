@@ -73,6 +73,7 @@ urlpatterns = [
     path("lifepath/<int:session_id>/reroll/", lp_views.lifepath_reroll, name="lifepath_reroll"),
     path("lifepath/<int:session_id>/gear-packs/", lp_views.lifepath_gear_packs, name="lifepath_gear_packs"),
     path("lifepath/<int:session_id>/finalize/", lp_views.lifepath_finalize, name="lifepath_finalize"),
+    path("lifepath/<int:session_id>/overflow/", lp_views.lifepath_overflow, name="lifepath_overflow"),
     path("lifepath/<int:session_id>/export/", lp_views.lifepath_export, name="lifepath_export"),
     # Guided Eclipse Phase Census (community questionnaire walkthrough)
     path("census/", views.census_list, name="census_list"),
@@ -81,6 +82,7 @@ urlpatterns = [
     path("census/<int:pk>/settings/", views.census_settings, name="census_settings"),
     path("census/<int:pk>/protection/", views.census_protection, name="census_protection"),
     path("census/<int:pk>/export/", views.census_export, name="census_export"),
+    path("character/<int:pk>/review/", views.character_review_by_id, name="character_review_by_id"),
     path("census/<int:pk>/review/", views.census_review, name="census_review"),
     path("census/<int:pk>/delete/", views.census_delete, name="census_delete"),
 ]

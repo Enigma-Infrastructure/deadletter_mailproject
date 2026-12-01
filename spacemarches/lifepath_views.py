@@ -17,11 +17,14 @@ from .models import LifepathSession, LifepathTable
 from .services.lifepath_service import (
     STEP_TITLES,
     CAREER_TO_GEAR_PACK,
+    REP_NETWORKS,
+    SKILL_LINKED_APTITUDE,
     apply_step15_gear_packs,
     compute_final_sheet,
     finalize_and_export_session,
     get_choice_options_for_pending,
     perform_step_roll,
+    reallocate_step15_overflow,
     render_lifepath_summary_markdown,
     resolve_pending_choice,
     skip_optional_step,
@@ -104,6 +107,76 @@ def _lifepath_index_sessions(request):
 
     sessions.sort(key=lambda s: s.updated_at, reverse=True)
     return sessions
+
+
+def _overflow_forms(sheet):
+    """One reassignment form per overflow: active skills, Know skills, and rep networks.
+
+    EP rules: no final stat may exceed 80; points over 80 roll over to another skill.
+    Active skill points may go to Active or Know skills; Know skill points may only
+    go to other Know skills; rep points roll over between rep networks.
+    """
+    overflow_forms = []
+    sheet_skills = set(sheet.get("active_skills", {}).keys())
+    sheet_knows = set(sheet.get("know_skills", {}).keys())
+
+    for ov in sheet.get("skill_overflows") or []:
+        excess = int(ov.get("excess") or 0)
+        total = int(ov.get("total") or 0)
+        if excess <= 0:
+            continue
+        if ov.get("is_know"):
+            # EP: Know skill points must roll over to other Know skills.
+            src = ov["skill"].replace("Know:", "").strip()
+            options = [
+                {"value": f"Know: {k}", "label": f"Know: {k}"}
+                for k in sorted(sheet_knows)
+                if k.lower() != src.lower()
+            ]
+            overflow_forms.append({
+                "source": ov["skill"],
+                "kind": "know",
+                "excess": excess,
+                "total": total,
+                "options": options,
+            })
+        else:
+            # EP: Active skill points may go to Active or Know skills.
+            targets = set(sheet_skills) | set(SKILL_LINKED_APTITUDE)
+            options = [
+                {"value": s, "label": s}
+                for s in sorted(targets)
+                if s.lower() != ov["skill"].lower()
+            ]
+            for k in sorted(sheet_knows):
+                options.append({"value": f"Know: {k}", "label": f"Know: {k}"})
+            overflow_forms.append({
+                "source": ov["skill"],
+                "kind": "skill",
+                "excess": excess,
+                "total": total,
+                "options": options,
+            })
+
+    for ov in sheet.get("rep_overflows") or []:
+        excess = int(ov.get("excess") or 0)
+        total = int(ov.get("total") or 0)
+        if excess <= 0:
+            continue
+        options = [
+            {"value": r, "label": r}
+            for r in REP_NETWORKS
+            if r != ov["rep"]
+        ]
+        overflow_forms.append({
+            "source": ov["rep"],
+            "kind": "rep",
+            "excess": excess,
+            "total": total,
+            "options": options,
+        })
+
+    return overflow_forms
 
 
 def _lifepath_context(session):
@@ -199,6 +272,9 @@ def _lifepath_context(session):
             {"slug": "crime-event", "label": "🎲 Crime Event"},
         ],
         "career_recommended_pack": CAREER_TO_GEAR_PACK.get((sheet.get("career") or "").split(" — ")[0].strip(), ""),
+        "overflow_forms": _overflow_forms(sheet),
+        "skill_overflow_count": len(sheet.get("skill_overflows") or []),
+        "rep_overflow_count": len(sheet.get("rep_overflows") or []),
     }
 
 
@@ -234,12 +310,24 @@ def lifepath_wizard(request, session_id):
 
 @require_POST
 def lifepath_roll(request, session_id):
-    """Roll (or choose from) the active table."""
+    """Roll (or choose from) the active table.
+
+    roll_only=1 forces a random roll regardless of any chosen_entry_code in
+    the POST (the “Roll” button is always random). bypass_choice=1 marks a
+    deliberate “Bypass: Choose Selection” in the events/history for auditing.
+    """
     session = _lifepath_session_or_404(request, session_id)
     table_slug = (request.POST.get("table_slug") or "").strip() or None
+    force_roll = request.POST.get("roll_only") in {"1", "true", "on"}
+    bypass = request.POST.get("bypass_choice") in {"1", "true", "on"}
     chosen_entry_code = (request.POST.get("chosen_entry_code") or "").strip() or None
+    if force_roll:
+        chosen_entry_code = None
+    elif bypass and not chosen_entry_code:
+        messages.error(request, "Choose a row first, then click Bypass: Choose Selection.")
+        return redirect("spacemarches:lifepath_detail", session_id=session.pk)
     try:
-        perform_step_roll(session, table_slug=table_slug, chosen_entry_code=chosen_entry_code)
+        perform_step_roll(session, table_slug=table_slug, chosen_entry_code=chosen_entry_code, bypass=bypass)
     except ValueError as err:
         messages.error(request, str(err))
     return redirect("spacemarches:lifepath_detail", session_id=session.pk)
@@ -247,10 +335,15 @@ def lifepath_roll(request, session_id):
 
 @require_POST
 def lifepath_choice(request, session_id):
-    """Resolve a pending choice (player pick, auto roll, or keep)."""
+    """Resolve a pending choice (player pick, auto roll, or keep).
+
+    auto=1 always random-rolls. bypass_choice=1 records a deliberate
+    “Bypass: Choose Selection” in the events/history for auditing.
+    """
     session = _lifepath_session_or_404(request, session_id)
     auto = request.POST.get("auto") in {"1", "true", "on"}
     keep = request.POST.get("keep") in {"1", "true", "on"}
+    bypass = request.POST.get("bypass_choice") in {"1", "true", "on"}
     val = (request.POST.get("value") or "").strip()
     try:
         if auto:
@@ -258,7 +351,10 @@ def lifepath_choice(request, session_id):
         elif keep:
             resolve_pending_choice(session, selected_value="keep")
         else:
-            resolve_pending_choice(session, selected_value=val)
+            if bypass and not val:
+                messages.error(request, "Choose a value first, then click Bypass: Choose Selection.")
+                return redirect("spacemarches:lifepath_detail", session_id=session.pk)
+            resolve_pending_choice(session, selected_value=val, bypass=bypass)
     except ValueError as err:
         messages.error(request, str(err))
     return redirect("spacemarches:lifepath_detail", session_id=session.pk)
@@ -304,6 +400,34 @@ def lifepath_gear_packs(request, session_id):
             selected_motivations=motivations or None,
         )
         messages.success(request, "Gear packs and motivations saved.")
+    except ValueError as err:
+        messages.error(request, str(err))
+    return redirect("spacemarches:lifepath_detail", session_id=session.pk)
+
+
+@require_POST
+def lifepath_overflow(request, session_id):
+    """Move excess points above 80 to another stat field (EP Step 15 rule).
+
+    Active skill points may go to Active or Know skills; Know skill points may only
+    roll over to other Know skills; rep points may only roll over to rep networks.
+    """
+    session = _lifepath_session_or_404(request, session_id)
+    source = (request.POST.get("source") or "").strip()
+    target = (request.POST.get("target") or "").strip()
+    amount_raw = (request.POST.get("amount") or "").strip()
+    amount = None
+    if amount_raw:
+        try:
+            amount = int(amount_raw)
+        except ValueError:
+            amount = None
+    if not source or not target:
+        messages.error(request, "Pick a target field to move the overflow to.")
+        return redirect("spacemarches:lifepath_detail", session_id=session.pk)
+    try:
+        reallocate_step15_overflow(session, source_name=source, target_name=target, amount=amount)
+        messages.success(request, f"Moved excess from {source} to {target}.")
     except ValueError as err:
         messages.error(request, str(err))
     return redirect("spacemarches:lifepath_detail", session_id=session.pk)

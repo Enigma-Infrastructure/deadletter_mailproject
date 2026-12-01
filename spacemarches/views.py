@@ -145,12 +145,6 @@ def about_page(request):
     return render(request, "spacemarches/about.html")
 
 
-def about_page(request):
-    """High-level About page: what Spacemarches is, what Eclipse Phase is,
-    attribution, onboarding, and the FAQ/Get-involved shells."""
-    return render(request, "spacemarches/about.html")
-
-
 def portal(request):
     """Public landing portal for Spacemarches."""
     recent_archives = ArchiveEntry.objects.filter(is_public=True).order_by("-created_at")[:5]
@@ -170,9 +164,23 @@ def portal(request):
 
 
 def archive_list(request):
-    """Public declassified lore/containment archives strictly filtered by is_public=True."""
+    """Public declassified lore/containment archives strictly filtered by is_public=True,
+    plus completed public-review sheets surfaced as public review publications."""
     entries = ArchiveEntry.objects.filter(is_public=True).order_by("-created_at")
-    return render(request, "spacemarches/archive_list.html", {"entries": entries})
+    public_sheets = (
+        GeneratedCharacter.objects.filter(
+            public_view=True,
+            status=GeneratedCharacter.STATUS_COMPLETED,
+            user__isnull=False,
+        )
+        .select_related("user", "dossier")
+        .order_by("-updated_at")
+    )
+    return render(
+        request,
+        "spacemarches/archive_list.html",
+        {"entries": entries, "public_sheets": public_sheets},
+    )
 
 
 def archive_detail(request, slug: str):
@@ -2526,6 +2534,109 @@ def census_export(request, pk: int):
 
 
 @require_http_methods(["GET", "POST"])
+@require_http_methods(["GET", "POST"])
+def character_review_by_id(request, pk: int):
+    """Public read-only publication surface for a completed, public_view sheet.
+
+    SCP-style publication page: Core — Character (sheets, timeline, reputations)
+    with secret/ST-only protection honored, plus the walkthrough history.
+    Unclaimed, draft, or non-public sheets never appear here.
+    """
+    character = get_object_or_404(
+        GeneratedCharacter.objects.select_related("user", "dossier"),
+        pk=pk,
+    )
+    viewer = request.user if request.user.is_authenticated else None
+    is_owner = viewer is not None and viewer.pk == character.user_id
+    if character.user_id is None:
+        # Unclaimed records never appear on shared/public surfaces.
+        raise Http404("Sheet is private.")
+    if not character.public_view and not is_owner:
+        raise Http404("Sheet is private.")
+    if character.status != GeneratedCharacter.STATUS_COMPLETED and not is_owner:
+        raise Http404("Sheet is private.")
+
+    review_url = reverse("spacemarches:character_review_by_id", kwargs={"pk": character.pk})
+
+    if request.method == "POST":
+        action = (request.POST.get("action") or "").strip()
+        if action == "unlock_character":
+            answer = (request.POST.get("answer") or "").strip()
+            if verify_secret(character, answer):
+                mark_unlocked(request, ProtectionAccessLog.TARGET_CHARACTER, character.pk)
+                log_protection_access(
+                    target_kind=ProtectionAccessLog.TARGET_CHARACTER,
+                    target_pk=character.pk,
+                    owner=character.user,
+                    viewer=viewer,
+                    protection_type=GeneratedCharacter.PROTECTION_SECRET,
+                    note="Secret unlocked",
+                )
+                return redirect(review_url)
+            messages.error(request, "Incorrect answer — the lock held.")
+            return redirect(review_url)
+        return redirect(review_url)
+
+    protection = protection_state(character, request, viewer=viewer)
+    if (
+        protection["protection"] == GeneratedCharacter.PROTECTION_ST_ONLY
+        and protection["unlocked"]
+        and not is_owner
+    ):
+        log_protection_access(
+            target_kind=ProtectionAccessLog.TARGET_CHARACTER,
+            target_pk=character.pk,
+            owner=character.user,
+            viewer=viewer,
+            protection_type=GeneratedCharacter.PROTECTION_ST_ONLY,
+            note="Publication view",
+        )
+
+    siblings = []
+    if character.dossier_id:
+        siblings = list(
+            character.dossier.generated_characters.exclude(pk=character.pk)
+            .filter(
+                status=GeneratedCharacter.STATUS_COMPLETED,
+                public_view=True,
+                user__isnull=False,
+            )
+            .order_by("character_name")
+        )
+
+    summary = character.summary or {}
+    statuses = []
+    if character.status == GeneratedCharacter.STATUS_COMPLETED:
+        statuses.append("Completed")
+    elif character.status == GeneratedCharacter.STATUS_DRAFT:
+        statuses.append("Draft")
+    statuses.append("Public Review")
+
+    return render(
+        request,
+        "spacemarches/character_review.html",
+        {
+            "character": character,
+            "owner": character.user,
+            "dossier": character.dossier,
+            "siblings": siblings,
+            "summary": summary,
+            "rep_scores": summary.get("reputations") or {},
+            "rep_items": [{"key": k, "value": v} for k, v in (summary.get("reputations") or {}).items()],
+            "notes": character.notes or "",
+            "notes_html": "" if protection["locked"] else render_markdown_safe(character.notes or ""),
+            "protection": protection,
+            "is_owner": is_owner,
+            "is_anonymous": not request.user.is_authenticated,
+            "review_url": review_url,
+            "statuses": statuses,
+            "source_label": character.get_source_system_display(),
+            "attribution_notice": get_attribution_notice(),
+            "rendered_attribution": mark_safe(render_markdown_inline_safe(get_attribution_notice())),
+        },
+    )
+
+
 def census_review(request, pk: int):
     """Public read-only review surface for a shared EclipsePhaseCensus, honoring protection locks."""
     census = get_object_or_404(

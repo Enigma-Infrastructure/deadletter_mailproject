@@ -21,4 +21,24 @@
 {% else %}
   <p class="text-muted">No declassified archive entries are currently public.</p>
 {% endif %}
+
+{% if public_sheets %}
+  <section style="margin-top: 2rem;">
+    <h2 style="margin: 0 0 0.6rem; font-size: 1.15rem;">Public Review &mdash; Completed Sheets</h2>
+    <p class="text-muted" style="margin: 0 0 0.85rem;">Sheets whose owners enabled public review. Open a publication page to read them.</p>
+    <div style="display: flex; flex-direction: column; gap: 0.7rem;">
+      {% for sheet in public_sheets %}
+        <article class="sm-card">
+          <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; flex-wrap: wrap;">
+            <h3 style="margin: 0;"><a href="{% url 'spacemarches:character_review_by_id' pk=sheet.pk %}">{{ sheet.character_name }}</a></h3>
+            <span class="sm-code-tag">{{ sheet.get_source_system_display }}</span>
+          </div>
+          <p class="text-muted" style="margin: 0.4rem 0 0;">
+            Owner: <strong>{{ sheet.user }}</strong> · <a href="{% url 'spacemarches:character_review_by_id' pk=sheet.pk %}">Read publication</a>
+          </p>
+        </article>
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}
 {% endblock %}

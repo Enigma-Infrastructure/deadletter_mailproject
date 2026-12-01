@@ -375,8 +375,11 @@
               <input type="hidden" name="public_view" value="{% if ch.public_view %}{% else %}1{% endif %}">
               <button type="submit" class="btn btn-secondary btn-sm">{% if ch.public_view %}Disable Public Review{% else %}Enable Public Review{% endif %}</button>
             </form>
+            {% if ch.public_view and ch.status == "completed" %}
+              <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:character_review_by_id' pk=ch.pk %}">Review</a>
+            {% endif %}
             {% if ch.public_view and ch.dossier %}
-              <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:dossier_review_by_id' pk=ch.dossier.pk %}">Review</a>
+              <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:dossier_review_by_id' pk=ch.dossier.pk %}">Review Dossier</a>
             {% endif %}
           </div>
           <form method="post" action="{% url 'spacemarches:character_protection' pk=ch.pk %}" style="display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center;">

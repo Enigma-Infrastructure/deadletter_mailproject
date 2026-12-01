@@ -42,6 +42,11 @@
       <span><span class="sm-meta-key">Rerolls</span> {{ sheet.flex_rerolls_remaining }}</span>
       {% if sheet.age_label %}<span><span class="sm-meta-key">Age</span> {{ sheet.age_label }}</span>{% endif %}
     </div>
+    <p style="margin: 0.45rem 0 0; font-size: 0.8rem; color: var(--sm-on-surface-variant); max-width: 34rem;">
+      <strong>Flex: Reroll Last</strong> — reverts your last roll and rolls that step again, spending 1 Flex charge.
+      {% if session.hardcore_flex %}In hardcore mode it also spends 1 of your Ego Flex.{% endif %}
+      The reverted roll is not kept — the sheet goes back to that step.
+    </p>
   </div>
   <div style="display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center;">
     <span class="sm-status-flag {% if is_completed %}is-ok{% endif %}">{% if is_completed %}Completed{% else %}In Progress{% endif %}</span>
@@ -78,6 +83,7 @@
             <div class="form-group" style="margin-bottom: 0;">
               <label for="lp-choice-value">Choose</label>
               <select id="lp-choice-value" name="value">
+                <option value="">— Random roll —</option>
                 {% for opt in choice_options %}<option value="{{ opt.value }}">{{ opt.label }}</option>{% endfor %}
               </select>
             </div>
@@ -88,19 +94,32 @@
             </div>
           {% endif %}
           <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
-            <button type="submit" class="btn btn-sm">Confirm</button>
-            {% if active_choice.allow_roll and choice_options %}
-              <button type="submit" name="auto" value="1" class="btn btn-secondary btn-sm">🎲 Roll Randomly</button>
+            {% if choice_options %}
+              <button type="submit" name="auto" value="1" class="btn btn-sm">🎲 Roll</button>
+              <button type="submit" name="bypass_choice" value="1" class="btn btn-secondary btn-sm" id="lp-bypass-choice" disabled>⚡ Bypass: Choose Selection</button>
+            {% else %}
+              <button type="submit" name="bypass_choice" value="1" class="btn btn-sm" id="lp-bypass-choice">⚡ Bypass: Choose Selection</button>
             {% endif %}
             {% if active_choice.kind == "replace_skill" or active_choice.kind == "exchange_60_for_skill" %}
               <button type="submit" name="keep" value="1" class="btn btn-secondary btn-sm">Keep Existing</button>
             {% endif %}
           </div>
         </form>
+        <script>
+          (function () {
+            var sel = document.getElementById('lp-choice-value');
+            var btn = document.getElementById('lp-bypass-choice');
+            if (!sel || !btn || btn.getAttribute('disabled') === null) return;
+            var sync = function () { btn.disabled = !sel.value; };
+            sel.addEventListener('change', sync);
+            if (sel.tagName !== 'SELECT') sel.addEventListener('input', sync);
+            sync();
+          })();
+        </script>
         {% if can_reroll %}
           <form method="post" action="{% url 'spacemarches:lifepath_reroll' session.pk %}" style="margin-top: 0.55rem;">
             {% csrf_token %}
-            <button type="submit" class="btn btn-secondary btn-sm">⚡ Flex Reroll ({{ flex_rerolls }})</button>
+            <button type="submit" class="btn btn-secondary btn-sm">⚡ Flex: Reroll Last ({{ flex_rerolls }} left)</button>
           </form>
         {% endif %}
       </section>
@@ -124,7 +143,7 @@
           {% if can_reroll %}
             <form method="post" action="{% url 'spacemarches:lifepath_reroll' session.pk %}">
               {% csrf_token %}
-              <button type="submit" class="btn btn-secondary btn-sm">⚡ Flex Reroll ({{ flex_rerolls }})</button>
+              <button type="submit" class="btn btn-secondary btn-sm">⚡ Flex: Reroll Last ({{ flex_rerolls }} left)</button>
             </form>
           {% endif %}
         </div>
@@ -133,8 +152,24 @@
       <section class="sm-panel">
         <p class="sm-eyebrow" style="margin: 0 0 0.35rem;">Step 15 — Gear, Motivations &amp; Save</p>
         <h2 style="margin: 0 0 0.35rem; font-size: 1.1rem;">Finalize your Life-Path</h2>
-        {% if sheet.skill_overflows or sheet.rep_overflows %}
-          <p class="lp-warn">⚠️ Over 80: {{ sheet.skill_overflows|length }} skill(s), {{ sheet.rep_overflows|length }} rep(s) — reassign overflows in the sheet before saving.</p>
+        {% if overflow_forms %}
+          <p class="lp-warn">⚠️ Over 80: <strong>{{ skill_overflow_count }}</strong> skill(s), <strong>{{ rep_overflow_count }}</strong> rep network(s) above the cap. EP rules: points over 80 roll over to another skill — active skills to Active or Know skills, Know skills to other Know skills, rep to rep networks. Anything left must be hand-reassigned before saving.</p>
+          {% for ov in overflow_forms %}
+            <form method="post" action="{% url 'spacemarches:lifepath_overflow' session.pk %}" style="display: grid; gap: 0.45rem; padding: 0.55rem 0.65rem; border: 1px dashed var(--sm-outline-variant); border-radius: 8px; margin-bottom: 0.5rem;">
+              {% csrf_token %}
+              <input type="hidden" name="source" value="{{ ov.source }}">
+              <p style="margin: 0; font-size: 0.85rem;"><strong>{{ ov.source }}</strong> — {{ ov.total }} pts, capped at 80 · <strong>{{ ov.excess }} pts over</strong>{% if not ov.options %} <span class="text-muted">— no other target field available</span>{% endif %}</p>
+              {% if ov.options %}
+                <div style="display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center;">
+                  <select name="target" aria-label="Target field for {{ ov.source }} overflow" required style="flex: 1; min-width: 12rem; padding: 0.45rem 0.55rem; font-size: 0.9rem; border: 1px solid var(--sm-outline-variant); border-radius: 8px; background: var(--sm-surface-container-high); color: var(--sm-on-surface);">
+                    {% for opt in ov.options %}<option value="{{ opt.value }}">{{ opt.label }}</option>{% endfor %}
+                  </select>
+                  <input type="number" name="amount" value="{{ ov.excess }}" min="1" max="{{ ov.excess }}" aria-label="Points to move" style="width: 5.5rem; padding: 0.45rem 0.5rem; font-size: 0.9rem; border: 1px solid var(--sm-outline-variant); border-radius: 8px; background: var(--sm-surface-container-high); color: var(--sm-on-surface);">
+                  <button type="submit" class="btn btn-sm">Move overflow</button>
+                </div>
+              {% endif %}
+            </form>
+          {% endfor %}
         {% endif %}
         <form method="post" action="{% url 'spacemarches:lifepath_gear_packs' session.pk %}" style="display: grid; gap: 0.5rem;">
           {% csrf_token %}
@@ -166,7 +201,7 @@
           {% endif %}
           <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
             <button type="submit" class="btn btn-secondary btn-sm">Save Gear &amp; Motivations</button>
-            {% if can_reroll %}<button type="submit" name="reroll" value="1" class="btn btn-secondary btn-sm" formaction="{% url 'spacemarches:lifepath_reroll' session.pk %}">⚡ Flex Reroll ({{ flex_rerolls }})</button>{% endif %}
+            {% if can_reroll %}<button type="submit" name="reroll" value="1" class="btn btn-secondary btn-sm" formaction="{% url 'spacemarches:lifepath_reroll' session.pk %}">⚡ Flex: Reroll Last ({{ flex_rerolls }} left)</button>{% endif %}
           </div>
         </form>
         <form method="post" action="{% url 'spacemarches:lifepath_finalize' session.pk %}" style="margin-top: 0.7rem; display: grid; gap: 0.5rem;">
@@ -224,15 +259,30 @@
             </div>
           {% endif %}
           <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
-            <button type="submit" class="btn btn-sm">🎲 Roll</button>
+            <button type="submit" name="roll_only" value="1" class="btn btn-sm">🎲 Roll</button>
+            {% if table and table.allow_choice and not pending_sub_rolls and table_entries %}
+              <button type="submit" name="bypass_choice" value="1" class="btn btn-secondary btn-sm" id="lp-bypass-roll" disabled>⚡ Bypass: Choose Selection</button>
+            {% endif %}
             {% if is_step_14 %}
               <button type="submit" formaction="{% url 'spacemarches:lifepath_skip' session.pk %}" class="btn btn-secondary btn-sm">⏭️ Skip Story Event</button>
             {% endif %}
             {% if can_reroll %}
-              <button type="submit" formaction="{% url 'spacemarches:lifepath_reroll' session.pk %}" class="btn btn-secondary btn-sm">⚡ Flex Reroll ({{ flex_rerolls }})</button>
+              <button type="submit" formaction="{% url 'spacemarches:lifepath_reroll' session.pk %}" class="btn btn-secondary btn-sm">⚡ Flex: Reroll Last ({{ flex_rerolls }} left)</button>
             {% endif %}
           </div>
         </form>
+        {% if table and table.allow_choice and not pending_sub_rolls and table_entries %}
+          <script>
+            (function () {
+              var sel = document.getElementById('lp-entry-choice');
+              var btn = document.getElementById('lp-bypass-roll');
+              if (!sel || !btn) return;
+              var sync = function () { btn.disabled = !sel.value; };
+              sel.addEventListener('change', sync);
+              sync();
+            })();
+          </script>
+        {% endif %}
       </section>
     {% endif %}
   </div>
@@ -312,6 +362,7 @@
           {% for h in history %}
             <div class="lp-hist">
               <span class="hs">Step {{ h.step }}</span>{% if h.table %} · {{ h.table }}{% endif %}
+              {% if h.roll %}<span class="sm-code-tag"{% if h.roll == "Bypass: Choose Selection" %} style="background: var(--sm-error-container, #4a1f1f); color: #ffd9d9;"{% endif %}>{% if h.roll == "Bypass: Choose Selection" %}⚡ {% endif %}{{ h.roll }}</span>{% endif %}
               <div class="hd"><strong>{{ h.title }}</strong>{% if h.detail %} — {{ h.detail }}{% endif %}</div>
             </div>
           {% endfor %}

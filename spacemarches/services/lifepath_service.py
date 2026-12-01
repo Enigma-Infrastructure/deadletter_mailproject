@@ -791,8 +791,13 @@ def perform_step_roll(
     table_slug: str | None = None,
     chosen_entry_code: str | None = None,
     seed: int | None = None,
+    bypass: bool = False,
 ) -> dict[str, Any]:
-    """Execute a roll or player choice on the active (or specified) LifepathTable."""
+    """Execute a roll or player choice on the active (or specified) LifepathTable.
+
+    bypass=True marks a deliberate player choice ("Bypass: Choose Selection")
+    in the events/history so auditing can distinguish it from an auto-roll.
+    """
     ensure_lifepath_seeded()
     rng = random.Random(seed) if seed is not None else random.Random()
     state = session.state
@@ -900,7 +905,7 @@ def perform_step_roll(
         entry = table.entries.filter(code=chosen_entry_code, is_active=True).first()
         if entry is None:
             raise ValueError(f"Entry '{chosen_entry_code}' not found in '{table.slug}'.")
-        roll_label = "Chosen"
+        roll_label = "Bypass: Choose Selection" if bypass else "Chosen"
     else:
         modifier = int((sub_roll_meta or {}).get("modifier") or 0)
         ignore_cats = (sub_roll_meta or {}).get("ignore") or []
@@ -1089,8 +1094,13 @@ def resolve_pending_choice(
     selected_value: str | None = None,
     auto_roll: bool = False,
     seed: int | None = None,
+    bypass: bool = False,
 ) -> dict[str, Any]:
-    """Resolve the next item in session.state['pending_choices'] by player selection or random roll."""
+    """Resolve the next item in session.state['pending_choices'] by player selection or random roll.
+
+    bypass=True marks a deliberate player choice in the events/history so
+    auditing can distinguish it from an auto-roll.
+    """
     rng = random.Random(seed) if seed is not None else random.Random()
     state = session.state
     choices = state.get("pending_choices") or []
@@ -1233,7 +1243,7 @@ def resolve_pending_choice(
     state["history"].append({
         "step": choice.get("step", session.current_step),
         "table": "choice",
-        "roll": "Chosen" if not auto_roll else "Rolled",
+        "roll": "Bypass: Choose Selection" if bypass else ("Rolled" if auto_roll else "Chosen"),
         "title": choice.get("prompt", "Choice"),
         "detail": detail,
     })
@@ -1410,19 +1420,35 @@ def reallocate_step15_overflow(
     if not sk_ov:
         raise ValueError(f"'{source_name}' has no overflow points above 80.")
     pts = min(sk_ov["excess"], int(amount or sk_ov["excess"]))
+    if pts <= 0:
+        raise ValueError("No points to move.")
     if sk_ov["is_know"]:
+        # EP: Know skill points must roll over to other Know skills.
         src_k = sk_ov["skill"].replace("Know:", "").strip()
         tgt_k = target_name.replace("Know:", "").strip()
+        if not tgt_k:
+            raise ValueError("Choose a Know skill to receive the overflow.")
+        if target_name.startswith("Know:") or tgt_k.lower() in {k.lower() for k in state.get("know_skills", {})}:
+            pass  # Know target accepted (either prefixed or an existing Know).
+        else:
+            raise ValueError(f"'{target_name}' is not a Know skill -- Know points must roll over to other Know skills.")
         state["know_skills"][src_k] = int(state["know_skills"].get(src_k, 0)) - pts
         state["know_skills"][tgt_k] = int(state["know_skills"].get(tgt_k, 0)) + pts
     else:
+        # EP: Active skill points may roll over to Active or Know skills.
         src_s = sk_ov["skill"]
-        state["skills"][src_s] = int(state["skills"].get(src_s, 0)) - pts
         if target_name.startswith("Know:"):
             tgt_k = target_name.replace("Know:", "").strip()
+            if not tgt_k:
+                raise ValueError("Choose a Know skill to receive the overflow.")
+            state["skills"][src_s] = int(state["skills"].get(src_s, 0)) - pts
             state["know_skills"][tgt_k] = int(state["know_skills"].get(tgt_k, 0)) + pts
         else:
-            state["skills"][target_name] = int(state["skills"].get(target_name, 0)) + pts
+            tgt = target_name.strip()
+            if not tgt:
+                raise ValueError("Choose a skill to receive the overflow.")
+            state["skills"][src_s] = int(state["skills"].get(src_s, 0)) - pts
+            state["skills"][tgt] = int(state["skills"].get(tgt, 0)) + pts
 
     session.save(update_fields=["state", "updated_at"])
     return compute_final_sheet(state)
