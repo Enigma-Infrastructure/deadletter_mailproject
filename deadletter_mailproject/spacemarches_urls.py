@@ -2,6 +2,7 @@ from django.contrib.auth import views as auth_views
 from django.contrib import admin
 from django.urls import path, include
 from oauth2_provider.urls import app_name as oauth2_app_name, base_urlpatterns as oauth2_base_urlpatterns
+from spacemarches import views as spacemarches_views
 
 urlpatterns = [
     path("admin/", admin.site.urls),
