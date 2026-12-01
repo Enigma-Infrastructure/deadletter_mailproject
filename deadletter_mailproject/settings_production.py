@@ -142,11 +142,17 @@ if redis_url:
 EMAIL_BACKEND = os.environ.get(
     "DJANGO_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
 ).strip()
+# A relay outage logs and continues rather than raising into a login POST; see
+# deadletter_mailproject/mail_backends.py.
+if EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend":
+    EMAIL_BACKEND = "deadletter_mailproject.mail_backends.ResilientSMTPBackend"
 EMAIL_HOST = os.environ.get("DJANGO_EMAIL_HOST", "localhost").strip()
 EMAIL_PORT = _integer("DJANGO_EMAIL_PORT", 25)
 EMAIL_HOST_USER = os.environ.get("DJANGO_EMAIL_HOST_USER", "").strip()
 EMAIL_HOST_PASSWORD = os.environ.get("DJANGO_EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = _boolean("DJANGO_EMAIL_USE_TLS", False)
+EMAIL_USE_SSL = _boolean("DJANGO_EMAIL_USE_SSL", False)
+EMAIL_TIMEOUT = _integer("DJANGO_EMAIL_TIMEOUT", 10)
 DEFAULT_FROM_EMAIL = os.environ.get(
     "DJANGO_DEFAULT_FROM_EMAIL", "Deadletter Mail <noreply@deadletter.info>"
 ).strip()

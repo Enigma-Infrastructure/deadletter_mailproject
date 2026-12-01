@@ -123,7 +123,20 @@ DJANGO_DB_HOST=127.0.0.1
 DJANGO_DB_PORT=3306
 
 DJANGO_REDIS_URL=redis://127.0.0.1:6379/1
+
+# Mail. The console backend prints mail to the log and needs no relay, but
+# django-allauth sends verification and password-reset mail, so set the SMTP
+# block below before switching ACCOUNT_EMAIL_VERIFICATION to "mandatory".
+# A relay that is down logs an error and lets the request finish instead of
+# returning a 500 (deadletter_mailproject/mail_backends.py).
 DJANGO_EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend
+# DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+# DJANGO_EMAIL_HOST=127.0.0.1
+# DJANGO_EMAIL_PORT=587
+# DJANGO_EMAIL_USE_TLS=true
+# DJANGO_EMAIL_HOST_USER=noreply@enigmainfrastructure.com
+# DJANGO_EMAIL_HOST_PASSWORD=<SMTP_PASSWORD>
+# DJANGO_DEFAULT_FROM_EMAIL="Enigma Infrastructure <noreply@enigmainfrastructure.com>"
 
 DISCORD_BOT_TOKEN=<DISCORD_BOT_TOKEN>
 DISCORD_GUILD_ID=1281029197921521748

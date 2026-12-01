@@ -223,7 +223,14 @@ AUTHENTICATION_BACKENDS = [
 # --- Authentication, Email Confirmation & Discord OAuth2 (django-allauth) ---
 LOGOUT_REDIRECT_URL = "/"
 
-ACCOUNT_SIGNUP_FIELDS = ["username*", "email*"]
+# allauth derives the *login* form's password field from this list: with no
+# `password1` entry, `LoginForm._setup_password_field()` deletes `password`, the
+# form becomes passwordless, and every sign-in falls through to allauth's
+# "email me a login code" flow. That needs a live relay and returned a 500 on a
+# machine without one (see deadletter_mailproject/test_mail_delivery.py).
+# The participant signup lives in accounts.views.register with its own form;
+# this list governs allauth's own signup page at /accounts/signup/.
+ACCOUNT_SIGNUP_FIELDS = ["username*", "email*", "password1*"]
 ACCOUNT_LOGIN_METHODS = {"username", "email"}
 ACCOUNT_UNIQUE_EMAIL = True
 ACCOUNT_EMAIL_VERIFICATION = "optional"  # Switch to "mandatory" in prod once SMTP is live
@@ -244,12 +251,53 @@ SOCIALACCOUNT_PROVIDERS = {
     }
 }
 
-EMAIL_BACKEND = os.environ.get(
+
+# --- Email -------------------------------------------------------------------
+
+
+def _env_flag(name: str, default: bool = False) -> bool:
+    value = os.environ.get(name)
+    if value is None or value.strip() == "":
+        return default
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(str(os.environ.get(name, "")).strip() or default)
+    except (TypeError, ValueError):
+        return default
+
+
+# Console by default so a local checkout never needs a mail server. Point
+# DJANGO_EMAIL_BACKEND at the SMTP backend (see .env.example) for a real relay —
+# in which case delivery goes through ResilientSMTPBackend, which logs a failure
+# instead of raising one into the request that triggered the send (a down relay
+# must not 500 a login).
+_email_backend = os.environ.get(
     "DJANGO_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
-)
+).strip()
+if _email_backend == "django.core.mail.backends.smtp.EmailBackend":
+    _email_backend = "deadletter_mailproject.mail_backends.ResilientSMTPBackend"
+EMAIL_BACKEND = _email_backend
+
+# Relay settings. These were documented in .env but never read here, so every
+# send silently fell through to Django's localhost:25 defaults.
+EMAIL_HOST = os.environ.get("DJANGO_EMAIL_HOST", "localhost").strip() or "localhost"
+EMAIL_PORT = _env_int("DJANGO_EMAIL_PORT", 25)
+EMAIL_HOST_USER = os.environ.get("DJANGO_EMAIL_HOST_USER", "").strip()
+EMAIL_HOST_PASSWORD = os.environ.get("DJANGO_EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = _env_flag("DJANGO_EMAIL_USE_TLS", False)
+EMAIL_USE_SSL = _env_flag("DJANGO_EMAIL_USE_SSL", False)
+# A dead relay should fail fast rather than hold a request open.
+EMAIL_TIMEOUT = _env_int("DJANGO_EMAIL_TIMEOUT", 10)
+
 DEFAULT_FROM_EMAIL = os.environ.get(
     "DJANGO_DEFAULT_FROM_EMAIL", "Enigma Infrastructure <noreply@enigmainfrastructure.com>"
 )
+# From address for Django's error mail (ADMINS/MANAGERS); unset means the
+# sender used by DEFAULT_FROM_EMAIL.
+SERVER_EMAIL = os.environ.get("DJANGO_SERVER_EMAIL", DEFAULT_FROM_EMAIL)
 
 
 ACCOUNT_LOGOUT_ON_GET = False
