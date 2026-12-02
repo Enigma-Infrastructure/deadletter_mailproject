@@ -192,11 +192,23 @@ on one.
   state model. The record and the clock are what is needed first; a spatial view can read
   them later without either changing.
 
-**The remaining choice**, which shapes the document: either the sheet carries a **state
-block** beside the build block -- durable play state (wounds, trauma, current morph, gear,
-backups) that a wrap writes and that a dossier can render outside any scenario -- or play
-state exists *only* inside scenarios and reaches the sheet solely at a wrap. The first makes
-a character readable between scenarios and costs a second writer on the document (which the
-block-ownership rule already handles cleanly); the second is closer to Foundry's canvas and
-to the user's framing, but a sheet with no scenario history would show a character with no
-durable condition at all. Not to be built until that is chosen.
+**A sheet carries one durable state, and it is coarse** (settled by the user, and built).
+Not a wound track carried between sessions, and not a copy of the scenario either: one
+condition at a time -- unscathed, hobbled, captured, dead -- because that is the state a
+campaign actually remembers. The fine-grained state of play stays in the scenario where it
+happened; a wrap *collapses* it into this. Beyond scenarios, the same block is where the
+narrative frame resolves: which alley or corps clinic someone heals in, whether it is paid
+for with reputation or resources, time served as someone's prisoner.
+
+The vocabulary is data rather than an enum (`NarrativeCondition`, seeded by
+`seed_narrative_conditions`), split by scope: durable conditions a sheet may hold, and
+situational ones -- a chase, a fight, planning, off-screen -- which end with the scenario
+and which a sheet therefore refuses. A sheet stores the slug and the wording is resolved at
+read time, so a vocabulary can be re-worded without rewriting history. Mechanical notes are
+text and nothing is enforced: this is a record, not a rules engine.
+
+**One durable state, or one per iteration?** The block carries the *instance* its state
+belongs to as free text, because forks and backups are already anchors and a dead alpha fork
+must not kill the continuation. That is enough while forks are anchors; if forks ever need
+concurrent live state, the condition moves onto the instance and the sheet shows the active
+one. Not built, and cheap to build when something needs it.
