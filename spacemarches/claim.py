@@ -11,6 +11,7 @@ from __future__ import annotations
 from django.contrib import messages
 
 from .models import EclipsePhaseCensus, GeneratedCharacter, LifepathSession
+from .services.dossier_service import sync_dossier_ownership
 
 SESSION_CHARACTER_IDS = "unclaimed_character_ids"
 SESSION_LIFEPATH_IDS = "lifepath_ids"
@@ -55,9 +56,16 @@ def claim_unclaimed_records(request):
 
     pk_ids = request.session.get(SESSION_CHARACTER_IDS) or []
     if pk_ids:
-        claimed = GeneratedCharacter.objects.filter(pk__in=pk_ids, user__isnull=True).update(
-            user=request.user
+        claimed_records = list(
+            GeneratedCharacter.objects.filter(pk__in=pk_ids, user__isnull=True)
         )
+        claimed = GeneratedCharacter.objects.filter(
+            pk__in=[record.pk for record in claimed_records]
+        ).update(user=request.user)
+        for record in claimed_records:
+            # The hub follows the claim, and a record that predates provisioning gets one.
+            record.user = request.user
+            sync_dossier_ownership(record, request.user)
         request.session.pop(SESSION_CHARACTER_IDS, None)
         request.session.modified = True
         if claimed:
@@ -76,6 +84,8 @@ def claim_unclaimed_records(request):
             if gen is not None and gen.user_id is None:
                 gen.user = request.user
                 gen.save(update_fields=["user", "updated_at"])
+            if gen is not None:
+                sync_dossier_ownership(gen, request.user)
             claimed_lifepaths += 1
         if claimed_lifepaths:
             note_parts.append(f"{claimed_lifepaths} unclaimed Life Path character{'s' if claimed_lifepaths != 1 else ''}")

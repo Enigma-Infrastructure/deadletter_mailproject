@@ -74,15 +74,34 @@ One page, sections in reading order, all of it cleared server-side for the viewe
 - **Archives and the roster link to hubs**, and the publication stays what strangers see.
 - **No new write paths.** Instruments keep their existing endpoints; the hub links to them.
 
-## Three decisions I need before building
+## Where A, B and C come from: the MeshNet packages
 
-1. **TBR** -- named by the user as a third instrument and not present anywhere in the repo or
-   its docs. What is it, and does it already exist in another form?
-2. **The extracted stats and roller** -- `spacemarches/static/drafts/` holds twelve unwired
-   versions of an Arecibo Station subsurface tactical generator (v12 is the largest, ~159 KB).
-   Is that the "stats/roller/etc" the hub should carry, which version is canon, and does it
-   become a Django-served instrument (needing its state server-side) or stay a self-contained
-   client tool in a frame?
-3. **Provisioning** -- when a character has no dossier: on first visit by its owner, on claim,
-   or only on explicit action? This decides whether the hub can be a canonical URL (a GET that
-   sometimes creates a record) or whether there is a "start" step.
+The assumption was that the MeshNet code had been broken into subcomponents for Django. More
+precisely: **the components exist as packages in the mesh-net monorepo and are client-DB-free,
+but only the point-buy builder is wired to Django.** The work is wiring, not rebuilding.
+
+| Want | The package that already does it |
+| --- | --- |
+| (A) A character's stats rendered on the character page | `packages/solo-simulspace` -- `SoloSimulspaceCharacterView` (tabs: Sleeved Egos / Tasks / Inventory), `SoloSimulspaceSleevedEgoStatsTabContent`, pool details, recharges |
+| (B) Rolling | The same package's success tests: `SoloSimulspaceSkillTestSubWindows`, `...AptitudeCheckSubWindows`, `...RepTestSubWindows`, plus `solo-simulspace-roll-initiative.ts` |
+| (C) Scenarios and simulspaces | `packages/turn-tracker` -- initiative, turn state and resolution, participant pools and states -- and solo-simulspace's character/task views |
+
+Each one enters Django the way the builder already does: another entry in `apps/embed`, reading
+server-authorized JSON. The data they read is the *play* document (`SoloSimulspaceCharacter`, a
+mapping in `@repo/reactivity`) -- which is exactly the simulspace-participant shape decided
+earlier, so wiring (A) and (B) forces that record's shape to be settled first.
+
+The twelve unwired Arecibo Station tactical generator drafts in `spacemarches/static/drafts/`
+are set aside for now, per the user.
+
+## Decisions
+
+1. **TBR is a placeholder**, not an instrument: the registry has to stay open, because more
+   instruments follow. Scenarios are named as the next one, in the shape of Ren'Py games -- a
+   scripted situation with its own events and endings. The registry (slug, route, completion
+   resolver) is the mechanism that lets them appear without touching the hub's template.
+2. **Provisioning is decided and built**: a character gets its hub *when it comes into being*
+   -- from a point-buy sheet, a life path, or an anonymous draft -- and the claim flow hands the
+   hub to whoever the draft turns out to belong to. A record from before this rule gains one on
+   claim. See `spacemarches/services/dossier_service.py::ensure_dossier_for_character` and
+   `spacemarches/test_dossier_provision.py`.

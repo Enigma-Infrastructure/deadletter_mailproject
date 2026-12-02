@@ -15,6 +15,7 @@ from django.utils.html import escape
 from django.utils.text import slugify
 
 from spacemarches.models import CharacterDossier, EclipsePhaseCensus, Ep2Entry, GeneratedCharacter
+from spacemarches.services.dossier_service import ensure_dossier_for_character, unique_dossier_slug
 
 MESHNET_DESIGNS_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "meshnet-pack-designs.json"
 
@@ -528,6 +529,10 @@ def save_generated_character(
             if dossier_id is not None:
                 existing.dossier = dossier_obj
             existing.save()
+            # The hub holds the character, so the name on its door follows the character.
+            if existing.dossier_id and existing.dossier.character_name != resolved_name:
+                existing.dossier.character_name = resolved_name
+                existing.dossier.save(update_fields=["character_name", "updated_at"])
             return existing, False
 
         created_obj = GeneratedCharacter.objects.create(
@@ -543,6 +548,8 @@ def save_generated_character(
             status=GeneratedCharacter.STATUS_COMPLETED,
             completed_at=timezone.now(),
         )
+        # A character comes into being with the hub page that holds it, whatever built it.
+        ensure_dossier_for_character(created_obj)
         return created_obj, True
 
 
@@ -566,12 +573,7 @@ def link_character_to_dossier(
             CharacterDossier.VOICE_OMNISCIENT,
         } else CharacterDossier.VOICE_FIRST_PERSON
 
-        base_slug = slugify(character.character_name)[:140] or "character"
-        slug = base_slug
-        counter = 1
-        while CharacterDossier.objects.filter(user=character.user, slug=slug).exists():
-            counter += 1
-            slug = f"{base_slug[:140]}-{counter}"
+        slug = unique_dossier_slug(character.user, character.character_name)
 
         dossier = CharacterDossier.objects.create(
             user=character.user,
@@ -1751,6 +1753,9 @@ def save_unclaimed_character(
             status=GeneratedCharacter.STATUS_COMPLETED,
             completed_at=timezone.now(),
         )
+        # An anonymous draft gets its own page too, unclaimed, so the claim flow lands in
+        # a hub that already exists rather than creating one on the way through.
+        ensure_dossier_for_character(created_obj)
         ids = list(session.get("unclaimed_character_ids") or [])
         if created_obj.pk not in ids:
             ids.append(created_obj.pk)

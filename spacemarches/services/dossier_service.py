@@ -391,6 +391,61 @@ def reassign_dossier_control(
         return locked
 
 
+def unique_dossier_slug(user, character_name: str) -> str:
+    """A slug no other dossier *of this user* already holds.
+
+    Slugs are how a hub page is addressed, so two characters called the same thing need
+    two addresses. Scoped to the user because that is the scope the page resolves in.
+    """
+    base = slugify(character_name or "")[:140] or "character"
+    slug = base
+    counter = 1
+    while CharacterDossier.objects.filter(user=user, slug=slug).exists():
+        counter += 1
+        slug = f"{base[:140]}-{counter}"
+    return slug
+
+
+def ensure_dossier_for_character(character, *, narrative_voice: str = "") -> CharacterDossier:
+    """Give a character the dossier that makes it a hub page.
+
+    A character is provisioned a hub when it comes into being -- from a point-buy sheet, a
+    life path, or an anonymous draft that will be claimed later -- rather than when someone
+    goes looking for a page that does not exist yet. The alternative is a flow where an
+    empty dossier has to be created first and the character attached to it afterwards,
+    which is where the old "Create New Character Dossier" form came from.
+
+    Unclaimed characters get an unclaimed dossier: `CharacterDossier.user` is nullable
+    precisely so a draft can own its own page before anyone logs in to claim it.
+    """
+    if character.dossier_id:
+        return character.dossier
+    name = (character.character_name or "Unnamed Agent")[:160]
+    dossier = CharacterDossier.objects.create(
+        user=character.user,
+        discord_owner_id=character.discord_owner_id or "",
+        character_name=name,
+        slug=unique_dossier_slug(character.user, name),
+        narrative_voice=_normalize_narrative_voice(narrative_voice),
+    )
+    character.dossier = dossier
+    character.save(update_fields=["dossier", "updated_at"])
+    return dossier
+
+
+def sync_dossier_ownership(character, user) -> CharacterDossier:
+    """After a claim: the character's hub follows it, and gains one if it never had one.
+
+    A draft claimed from a browser session may predate provisioning, and its dossier -- if
+    it has one at all -- was created with no owner, since it was made by nobody.
+    """
+    dossier = ensure_dossier_for_character(character)
+    if dossier.user_id is None and user is not None:
+        dossier.user = user
+        dossier.save(update_fields=["user", "updated_at"])
+    return dossier
+
+
 def _normalize_narrative_voice(raw_voice: str = "") -> str:
     cleaned = (raw_voice or "").strip().lower().replace("-", "_").replace(" ", "_")
     if cleaned in {"", "first", "first_person", "1st", "agent", "log"}:
