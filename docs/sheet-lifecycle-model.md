@@ -80,23 +80,62 @@ cheaper but forgets what a state looked like. The tables for this already exist 
 empty — `DossierSection`, `DossierTimelineEvent` and `ReputationGrant` are produced only by
 `bucket_views.py` and nothing else writes them.
 
-## Reference pass still to do
+## Reference pass: the Foundry Eclipse Phase 2e system
 
-The Foundry system is the comparison the user asked for and it has not been done yet.
-`apps/fvtt-system` on the `rework` branch of mesh-net is an unbuilt skeleton, so this needs
-the upstream community system (`Bubz43/ep2e`, public) and whichever mesh-net branch carries
-the rewrite. What to extract from it:
+Done against the upstream community system (`Bubz43/ep2e`, branch `master`, commit
+`88474c5`, v1.3.3, Foundry 13). Read as a reference and not a template: it settles the
+vocabulary the play layer needs, and it shows where a tabletop implementation is *lossy*,
+which is exactly where a web one has room to be better.
 
-- how chargen is separated from the actor sheet (build-time app vs play-time sheet);
-- the actor data model's mutable units — morph, gear, trait, sleight, and whether they are
-  items with their own lifecycle rather than fields;
-- the EP2e concepts a play layer must hold that a builder has no room for: stress, trauma,
-  wounds, ego vs morph identity, resleeving and farcasting, backups, reputation and favours,
-  downtime and maturation;
-- how the system represents *time passing* between sessions.
+**Chargen and play are two applications, not two modes.** Generation is the
+`<actor-creator>` element (`src/entities/actor/components/actor-creator/actor-creator.ts`),
+opened from the Actor directory; play is `ActorEPSheet` with a drawer set (Resleeve, Time,
+Network, MentalHealth, …). Nothing marks a played character as "in creation" -- the only
+build-time residue is a `purchaseLog` field the current source never writes. A builder
+schema serving a played character as a *different* document is how the table already
+behaves.
 
-Everything above is a proposal to be confirmed against that pass, not a decision made in
-its absence.
+**The mutable units have identity.** Traits, sleights, psi, substances, armour, software
+and every weapon class are Foundry *items* with their own `_id` (17 types,
+`template.json`); skills, aptitudes and reps are plain fields. A change to a piece of ware
+is therefore an event *about that thing*, not an edit to a field -- and it can only be
+narrated as one if the play layer keeps identity too. Even non-item sub-records
+(motivations, tasks, assets, psi influences) carry generated ids (`StringID<T>`,
+`src/features/feature-helpers.ts:13`).
+
+**Where it is lossy, and this model should not be.** The current morph is not a record but
+a whole actor snapshot stored in flags (`models.ts:59`), so ego-versus-sleeve ownership is
+*derived* (`trait.source`, `wareType && equipped`, `Character.setupItems`) and resleeving
+is a delete-and-re-add of items (`character-view-resleeve.ts:177`). Nothing can answer
+"which morph did this tray belong to". Here a morph is a record with a current-sleeve
+pointer and ownership stated rather than inferred.
+
+**Play-layer concepts a builder has no room for** (per-ego unless stated). The damage track
+`physicalHealth {baseDurability, damage, wounds, ownHealTickStartTime, damageRepair,
+woundRepair, log}` with derived durability, `woundThreshold = ceil(DUR/5)`, `woundsIgnored
+≤ 3` and a −10 wound modifier (`src/health/health.ts:168`), plus timed damage-over-time
+dots; synthetic `firewallRating`/`meshHealth` and infomorph `meshHealth` beside a *mental*
+track `mentalHealth {alienation, helplessness, violence, damage (stress), wounds (traumas),
+lucidity, insanityRating, traumaThreshold}`. Reputation is `reps: Record<RepNetwork,
+{score, track, refreshStartTime, minor, moderate, major}>` where the minor/moderate/major
+counters *are* the favours, each network with its own refresh timer -- it confirms favours
+and score are separate structures, as the grant ledger assumes. Downtime is
+`accumulatedTimeStart` plus `tasks[]` (`{startTime, timeframe, timeTaken, paused, failed}`),
+and healing is tick-based against `RecoveryConditions normal|poor|harsh`.
+
+**Time is a world clock.** Every timed thing -- heal ticks, reputation refresh, recharges,
+task timeframes, drug onset, psi duration -- measures against one GM-advanceable world time
+(`src/features/time.ts`, `advanceWorldTime()`), rendered as an After-Fall date from
+`StandardCalendar {worldStartYear: 10}` plus a configurable `yearStart`. A character's own
+elapsed time is only a downtime bank. That settles the question below toward an in-fiction
+clock: the scenario's time belongs to the world, and a character's elapsed time is a balance
+held against it.
+
+**Deliberately absent upstream**, and so ours to design rather than copy: backups and
+cortical-stack age (the localization keys exist, nothing writes them), farcasting and
+egocasting as anything but prose on a gear item, psychosurgery as a duration, and
+maturation. Those are precisely the anchors named above -- which suggests they really are
+the parts a build-to-play bridge has to invent.
 
 ## Open questions for the user
 
