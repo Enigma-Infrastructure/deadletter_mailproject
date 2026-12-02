@@ -106,3 +106,46 @@ separately and are deliberately left alone.
 The survey was done in a scratch clone at `/tmp/meshnet-src` (outside this repo, `main` then
 `rework` checked out, `node_modules` installed). It is disposable; move it under
 `Documents/Code Bases/` if it should become the working tree for the embed.
+
+## The sheet embed we build and ship
+
+Branch `rework`. The component is a third app in the monorepo, `apps/embed`, beside the
+pwa, built by the same toolchain (same UnoCSS config, same lingui macro plugin, same
+Solid plugin) because the point of it is to render the app's own components rather than
+lookalikes. It has no router, no service worker, no roster and no client database: the
+sheet's view layer never reaches for one, and in a dossier both ends of a sheet are the
+server.
+
+    cd "C:/Users/Prism/Documents/Code Bases/mesh-net"
+    pnpm install                 # picks up apps/embed automatically
+    pnpm --filter embed build    # -> apps/embed/dist/
+
+The build is configured to emit exactly two files -- `meshnet-embed.js` and `style.css`
+-- with `inlineDynamicImports`, no code splitting and `assetsDir: ""`, so Django serves
+them as plain static files with nothing to resolve at runtime and no chunk graph or
+manifest to keep in sync. Measured 2026-12-01: 2915093 bytes of JS (917 kB gzipped) and
+300922 bytes of CSS (49 kB gzipped), built in 22s. The size is the whole design catalog
+and the catalogs for every locale, inlined because there is nowhere to lazily fetch a
+chunk from inside someone else's page.
+
+Vendoring, from the Django repo:
+
+    cp mesh-net/apps/embed/dist/meshnet-embed.js \
+       spacemarches/static/spacemarches/meshnet-embed/
+    cp mesh-net/apps/embed/dist/style.css spacemarches/static/spacemarches/meshnet-embed/
+
+The page only emits the `<script>`/`<link>` when the entry actually exists
+(`_sheet_embed_assets_available()`), so a deployment without the bundle still serves the
+cleared server-rendered sheet. `apps/embed/index.html` is a dev harness: `pnpm --filter
+embed dev` renders it against `apps/embed/dev-fixture.json`, a real exported document
+dumped from the Django database (gitignored, because it is a real character).
+
+### Where the two halves meet
+
+| the component | the Django page |
+|---|---|
+| `#meshnet-sheet` mount, `data-sheet-api`, `data-sheet-save-api`, `data-sheet-id`, `data-sheet-mode`, `data-app-url` | the mount element, and `MESHNET_APP_URL` for design links |
+| `#meshnet-sheet-payload` JSON | `json_script` of the same payload the endpoint returns |
+| `#meshnet-sheet-csrf` | rendered for an owner; the same token sets the cookie |
+| reads `payload.document`, renders `PointBuyCharacterBuilderView` | `sheet_document()` serves the stored document in the component's shape |
+| posts `{document}` back as JSON | `save_sheet_document()`, owner-only, blocks merged over the record |

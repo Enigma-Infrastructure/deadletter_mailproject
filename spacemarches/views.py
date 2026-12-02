@@ -6,6 +6,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
+from django.contrib.staticfiles import finders
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
@@ -1539,6 +1540,19 @@ def dossier_census_by_id(request, pk: int, census_pk: int):
     return census_detail(request, census_pk)
 
 
+SHEET_EMBED_ENTRY = "spacemarches/meshnet-embed/meshnet-embed.js"
+
+
+def _sheet_embed_assets_available() -> bool:
+    """Whether the built sheet component was vendored with this deployment.
+
+    The page ships the server-rendered sheet either way: a deployment that has not
+    built or copied the bundle is still a working deployment, it just has no
+    client-side editing.
+    """
+    return finders.find(SHEET_EMBED_ENTRY) is not None
+
+
 def _render_sheet_embed(request, character: GeneratedCharacter):
     """Render one sheet as an embedded component, cleared for this viewer.
 
@@ -1589,6 +1603,9 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
             "sheet_payload_json": json.dumps(payload, default=str),
             "sheet_api_url": reverse("spacemarches:api_character_sheet", kwargs={"pk": character.pk}),
             "review_url": reverse("spacemarches:character_review_by_id", kwargs={"pk": character.pk}),
+            # Where the standalone app lives, so a design link can leave this page.
+            "sheet_embed_app_url": getattr(settings, "MESHNET_APP_URL", "") or "",
+            "sheet_embed_assets": _sheet_embed_assets_available(),
             "dossier_hub_url": _dossier_hub_link(request, character.dossier_id),
             "attribution_notice": get_attribution_notice(),
         },

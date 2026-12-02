@@ -9,6 +9,7 @@ no payload, no answer hash — on both the JSON endpoint and the rendered mount.
 from __future__ import annotations
 
 from django.contrib.auth import get_user_model
+from unittest.mock import patch
 from django.test import TestCase
 from django.urls import reverse
 
@@ -306,3 +307,44 @@ class SheetEmbedPageTests(SheetEmbedTestCase):
         self.assertContains(response, "Submit cipher")
         self.assertNotContains(response, SECRET_LABEL)
         self.assertNotContains(response, SECRET_TRAIT)
+
+
+class SheetEmbedBundleWiringTests(SheetEmbedTestCase):
+    """The built component is loaded when present, and the page works when it is not."""
+
+    def test_the_page_loads_the_vendored_component(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(self.embed)
+        self.assertContains(response, "spacemarches/meshnet-embed/meshnet-embed.js")
+        self.assertContains(response, "spacemarches/meshnet-embed/style.css")
+
+    def test_the_owner_is_told_where_to_save_and_what_to_send(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(self.embed)
+        self.assertContains(response, 'data-sheet-mode="edit"')
+        self.assertContains(response, "data-sheet-save-api=")
+        self.assertContains(response, 'id="meshnet-sheet-csrf"')
+
+    def test_a_viewer_is_given_neither_a_save_target_nor_a_token(self):
+        self.sheet.public_view = True
+        self.sheet.save(update_fields=["public_view"])
+        self.client.force_login(self.stranger)
+        response = self.client.get(self.embed)
+        self.assertContains(response, 'data-sheet-mode="read"')
+        self.assertNotContains(response, 'id="meshnet-sheet-csrf"')
+
+    def test_the_mount_carries_the_standalone_app_url_for_design_links(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(self.embed)
+        self.assertContains(response, "data-app-url=")
+
+    def test_the_page_still_renders_the_cleared_sheet_without_the_bundle(self):
+        """A deployment that never built the component still shows the sheet."""
+        self.client.force_login(self.owner)
+        with patch("spacemarches.views.SHEET_EMBED_ENTRY", "spacemarches/meshnet-embed/missing.js"):
+            response = self.client.get(self.embed)
+        self.assertEqual(response.status_code, 200, response.context)
+        self.assertNotContains(response, "meshnet-embed.js")
+        # The server-rendered copy and the payload are still there to be read.
+        self.assertContains(response, 'id="meshnet-sheet"')
+        self.assertContains(response, 'id="meshnet-sheet-payload"')

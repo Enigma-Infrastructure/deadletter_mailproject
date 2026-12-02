@@ -1,7 +1,14 @@
 {% extends "spacemarches/base_spacemarches.html" %}
+{% load static %}
 {% block title %}{{ character.character_name }} | Sheet{% endblock %}
 
 {% block spacemarches_head %}
+{% if sheet_embed_assets %}
+  {# The built sheet component, vendored into the deployment. Without it the
+     server-rendered sheet below is the whole story, which is the point of it. #}
+  <link rel="stylesheet" href="{% static 'spacemarches/meshnet-embed/style.css' %}">
+  <script defer src="{% static 'spacemarches/meshnet-embed/meshnet-embed.js' %}" type="module"></script>
+{% endif %}
 <style>
   .sheet-embed-field {
     display: flex; flex-wrap: wrap; gap: 0.5rem;
@@ -60,6 +67,7 @@
   data-sheet-save-api="{{ sheet_api_url }}"
   data-sheet-id="{{ sheet.id }}"
   data-sheet-mode="{% if clearance.editable %}edit{% else %}read{% endif %}"
+  data-app-url="{{ sheet_embed_app_url }}"
   aria-label="{{ character.character_name }} sheet"
 >
   {% if not clearance.locked %}
