@@ -135,6 +135,65 @@ class GeneratedCharacter(models.Model):
         return f"{self.character_name} ({self.owner_display})"
 
 
+class NarrativeCondition(models.Model):
+    """One named state a character can be in, as data rather than as an enum.
+
+    The durable conditions are the coarse ones a campaign actually carries between
+    sessions -- unscathed, hobbled, captured, dead -- and a sheet holds exactly one of
+    them at a time. The fine-grained state of a fight (a wound track, what is in a hand,
+    what time it is) belongs to the scenario where it happened, and only what outlives
+    the scenario reaches the sheet.
+
+    The situational ones are the states of being *in* something -- a chase, a fight, a
+    planning session -- and they are deliberately not acceptable on a sheet: they exist
+    inside a scenario and end with it. Keeping them in the same table makes that rule
+    legible (`scope`) rather than a comment somewhere.
+
+    Wording lives here and is resolved at read time, so re-titling a condition re-titles
+    every sheet that carries it; a sheet stores the slug. Mechanical notes are text: this
+    is a record, not a rules engine, and nothing here is enforced.
+    """
+
+    SCOPE_DURABLE = "durable"
+    SCOPE_SITUATIONAL = "situational"
+    SCOPE_CHOICES = [
+        (SCOPE_DURABLE, "Durable (carried between sessions)"),
+        (SCOPE_SITUATIONAL, "Situational (ends with the scenario)"),
+    ]
+
+    slug = models.SlugField(max_length=64, unique=True)
+    name = models.CharField(max_length=120)
+    description = models.TextField(blank=True, help_text="What this state means in play.")
+    mechanical_note = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Text only, never enforced: what the state does mechanically.",
+    )
+    scope = models.CharField(
+        max_length=16,
+        choices=SCOPE_CHOICES,
+        default=SCOPE_DURABLE,
+        db_index=True,
+    )
+    severity = models.PositiveSmallIntegerField(
+        default=0,
+        help_text="Higher is worse. Orders conditions, and decides which one a scenario"
+        " collapse lands on when a character ends up in several.",
+    )
+    is_terminal = models.BooleanField(
+        default=False,
+        help_text="The character is out of play in this state (dead, written off).",
+    )
+    is_active = models.BooleanField(default=True)
+    order = models.IntegerField(default=0)
+
+    class Meta:
+        ordering = ["scope", "order", "severity", "slug"]
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.scope})"
+
+
 class SheetRevision(models.Model):
     """One accepted save, kept as a state a timeline can point at.
 

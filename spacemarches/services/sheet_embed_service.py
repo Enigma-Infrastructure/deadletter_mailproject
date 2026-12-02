@@ -120,7 +120,7 @@ def sheet_document(character: GeneratedCharacter) -> dict[str, Any]:
     return document
 
 
-def _stored_raw(character: GeneratedCharacter) -> dict[str, Any]:
+def stored_raw(character: GeneratedCharacter) -> dict[str, Any]:
     raw = character.raw_data
     return dict(raw) if isinstance(raw, dict) else {}
 
@@ -145,7 +145,7 @@ def stored_document(character: GeneratedCharacter, document: dict[str, Any]) -> 
     """
     if not isinstance(document, dict):
         raise ValueError("Sheet document must be a JSON object.")
-    existing = _stored_raw(character)
+    existing = stored_raw(character)
     stored = {**existing, **document}
     # Packs accumulate rather than replace: they are the evidence a reader needs to
     # render the sheet's designs, so a save that bundles nothing new must not throw
@@ -158,21 +158,7 @@ def stored_document(character: GeneratedCharacter, document: dict[str, Any]) -> 
     if packs:
         stored["packs"] = packs
     stored.setdefault("type", SHEET_DOCUMENT_TYPE)
-
-    # The record's own markers are not the component's to move: a save advances the
-    # revision, stamps when it happened, and leaves creation where it was. A timeline
-    # reading this record has to be able to trust all three, and a component that
-    # restamped createdAt on every save would quietly rewrite history.
-    if existing.get("createdAt"):
-        stored["createdAt"] = existing["createdAt"]
-    else:
-        stored.setdefault("createdAt", character.created_at.isoformat())
-    try:
-        previous_revision = int(existing.get("revision") or 0)
-    except (TypeError, ValueError):
-        previous_revision = 0
-    stored["revision"] = previous_revision + 1
-    stored["revisedAt"] = timezone.now().isoformat()
+    stored.update(stamp_sheet_revision(existing, character))
     return stored
 
 # The envelope's own bookkeeping: it describes the act of saving rather than the
@@ -243,6 +229,60 @@ def diff_sheet_documents(
     return changes
 
 
+def stamp_sheet_revision(
+    existing: dict[str, Any], character: GeneratedCharacter
+) -> dict[str, Any]:
+    """The markers a new state of the record carries.
+
+    Every change to the stored document advances the revision, not only the builder's
+    saves: a condition set outside a scenario, or a wrap committing what a scenario
+    left behind, moves the record too, and a timeline reading the history has to see
+    every state rather than find one appearing from nowhere.
+
+    ``createdAt`` is never moved. The embedded component ships its own on every payload,
+    and a record whose creation time could be restamped by a save would rewrite the one
+    field a history is sorted by.
+    """
+    stamped: dict[str, Any] = {}
+    if existing.get("createdAt"):
+        stamped["createdAt"] = existing["createdAt"]
+    else:
+        stamped["createdAt"] = character.created_at.isoformat()
+    try:
+        previous_revision = int(existing.get("revision") or 0)
+    except (TypeError, ValueError):
+        previous_revision = 0
+    stamped["revision"] = previous_revision + 1
+    stamped["revisedAt"] = timezone.now().isoformat()
+    return stamped
+
+
+def record_sheet_revision(
+    character: GeneratedCharacter,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    *,
+    actor=None,
+) -> list[dict[str, Any]]:
+    """Keep the state a change produced, with its account of how it was reached.
+
+    Written inside the caller's transaction, alongside the change itself, so a state
+    and its report cannot disagree and a change that rolls back leaves no revision
+    claiming it happened. ``before``/``after`` are whole documents; the report is the
+    difference between them, and the before side of it is what makes the previous
+    state recoverable without a second row.
+    """
+    changes = diff_sheet_documents(before, after)
+    SheetRevision.objects.create(
+        character=character,
+        revision=after.get("revision") or 0,
+        document=after,
+        changes=changes,
+        saved_by=actor if getattr(actor, "is_authenticated", False) else None,
+    )
+    return changes
+
+
 def save_sheet_document(
     character: GeneratedCharacter,
     request,
@@ -276,7 +316,7 @@ def save_sheet_document(
     visibility = sheet_visibility(character, request, viewer)
     if not visibility["is_owner"]:
         raise SheetNotEditable("Only the sheet's owner can save it.")
-    before = _stored_raw(character)
+    before = stored_raw(character)
     blocks = {key: value for key, value in before.items() if key not in document}
     with transaction.atomic():
         saved, _created = save_generated_character(
@@ -290,18 +330,7 @@ def save_sheet_document(
         if restored:
             saved.raw_data = {**current, **restored}
             saved.save(update_fields=["raw_data"])
-        # The record as it was and the record as it now stands, side by side: what
-        # this save actually did. Recorded with the save itself, in the same
-        # transaction, so a state and its account of how it was reached cannot
-        # disagree, and a rolled-back save leaves no revision claiming otherwise.
-        changes = diff_sheet_documents(before, saved.raw_data)
-        SheetRevision.objects.create(
-            character=saved,
-            revision=saved.raw_data.get("revision") or 0,
-            document=saved.raw_data,
-            changes=changes,
-            saved_by=viewer if getattr(viewer, "is_authenticated", False) else None,
-        )
+        changes = record_sheet_revision(saved, before, saved.raw_data, actor=viewer)
     return saved, changes
 
 
@@ -334,6 +363,28 @@ def sheet_embed_payload(character: GeneratedCharacter, request, viewer) -> dict[
         sheet["raw_data"] = character.raw_data if isinstance(character.raw_data, dict) else {}
         document = sheet_document(character)
 
+    # The durable state is the character's condition in the world, which a reader of the
+    # dossier is owed; the notes and reasons behind it are the table's business.
+    #
+    # Imported here rather than at module load: the condition service reads this module's
+    # document helpers, so the dependency is called once both modules are built.
+    from spacemarches.services.condition_service import character_state
+
+    state = character_state(character)
+    condition_payload: dict[str, Any] = {
+        "condition": state["condition"],
+        "name": state["name"],
+        "description": state["description"],
+        "mechanical_note": state["mechanical_note"],
+        "is_terminal": state["is_terminal"],
+        "is_known": state["is_known"],
+        "since": state["since"],
+    }
+    if is_owner or getattr(viewer, "is_st", False):
+        condition_payload["note"] = state["note"]
+        condition_payload["reason"] = state["reason"]
+        condition_payload["instance"] = state["instance"]
+
     overlays = character_overlays_payload(character, request, viewer)["overlays"]
     cleared = [o for o in overlays if not o.get("locked")]
     sealed = [o for o in overlays if o.get("locked")]
@@ -355,6 +406,7 @@ def sheet_embed_payload(character: GeneratedCharacter, request, viewer) -> dict[
         "sources": {
             "overlays_applied": merged.get("secret_overlays_applied", []),
         },
+        "condition": condition_payload,
         # The embedded component hydrates from this. Empty for a viewer who may not
         # edit, which is also how it knows to render read-only.
         "document": document,
