@@ -317,3 +317,42 @@ class PlayLayerOnTheHubTests(HubSurfaceTestCase):
         self.assertEqual(record.reproduce(), record.result)
         self.assertEqual(simulspace.tests.get(), record)
         self.assertTrue(simulspace.is_wrapped)
+
+
+class HubCentredNavigationTests(HubSurfaceTestCase):
+    """A sheet and a census are reached from the character, not offered beside it.
+
+    The character is the record, so the row of links leads to the character list. Everything
+    else that is real is an extension of one character, and the census is the clearest case:
+    it is a questionnaire *about* somebody. Links that contradict that are the reframe leaking.
+    """
+
+    def test_the_row_of_links_leads_with_the_character(self):
+        self.client.force_login(self.owner)
+        body = self.client.get(reverse("spacemarches:portal")).content.decode()
+        nav = body.split("<nav", 1)[1].split("</nav>", 1)[0]
+        self.assertIn(reverse("spacemarches:dossier_list"), nav)
+        # Not peers of the record: the sheet list and the census are reached through it.
+        self.assertNotIn(reverse("spacemarches:character_roster"), nav)
+        self.assertNotIn(reverse("spacemarches:census_list"), nav)
+
+    def test_the_extensions_are_reached_through_the_character_not_beside_it(self):
+        # Retired from navigation, not removed from the site: the sheet inventory and the
+        # censuses keep their own pages and keep working.
+        self.client.force_login(self.owner)
+        portal = self.client.get(reverse("spacemarches:portal"))
+        self.assertContains(portal, reverse("spacemarches:census_list"))
+        self.assertContains(portal, reverse("spacemarches:character_roster"))
+        self.assertEqual(self.client.get(reverse("spacemarches:census_list")).status_code, 200)
+        self.assertEqual(
+            self.client.get(reverse("spacemarches:character_roster")).status_code, 200
+        )
+
+    def test_a_census_arrives_from_the_characters_hub(self):
+        character = self.character()
+        self.client.force_login(self.owner)
+        response = self.client.get(
+            reverse("spacemarches:dossier_hub", kwargs={"slug": character.dossier.slug})
+        )
+        self.assertContains(response, "Start a census for this character")
+

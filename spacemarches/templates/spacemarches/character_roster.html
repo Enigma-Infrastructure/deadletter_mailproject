@@ -1,5 +1,5 @@
 {% extends "spacemarches/base_spacemarches.html" %}
-{% block title %}Saved Characters | Spacemarches<script>
+{% block title %}Saved Sheets | Spacemarches<script>
   if (!window.__smAptTemplateBound) {
     window.__smAptTemplateBound = true;
     document.addEventListener("change", function (ev) {
@@ -21,9 +21,9 @@
 {% block spacemarches_content %}
 <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 0.75rem; margin-bottom: 1.15rem;">
   <div>
-    <p class="sm-eyebrow">Point-Buy Cloud Roster</p>
-    <h1>Saved Characters ({{ characters|length }})</h1>
-    <p class="text-muted">Sync Eclipse Phase Point-Buy characters to your account, export standalone character sheets, or link a sheet with a Character Dossier.</p>
+    <p class="sm-eyebrow">Sheets &middot; Point-Buy Cloud Roster</p>
+    <h1>Saved Sheets ({{ characters|length }})</h1>
+    <p class="text-muted">Every sheet synced to your account. A sheet hangs off its character's hub, which is where the record lives and where it is read and edited &mdash; this page is the inventory, for exports, notes and the older records that predate the hub.</p>
   </div>
   <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
     <a class="btn" href="{% url 'spacemarches:meshnet' %}">Open MeshNet</a>
