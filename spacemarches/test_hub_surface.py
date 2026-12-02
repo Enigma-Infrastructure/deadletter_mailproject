@@ -152,10 +152,10 @@ class HubStatsEmbedTests(HubSurfaceTestCase):
         # an ST-only sheet gets the cleared fields rendered by the server -- never a document to
         # hydrate, and never a mount that could be talked into writing.
         #
-        # Published as well as ST-only: a sheet that is not published is owner-only before
-        # protection is even consulted, so a Storyteller only reaches this one through the
-        # publication flag. That ordering is worth a decision (see the note in the summary).
-        character = self.character(public=True)
+        # Unpublished, which is the case that matters: protection is consent to
+        # Storyteller eyes and publication asks a different question of a different
+        # audience, so the Storyteller reaches this sheet through protection alone.
+        character = self.character()
         character.summary = {"character_name": character.character_name, "concept": "capsule tech"}
         character.protection = GeneratedCharacter.PROTECTION_ST_ONLY
         character.save(update_fields=["summary", "protection"])

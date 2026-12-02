@@ -78,7 +78,19 @@ def sheet_visibility(character: GeneratedCharacter, request, viewer) -> dict[str
     """Whether ``viewer`` may read this sheet, mirroring the publication rules.
 
     Unclaimed records never appear on shared surfaces; draft or non-public sheets
-    are owner-only; ``st_only`` sheets are for Storytellers and the owner.
+    are owner-only, with one exception: an ``st_only`` sheet reaches a Storyteller
+    whether or not it has been published.
+
+    Publication is what makes a sheet public. An ST-only sheet was never asking to be,
+    so waiting for a flag that says "everyone may see this" before letting the one
+    account the owner named read it would mean the record a Storyteller needs in order
+    to make something happen is the record they cannot open. Choosing ``st_only`` is
+    the owner's consent to Storyteller eyes; the publication flag is a different
+    question, asked of a different audience. It stays a real gate for everyone else.
+
+    The exception is deliberately narrow: it is the protection field being consulted,
+    not the viewer's standing. A Storyteller gains no reach over a private sheet, and
+    none over a sealed one.
     """
     is_owner = bool(
         viewer is not None
@@ -86,16 +98,22 @@ def sheet_visibility(character: GeneratedCharacter, request, viewer) -> dict[str
         and character.user_id is not None
         and character.user_id == viewer.pk
     )
+    is_st_viewer = bool(
+        viewer is not None
+        and getattr(viewer, "is_authenticated", False)
+        and getattr(viewer, "is_st", False)
+    )
+    st_granted = is_st_viewer and character.protection == GeneratedCharacter.PROTECTION_ST_ONLY
     if character.user_id is None:
         raise SheetNotVisible("Unclaimed records stay private.")
-    if not character.public_view and not is_owner:
+    if not character.public_view and not (is_owner or st_granted):
         raise SheetNotVisible("Sheet is private.")
-    if character.status != GeneratedCharacter.STATUS_COMPLETED and not is_owner:
+    if character.status != GeneratedCharacter.STATUS_COMPLETED and not (is_owner or st_granted):
         raise SheetNotVisible("Sheet is not published.")
     protection = protection_state(character, request, viewer=viewer)
-    if protection["locked"] and not is_owner:
+    if protection["locked"] and not (is_owner or st_granted):
         raise SheetNotVisible(protection["reason"] or "Sheet is sealed.")
-    return {"is_owner": is_owner, "protection": protection}
+    return {"is_owner": is_owner, "protection": protection, "st_granted": st_granted}
 
 
 def sheet_document(character: GeneratedCharacter) -> dict[str, Any]:

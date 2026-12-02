@@ -65,6 +65,14 @@ class SheetEmbedTestCase(TestCase):
     def _grant(self, user, *, network="Firewall", points=30):
         ReputationGrant.objects.create(user=user, network=network, points=points)
 
+    def storyteller(self):
+        """A Storyteller account, shared within a test rather than created per call."""
+        if not hasattr(self, "_storyteller"):
+            self._storyteller = User.objects.create_user(
+                username="embed-storyteller", password="pw-embed-12345", is_st=True
+            )
+        return self._storyteller
+
 
 class SheetPayloadVisibilityTests(SheetEmbedTestCase):
     def test_owner_receives_the_editable_state(self):
@@ -92,8 +100,33 @@ class SheetPayloadVisibilityTests(SheetEmbedTestCase):
         self.assertEqual(self.client.get(self.api).status_code, 404)
         self.client.force_login(self.stranger)
         self.assertEqual(self.client.get(self.api).status_code, 404)
+        # Standing as a Storyteller is not reach: this sheet is private, not st_only.
+        self.client.force_login(self.storyteller())
+        self.assertEqual(self.client.get(self.api).status_code, 404)
         self.client.force_login(self.owner)
         self.assertEqual(self.client.get(self.api).status_code, 200)
+
+    def test_st_only_sheet_reaches_a_storyteller_without_being_published(self):
+        # The owner's choice of protection is consent to Storyteller eyes, and that is a
+        # different question from publication. Both flags are against the sheet here: a
+        # Storyteller still reads it, because the record they need to make something happen
+        # cannot be the record they are held out of.
+        self.sheet.public_view = False
+        self.sheet.status = GeneratedCharacter.STATUS_DRAFT
+        self.sheet.protection = GeneratedCharacter.PROTECTION_ST_ONLY
+        self.sheet.save(update_fields=["public_view", "status", "protection"])
+        self.assertEqual(self.client.get(self.api).status_code, 404)
+        self.client.force_login(self.stranger)
+        self.assertEqual(self.client.get(self.api).status_code, 404)
+        self.client.force_login(self.storyteller())
+        response = self.client.get(self.api)
+        self.assertEqual(response.status_code, 200)
+        # Behind the scenes means read, not rewrite: the editable state stays with the owner.
+        self.assertNotIn("raw_data", response.json()["sheet"])
+        self.assertFalse(response.json()["clearance"]["editable"])
+        # The owner keeps reading their own sheet, and is still the one who can edit it.
+        self.client.force_login(self.owner)
+        self.assertTrue(self.client.get(self.api).json()["clearance"]["editable"])
 
     def test_draft_sheet_is_not_published_to_viewers(self):
         self.sheet.status = GeneratedCharacter.STATUS_DRAFT

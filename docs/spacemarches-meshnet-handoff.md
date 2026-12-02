@@ -1,8 +1,8 @@
 # Spacemarches & MeshNet — Cross-Agent Status Tracker & Engineering Handoff
 
-**Last updated:** 2026-11-25  
+**Last updated:** 2026-12-02  
 **Repository:** `Enigma-Infrastructure/deadletter_mailproject`  
-**Active branch:** `production-readiness` (synced after `822b5b6`; `main` remains at `3cd4abc`, 63 commits behind)  
+**Active branch:** `production-readiness` (synced after `c37d1d1`; `main` remains at `3cd4abc`, 63 commits behind)  
 **Primary local environment:** Windows, Conda env `DeadletterMail` (`Python 3.13`), SQLite dev DB
 
 This document is the single cross-agent tracking and handoff source for **Spacemarches**, **MeshNet**, **EP2E content migration**, and related paused tracks in `deadletter_mailproject`. Keep it updated with actual commit SHAs, file paths, and local test results after each batch.
@@ -14,7 +14,7 @@ This document is the single cross-agent tracking and handoff source for **Spacem
 | Track | Status | Scope / Blocker | Next Action |
 | --- | --- | --- | --- |
 | **MeshNet (Point-Buy v2 + EP2E Content Migration)** | **IN PROGRESS (Chunk 3 Complete)** | **Chunks 1–3 landed on `production-readiness`:** `DesignPack` CRUD/JSON import/export (`/spacemarches/packs/`), refactored Compendium directory/detail + `ep-crb-storyteller` pack, Django→MeshNet adapter (`GET /spacemarches/api/meshnet/packs/` converting 962 TypeBox-validated CRB/Storyteller/custom entries), and rebuilt MeshNet Point-Buy v2 bundle hydrating live Django packs + Cloud Roster/Dossier/Sheet exports while linking Browse Compendium to `/spacemarches/compendium/`. Remaining: **Chunk 4** — import `TheGam1ngWizard/ep2e-virtual` Character Options into `ep-copt` + confirm binary PDF/DOCX cleanup. | Run local `migrate` + `seed_ep2_data` + `test` + browser QA on `/spacemarches/meshnet/`, then execute Chunk 4 (`ep2e-virtual` `ep-copt` import + binary cleanup). |
-| **Sheet lifecycle & timeline (dossier play layer)** | **IN PROGRESS (ground floor landed)** | Markers (`revision`/`revisedAt`/frozen `createdAt`), server-side `diff_sheet_documents`, `SheetRevision` retention (migration `0015`), `NarrativeCondition` vocabulary + `condition_service.set_condition` (migration `0016`), and the vendored MeshNet embed (Phase 4 bundle half). Not built yet: the scenario record (participants + own clock + transient state + wrap), resolution options for downtime, the timeline read path (revisions -> lines), anchor/fork browsing. | Verify the embed renders in a browser; then build the scenario record, since both the wrap and the in-fiction clock depend on it. |
+| **Sheet lifecycle & timeline (dossier play layer)** | **IN PROGRESS (hub-centred record + play layer landed)** | Landed: markers (`revision`/`revisedAt`/frozen `createdAt`) + `SheetRevision` (migration `0015`), `NarrativeCondition` vocabulary (migration `0016`), character provisioning (a character is born with its dossier hub; `provision_dossier_hubs` backfills), the Eclipse-Phase success-test port, the play layer (`Situation` + `TestRecord`, migration `0017`), the vendored MeshNet embed **and** the read-only stats embed on the hub, and hub-first navigation (archives lead into hubs). Not built yet: the **play document** (participants behind a tracked situation), the roller UI on the play layer, the scenario as an instrument, the timeline read path (revisions -> lines), anchor/fork browsing. | Build the play document (participants), since both the fuller stats view and the turn tracker read it; then finish centring every surface on the hub. |
 | **Life-Path Character Creator** | **QUEUED (After EP2E Core + MeshNet)** | `GeneratedCharacter.SOURCE_LIFE_PATH` enum/scaffolding already exists in `spacemarches/models.py` and `character_sync_service.py`; full 15-step Life-Path UI & 14 tables live in `TheGam1ngWizard/ep2e-virtual` (`packages/life-path`, `packages/character-options`). | Port Life-Path tables and 15-step wizard after EP2E core content & Point-Buy v2 creator are complete. |
 | **Spacemarches Discord Bot (`run_discord_bot.py`)** | **PAUSED** | Persistent views, `/link`, `/dossier`, `/intake`, `/debrief`, and `start_discord.cmd` are implemented. Paused until character creator & EP2E content stabilize. | Later: add read/sheet commands (`/dossier sheet` / stats lookup) pulling linked `GeneratedCharacter` summaries. |
 | **Misago Forum SSO (OAuth2 IdP)** | **PAUSED** | Phase 1 (Django `django-oauth-toolkit` IdP + `/accounts/oauth/userinfo/` + `docs/misago-oauth-setup.md`) is complete on `production-readiness`. Paused while user sets up Docker for Misago. | Later: register Misago OAuth2 app in `/admin/oauth2_provider/application/` and test end-to-end SSO login. |
@@ -144,6 +144,46 @@ python manage.py test accounts.test_oauth_idp
 4. **Update Section 1 & add a checkpoint entry below** whenever a MeshNet bundle drop-in, EP2E content pack, or Django schema change lands.
 
 ### Checkpoints
+
+- **The record page gets the numbers, and Storytellers get the behind-the-scenes view
+  (2026-12-02):** Two pieces, one of them a decision signed off this session.
+
+  (1) **The hub hosts the stats embed** (`c37d1d1` Django, MeshNet `906749e7` on `rework`). A
+  second embed entry, `meshnet-stats`, mounts the app's own summary view read-only over the
+  document the server cleared for that viewer — no endpoint, no CSRF token, no save path, and a
+  readonly node (`views.py::_stats_embed_payload`). The sheet service hands the raw document to
+  its **owner alone**, so the panel has two shapes: the owner's document for the component to
+  hydrate, and for everyone else the cleared summary the server already renders for the sheet
+  page — which is also the no-JavaScript story. The scaffolding both entries need (game scope,
+  the design packs that travel with a document, theme, layout, interactions) moved into
+  `apps/embed/src/shared.ts`; `apps/embed/scripts/build-embeds.mjs` builds each entry
+  separately, because a self-contained bundle with no chunk graph is what Django wants and
+  inlining imports only works for a single entry. Bundles: `meshnet-embed.js` 2,915,331 B +
+  `meshnet-embed.css` 300,922 B, `meshnet-stats.js` 2,314,344 B + `meshnet-stats.css`
+  246,825 B. The sheet bundle is **byte-identical** to the build before the extraction — that
+  is the evidence the refactor changed nothing. Two stylesheets can no longer share a filename,
+  so the sheet page links `meshnet-embed.css` (the old `style.css` lingers in `STATIC_ROOT`
+  harmlessly; `collectstatic` does not clear).
+
+  (2) **`st_only` now reaches a Storyteller without publication**
+  (`sheet_embed_service.py::sheet_visibility`). Sign-off: Storytellers frequently need to see
+  behind the scenes to help make things happen. Choosing `st_only` is the owner's consent to
+  Storyteller eyes; the `public_view` flag asks a different question of a different audience,
+  and holding a Storyteller out until a sheet is published would mean the record they need in
+  order to make something happen is the record they cannot open. The exception is deliberately
+  narrow — it consults the protection field, never the viewer's standing: a Storyteller gains no
+  reach over a private sheet (`protection=none`, unpublished → 404, asserted) or a sealed one,
+  and read is not rewrite (`raw_data` and the editable state still travel to the owner alone).
+  Found on the way: `views.py::_get_accessible_dossier` treated only staff/superusers as able to
+  open someone else's record, while the clearance model grants Storytellers `st_only` content and
+  the hub decides sheet visibility with `_is_st` itself — so a Storyteller whose clearance named
+  a record could not open the page holding it, and the archive link added in `d8f02d3` would
+  have 404'd for them. Reachability now follows protection; writing still belongs to the owner.
+
+  Tests: `test_hub_surface.py` 19, `test_sheet_embed.py` 32 (suite **767 OK**, 1 skipped).
+  MeshNet's own pre-commit hook runs a real typecheck and caught two mistakes worth keeping: a
+  parameter type dropped along with the moved code, and a Solid `render` call passing an element
+  where it wants a thunk.
 
 - **Sheet lifecycle infrastructure, the MeshNet embed, and one durable character state
   (2026-12-01, second session):** The Timeline system's ground floor is in. Three pieces.

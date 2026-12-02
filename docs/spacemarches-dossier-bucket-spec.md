@@ -131,8 +131,17 @@ that is done:
 
 - `services/sheet_embed_service.py::sheet_embed_payload(character, request, viewer)` is the single
   authorization point for both the JSON endpoint and the rendered mount. It mirrors the publication
-  rules (unclaimed → 404, non-public / draft → 404 unless owner, `st_only` → 404 unless ST) and returns
+  rules (unclaimed → 404; non-public / draft → 404 unless owner **or** the sheet is `st_only` and the
+  viewer is a Storyteller) and returns
   `{sheet, overlays, cleared_overlays, locked_overlays, merged, clearance, sources}`.
+
+  **`st_only` reaches a Storyteller without being published** (decided 2026-12-02). Choosing `st_only`
+  is the owner's consent to Storyteller eyes; `public_view` asks a different question of a different
+  audience, and holding a Storyteller out until a sheet is published would mean the record they need
+  in order to make something happen is the record they cannot open. The exception consults the
+  protection field, never the viewer's standing: a Storyteller gains no reach over a private sheet
+  (`protection=none`, unpublished → 404) or a sealed one. Read, not rewrite — `raw_data` and the
+  editable state still travel to the owner alone.
 - `GET /spacemarches/api/characters/<pk>/sheet/` (`api_character_sheet`) — the only payload an embedded
   sheet may read. `raw_data` travels **only to the sheet's owner**; everyone else gets the public
   `summary`. Sealed overlays arrive as stubs: no label, no payload, no answer hash — the label of a
