@@ -135,6 +135,60 @@ class GeneratedCharacter(models.Model):
         return f"{self.character_name} ({self.owner_display})"
 
 
+class SheetRevision(models.Model):
+    """One accepted save, kept as a state a timeline can point at.
+
+    The character record itself is overwritten in place -- it is the sheet as it now
+    stands -- so this is where the states it passed through live. A revision is a
+    *state*, not a judgement about one: what a save meant (sleeved into a new morph, a
+    wound that healed, a mind-wipe) belongs to the anchors, which are their own rows.
+
+    Storing the document whole, as it stood after the save, is the point: a state has
+    to be readable on its own terms years later, and ``changes`` records what that save
+    did to reach it, so the state before it is recoverable from the diff.
+    """
+
+    character = models.ForeignKey(
+        GeneratedCharacter,
+        on_delete=models.CASCADE,
+        related_name="sheet_revisions",
+    )
+    revision = models.PositiveIntegerField(
+        help_text="Matches the revision marker stored inside the document.",
+    )
+    document = models.JSONField(
+        default=dict,
+        help_text="The whole sheet as it stood after this save.",
+    )
+    changes = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="What this save changed, as JSON paths with both sides of each change.",
+    )
+    saved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="sheet_revisions",
+    )
+    # When the row was written (wall clock, for audit). The in-fiction dates a
+    # character carries are authored, not stamped here.
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["character", "-revision"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["character", "revision"],
+                name="spacemarches_uniq_sheet_revision",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.character_id} r{self.revision}"
+
+
 class OperationSession(models.Model):
     """Server-authoritative multiplayer TRPG campaign session."""
 

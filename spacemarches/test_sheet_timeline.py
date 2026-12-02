@@ -20,7 +20,7 @@ from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from spacemarches.models import GeneratedCharacter
+from spacemarches.models import GeneratedCharacter, SheetRevision
 from spacemarches.services.sheet_embed_service import diff_sheet_documents
 from spacemarches.test_sheet_save import legacy_document
 
@@ -58,6 +58,10 @@ def full_document(**overrides):
             "substrains": {},
         }
     )
+    # The character's name lives inside the build block, as the wire model has it.
+    name = overrides.pop("name", None)
+    if name is not None:
+        document["pointBuy"]["name"] = name
     document.update(overrides)
     return document
 
@@ -258,3 +262,108 @@ class DiffSheetDocumentsTests(SimpleTestCase):
     def test_identical_documents_report_nothing(self):
         document = {"type": "point-buy-exported", "pointBuy": {"flexPoints": 2}}
         self.assertEqual(diff_sheet_documents(document, dict(document)), [])
+
+
+class SheetRevisionRetentionTests(TestCase):
+    """Every accepted save is kept, because a timeline needs states to point at.
+
+    The record is overwritten in place by each save, so these rows are the only place
+    a past state survives -- and the only thing an anchor can name.
+    """
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="hist-owner", password="pw-hist-12345")
+        self.character = GeneratedCharacter.objects.create(
+            user=self.owner,
+            character_name="Curi",
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+            raw_data=full_document(),
+            summary={"character_name": "Curi"},
+            status=GeneratedCharacter.STATUS_COMPLETED,
+        )
+        self.url = reverse(
+            "spacemarches:api_character_sheet", kwargs={"pk": self.character.pk}
+        )
+        self.client.force_login(self.owner)
+
+    def post(self, document):
+        response = self.client.post(
+            self.url, data=json.dumps(document), content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        return json.loads(response.content)
+
+    def revisions(self):
+        return list(self.character.sheet_revisions.order_by("revision"))
+
+    def test_a_save_is_kept_as_a_state(self):
+        self.post(full_document(name="i_Once"))
+        rows = self.revisions()
+        self.assertEqual([row.revision for row in rows], [1])
+        self.assertEqual(rows[0].document["pointBuy"]["name"], "i_Once")
+        self.assertEqual(rows[0].saved_by, self.owner)
+
+    def test_the_state_kept_is_the_state_the_save_left_behind(self):
+        """Not the state it started from: the row is what the sheet became."""
+        document = full_document(name="i_After")
+        document["pointBuy"]["flexPoints"] = 3
+        self.post(document)
+        row = self.revisions()[0]
+        self.assertEqual(row.document["pointBuy"]["flexPoints"], 3)
+        self.character.refresh_from_db()
+        self.assertEqual(row.document, self.character.raw_data)
+
+    def test_every_save_is_kept_in_order(self):
+        self.post(full_document(name="i_First"))
+        self.post(full_document(name="i_Second"))
+        self.post(full_document(name="i_Third"))
+        rows = self.revisions()
+        self.assertEqual([row.revision for row in rows], [1, 2, 3])
+        self.assertEqual(rows[2].document["pointBuy"]["name"], "i_Third")
+
+    def test_a_save_that_changed_nothing_is_still_a_state(self):
+        self.post(full_document())
+        row = self.revisions()[0]
+        self.assertEqual(row.changes, [])
+        self.assertEqual(row.revision, 1)
+
+    def test_the_state_carries_its_own_account_of_the_change(self):
+        document = full_document()
+        document["pointBuy"]["flexPoints"] = 3
+        body = self.post(document)
+        row = self.revisions()[0]
+        self.assertEqual(row.changes, body["changes"])
+        self.assertEqual(row.changes[0]["path"], "pointBuy.flexPoints")
+
+    def test_a_refused_save_keeps_nothing(self):
+        """A save that never happened must not leave a state claiming it did.
+
+        The refusal is a 404 rather than a 403 because visibility is decided before
+        ownership: a stranger is not told that someone else's private sheet exists.
+        """
+        outsider = User.objects.create_user(username="hist-outsider", password="pw-hist-99999")
+        self.client.force_login(outsider)
+        response = self.client.post(
+            self.url, data=json.dumps(full_document()), content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.revisions(), [])
+
+    def test_history_belongs_to_one_character(self):
+        other = GeneratedCharacter.objects.create(
+            user=self.owner,
+            character_name="Someone Else",
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+            raw_data=full_document(),
+            summary={"character_name": "Someone Else"},
+        )
+        self.post(full_document(name="i_Mine"))
+        other_url = reverse("spacemarches:api_character_sheet", kwargs={"pk": other.pk})
+        self.client.post(
+            other_url, data=json.dumps(full_document(name="i_Theirs")), content_type="application/json"
+        )
+        self.assertEqual([row.revision for row in self.revisions()], [1])
+        self.assertEqual(
+            [row.revision for row in SheetRevision.objects.filter(character=other)], [1]
+        )
+        self.assertEqual(SheetRevision.objects.count(), 2)

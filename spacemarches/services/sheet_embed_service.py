@@ -25,7 +25,7 @@ from typing import Any
 from django.db import transaction
 from django.utils import timezone
 
-from spacemarches.models import GeneratedCharacter
+from spacemarches.models import GeneratedCharacter, SheetRevision
 from spacemarches.services.character_sync_service import save_generated_character
 from spacemarches.services.clearance_service import (
     character_overlays_payload,
@@ -159,7 +159,7 @@ def stored_document(character: GeneratedCharacter, document: dict[str, Any]) -> 
         stored["packs"] = packs
     stored.setdefault("type", SHEET_DOCUMENT_TYPE)
 
-        # The record's own markers are not the component's to move: a save advances the
+    # The record's own markers are not the component's to move: a save advances the
     # revision, stamps when it happened, and leaves creation where it was. A timeline
     # reading this record has to be able to trust all three, and a component that
     # restamped createdAt on every save would quietly rewrite history.
@@ -248,7 +248,7 @@ def save_sheet_document(
     request,
     viewer,
     document: dict[str, Any],
-) -> GeneratedCharacter:
+) -> tuple[GeneratedCharacter, list[dict[str, Any]]]:
     """Persist a sheet document sent by the embedded component. Owner only.
 
     Authorization is checked here rather than at the endpoint so the rule lives with
@@ -266,10 +266,13 @@ def save_sheet_document(
     raising a character's sheet must not be the thing that costs it its history. So
     blocks the component never sent are restored after normalization, and the export
     path stays free to strip them on the way out.
-        Returns ``(saved, changes)``: what the record looked like before and after,
-    the mechanical change report a timeline classifies into events.
 
-"""
+    Returns ``(saved, changes)``: the record as saved, and the mechanical report of
+    what this save changed -- the raw material a timeline classifies into events. The
+    save is also kept as a :class:`~spacemarches.models.SheetRevision`, because a
+    timeline needs states it can point at rather than a live record the next save
+    overwrites.
+    """
     visibility = sheet_visibility(character, request, viewer)
     if not visibility["is_owner"]:
         raise SheetNotEditable("Only the sheet's owner can save it.")
@@ -287,9 +290,19 @@ def save_sheet_document(
         if restored:
             saved.raw_data = {**current, **restored}
             saved.save(update_fields=["raw_data"])
-        # The record as it was and the record as it now stands, side by side: what this
-    # save actually did, for whoever needs to read it back afterwards.
-    return saved, diff_sheet_documents(before, saved.raw_data)
+        # The record as it was and the record as it now stands, side by side: what
+        # this save actually did. Recorded with the save itself, in the same
+        # transaction, so a state and its account of how it was reached cannot
+        # disagree, and a rolled-back save leaves no revision claiming otherwise.
+        changes = diff_sheet_documents(before, saved.raw_data)
+        SheetRevision.objects.create(
+            character=saved,
+            revision=saved.raw_data.get("revision") or 0,
+            document=saved.raw_data,
+            changes=changes,
+            saved_by=viewer if getattr(viewer, "is_authenticated", False) else None,
+        )
+    return saved, changes
 
 
 def sheet_embed_payload(character: GeneratedCharacter, request, viewer) -> dict[str, Any]:
