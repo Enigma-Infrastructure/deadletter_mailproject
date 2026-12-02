@@ -110,6 +110,14 @@ def sheet_document(character: GeneratedCharacter) -> dict[str, Any]:
     if not raw:
         return {}
     document = dict(raw)
+    if "pointBuy" not in document and not (set(document) & SHEET_ENVELOPE_KEYS):
+        # A record written before the envelope existed: the document *was* the point-buy
+        # payload, with no block around it. Wrap it here rather than hand the embedded
+        # component a shape it reads as "nothing to hydrate", because a sheet that
+        # silently renders nothing is indistinguishable from a sheet that never changed.
+        # The write path stays conservative: the old top-level keys are left in place on
+        # the next save rather than guessed away, so nothing is dropped on a shape change.
+        document = {"pointBuy": document}
     entries = _pack_entries(document.get("packs")) or _pack_entries(
         document.get("dependencyPacks")
     )
@@ -164,6 +172,23 @@ def stored_document(character: GeneratedCharacter, document: dict[str, Any]) -> 
 # The envelope's own bookkeeping: it describes the act of saving rather than the
 # character, so a change pass skips these and hears only what happened to the sheet.
 SAVE_BOOKKEEPING_KEYS = frozenset({"revision", "revisedAt", "createdAt"})
+
+#: Every key that marks a stored document as *carrying* blocks rather than *being* one.
+#: A document with none of these and no ``pointBuy`` is a pre-envelope payload.
+SHEET_ENVELOPE_KEYS = frozenset(
+    {
+        "type",
+        "packs",
+        "dependencyPacks",
+        "createdAt",
+        "revision",
+        "revisedAt",
+        "state",
+        "lifePath",
+        "source",
+        "importedAt",
+    }
+)
 
 
 def diff_sheet_documents(

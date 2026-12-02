@@ -1593,6 +1593,15 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
             "character": character,
             "dossier": character.dossier,
             "payload": payload,
+            # What the vendored component hydrates from, in the shape *it* declares:
+            # `{document, editable}`. The page's own `payload` is the whole authorized
+            # payload, whose `editable` sits under `clearance` -- handing that to the
+            # component unchanged made every reader read-only, owner included, because
+            # `payload.editable` was never there to find.
+            "component_payload": {
+                "document": payload.get("document") or {},
+                "editable": bool(clearance.get("editable")),
+            },
             "sheet": payload["sheet"],
             "summary": payload["sheet"]["summary"],
             "merged": payload["merged"],
@@ -1600,14 +1609,12 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
             "locked_overlays": payload["locked_overlays"],
             "clearance": clearance,
             "is_owner": clearance["is_owner"],
-            "sheet_payload_json": json.dumps(payload, default=str),
             "sheet_api_url": reverse("spacemarches:api_character_sheet", kwargs={"pk": character.pk}),
             "review_url": reverse("spacemarches:character_review_by_id", kwargs={"pk": character.pk}),
             # Where the standalone app lives, so a design link can leave this page.
             "sheet_embed_app_url": getattr(settings, "MESHNET_APP_URL", "") or "",
             "sheet_embed_assets": _sheet_embed_assets_available(),
             "dossier_hub_url": _dossier_hub_link(request, character.dossier_id),
-            "attribution_notice": get_attribution_notice(),
         },
     )
 
@@ -2908,8 +2915,11 @@ def character_review_by_id(request, pk: int):
             "review_url": review_url,
             "statuses": statuses,
             "source_label": character.get_source_system_display(),
-            "attribution_notice": get_attribution_notice(),
-            "rendered_attribution": mark_safe(render_markdown_inline_safe(get_attribution_notice())),
+            # No attribution here on purpose. This page publishes a character, not the
+            # questionnaire or the census, and their notice credits people who had no part
+            # in it. Whatever credit a publication owes (EP2E/MeshNet reference data is
+            # CC BY 4.0 per spacemarches/fixtures/ATTRIBUTION.md) is its own decision, to be
+            # made deliberately rather than inherited from whichever schema was closest.
         },
     )
 

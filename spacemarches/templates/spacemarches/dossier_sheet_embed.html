@@ -4,8 +4,10 @@
 
 {% block spacemarches_head %}
 {% if sheet_embed_assets %}
-  {# The built sheet component, vendored into the deployment. Without it the
-     server-rendered sheet below is the whole story, which is the point of it. #}
+  {% comment %}
+  The built sheet component, vendored into the deployment. Without it the
+  server-rendered sheet below is the whole story, which is the point of it.
+  {% endcomment %}
   <link rel="stylesheet" href="{% static 'spacemarches/meshnet-embed/style.css' %}">
   <script defer src="{% static 'spacemarches/meshnet-embed/meshnet-embed.js' %}" type="module"></script>
 {% endif %}
@@ -46,17 +48,19 @@
   </section>
 {% endif %}
 
-{#
+{% comment %}
   The embedded component's contract.
 
   Django clears the payload; MeshNet only renders it. The mount carries the URL of
   the single authorized endpoint and the JSON it was already given, so the bundle
   can hydrate without a second request and without ever holding a sealed record.
   Deliberately no navigation, no roster hero, no save slots: this is one sheet.
-#}
+{% endcomment %}
 {% if clearance.editable %}
-  {# The component echoes this back as X-CSRFToken when it saves; rendering the
-     token is also what sets the cookie for the fetch. #}
+  {% comment %}
+  The component echoes this back as X-CSRFToken when it saves; rendering the
+  token is also what sets the cookie for the fetch.
+  {% endcomment %}
   <input type="hidden" id="meshnet-sheet-csrf" value="{{ csrf_token }}">
 {% endif %}
 <div
@@ -134,9 +138,12 @@
   </p>
 {% endif %}
 
-{{ payload|json_script:"meshnet-sheet-payload" }}
+{{ component_payload|json_script:"meshnet-sheet-payload" }}
 <p class="text-muted" style="margin-top: 1rem; font-size: 0.76rem;">
-  {{ attribution_notice }}
-  &middot; payload source: <code>{{ sheet_api_url }}</code>
+  {% comment %}
+  No attribution: this page publishes a character, not the questionnaire, and its
+  notice credits the schema's authors for a sheet they had no part in.
+  {% endcomment %}
+  payload source: <code>{{ sheet_api_url }}</code>
 </p>
 {% endblock %}

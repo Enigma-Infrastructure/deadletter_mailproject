@@ -110,6 +110,22 @@ class ReviewSurfaceTests(TestCase):
     def test_review_surface_renders_public_sheet(self):
         resp = self.client.get(self.review_url)
         self.assertEqual(resp.status_code, 200)
+
+    def test_a_publication_does_not_carry_the_questionnaires_attribution(self):
+        """The credit belongs on the questionnaire and the census, not on a character.
+
+        The publication page used to render the questionnaire's notice in its header and
+        again in its footer, crediting the schema's authors for a character sheet they had
+        no part in. Its own credit, if it owes one, is a separate decision.
+        """
+        resp = self.client.get(
+            reverse("spacemarches:character_review_by_id", kwargs={"pk": self.sheet.pk})
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Public Sheet")
+        self.assertNotContains(resp, "ShadowDragon8685")
+        self.assertNotContains(resp, "GearheadLydia")
+        self.assertNotContains(resp, "CC BY-NC-SA")
         self.assertContains(resp, "Public Sheet")
 
     def test_review_surface_locked_for_draft_sheet(self):

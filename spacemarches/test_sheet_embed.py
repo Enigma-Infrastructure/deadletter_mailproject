@@ -8,6 +8,8 @@ no payload, no answer hash — on both the JSON endpoint and the rendered mount.
 """
 from __future__ import annotations
 
+import json
+
 from django.contrib.auth import get_user_model
 from unittest.mock import patch
 from django.test import TestCase
@@ -246,8 +248,10 @@ class SheetEmbedPageTests(SheetEmbedTestCase):
         self.assertContains(response, 'id="meshnet-sheet"')
         self.assertContains(response, f'data-sheet-api="{self.api}"')
         self.assertContains(response, 'id="meshnet-sheet-payload"')
-        self.assertContains(response, "Async infiltrator")
+        # The page renders the character; the component's JSON carries the document.
+        self.assertContains(response, "Ryker Hendrix")
         self.assertContains(response, 'data-sheet-mode="edit"')
+        self.assertIn("pointBuy", self.component_payload(response)["document"])
 
     def test_viewer_page_is_read_only_and_carries_no_editable_state(self):
         self.client.force_login(self.stranger)
@@ -259,7 +263,7 @@ class SheetEmbedPageTests(SheetEmbedTestCase):
     def test_page_is_reachable_anonymously_for_a_shared_public_sheet(self):
         response = self.client.get(self.embed)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Async infiltrator")
+        self.assertContains(response, "Ryker Hendrix")
 
     def test_page_404s_for_a_sheet_that_is_not_this_dossier(self):
         other_dossier = CharacterDossier.objects.create(user=self.stranger, character_name="Other Character")
@@ -277,6 +281,49 @@ class SheetEmbedPageTests(SheetEmbedTestCase):
             )
         )
         self.assertEqual(response.status_code, 404)
+
+    def component_payload(self, response) -> dict:
+        """The JSON the vendored component hydrates from, as the page ships it."""
+        body = response.content.decode("utf-8")
+        start = body.index('id="meshnet-sheet-payload"')
+        chunk = body[start:]
+        return json.loads(chunk[chunk.index(">") + 1 : chunk.index("</script>")])
+
+    def test_the_owner_hydrates_an_editable_sheet(self):
+        """The component's contract is `{document, editable}` -- and the owner may edit.
+
+        The page's own payload keeps `editable` under `clearance`, and the component
+        looks for it at the top level. Handing it the page payload unchanged made every
+        reader read-only, owner included: the document rendered, the save button never
+        did, and a sheet that could not be saved looked like a sheet that had not changed.
+        """
+        self.client.force_login(self.owner)
+        response = self.client.get(self.embed)
+        component = self.component_payload(response)
+        self.assertTrue(component["editable"])
+        self.assertIn("pointBuy", component["document"])
+        self.assertNotIn("clearance", component)
+        self.assertNotIn("raw_data", component)
+
+    def test_a_viewer_hydrates_nothing_to_edit(self):
+        """A viewer gets no document, so the component leaves the server-rendered copy."""
+        self.client.force_login(self.stranger)
+        component = self.component_payload(self.client.get(self.embed))
+        self.assertFalse(component["editable"])
+        self.assertEqual(component["document"], {})
+
+    def test_the_page_does_not_ship_template_comment_text(self):
+        """`{# #}` does not span lines; a multi-line one renders as visible text."""
+        self.client.force_login(self.owner)
+        body = self.client.get(self.embed).content.decode("utf-8")
+        self.assertNotIn("{#", body)
+        self.assertNotIn("#}", body)
+
+    def test_the_page_does_not_carry_the_questionnaires_attribution(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(self.embed)
+        self.assertNotContains(response, "ShadowDragon8685")
+        self.assertNotContains(response, "GearheadLydia")
 
     def test_pk_form_of_the_mount_works_too(self):
         self.client.force_login(self.owner)
