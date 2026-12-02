@@ -89,11 +89,51 @@ class SheetDocumentTranslationTests(TestCase):
                 "pointBuy": {"name": "i_Array"},
             },
         )
-        self.assertEqual(stored["packs"], {"copt": {"id": "copt", "name": "CoPT"}})
+        # The pack the save brought joins the one already stored.
+        self.assertEqual(stored["packs"].get("copt"), {"id": "copt", "name": "CoPT"})
+        self.assertEqual(stored["packs"].get("crb"), {"id": "crb", "name": "Core Rules"})
+
+    def test_packs_are_never_lost_by_a_save_that_brings_none(self):
+        """A sheet whose own block needs no packs must not discard a bundled one."""
+        stored = stored_document(
+            self.character,
+            {"type": SHEET_DOCUMENT_TYPE, "dependencyPacks": [], "pointBuy": {"name": "i_N"}},
+        )
+        self.assertEqual(stored["packs"], {"crb": {"id": "crb", "name": "Core Rules"}})
 
     def test_a_non_object_document_is_rejected(self):
         with self.assertRaises(ValueError):
             stored_document(self.character, ["not", "a", "document"])
+
+
+
+    def test_a_block_the_component_does_not_own_survives_a_save(self):
+        """The builder only renders pointBuy; the life path beside it must not vanish."""
+        self.character.raw_data = {**legacy_document(), "lifePath": {"steps": ["childhood", "career"]}}
+        self.character.save(update_fields=["raw_data"])
+        stored = stored_document(self.character, legacy_document(name="i_Edited"))
+        self.assertEqual(stored["lifePath"], {"steps": ["childhood", "career"]})
+        self.assertEqual(stored["pointBuy"]["name"], "i_Edited")
+
+    def test_the_block_the_component_owns_is_replaced_not_merged(self):
+        """Deleting a skill has to stick, so the owned block is taken whole."""
+        stored = stored_document(self.character, {**legacy_document(), "pointBuy": {"name": "i_Bare"}})
+        self.assertEqual(stored["pointBuy"], {"name": "i_Bare"})
+
+    def test_a_block_may_be_cleared_by_sending_it_explicitly(self):
+        self.character.raw_data = {**legacy_document(), "lifePath": {"steps": []}}
+        self.character.save(update_fields=["raw_data"])
+        stored = stored_document(self.character, {**legacy_document(), "lifePath": None})
+        self.assertIsNone(stored["lifePath"])
+
+    def test_a_record_with_no_document_at_all_can_still_be_saved(self):
+        fresh = GeneratedCharacter.objects.create(
+            user=self.owner,
+            character_name="Fresh",
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+        )
+        stored = stored_document(fresh, legacy_document())
+        self.assertEqual(stored["packs"]["crb"]["id"], "crb")
 
 
 class SheetSaveEndpointTests(TestCase):
@@ -253,3 +293,31 @@ class SheetSaveEndpointTests(TestCase):
         self.assertEqual(self.post(thin).status_code, 200)
         self.character.refresh_from_db()
         self.assertEqual(self.character.raw_data["packs"], {"crb": {"id": "crb", "name": "Core Rules"}})
+
+    def test_saving_a_lifepath_character_keeps_its_life_path(self):
+        """End to end: the builder's own save must not cost a lifepath character its history."""
+        self.character.raw_data = {
+            **legacy_document(),
+            "lifePath": {"steps": ["childhood", "career"], "version": 3},
+        }
+        self.character.save(update_fields=["raw_data"])
+        self.client.force_login(self.owner)
+        # What the component posts: an envelope carrying only what the builder knows.
+        outbound = {
+            "type": SHEET_DOCUMENT_TYPE,
+            "createdAt": "2026-12-01T10:00:00.000",
+            "dependencyPacks": [],
+            "pointBuy": {"name": "i_Curi", "flexPoints": 2},
+        }
+        self.assertEqual(self.post(outbound).status_code, 200)
+        self.character.refresh_from_db()
+        self.assertEqual(self.character.raw_data["lifePath"]["version"], 3)
+        self.assertEqual(self.character.raw_data["pointBuy"]["flexPoints"], 2)
+
+
+    def test_the_server_clamps_a_value_the_schema_does_not_allow(self):
+        """Out-of-range numbers are the server's call, whatever the component sends."""
+        self.client.force_login(self.owner)
+        self.post({**legacy_document(), "pointBuy": {"name": "i_Curi", "flexPoints": 99}})
+        self.character.refresh_from_db()
+        self.assertEqual(self.character.raw_data["pointBuy"]["flexPoints"], 3)

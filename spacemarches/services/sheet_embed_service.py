@@ -22,6 +22,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.db import transaction
+
 from spacemarches.models import GeneratedCharacter
 from spacemarches.services.character_sync_service import save_generated_character
 from spacemarches.services.clearance_service import (
@@ -117,18 +119,39 @@ def sheet_document(character: GeneratedCharacter) -> dict[str, Any]:
     return document
 
 
+def _stored_raw(character: GeneratedCharacter) -> dict[str, Any]:
+    raw = character.raw_data
+    return dict(raw) if isinstance(raw, dict) else {}
+
+
 def stored_document(character: GeneratedCharacter, document: dict[str, Any]) -> dict[str, Any]:
     """Translate a document arriving from the component into what Django stores.
 
-    The array spelling is dropped rather than stored twice: ``packs`` already carries
-    the same payload, records stay half the size, and :func:`sheet_document` re-adds
-    the array on the way back out. Without this a sheet that had been saved once would
-    accumulate a duplicate copy of every dependency pack on every save.
+    A sheet document is an envelope of blocks, and the builder component only knows
+    the ones it renders. Its save therefore merges over what is already stored
+    instead of replacing it, so a block the component has never heard of -- the life
+    path a character was built from, and the timeline anchors, backups and gear
+    stashes that are meant to sit alongside them -- survives a save that never meant
+    to touch it. Silence preserves a block; sending it explicitly, including as null,
+    is what changes it. Inside its own block the component is authoritative, which is
+    what makes deleting a skill or a piece of gear actually stick.
+
+    The array spelling of the packs is dropped rather than stored twice: ``packs``
+    already carries the same payload, records stay half the size, and
+    :func:`sheet_document` re-adds the array on the way back out. Without this a sheet
+    that had been saved once would accumulate a duplicate copy of every dependency
+    pack on every save.
     """
     if not isinstance(document, dict):
         raise ValueError("Sheet document must be a JSON object.")
-    stored = dict(document)
-    packs = _pack_map(stored.get("packs")) or _pack_map(stored.get("dependencyPacks"))
+    stored = {**_stored_raw(character), **document}
+    # Packs accumulate rather than replace: they are the evidence a reader needs to
+    # render the sheet's designs, so a save that bundles nothing new must not throw
+    # away packs an earlier one brought, and a save that brings one adds to them.
+    packs = {
+        **_pack_map(_stored_raw(character).get("packs")),
+        **(_pack_map(document.get("packs")) or _pack_map(document.get("dependencyPacks"))),
+    }
     stored.pop("dependencyPacks", None)
     if packs:
         stored["packs"] = packs
@@ -151,16 +174,35 @@ def save_sheet_document(
     existing save pipeline, which caps its size, validates and normalizes it, and
     re-derives ``summary`` and the character name — nothing the client asserts about
     the character is trusted.
+
+    One block needs putting back afterwards. The shared point-buy normalizer drops an
+    envelope-level ``lifePath``, because MeshNet's own schema refuses it and the
+    exported file has to be importable there. A stored record is not that file: the
+    life path written at finalize is read back by the sync service, and a reader
+    raising a character's sheet must not be the thing that costs it its history. So
+    blocks the component never sent are restored after normalization, and the export
+    path stays free to strip them on the way out.
     """
     visibility = sheet_visibility(character, request, viewer)
     if not visibility["is_owner"]:
         raise SheetNotEditable("Only the sheet's owner can save it.")
-    saved, _created = save_generated_character(
-        viewer,
-        raw_data=stored_document(character, document),
-        source_system=character.source_system,
-        character_pk=character.pk,
-    )
+    blocks = {
+        key: value
+        for key, value in _stored_raw(character).items()
+        if key not in document
+    }
+    with transaction.atomic():
+        saved, _created = save_generated_character(
+            viewer,
+            raw_data=stored_document(character, document),
+            source_system=character.source_system,
+            character_pk=character.pk,
+        )
+        current = saved.raw_data if isinstance(saved.raw_data, dict) else {}
+        restored = {key: value for key, value in blocks.items() if key not in current}
+        if restored:
+            saved.raw_data = {**current, **restored}
+            saved.save(update_fields=["raw_data"])
     return saved
 
 
