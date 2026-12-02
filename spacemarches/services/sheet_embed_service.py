@@ -23,6 +23,7 @@ from __future__ import annotations
 from typing import Any
 
 from django.db import transaction
+from django.utils import timezone
 
 from spacemarches.models import GeneratedCharacter
 from spacemarches.services.character_sync_service import save_generated_character
@@ -144,19 +145,102 @@ def stored_document(character: GeneratedCharacter, document: dict[str, Any]) -> 
     """
     if not isinstance(document, dict):
         raise ValueError("Sheet document must be a JSON object.")
-    stored = {**_stored_raw(character), **document}
+    existing = _stored_raw(character)
+    stored = {**existing, **document}
     # Packs accumulate rather than replace: they are the evidence a reader needs to
     # render the sheet's designs, so a save that bundles nothing new must not throw
     # away packs an earlier one brought, and a save that brings one adds to them.
     packs = {
-        **_pack_map(_stored_raw(character).get("packs")),
+        **_pack_map(existing.get("packs")),
         **(_pack_map(document.get("packs")) or _pack_map(document.get("dependencyPacks"))),
     }
     stored.pop("dependencyPacks", None)
     if packs:
         stored["packs"] = packs
     stored.setdefault("type", SHEET_DOCUMENT_TYPE)
+
+        # The record's own markers are not the component's to move: a save advances the
+    # revision, stamps when it happened, and leaves creation where it was. A timeline
+    # reading this record has to be able to trust all three, and a component that
+    # restamped createdAt on every save would quietly rewrite history.
+    if existing.get("createdAt"):
+        stored["createdAt"] = existing["createdAt"]
+    else:
+        stored.setdefault("createdAt", character.created_at.isoformat())
+    try:
+        previous_revision = int(existing.get("revision") or 0)
+    except (TypeError, ValueError):
+        previous_revision = 0
+    stored["revision"] = previous_revision + 1
+    stored["revisedAt"] = timezone.now().isoformat()
     return stored
+
+# The envelope's own bookkeeping: it describes the act of saving rather than the
+# character, so a change pass skips these and hears only what happened to the sheet.
+SAVE_BOOKKEEPING_KEYS = frozenset({"revision", "revisedAt", "createdAt"})
+
+
+def diff_sheet_documents(
+    before: Any,
+    after: Any,
+    *,
+    path: str = "",
+    limit: int = 500,
+    changes: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Every field a save changed, as JSON paths with both sides of the change.
+
+    This is the mechanical layer a timeline stands on, and deliberately the whole of
+    it. Meaning belongs somewhere else: whether a morph swap reads as *sleeved into
+    this body* or as a whim is a decision about narration, not about equality of JSON.
+    Here a change is a path, an operation and the two values, nothing inferred.
+
+    Only the server sees both documents -- the record as it was and the record as it
+    was saved -- so this is the one place a change can be reported as what actually
+    happened rather than as a client's claim about it.
+
+    Dicts recurse, so ``pointBuy.aptitudes.cog`` is reported rather than a wall of
+    ``pointBuy changed``; anything else is compared whole, because inside a block its
+    component is authoritative and a list that differed is one fact, not fifty. A field
+    that was absent is ``added`` and one that went missing is ``removed``, with a null
+    meaning "not there" as much as "explicitly null". ``createdAt``, ``revisedAt`` and
+    ``revision`` are skipped at the root: they move on every save, and reporting them
+    would claim the character changed every time the record was touched.
+    """
+    if changes is None:
+        changes = []
+    if changes and changes[-1]["op"] == "truncated":
+        return changes
+    if isinstance(before, dict) and isinstance(after, dict):
+        for key in sorted(set(before) | set(after)):
+            if not path and key in SAVE_BOOKKEEPING_KEYS:
+                continue
+            diff_sheet_documents(
+                before.get(key),
+                after.get(key),
+                path=key if not path else f"{path}.{key}",
+                limit=limit,
+                changes=changes,
+            )
+            if changes and changes[-1]["op"] == "truncated":
+                return changes
+        return changes
+    if before != after:
+        if len(changes) >= limit:
+            # Bound the report rather than hand a caller a document-sized response.
+            changes.append({"path": "", "op": "truncated", "before": None, "after": None})
+            return changes
+        changes.append(
+            {
+                "path": path,
+                "op": "changed"
+                if before is not None and after is not None
+                else ("added" if before is None else "removed"),
+                "before": before,
+                "after": after,
+            }
+        )
+    return changes
 
 
 def save_sheet_document(
@@ -182,15 +266,15 @@ def save_sheet_document(
     raising a character's sheet must not be the thing that costs it its history. So
     blocks the component never sent are restored after normalization, and the export
     path stays free to strip them on the way out.
-    """
+        Returns ``(saved, changes)``: what the record looked like before and after,
+    the mechanical change report a timeline classifies into events.
+
+"""
     visibility = sheet_visibility(character, request, viewer)
     if not visibility["is_owner"]:
         raise SheetNotEditable("Only the sheet's owner can save it.")
-    blocks = {
-        key: value
-        for key, value in _stored_raw(character).items()
-        if key not in document
-    }
+    before = _stored_raw(character)
+    blocks = {key: value for key, value in before.items() if key not in document}
     with transaction.atomic():
         saved, _created = save_generated_character(
             viewer,
@@ -203,7 +287,9 @@ def save_sheet_document(
         if restored:
             saved.raw_data = {**current, **restored}
             saved.save(update_fields=["raw_data"])
-    return saved
+        # The record as it was and the record as it now stands, side by side: what this
+    # save actually did, for whoever needs to read it back afterwards.
+    return saved, diff_sheet_documents(before, saved.raw_data)
 
 
 def sheet_embed_payload(character: GeneratedCharacter, request, viewer) -> dict[str, Any]:

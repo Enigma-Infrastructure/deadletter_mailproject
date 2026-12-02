@@ -3127,6 +3127,7 @@ def api_character_sheet(request, pk: int):
         pk=pk,
     )
     viewer = request.user if request.user.is_authenticated else None
+    changes: list | None = None
 
     if request.method == "POST":
         try:
@@ -3137,7 +3138,7 @@ def api_character_sheet(request, pk: int):
         if isinstance(submitted, dict) and isinstance(submitted.get("document"), dict):
             submitted = submitted["document"]
         try:
-            save_sheet_document(character, request, viewer, submitted)
+            _saved, changes = save_sheet_document(character, request, viewer, submitted)
         except SheetNotVisible as err:
             raise Http404(str(err))
         except SheetNotEditable as err:
@@ -3160,4 +3161,9 @@ def api_character_sheet(request, pk: int):
             protection_type=GeneratedCharacter.PROTECTION_ST_ONLY,
             note="Embedded sheet read",
         )
+    if changes is not None:
+        # What this save actually changed, as paths with both sides of the change:
+        # the raw material a timeline classifies into events.
+        payload["changes"] = changes
+        payload["revision"] = (payload.get("document") or {}).get("revision")
     return JsonResponse(payload)
