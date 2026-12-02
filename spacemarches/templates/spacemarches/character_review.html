@@ -3,7 +3,11 @@
 
 {% block spacemarches_content %}
 <div style="max-width: 880px; margin: 0 auto;">
-  <p style="margin: 0 0 0.6rem;"><a href="{% url 'spacemarches:archive_list' %}">&larr; All Declassified Archives</a> · <a href="{% url 'spacemarches:portal' %}">Portal</a></p>
+  <p style="margin: 0 0 0.6rem;">
+    <a href="{% url 'spacemarches:archive_list' %}">&larr; All Declassified Archives</a> ·
+    {% if character.dossier_id %}<a href="{% url 'spacemarches:dossier_hub_by_id' pk=character.dossier_id %}">The character's hub</a> · {% endif %}
+    <a href="{% url 'spacemarches:portal' %}">Portal</a>
+  </p>
 
   <header style="margin-bottom: 1.25rem;">
     <p class="sm-eyebrow">Public Review &mdash; Declassified Publication</p>

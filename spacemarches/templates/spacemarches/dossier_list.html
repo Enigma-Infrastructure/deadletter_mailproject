@@ -14,7 +14,7 @@
   </div>
   <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
     <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:census_list' %}">Eclipse Phase Census</a>
-    <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:character_roster' %}">Saved Point-Buy Characters</a>
+    <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:character_roster' %}">Every sheet</a>
   </div>
 </div>
 
@@ -79,6 +79,21 @@
           <span><span class="sm-meta-key">Core</span> <span class="sm-meta-val">{{ card.stats.core_answered }}/{{ card.stats.core_total }}</span></span>
           <span><span class="sm-meta-key">Total</span> <span class="sm-meta-val">{{ card.stats.answered_count }}/{{ card.stats.total_questions }} ({{ card.stats.completion_percent }}%)</span></span>
         </div>
+        {% if card.sheets %}
+          <div style="display: flex; flex-direction: column; gap: 0.3rem;">
+            <span class="sm-meta-key">Sheets</span>
+            {% for sheet in card.sheets %}
+              <div style="display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: baseline; font-size: 0.84rem;">
+                <a href="{% url 'spacemarches:dossier_sheet_embed_by_id' pk=card.dossier.pk sheet_pk=sheet.pk %}" style="font-weight: 600;">{{ sheet.character_name }}</a>
+                <span class="text-muted">{{ sheet.get_source_system_display }} &middot; {{ sheet.get_status_display }}</span>
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="text-muted" style="margin: 0; font-size: 0.82rem;">
+            No sheet yet &mdash; this character has a hub and nothing built in it.
+          </p>
+        {% endif %}
         <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; margin-top: auto;">
           <a class="btn btn-sm" href="{% url 'spacemarches:dossier_hub' slug=card.dossier.slug %}">Open hub</a>
           <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:dossier_export' slug=card.dossier.slug %}">Export MD</a>

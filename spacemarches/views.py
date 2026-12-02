@@ -1130,21 +1130,37 @@ def dossier_list(request):
         )
         return redirect("spacemarches:dossier_detail", slug=dossier.slug)
 
-    dossiers = list(CharacterDossier.objects.filter(user=request.user).order_by("-updated_at"))
+    dossiers = list(
+        CharacterDossier.objects.filter(user=request.user)
+        .prefetch_related("generated_characters")
+        .order_by("-updated_at")
+    )
+    # The sheets belong on the character's own card. The character is the record and a sheet is
+    # one of its surfaces, so making a reader leave for a separate inventory to find the sheet
+    # they were just looking at is the split the hub exists to close.
     dossier_cards = [
-        {"dossier": d, "stats": compute_dossier_stats(d)}
-        for d in dossiers
+        {
+            "dossier": dossier,
+            "stats": compute_dossier_stats(dossier),
+            "sheets": list(dossier.generated_characters.all()),
+        }
+        for dossier in dossiers
     ]
     gm_dossier_cards = []
     if _is_admin(request.user):
         other_dossiers = list(
             CharacterDossier.objects.filter(Q(user__isnull=True) | ~Q(user=request.user))
             .select_related("user", "invited_by")
+            .prefetch_related("generated_characters")
             .order_by("-updated_at")
         )
         gm_dossier_cards = [
-            {"dossier": d, "stats": compute_dossier_stats(d)}
-            for d in other_dossiers
+            {
+                "dossier": dossier,
+                "stats": compute_dossier_stats(dossier),
+                "sheets": list(dossier.generated_characters.all()),
+            }
+            for dossier in other_dossiers
         ]
     discord_link = DiscordLink.objects.filter(user=request.user).first()
     return render(

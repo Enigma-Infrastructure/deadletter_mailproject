@@ -14,7 +14,7 @@ This document is the single cross-agent tracking and handoff source for **Spacem
 | Track | Status | Scope / Blocker | Next Action |
 | --- | --- | --- | --- |
 | **MeshNet (Point-Buy v2 + EP2E Content Migration)** | **IN PROGRESS (Chunk 3 Complete)** | **Chunks 1–3 landed on `production-readiness`:** `DesignPack` CRUD/JSON import/export (`/spacemarches/packs/`), refactored Compendium directory/detail + `ep-crb-storyteller` pack, Django→MeshNet adapter (`GET /spacemarches/api/meshnet/packs/` converting 962 TypeBox-validated CRB/Storyteller/custom entries), and rebuilt MeshNet Point-Buy v2 bundle hydrating live Django packs + Cloud Roster/Dossier/Sheet exports while linking Browse Compendium to `/spacemarches/compendium/`. Remaining: **Chunk 4** — import `TheGam1ngWizard/ep2e-virtual` Character Options into `ep-copt` + confirm binary PDF/DOCX cleanup. | Run local `migrate` + `seed_ep2_data` + `test` + browser QA on `/spacemarches/meshnet/`, then execute Chunk 4 (`ep2e-virtual` `ep-copt` import + binary cleanup). |
-| **Sheet lifecycle & timeline (dossier play layer)** | **IN PROGRESS (hub-centred record + play layer landed)** | Landed: markers (`revision`/`revisedAt`/frozen `createdAt`) + `SheetRevision` (migration `0015`), `NarrativeCondition` vocabulary (migration `0016`), character provisioning (a character is born with its dossier hub; `provision_dossier_hubs` backfills), the Eclipse-Phase success-test port, the play layer (`Situation` + `TestRecord`, migration `0017`), the vendored MeshNet embed **and** the read-only stats embed on the hub, and hub-centring (archives lead into hubs; the row of links leads with the character, with sheets and censuses reached through it). Landed in this batch: the **play document** (the cast list behind a tracked situation -- `SituationParticipant`), plus admin for the whole play layer. Not built yet: the roller UI on the play layer, the scenario as an instrument, the timeline read path (revisions -> lines), anchor/fork browsing. | Build the roller UI on the play layer, since the cast list it rolls for now exists. |
+| **Sheet lifecycle & timeline (dossier play layer)** | **IN PROGRESS (hub-centred record + play layer landed)** | Landed: markers (`revision`/`revisedAt`/frozen `createdAt`) + `SheetRevision` (migration `0015`), `NarrativeCondition` vocabulary (migration `0016`), character provisioning (a character is born with its dossier hub; `provision_dossier_hubs` backfills), the Eclipse-Phase success-test port, the play layer (`Situation` + `TestRecord`, migration `0017`), the vendored MeshNet embed **and** the read-only stats embed on the hub, and hub-centring (archives lead into hubs; the row of links leads with the character, with sheets and censuses reached through it). Landed in this batch: the **play document** (the cast list behind a tracked situation -- `SituationParticipant`), plus admin for the whole play layer; and **one character = one sheet** -- a browser's anonymous draft is adopted by identity rather than twinned, every sheet carries a stable `external_id` (migration `0019` backfills the ones that had none), and every MeshNet door in the UI hands that identity over. The character page also carries its own sheets now, so the record says what has been built in it instead of sending the reader to a separate list. Not built yet: the roller UI on the play layer, the scenario as an instrument, the timeline read path (revisions -> lines), anchor/fork browsing. | Build the roller UI on the play layer, since the cast list it rolls for now exists. |
 | **Life-Path Character Creator** | **QUEUED (After EP2E Core + MeshNet)** | `GeneratedCharacter.SOURCE_LIFE_PATH` enum/scaffolding already exists in `spacemarches/models.py` and `character_sync_service.py`; full 15-step Life-Path UI & 14 tables live in `TheGam1ngWizard/ep2e-virtual` (`packages/life-path`, `packages/character-options`). | Port Life-Path tables and 15-step wizard after EP2E core content & Point-Buy v2 creator are complete. |
 | **Spacemarches Discord Bot (`run_discord_bot.py`)** | **PAUSED** | Persistent views, `/link`, `/dossier`, `/intake`, `/debrief`, and `start_discord.cmd` are implemented. Paused until character creator & EP2E content stabilize. | Later: add read/sheet commands (`/dossier sheet` / stats lookup) pulling linked `GeneratedCharacter` summaries. |
 | **Misago Forum SSO (OAuth2 IdP)** | **PAUSED** | Phase 1 (Django `django-oauth-toolkit` IdP + `/accounts/oauth/userinfo/` + `docs/misago-oauth-setup.md`) is complete on `production-readiness`. Paused while user sets up Docker for Misago. | Later: register Misago OAuth2 app in `/admin/oauth2_provider/application/` and test end-to-end SSO login. |
@@ -381,3 +381,39 @@ python manage.py test accounts.test_oauth_idp
 - **Latest (2026-11-25):** Wired `Ep2Entry` end-to-end into Spacemarches (`/spacemarches/compendium/`, `/spacemarches/api/ep2/meta/`, Portal card, Admin Hub links, `ep2_service.py` sanitization/stat extraction, `seed_ep2_data` `CommandError` fix, and the live **EP2E Lookup** drawer inside `/spacemarches/meshnet/`).
 - **`822b5b6` (2026-11-25):** Local agentic work — added `Ep2Entry` (`0006_ep2entry`), 1,042-entry `ep2_entries.json` fixture (`Bubz43/ep2e`), `seed_ep2_data`, `/spacemarches/api/ep2/`, `test_ep2_data.py`, and source PDF/DOCX attachments (needs local review & test run).
 - **`338751d` (2026-11-25):** Fixed stuck palette indicator and single-scroll MeshNet layout (`spacemarches-palette.js`, `spacemarches-theme.css`, `terminal.html`). Follows `466906e` (`Powered by MeshNet` header + `run-django-site.cmd`), `aada6f4` (M3 theme normalization & unified header), and `5d41aaa` (MeshNet Point-Buy v2 + `GeneratedCharacter` persistence).
+
+- **Overnight batch (2026-12-02, self-guided — written for the morning re-audit; see `git log` for the hash):** Three
+  defects reported at the end of the previous session, all diagnosed from evidence and fixed
+  Django-side (no bundle edits, no client trust). *(a) A life-path character opened via "Open in
+  MeshNet" came back as a second sheet, `i_<name>`.* Two halves, both real: the record had an
+  **empty `external_id`** (`Lightbringer`, char 5), so the client could never match it to the draft
+  it was loading and minted a fresh identity; and the sync service had no way to **adopt** a record
+  it did not already own, so a save that should have claimed the draft created a new row instead.
+  Fixed in `character_sync_service.py`: `save_generated_character` now adopts an unclaimed record
+  by `external_id` (newest first) before creating anything, **transfers ownership** on that save
+  (adoption *is* the claim — this was the first failing test), claims or creates its hub in the same
+  move, and mints a stable `sm-<pk>` identity on every path via `ensure_external_id`.
+  `0019_backfill_external_ids` gives existing rows one (applied to the dev DB: `Lightbringer` is
+  now `sm-5`, `Ryker` `sm-7`, `Sanity Sheet` `sm-2`). And the loop is closed at the door the user
+  actually used: MeshNet reads `initial_external_id` from its boot payload — *the client has all
+  along* (`index-_2AospXH.js`) — but every link passed only `?load=<pk>`, so the roster, dossier
+  detail and sheet-sync panel now pass `&external_id={{ ... }}` too. *(b) The characters page did
+  not show the characters' sheets, and had no route to the hub.* `dossier_list` now prefetches and
+  renders each character's sheets (name, source, status, link to the playable page) or says "No
+  sheet yet"; the sheet inventory and the publication page both name the hub outright ("Open hub —
+  <character>"). *(c)* New **`dedupe_character_sheets`** management command for the twins that
+  predate the fix: a report by default, `--apply` to remove, and it refuses (i) content that
+  differs from the owned row, (ii) any unclaimed row touched in the last 24 h (a live browser's
+  draft is not litter), (iii) any grouping that is not one owned sheet with twins. Dry run on the
+  dev DB finds the three known identities (`1k87sh29pkmZMRuR`, `1k880am9abYhqtQX`,
+  `1k8au33mkAHYI9U0`) and declines all three on the age guard — **nothing was deleted anywhere.**
+  Verification (exact): `manage.py test spacemarches.test_sheet_identity` → **15 OK** (8 identity +
+  5 command + 2 handoff); `test_hub_surface` → **26 OK** (4 new); `test_generated_characters`
+  `test_unclaimed_and_imports` `test_dossier_provision` → **28 OK** (no regression on the paths the
+  adoption touches); `manage.py check` + `makemigrations --check --dry-run` clean.
+  **Open for the morning:** (1) run `dedupe_character_sheets --apply --max-age-hours 0` on the dev
+  DB or not — the twins there are small and identical, but it is your data, so it was left alone;
+  (2) the browser check of the embed mount is still the one unverified claim (`data-meshnet` =
+  `ready` on the hub / `pending` never rendered / `failed` threw); (3) belt-and-braces if wanted:
+  the API could accept `character_pk` in the save payload — the service already supports it — so a
+  stale local draft updates the record by name instead of relying on identity matching alone.

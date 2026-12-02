@@ -15,7 +15,11 @@ from django.utils.html import escape
 from django.utils.text import slugify
 
 from spacemarches.models import CharacterDossier, EclipsePhaseCensus, Ep2Entry, GeneratedCharacter
-from spacemarches.services.dossier_service import ensure_dossier_for_character, unique_dossier_slug
+from spacemarches.services.dossier_service import (
+    ensure_dossier_for_character,
+    sync_dossier_ownership,
+    unique_dossier_slug,
+)
 
 MESHNET_DESIGNS_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "meshnet-pack-designs.json"
 
@@ -511,6 +515,20 @@ def save_generated_character(
             existing = GeneratedCharacter.objects.filter(pk=character_pk, user=user).first()
         if existing is None and norm_ext_id:
             existing = GeneratedCharacter.objects.filter(user=user, external_id=norm_ext_id).first()
+        if existing is None and norm_ext_id:
+            # The same draft, saved anonymously before this browser signed in. Django kept it as
+            # an unclaimed record, and adopting it here *is* the claim -- anything else writes a
+            # second row for one draft, which is how one character becomes two sheets, the
+            # second with a hub named after whatever the builder happened to call it.
+            #
+            # Newest first: if a draft was saved under one id more than once, the later save is
+            # the one being continued. Unclaimed only -- a record with an owner is not adopted
+            # on the strength of an id somebody can quote back at it.
+            existing = (
+                GeneratedCharacter.objects.filter(user__isnull=True, external_id=norm_ext_id)
+                .order_by("-updated_at")
+                .first()
+            )
 
         if existing is not None:
             if norm_source == GeneratedCharacter.SOURCE_POINT_BUY_V2 and isinstance(existing.raw_data, dict):
@@ -528,7 +546,17 @@ def save_generated_character(
                 existing.external_id = norm_ext_id
             if dossier_id is not None:
                 existing.dossier = dossier_obj
+            # Adoption is the claim: a record with no owner now has this one. Nothing else in
+            # this branch can reach an unowned record -- the other lookups require the caller to
+            # own it already.
+            if existing.user_id is None:
+                existing.user = user
             existing.save()
+            # A hub that came with the draft comes with the claim: same character, same page,
+            # no second one -- and a record that somehow has no hub gets one here rather than
+            # being left as the one character without a door.
+            if existing.dossier_id is None or existing.dossier.user_id is None:
+                sync_dossier_ownership(existing, user)
             # The hub holds the character, so the name on its door follows the character.
             if existing.dossier_id and existing.dossier.character_name != resolved_name:
                 existing.dossier.character_name = resolved_name
@@ -550,6 +578,7 @@ def save_generated_character(
         )
         # A character comes into being with the hub page that holds it, whatever built it.
         ensure_dossier_for_character(created_obj)
+        ensure_external_id(created_obj)
         return created_obj, True
 
 
@@ -1756,11 +1785,31 @@ def save_unclaimed_character(
         # An anonymous draft gets its own page too, unclaimed, so the claim flow lands in
         # a hub that already exists rather than creating one on the way through.
         ensure_dossier_for_character(created_obj)
+        ensure_external_id(created_obj)
         ids = list(session.get("unclaimed_character_ids") or [])
         if created_obj.pk not in ids:
             ids.append(created_obj.pk)
             session["unclaimed_character_ids"] = ids
         return created_obj, True
+
+
+def ensure_external_id(character: GeneratedCharacter) -> str:
+    """Give a record the identity a builder quotes back, if it arrived without one.
+
+    A record with no ``external_id`` cannot be matched on its next save: the builder mints a
+    fresh id for the draft it is holding, Django sees a stranger, and one character becomes two
+    sheets. That is exactly what happened to every life-path character opened in MeshNet -- the
+    duplicate carried MeshNet's own name for it, because MeshNet was naming a draft Django had
+    never met.
+
+    Derived from the row rather than random, so a client holding an older copy still matches the
+    record it came from, and stable across saves, so the id never has to be re-learned.
+    """
+    if character.external_id or not character.pk:
+        return character.external_id or ""
+    character.external_id = f"sm-{character.pk}"[:64]
+    character.save(update_fields=["external_id"])
+    return character.external_id
 
 
 def _is_int_like(value) -> bool:

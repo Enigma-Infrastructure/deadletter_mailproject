@@ -229,7 +229,7 @@
             </label>
           </div>
           <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
-            <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:meshnet' %}?load={{ primary_sheet.pk }}">Open Sheet in MeshNet</a>
+            <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:meshnet' %}?load={{ primary_sheet.pk }}&external_id={{ primary_sheet.external_id }}">Open Sheet in MeshNet</a>
             <button type="submit" class="btn btn-sm">Update Character Sheet</button>
           </div>
         </div>

@@ -356,3 +356,59 @@ class HubCentredNavigationTests(HubSurfaceTestCase):
         )
         self.assertContains(response, "Start a census for this character")
 
+
+class TheCharacterPageCarriesItsSheetsTests(HubSurfaceTestCase):
+    """A sheet is listed on the character it belongs to, not behind a button somewhere else.
+
+    The split this closes: the character list showed characters and the sheet list showed
+    sheets, so the one page that is supposed to be the record could not tell you what had been
+    built in it, and the page that could had no door to the hub.
+    """
+
+    def test_the_character_card_lists_its_sheets(self):
+        character = self.character()
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("spacemarches:dossier_list"))
+        self.assertContains(response, "Sheets")
+        self.assertContains(response, character.character_name)
+        # Both surfaces: the sheet's own page, and the hub that holds it.
+        self.assertContains(
+            response,
+            reverse(
+                "spacemarches:dossier_sheet_embed_by_id",
+                kwargs={"pk": character.dossier.pk, "sheet_pk": character.pk},
+            ),
+        )
+        self.assertContains(
+            response,
+            reverse("spacemarches:dossier_hub", kwargs={"slug": character.dossier.slug}),
+        )
+
+    def test_a_character_with_no_sheet_says_so(self):
+        CharacterDossier.objects.create(user=self.owner, character_name="Unbuilt Recruit")
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("spacemarches:dossier_list"))
+        self.assertContains(response, "Unbuilt Recruit")
+        self.assertContains(response, "No sheet yet")
+
+    def test_the_sheet_inventory_names_the_hub(self):
+        character = self.character()
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("spacemarches:character_roster"))
+        self.assertContains(response, "Open hub")
+        self.assertContains(
+            response,
+            reverse("spacemarches:dossier_hub", kwargs={"slug": character.dossier.slug}),
+        )
+
+    def test_the_publication_leads_back_to_the_record(self):
+        character = self.character(public=True)
+        response = self.client.get(
+            reverse("spacemarches:character_review_by_id", kwargs={"pk": character.pk})
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            reverse("spacemarches:dossier_hub_by_id", kwargs={"pk": character.dossier.pk}),
+        )
+

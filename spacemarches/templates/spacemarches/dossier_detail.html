@@ -86,7 +86,7 @@
             {% endif %}
           </div>
           <div style="display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center;">
-            <a class="btn btn-sm" href="{% url 'spacemarches:meshnet' %}?load={{ ch.pk }}">Open in MeshNet</a>
+            <a class="btn btn-sm" href="{% url 'spacemarches:meshnet' %}?load={{ ch.pk }}&external_id={{ ch.external_id }}">Open in MeshNet</a>
             <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:character_export' pk=ch.pk %}?format=html">HTML</a>
             <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:character_export' pk=ch.pk %}?format=md">MD</a>
             <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:character_export' pk=ch.pk %}?format=json">JSON</a>
