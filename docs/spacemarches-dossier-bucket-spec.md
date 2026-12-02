@@ -158,12 +158,27 @@ payload is all Django will ever give it. The compiled bundle in
 
 ## 4. Next phases
 
-**Phase 4 — remaining bundle half.** The Django side above is landed; what remains is editing the
-unminified `mesh-net` source to honour the embed contract (mount to `#meshnet-sheet`, hydrate from the
-server payload, drop routing/roster/save-slot chrome) and rebuilding the drop-in bundle. That source
-is not checked out on this machine — only `Code Bases/mesh-net.netlify.app` (a published build for
-reference) and the compiled `static/spacemarches/assets/` bundle are. Until it is available, the
-server-rendered mount is the working embedded sheet.
+**Phase 4 — remaining bundle half: landed.** The unminified `mesh-net` source was
+obtained (second working tree, branch `rework`), and the editing became a third monorepo app
+(`apps/embed`) built with the same toolchain as the others: it mounts `#meshnet-sheet`,
+hydrates from the payload Django serves, renders the app's own `PointBuyCharacterBuilderView`
+(not a lookalike), reads through `DataNode.createReadonly` so read-only falls out of
+`isEditable`, posts the document back with `X-CSRFToken`, replaces the finish dialog with a
+save-to-dossier dialog, and leaves design links through `data-app-url` instead of routing.
+No router, no service worker, no roster, no save slots, no client database. It emits exactly
+two files (`inlineDynamicImports`, `assetsDir: ""`), vendored to
+`static/spacemarches/meshnet-embed/`; the page loads them conditionally and renders without
+them (the server-rendered cleared sheet is the no-JS path). Build command recorded in
+`docs/meshnet-source-survey.md`. What is *not* done: verifying it renders in a browser, and
+deciding `MESHNET_APP_URL` (unset today, so design links resolve relative).
+
+**Phase 4b — the sheet as a timeline anchor: landed.** Markers a history can be sorted by
+(`revision`, `revisedAt`, frozen `createdAt`), a server-side change report between the record
+as it was and as it was saved, every accepted save retained as a `SheetRevision`, and one
+durable character state (`NarrativeCondition` + `condition_service.set_condition`) that a
+scenario wrap and a downtime resolution both move through. `docs/sheet-lifecycle-model.md` is
+the authority for this track: it holds the three-stage model, the reference pass on
+`Bubz43/ep2e`, the decisions taken, and what a scenario/simulspace has to be.
 
 **Phase 5 — the "play the database" layer.** Cross-dossier cipher trails (a cipher hidden in one
 character's public BIO opens a redacted event in another), reputation-earning hooks (mission logs,

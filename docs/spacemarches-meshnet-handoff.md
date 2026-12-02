@@ -14,6 +14,7 @@ This document is the single cross-agent tracking and handoff source for **Spacem
 | Track | Status | Scope / Blocker | Next Action |
 | --- | --- | --- | --- |
 | **MeshNet (Point-Buy v2 + EP2E Content Migration)** | **IN PROGRESS (Chunk 3 Complete)** | **Chunks 1–3 landed on `production-readiness`:** `DesignPack` CRUD/JSON import/export (`/spacemarches/packs/`), refactored Compendium directory/detail + `ep-crb-storyteller` pack, Django→MeshNet adapter (`GET /spacemarches/api/meshnet/packs/` converting 962 TypeBox-validated CRB/Storyteller/custom entries), and rebuilt MeshNet Point-Buy v2 bundle hydrating live Django packs + Cloud Roster/Dossier/Sheet exports while linking Browse Compendium to `/spacemarches/compendium/`. Remaining: **Chunk 4** — import `TheGam1ngWizard/ep2e-virtual` Character Options into `ep-copt` + confirm binary PDF/DOCX cleanup. | Run local `migrate` + `seed_ep2_data` + `test` + browser QA on `/spacemarches/meshnet/`, then execute Chunk 4 (`ep2e-virtual` `ep-copt` import + binary cleanup). |
+| **Sheet lifecycle & timeline (dossier play layer)** | **IN PROGRESS (ground floor landed)** | Markers (`revision`/`revisedAt`/frozen `createdAt`), server-side `diff_sheet_documents`, `SheetRevision` retention (migration `0015`), `NarrativeCondition` vocabulary + `condition_service.set_condition` (migration `0016`), and the vendored MeshNet embed (Phase 4 bundle half). Not built yet: the scenario record (participants + own clock + transient state + wrap), resolution options for downtime, the timeline read path (revisions -> lines), anchor/fork browsing. | Verify the embed renders in a browser; then build the scenario record, since both the wrap and the in-fiction clock depend on it. |
 | **Life-Path Character Creator** | **QUEUED (After EP2E Core + MeshNet)** | `GeneratedCharacter.SOURCE_LIFE_PATH` enum/scaffolding already exists in `spacemarches/models.py` and `character_sync_service.py`; full 15-step Life-Path UI & 14 tables live in `TheGam1ngWizard/ep2e-virtual` (`packages/life-path`, `packages/character-options`). | Port Life-Path tables and 15-step wizard after EP2E core content & Point-Buy v2 creator are complete. |
 | **Spacemarches Discord Bot (`run_discord_bot.py`)** | **PAUSED** | Persistent views, `/link`, `/dossier`, `/intake`, `/debrief`, and `start_discord.cmd` are implemented. Paused until character creator & EP2E content stabilize. | Later: add read/sheet commands (`/dossier sheet` / stats lookup) pulling linked `GeneratedCharacter` summaries. |
 | **Misago Forum SSO (OAuth2 IdP)** | **PAUSED** | Phase 1 (Django `django-oauth-toolkit` IdP + `/accounts/oauth/userinfo/` + `docs/misago-oauth-setup.md`) is complete on `production-readiness`. Paused while user sets up Docker for Misago. | Later: register Misago OAuth2 app in `/admin/oauth2_provider/application/` and test end-to-end SSO login. |
@@ -143,6 +144,61 @@ python manage.py test accounts.test_oauth_idp
 4. **Update Section 1 & add a checkpoint entry below** whenever a MeshNet bundle drop-in, EP2E content pack, or Django schema change lands.
 
 ### Checkpoints
+
+- **Sheet lifecycle infrastructure, the MeshNet embed, and one durable character state
+  (2026-12-01, second session):** The Timeline system's ground floor is in. Three pieces.
+
+  (1) **The record's markers and its change report.** Every accepted save advances
+  `revision`, stamps `revisedAt`, and never moves `createdAt` — the embedded component ships
+  its own `createdAt` on every payload and was quietly rewriting the one field a history
+  sorts by, so the record's value now wins. `diff_sheet_documents` reports what a save
+  changed as JSON paths with both sides (`pointBuy.aptitudes.cog`, `changed`/`added`/
+  `removed`), recursively through dicts, comparing anything else whole, skipping
+  `createdAt`/`revisedAt`/`revision` at the root, bounded at 500 changes with a `truncated`
+  marker. Only the server sees both documents, so this is the one place a change can be
+  reported as what happened rather than as a client's claim; the POST response carries
+  `changes` and `revision`. Landed `3309233`.
+
+  (2) **Every accepted save is kept as a state.** `SheetRevision` (migration `0015`) holds
+  the whole document as it stood after each save, what that save changed, and who saved it,
+  written in the same transaction as the save; the diff carries the before side, so the
+  previous state is recoverable without a second row. `stamp_sheet_revision` /
+  `record_sheet_revision` are that rule in one place, shared by the builder's saves and by
+  the condition path. Landed `83d828f`.
+
+  (3) **A sheet carries one durable state.** `NarrativeCondition` (migration `0016`) is the
+  vocabulary as data, seeded by `seed_narrative_conditions` (idempotent; `--prune`
+  deactivates rather than deletes): durable conditions a sheet may hold (unscathed,
+  hobbled, mutilated, unconscious, incapacitated, captured, doomed, dead, written off) and
+  situational ones that end with a scenario and that a sheet refuses (off-screen, planning,
+  exploring, chase, fight). `condition_service.set_condition` is the one write path — owner
+  or storyteller only — and it is deliberately one write: state block, markers, revision row,
+  and where the character has a dossier an anchor, all in one transaction. Downtime belongs
+  here too (where someone heals, whether it is paid in reputation or resources, time served
+  as a prisoner), which is why the reason and the authored in-fiction date are part of the
+  change. The payload gives readers the condition and its wording; note and reason stay with
+  the table. Landed `67305a1`.
+
+  **Phase 4's bundle half is also landed**, which the spec below still describes as blocked:
+  the `apps/embed` app was built on mesh-net `rework` (third monorepo app, no router/SW/
+  roster/DB) and vendored to `static/spacemarches/meshnet-embed/`
+  (`meshnet-embed.js` 2,915,093 B / `style.css` 300,922 B, exactly two files), with
+  `views.py` gaining `SHEET_EMBED_ENTRY`, an asset-availability check via `staticfiles`
+  finders, and `MESHNET_APP_URL` for design links; the page renders without the bundle
+  (server-rendered cleared sheet is the no-JS path). Landed `1bd39d6` + MeshNet repo commit.
+  Still unproven: **rendering in a browser** (the dev harness at `apps/embed/dev-fixture.json`
+  is the way in), and `MESHNET_APP_URL` is unset so design links resolve relative.
+
+  **Reference pass done too:** `Bubz43/ep2e` (master, `88474c5`, v1.3.3) read over — chargen
+  and play are two applications with no creation flag; the mutable units are items with their
+  own ids; time is a single world clock; favours are per-network counters separate from the
+  reputation score. Written up in `docs/sheet-lifecycle-model.md`, which is now the authority
+  for this track and records the decisions above plus the two answering questions: a
+  scenario/simulspace is **neither** a build block nor a play-state block but its own record
+  (participants, own in-fiction clock, transient state, a wrap that commits through
+  `set_condition`), and there is **no single authoritative clock** because characters are
+  written across the whole timeline, so dates are authored and wall-clock is audit only.
+  Tests: full suite **698 OK (1 skipped)** at `97be8b0`.
 
 - **Dossier hub (the holding cell) + Phase 4's Django half (2026-12-01):** The old single dossier
   page was split so one character owns **one authoritative record** and each exploration of it sits on
