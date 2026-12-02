@@ -20,7 +20,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
-from spacemarches.models import CharacterDossier, GeneratedCharacter
+from spacemarches.models import GeneratedCharacter
 
 
 def _content(character: GeneratedCharacter) -> str:
@@ -150,5 +150,3 @@ class Command(BaseCommand):
         if not apply_changes and removed:
             self.stdout.write("Nothing was written. Re-run with --apply to carry it out.")
 
-
-__all__ = ["Command", "CharacterDossier"]

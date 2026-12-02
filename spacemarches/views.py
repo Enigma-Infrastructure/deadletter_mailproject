@@ -32,7 +32,6 @@ from .models import (
     GeneratedCharacter,
     ProtectionAccessLog,
     Situation,
-    SituationParticipant,
     TestRecord,
 )
 
