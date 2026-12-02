@@ -75,7 +75,12 @@ from .services.clearance_service import (
     submit_cipher,
 )
 from .services.dossier_hub_service import build_dossier_hub
-from .services.sheet_embed_service import SheetNotVisible, sheet_embed_payload
+from .services.sheet_embed_service import (
+    SheetNotEditable,
+    SheetNotVisible,
+    save_sheet_document,
+    sheet_embed_payload,
+)
 from .bucket_views import handle_bucket_unlock_post, overlay_stubs_for_publication
 from .services.character_sync_service import (
     APTITUDE_TEMPLATES,
@@ -3084,20 +3089,46 @@ def api_character_secret_overlays(request, pk: int):
     return JsonResponse(character_overlays_payload(character, request, viewer))
 
 
-@require_http_methods(["GET"])
+@require_http_methods(["GET", "POST"])
 def api_character_sheet(request, pk: int):
-    """The one payload an embedded sheet may read, cleared for this viewer.
+    """The one endpoint an embedded sheet may read from — and save to.
 
     MeshNet narrowed to a component means it no longer owns the data: it asks here
-    and renders what comes back. Sealed overlays arrive as stubs, ``raw_data`` only
-    ever travels to the sheet's owner, and a viewer with no claim on the sheet at all
-    gets a 404 rather than a redacted record that still confirms it exists.
+    and renders what comes back. Sealed overlays arrive as stubs, the editable
+    document only ever travels to the sheet's owner, and a viewer with no claim on
+    the sheet at all gets a 404 rather than a redacted record that still confirms it
+    exists.
+
+    A POST is a save: the body is the sheet document the component is holding, and
+    ``save_sheet_document`` decides whether this viewer may write it. Django then
+    answers with the *fresh* payload, so the component adopts what the server
+    actually stored instead of keeping its own optimistic copy. CSRF applies as it
+    does to every other POST in the project.
     """
     character = get_object_or_404(
         GeneratedCharacter.objects.select_related("user", "dossier"),
         pk=pk,
     )
     viewer = request.user if request.user.is_authenticated else None
+
+    if request.method == "POST":
+        try:
+            submitted = json.loads(request.body.decode("utf-8") or "{}")
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return JsonResponse({"error": "Sheet body must be JSON."}, status=400)
+        # Accept either the document on its own or the whole payload echoed back.
+        if isinstance(submitted, dict) and isinstance(submitted.get("document"), dict):
+            submitted = submitted["document"]
+        try:
+            save_sheet_document(character, request, viewer, submitted)
+        except SheetNotVisible as err:
+            raise Http404(str(err))
+        except SheetNotEditable as err:
+            return JsonResponse({"error": str(err)}, status=403)
+        except ValueError as err:
+            return JsonResponse({"error": str(err)}, status=400)
+        character.refresh_from_db()
+
     try:
         payload = sheet_embed_payload(character, request, viewer)
     except SheetNotVisible as err:

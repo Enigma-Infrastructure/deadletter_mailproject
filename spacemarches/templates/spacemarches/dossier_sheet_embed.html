@@ -47,11 +47,17 @@
   can hydrate without a second request and without ever holding a sealed record.
   Deliberately no navigation, no roster hero, no save slots: this is one sheet.
 #}
+{% if clearance.editable %}
+  {# The component echoes this back as X-CSRFToken when it saves; rendering the
+     token is also what sets the cookie for the fetch. #}
+  <input type="hidden" id="meshnet-sheet-csrf" value="{{ csrf_token }}">
+{% endif %}
 <div
   id="meshnet-sheet"
   class="sm-panel sheet-embed-mount"
   data-meshnet="pending"
   data-sheet-api="{{ sheet_api_url }}"
+  data-sheet-save-api="{{ sheet_api_url }}"
   data-sheet-id="{{ sheet.id }}"
   data-sheet-mode="{% if clearance.editable %}edit{% else %}read{% endif %}"
   aria-label="{{ character.character_name }} sheet"

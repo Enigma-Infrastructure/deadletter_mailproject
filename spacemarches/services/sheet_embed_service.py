@@ -12,21 +12,63 @@ What a viewer may receive:
 * the secret overlays they actually cleared, merged onto that summary,
 * sealed overlays as stubs only — no label, no payload, just the public puzzle
   prompt and the requirement. The label of a hidden sub-sheet is itself a spoiler.
+
+Writes go the other way and through the same door: :func:`save_sheet_document` is
+the only way a component may change a sheet, it is owner-only, and it hands the
+document to the existing validated save pipeline so ``summary`` and the character
+name are always re-derived on the server rather than trusted from the client.
 """
 from __future__ import annotations
 
 from typing import Any
 
 from spacemarches.models import GeneratedCharacter
+from spacemarches.services.character_sync_service import save_generated_character
 from spacemarches.services.clearance_service import (
     character_overlays_payload,
     merge_overlay_payload,
 )
 from spacemarches.services.protection_service import protection_state
 
+# The document type MeshNet writes in its own exports. Django stores that document
+# verbatim, so the embedded sheet round-trips the app's own format rather than one
+# invented here.
+SHEET_DOCUMENT_TYPE = "point-buy-exported"
+
 
 class SheetNotVisible(Exception):
     """The viewer is not entitled to this sheet at all (caller should 404)."""
+
+
+class SheetNotEditable(Exception):
+    """The viewer may read this sheet but not change it (caller should 403)."""
+
+
+def _pack_entries(packs: Any) -> list[dict[str, Any]]:
+    """Design packs as a list, whichever shape the record happens to be in."""
+    if isinstance(packs, dict):
+        return [pack for pack in packs.values() if isinstance(pack, dict)]
+    if isinstance(packs, list):
+        return [pack for pack in packs if isinstance(pack, dict)]
+    return []
+
+
+def _pack_map(packs: Any) -> dict[str, dict[str, Any]]:
+    """Design packs keyed by id — the shape the rest of the app is written against.
+
+    Records saved before MeshNet changed its export envelope carry ``packs`` as a map;
+    the current model calls the same thing ``dependencyPacks`` and holds an array.
+    Django keeps storing the map (``extract_point_buy_summary`` and the export path
+    read it) and translates at this one boundary.
+    """
+    if isinstance(packs, dict):
+        return {str(key): value for key, value in packs.items() if isinstance(value, dict)}
+    keyed: dict[str, dict[str, Any]] = {}
+    for pack in _pack_entries(packs):
+        pack_id = str(pack.get("id") or "").strip()
+        if pack_id:
+            keyed[pack_id] = pack
+    return keyed
 
 
 def sheet_visibility(character: GeneratedCharacter, request, viewer) -> dict[str, Any]:
@@ -53,6 +95,75 @@ def sheet_visibility(character: GeneratedCharacter, request, viewer) -> dict[str
     return {"is_owner": is_owner, "protection": protection}
 
 
+def sheet_document(character: GeneratedCharacter) -> dict[str, Any]:
+    """The sheet's editable document, in the shape the embedded component reads.
+
+    Serves the stored document (the app's own export format) with the pack
+    translation applied and both pack spellings present, so a record written by an
+    older MeshNet build still imports against the current model. Empty for a
+    character that has no sheet document yet.
+    """
+    raw = character.raw_data if isinstance(character.raw_data, dict) else {}
+    if not raw:
+        return {}
+    document = dict(raw)
+    entries = _pack_entries(document.get("packs")) or _pack_entries(
+        document.get("dependencyPacks")
+    )
+    document["packs"] = _pack_map(document.get("packs")) or _pack_map(entries)
+    document["dependencyPacks"] = entries
+    document.setdefault("type", SHEET_DOCUMENT_TYPE)
+    document.setdefault("createdAt", character.created_at.isoformat())
+    return document
+
+
+def stored_document(character: GeneratedCharacter, document: dict[str, Any]) -> dict[str, Any]:
+    """Translate a document arriving from the component into what Django stores.
+
+    The array spelling is dropped rather than stored twice: ``packs`` already carries
+    the same payload, records stay half the size, and :func:`sheet_document` re-adds
+    the array on the way back out. Without this a sheet that had been saved once would
+    accumulate a duplicate copy of every dependency pack on every save.
+    """
+    if not isinstance(document, dict):
+        raise ValueError("Sheet document must be a JSON object.")
+    stored = dict(document)
+    packs = _pack_map(stored.get("packs")) or _pack_map(stored.get("dependencyPacks"))
+    stored.pop("dependencyPacks", None)
+    if packs:
+        stored["packs"] = packs
+    stored.setdefault("type", SHEET_DOCUMENT_TYPE)
+    return stored
+
+
+def save_sheet_document(
+    character: GeneratedCharacter,
+    request,
+    viewer,
+    document: dict[str, Any],
+) -> GeneratedCharacter:
+    """Persist a sheet document sent by the embedded component. Owner only.
+
+    Authorization is checked here rather than at the endpoint so the rule lives with
+    the rest of the sheet's rules: a viewer who may not even see the sheet raises
+    :class:`SheetNotVisible` (404), and a viewer who may read it but not change it
+    raises :class:`SheetNotEditable` (403). The document itself is handed to the
+    existing save pipeline, which caps its size, validates and normalizes it, and
+    re-derives ``summary`` and the character name — nothing the client asserts about
+    the character is trusted.
+    """
+    visibility = sheet_visibility(character, request, viewer)
+    if not visibility["is_owner"]:
+        raise SheetNotEditable("Only the sheet's owner can save it.")
+    saved, _created = save_generated_character(
+        viewer,
+        raw_data=stored_document(character, document),
+        source_system=character.source_system,
+        character_pk=character.pk,
+    )
+    return saved
+
+
 def sheet_embed_payload(character: GeneratedCharacter, request, viewer) -> dict[str, Any]:
     """The complete, viewer-specific payload for the embedded sheet.
 
@@ -77,8 +188,10 @@ def sheet_embed_payload(character: GeneratedCharacter, request, viewer) -> dict[
     # raw_data is the editable sheet state. It is a MeshNet concern, so only the
     # sheet's owner receives it; viewers get the server-rendered summary plus
     # whatever overlays they cleared.
+    document: dict[str, Any] = {}
     if is_owner:
         sheet["raw_data"] = character.raw_data if isinstance(character.raw_data, dict) else {}
+        document = sheet_document(character)
 
     overlays = character_overlays_payload(character, request, viewer)["overlays"]
     cleared = [o for o in overlays if not o.get("locked")]
@@ -101,4 +214,7 @@ def sheet_embed_payload(character: GeneratedCharacter, request, viewer) -> dict[
         "sources": {
             "overlays_applied": merged.get("secret_overlays_applied", []),
         },
+        # The embedded component hydrates from this. Empty for a viewer who may not
+        # edit, which is also how it knows to render read-only.
+        "document": document,
     }
