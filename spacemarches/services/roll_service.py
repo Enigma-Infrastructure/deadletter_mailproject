@@ -1,0 +1,209 @@
+"""Rolling and recording: the one write path for tests.
+
+`success_test` owns the rules and decides nothing about persistence. This module owns the row:
+who rolled, where it happened, what the target was built from, which pool points went into it,
+and which revision of the sheet it was read against. It decides nothing about outcomes either --
+it asks the rules, then writes down everything needed to disagree with them later.
+
+A test is always somebody's: either a character record or a label for the participants that are
+not records. It may have no situation at all, which is what a demo roll from a sheet is.
+"""
+from __future__ import annotations
+
+from typing import Any, Iterable
+
+from django.db import transaction
+
+from spacemarches.models import Situation, TestRecord
+from spacemarches.services.success_test import (
+    POOL_ACTION_COST,
+    POOL_TEST_BONUS,
+    POOLS,
+    flip_flop,
+    get_success_test_result,
+    roll_percentile,
+    succeeded,
+    superior_effect_count,
+)
+
+
+class TestNotRecordable(ValueError):
+    """A test that cannot honestly be written down: no actor, an unknown pool, a missing rule."""
+
+
+PRE_TEST_ACTIONS = frozenset({"bonus", "ignore_mods"})
+POST_TEST_ACTIONS = frozenset({"improve", "flip_flop"})
+POOL_ACTIONS = PRE_TEST_ACTIONS | POST_TEST_ACTIONS
+
+VALID_TEST_TYPES = frozenset(choice[0] for choice in TestRecord.TEST_TYPE_CHOICES)
+
+
+def normalize_modifiers(modifiers: Iterable[Any] = ()) -> list[dict[str, int | str]]:
+    """Named parts, as the sheet will show them. The client submits sources, not a target."""
+    parts: list[dict[str, int | str]] = []
+    for modifier in modifiers or ():
+        if isinstance(modifier, dict):
+            name = str(modifier.get("name") or modifier.get("label") or "").strip()[:80]
+            raw = modifier.get("value", 0)
+        else:
+            name, raw = "", modifier
+        try:
+            value = int(raw or 0)
+        except (TypeError, ValueError):
+            raise TestNotRecordable(f"A modifier's value must be a whole number: {raw!r}")
+        parts.append({"name": name, "value": value})
+    return parts
+
+
+def normalize_pools(pools: Iterable[Any] = ()) -> list[dict[str, int | str]]:
+    """Pool spends attached to a test, in the order they were made."""
+    spends: list[dict[str, int | str]] = []
+    for spend in pools or ():
+        if not isinstance(spend, dict):
+            raise TestNotRecordable("A pool spend must be a mapping with a 'pool'.")
+        pool = str(spend.get("pool") or "").strip().lower()
+        action = str(spend.get("action") or "bonus").strip().lower()
+        if pool not in POOLS:
+            raise TestNotRecordable(f"Unknown pool: {pool!r}. Known pools: {', '.join(POOLS)}.")
+        if action not in POOL_ACTIONS:
+            raise TestNotRecordable(
+                f"Unknown pool action: {action!r}. Known actions: {', '.join(sorted(POOL_ACTIONS))}."
+            )
+        try:
+            points = int(spend.get("points", POOL_ACTION_COST))
+        except (TypeError, ValueError):
+            raise TestNotRecordable(f"A pool spend's points must be a whole number: {spend!r}")
+        if points < 0:
+            raise TestNotRecordable("A spend cannot be negative; a refund is a correction, not a spend.")
+        entry: dict[str, int | str] = {"pool": pool, "action": action, "points": points}
+        spends.append(entry)
+    return spends
+
+
+def current_revision(character) -> int | None:
+    """The revision of the character's sheet as it now stands, if it carries one.
+
+    A test records this so it can be read against the numbers it was actually made with: a
+    sheet that has been revised since is a different set of numbers, and a roll against the
+    wrong ones is an argument nobody can settle.
+    """
+    if character is None:
+        return None
+    document = getattr(character, "raw_data", None)
+    if isinstance(document, dict):
+        try:
+            return int(document.get("revision"))
+        except (TypeError, ValueError):
+            pass
+    newest = (
+        character.sheet_revisions.order_by("-revision").values_list("revision", flat=True).first()
+    )
+    return int(newest) if newest is not None else None
+
+
+@transaction.atomic
+def roll_and_record(
+    *,
+    character=None,
+    situation: Situation | None = None,
+    actor_label: str = "",
+    test_type: str = TestRecord.TEST_TYPE_OTHER,
+    label: str = "",
+    base_points: int = 0,
+    modifiers: Iterable[Any] = (),
+    defaulting: bool = False,
+    pools: Iterable[Any] = (),
+    in_fiction_time: str = "",
+    sheet_revision: int | None = None,
+    actor=None,
+    roller=None,
+) -> TestRecord:
+    """Roll a test, resolve it by the rules, and write the row.
+
+    ``roller`` exists so a test -- or a storyteller reproducing a disputed roll -- can supply the
+    number instead of taking one from the world. Everything else is the server's arithmetic.
+    """
+    actor_label = str(actor_label or "").strip()[:160]
+    if character is None and not actor_label:
+        raise TestNotRecordable("A test has to be somebody's: give it a character or a label.")
+    if test_type not in VALID_TEST_TYPES:
+        raise TestNotRecordable(f"Unknown test type: {test_type!r}.")
+
+    try:
+        base_points = int(base_points)
+    except (TypeError, ValueError):
+        raise TestNotRecordable(f"Base points must be a whole number: {base_points!r}")
+
+    parts = normalize_modifiers(modifiers)
+    spends = normalize_pools(pools)
+
+    improves = [spend for spend in spends if spend["action"] == "improve"]
+    if improves:
+        # Deliberately refused rather than silently ignored: the ladder that steps a result
+        # better was never confirmed from the source system, and a ruling we cannot apply is
+        # worse than one we admit we lack. See docs/roll-model.md.
+        raise TestNotRecordable(
+            "The 'improve' pool action is not ported yet, so it cannot be spent on a test."
+        )
+
+    # Pools spent before the test change what it is rolled against.
+    ignoring_modifiers = any(spend["action"] == "ignore_mods" for spend in spends)
+    bonus = POOL_TEST_BONUS * sum(1 for spend in spends if spend["action"] == "bonus")
+    target = base_points if ignoring_modifiers else base_points + sum(
+        int(part["value"]) for part in parts
+    )
+    target = max(0, min(99, target + bonus))
+
+    roll = int((roller or roll_percentile)()) % 100
+    spent: list[dict[str, int | str]] = []
+    for spend in spends:
+        if spend["action"] != "flip_flop":
+            spent.append(spend)
+            continue
+        # A flip-flop is spent after seeing the roll, and it changes it: both numbers are kept.
+        flipped = flip_flop(roll)
+        spent.append({**spend, "from": roll, "to": flipped})
+        roll = flipped
+
+    result = get_success_test_result(roll, target, defaulting=bool(defaulting))
+    record = TestRecord.objects.create(
+        situation=situation,
+        character=character,
+        actor_label=actor_label,
+        test_type=test_type,
+        label=str(label or "").strip()[:200],
+        sheet_revision=sheet_revision if sheet_revision is not None else current_revision(character),
+        base_points=base_points,
+        target=target,
+        roll=roll,
+        defaulting=bool(defaulting),
+        result=result,
+        succeeded=succeeded(result),
+        superior_effects=superior_effect_count(result),
+        modifier_parts=parts,
+        pools=spent,
+        in_fiction_time=str(in_fiction_time or "").strip()[:120],
+        rolled_by=actor if getattr(actor, "is_authenticated", False) else None,
+    )
+    return record
+
+
+def situation_chain(situation: Situation) -> list[Situation]:
+    """The situations a test inside this one happened inside, outermost first."""
+    return situation.chain()
+
+
+def tests_in(situation: Situation, *, include_children: bool = True):
+    """Every test recorded in a situation, optionally including the ones nested inside it."""
+    if situation is None:
+        return TestRecord.objects.none()
+    if not include_children:
+        return TestRecord.objects.filter(situation=situation)
+    children = list(situation.children.all())
+    ids = [situation.pk]
+    guard = 0
+    while children and guard < 32:
+        ids.extend(child.pk for child in children)
+        children = [grandchild for child in children for grandchild in child.children.all()]
+        guard += 1
+    return TestRecord.objects.filter(situation_id__in=ids)

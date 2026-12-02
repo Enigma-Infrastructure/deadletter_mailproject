@@ -98,13 +98,38 @@ That the spend is recorded nowhere else is a problem for a server-authoritative 
 1. **The server rolls and records it.** The client submits a test (type, sources, pool spends)
    and receives the outcome; it never supplies the number. `roller=` injection exists so a
    test -- or a storyteller reproducing a contested roll -- can supply one deliberately.
-2. **A roll is a stored record.** The rule set is one pure function, so a roll is reproducible
-   from `(roll, target, defaulting)`; what is not yet decided is *where the record lives* --
-   per turn in a scenario, per character as a log, or both. That decision belongs with the
-   turn-tracker and simulspace records, and it is the next one to make.
+2. **A roll is a stored record, and where it lives is now decided.** The rule set is one pure
+   function, so a roll is reproducible from `(roll, target, defaulting)`; the containment is the
+   user's answer: *rolls live inside tests, and tests live inside an encounter, an interactive
+   scene, a simulspace, or a character's own sheet (a demo roll)*.
+
+   - `TestRecord` is the roll: base points, target, the named modifier parts, pool spends, the
+     die, the result, who rolled (a character record or a label for an NPC), the in-fiction time
+     it happened, and the revision of the sheet it was read against -- a sheet revised since is
+     a different set of numbers, and a roll against the wrong ones is an unsettleable argument.
+   - `Situation` is the place: `simulspace | scene | encounter`, nestable through `parent`, with
+     its own authored `clock_label` (the one place a shared clock is right) and an
+     `active | wrapped` status, because wrapping commits outcomes without deleting them.
+   - A test **with no situation** is precisely a demo roll from a sheet.
+
+   One write path: `spacemarches/services/roll_service.py::roll_and_record`, which refuses what
+   it cannot honestly record -- no actor, an unknown pool, a negative spend, and the `improve`
+   action we have not ported. The containment stays data (`Situation.KIND_CHOICES`), which is
+   what lets scenarios arrive later as instruments without reopening this.
+
+
 3. **Pools are gated server-side** (`available`, one use per test unless a rule allows twice),
    because the client cannot be trusted to spend and the ledger is the point.
 4. **Modifiers are parts**, stored with the roll, because the reader shows them and disputes are
    settled by them.
 5. No deterministic/seeded PRNG: nothing upstream to match, and reproducibility comes from the
    stored `(roll, target, defaulting)`, not from replaying a stream.
+
+## Still open, and deliberately not guessed
+
+- Whether an encounter is a child of a scene, a child of the simulspace, or a sibling of both.
+  The model permits all three (`Situation.parent`) and nothing is recorded as one yet.
+- Whether an *interactive scene* is where the Ren'Py-shaped scenario script will live, or
+  whether a script is a further kind of instrument that sits on top of one.
+- How a participant is modelled (participants are references, including NPCs). A half-modelled
+  participant list would be worse than none, so nothing has been added for it yet.

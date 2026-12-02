@@ -1263,3 +1263,209 @@ class ReputationGrant(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user} {self.network} {self.points:+d}"
+
+
+class Situation(models.Model):
+    """Where play happens: a simulspace, an encounter, or an interactive scene.
+
+    A situation is a *place tests live*, not a block on a sheet. It is its own record because
+    the same character rolls in many of them and one of them involves many characters. The
+    kinds nest through ``parent`` -- a simulspace holds scenes, a scene holds encounters --
+    and a situation with no parent is one that was simply not placed inside anything. A test
+    with no situation at all is a demo roll made from a character's own sheet.
+
+    Its clock is its own: outside a tracked situation there is no shared clock and dates are
+    authored, so ``clock_label`` is written by hand rather than stamped. ``status`` is what
+    lets a wrapped situation commit its outcomes while keeping everything that happened in it
+    readable -- wrapping is not deletion.
+    """
+
+    KIND_SIMULSPACE = "simulspace"
+    KIND_SCENE = "scene"
+    KIND_ENCOUNTER = "encounter"
+    KIND_CHOICES = [
+        (KIND_SIMULSPACE, "Simulspace"),
+        (KIND_SCENE, "Interactive scene"),
+        (KIND_ENCOUNTER, "Encounter"),
+    ]
+
+    STATUS_ACTIVE = "active"
+    STATUS_WRAPPED = "wrapped"
+    STATUS_CHOICES = [
+        (STATUS_ACTIVE, "Active"),
+        (STATUS_WRAPPED, "Wrapped"),
+    ]
+
+    kind = models.CharField(
+        max_length=24,
+        choices=KIND_CHOICES,
+        default=KIND_SIMULSPACE,
+        help_text="Which kind of situation this is. More kinds are expected.",
+    )
+    title = models.CharField(max_length=200, blank=True)
+    parent = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="children",
+        help_text="The situation this one happens inside, if it was placed in one.",
+    )
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_ACTIVE)
+    clock_label = models.CharField(
+        max_length=120,
+        blank=True,
+        help_text="This situation's own in-fiction time, authored: 'Day 3, 06:40 station time'.",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="spacemarches_situations",
+        help_text="Whoever started it. A situation is not owned: its participants are in it.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["kind", "status"], name="sm_situation_kind_status_idx"),
+            models.Index(fields=["parent"], name="sm_situation_parent_idx"),
+        ]
+
+    @property
+    def is_wrapped(self) -> bool:
+        return self.status == self.STATUS_WRAPPED
+
+    def chain(self) -> list["Situation"]:
+        """The situations this one happens inside, outermost first, itself included."""
+        chain: list[Situation] = []
+        node: Situation | None = self
+        guard = 0
+        while node is not None and guard < 32:
+            chain.append(node)
+            node = node.parent
+            guard += 1
+        return list(reversed(chain))
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()}: {self.title or '(untitled)'}"
+
+
+class TestRecord(models.Model):
+    """One rolled test: the number, what it was for, and where it happened.
+
+    The rules are deterministic given ``(roll, target, defaulting)``, so this row is enough to
+    reproduce a roll and to settle an argument about it years later -- which is why the roll is
+    stored with its target and its modifier parts rather than as a sentence. The die itself is
+    never the client's: the server rolls it here.
+
+    A test is always somebody's. ``character`` covers sheets; ``actor_label`` covers the
+    participants that are not records -- an NPC, a drone, a crowd.
+    """
+
+    TEST_TYPE_SKILL = "skill"
+    TEST_TYPE_APTITUDE = "aptitude"
+    TEST_TYPE_REPUTATION = "reputation"
+    TEST_TYPE_PSI = "psi"
+    TEST_TYPE_DAMAGE = "damage"
+    TEST_TYPE_INITIATIVE = "initiative"
+    TEST_TYPE_OTHER = "other"
+    TEST_TYPE_CHOICES = [
+        (TEST_TYPE_SKILL, "Skill test"),
+        (TEST_TYPE_APTITUDE, "Aptitude test"),
+        (TEST_TYPE_REPUTATION, "Reputation test"),
+        (TEST_TYPE_PSI, "Psi test"),
+        (TEST_TYPE_DAMAGE, "Damage roll"),
+        (TEST_TYPE_INITIATIVE, "Initiative"),
+        (TEST_TYPE_OTHER, "Other"),
+    ]
+
+    situation = models.ForeignKey(
+        Situation,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="tests",
+        help_text="The simulspace, scene or encounter it happened inside. Empty is a demo roll.",
+    )
+    character = models.ForeignKey(
+        GeneratedCharacter,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="tests",
+    )
+    actor_label = models.CharField(
+        max_length=160,
+        blank=True,
+        help_text="Who rolled, when they are not a character record.",
+    )
+    test_type = models.CharField(max_length=24, choices=TEST_TYPE_CHOICES, default=TEST_TYPE_OTHER)
+    label = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="What was being attempted, in the words used at the table.",
+    )
+    sheet_revision = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="The revision of the sheet this test used, so it reads against those numbers.",
+    )
+    roll = models.PositiveSmallIntegerField(help_text="0-99, two digits.")
+    base_points = models.SmallIntegerField(
+        default=0,
+        help_text="What the test started at, before modifiers -- the character's own number.",
+    )
+    target = models.PositiveSmallIntegerField(help_text="The clamped target the roll faced.")
+    defaulting = models.BooleanField(default=False)
+    # One of the ladder's names (spacemarches.services.success_test owns that vocabulary);
+    # no choices table here, so the rules can gain a result without a migration.
+    result = models.CharField(max_length=32, default="success")
+    succeeded = models.BooleanField(default=False)
+    superior_effects = models.PositiveSmallIntegerField(default=0)
+    modifier_parts = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Named modifiers the target was built from: [{'name': .., 'value': ..}].",
+    )
+    pools = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Pool spends attached to this test, in order: [{'pool': .., 'action': ..}].",
+    )
+    in_fiction_time = models.CharField(
+        max_length=120,
+        blank=True,
+        help_text="When it happened in the fiction, authored. The wall clock is not the story.",
+    )
+    rolled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="spacemarches_tests",
+        help_text="Who asked for the roll (audit).",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["situation", "created_at"], name="sm_test_situation_idx"),
+            models.Index(fields=["character", "created_at"], name="sm_test_character_idx"),
+        ]
+
+    def __str__(self) -> str:
+        who = self.character.character_name if self.character_id else (self.actor_label or "somebody")
+        return f"{who}: {self.roll} vs {self.target} ({self.result})"
+
+    def reproduce(self) -> str:
+        """The stored result, recomputed from the stored numbers. A roll that disagrees with
+        this was written by something other than the rules."""
+        # Imported here rather than at module level: the services package imports models.
+        from spacemarches.services.success_test import get_success_test_result
+
+        return get_success_test_result(self.roll, self.target, defaulting=self.defaulting)
