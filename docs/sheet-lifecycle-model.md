@@ -137,14 +137,66 @@ egocasting as anything but prose on a gear item, psychosurgery as a duration, an
 maturation. Those are precisely the anchors named above -- which suggests they really are
 the parts a build-to-play bridge has to invent.
 
-## Open questions for the user
+## Decisions
 
-1. Should the embedded builder edit the **build block only**, or the character's current
-   state? (Tweaking a played character either rewrites its build or leaves play state alone.)
-2. Does every accepted save become a **revision** the timeline can point at, or only
-   classified events get recorded?
-3. Do anchors live **inside the document envelope**, or as Django rows (`DossierTimelineEvent`
-   and friends already exist and are empty)? Documents travel with the character; rows are
-   queryable across characters.
-4. Does the sheet carry **in-fiction time** (Eclipse Phase dates, maturation, scenario clock)
-   or wall-clock time?
+Settled with the user after the reference pass.
+
+**Every save is retained, not only the classified ones.** Each accepted save is a state
+(`SheetRevision`, built): the document whole as it stood afterwards, the change report that
+reached it, and who saved it. A retained state is what an anchor, a fork or a throughline
+points at, and the diff carries the before side, so the state it came from needs no second
+row. The cost is real -- a much-saved sheet stores its document many times -- and pruning
+is a later decision, not a silent default now.
+
+**Anchors are Django rows.** `DossierTimelineEvent` already exists and is empty. Rows are
+queryable across characters, which is what farcasting, backups and a throughline need
+because they touch more than one character; the document stays the character's own record.
+
+**There is no single authoritative clock.** A world clock is right for a table sitting in
+one place at one time and wrong for this one: characters are built and written across the
+whole timeline, pre-Fall included. A sheet therefore carries *authored* dates rather than a
+stamp from a shared clock. Wall-clock time stays for audit (`createdAt`, `revisedAt`, a
+revision row's `created_at`) and is not the fiction's time. The one place a shared clock
+does make sense is inside a tracked scenario, where in-fiction time is actually measured.
+
+## The simulspace question: neither a build block nor a play block
+
+Raised by the user against the first decision, and it is the load-bearing one, so it is
+answered here rather than assumed. The framing: a *simulspace* -- a scenario with one or
+more active players plus NPCs, where short-term play happens -- is not obviously a build
+block or a play-state block on anyone's sheet. Play splits in two around it:
+
+* **during** a scenario, short-term state (what is in someone's hands, who is wounded right
+  now, what time it is inside) belongs to the scenario. In Foundry this lives on the
+  canvas/scene, not on the actor;
+* **at the end**, a wrap-up commits the durable consequences -- lasting trauma, a wound that
+  will not heal on its own, a new morph, a favour spent -- back to each character. *That*
+  is the save that reaches the timeline.
+
+So a scenario is a **third kind of record**: a situation, not a character, and not a block
+on one.
+
+* It has **participants**, not contents: it references characters (and NPCs, which may be
+  characters with no dossier of their own) rather than owning them. A character in a
+  scenario remains its own record on its own sheet, which is what lets the same character
+  appear in two scenarios, or in none for a year.
+* It carries **its own in-fiction clock** -- the one place a shared clock is right -- along
+  with its simulspace/location, its transient state per participant, and its status
+  (active / wrapped).
+* Its wrap is a **commit, not a special write**: each participant's durable outcome goes to
+  that character's sheet through the normal accepted save (so it becomes a revision with its
+  change report), and the meaning of the scenario becomes anchors (`DossierTimelineEvent`
+  rows, which may name several participants from one scenario). One write path for sheets,
+  one meaning layer for anchors.
+* A Foundry-style spatial canvas (tokens, maps, ranges) is a *separate* question from the
+  state model. The record and the clock are what is needed first; a spatial view can read
+  them later without either changing.
+
+**The remaining choice**, which shapes the document: either the sheet carries a **state
+block** beside the build block -- durable play state (wounds, trauma, current morph, gear,
+backups) that a wrap writes and that a dossier can render outside any scenario -- or play
+state exists *only* inside scenarios and reaches the sheet solely at a wrap. The first makes
+a character readable between scenarios and costs a second writer on the document (which the
+block-ownership rule already handles cleanly); the second is closer to Foundry's canvas and
+to the user's framing, but a sheet with no scenario history would show a character with no
+durable condition at all. Not to be built until that is chosen.
