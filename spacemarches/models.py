@@ -1354,6 +1354,66 @@ class Situation(models.Model):
         return f"{self.get_kind_display()}: {self.title or '(untitled)'}"
 
 
+class SituationParticipant(models.Model):
+    """Who is in a situation: a character, or an extra who is only a name.
+
+    Play needs both. A character brings a sheet to roll against; an extra -- an NPC, a drone,
+    a crowd -- brings nothing but a name and a role, and demanding a record before anyone can
+    be in a scene would make the common case the expensive one. So the link to a character is
+    optional and the row stands on its own.
+
+    ``label`` is stored rather than read through the character, and that is the point: a
+    situation is a record of what happened, so it keeps the words it was written with.
+    Renaming a character, or letting a sheet go, does not rewrite a scene that already
+    describes who was in it -- the link goes, the description stays.
+
+    ``role`` is free text because the table's vocabulary is not mine to fix ("security
+    contractor", "the station's cat", "nine drones in one body").
+    """
+
+    situation = models.ForeignKey(
+        Situation,
+        on_delete=models.CASCADE,
+        related_name="participants",
+        help_text="The situation they are in. Removing it removes the cast list with it.",
+    )
+    character = models.ForeignKey(
+        "GeneratedCharacter",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="situation_participations",
+        help_text="The sheet this participant plays as, when there is one. An extra has none.",
+    )
+    label = models.CharField(
+        max_length=200,
+        help_text="What the situation calls them, kept in the situation's own words.",
+    )
+    role = models.CharField(max_length=120, blank=True)
+    order = models.PositiveIntegerField(default=0, help_text="Where they sit in the cast list.")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["order", "id"]
+        indexes = [
+            models.Index(fields=["situation"], name="sm_part_situation_idx"),
+            models.Index(fields=["character"], name="sm_part_character_idx"),
+        ]
+        constraints = [
+            # One row per character per situation: a scene a character is in twice is one scene,
+            # and the row is what a roll points at. Extras are exempt, having no character to
+            # collide over -- two people called "Guard" are two people.
+            models.UniqueConstraint(
+                fields=["situation", "character"],
+                condition=models.Q(character__isnull=False),
+                name="sm_part_one_row_per_character",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.label or f"Participant #{self.pk or 'unsaved'}"
+
+
 class TestRecord(models.Model):
     """One rolled test: the number, what it was for, and where it happened.
 

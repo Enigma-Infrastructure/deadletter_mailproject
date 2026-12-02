@@ -131,5 +131,11 @@ That the spend is recorded nowhere else is a problem for a server-authoritative 
   The model permits all three (`Situation.parent`) and nothing is recorded as one yet.
 - Whether an *interactive scene* is where the Ren'Py-shaped scenario script will live, or
   whether a script is a further kind of instrument that sits on top of one.
-- How a participant is modelled (participants are references, including NPCs). A half-modelled
-  participant list would be worse than none, so nothing has been added for it yet.
+- ~~How a participant is modelled.~~ **Settled and built, 2026-12-02.** `SituationParticipant`
+  is the cast list: a character (a sheet) or an extra (a name), because play needs both and
+  making the table invent a record before an NPC can be in a room would make the common case the
+  expensive one. One row per character per situation (extras are exempt: two people called
+  "Guard" are two people), and the `label` is stored in the situation's own words, so renaming a
+  character -- or letting its sheet go -- does not rewrite a scene. It is a reference, not
+  ownership: the character stays its own record on its own sheet. The one write path is
+  `spacemarches/services/situation_service.py`; see `spacemarches/test_participants.py`.

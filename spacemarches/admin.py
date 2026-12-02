@@ -22,6 +22,9 @@ from .models import (
     OperationSession,
     ProtectionAccessLog,
     ReputationGrant,
+    Situation,
+    SituationParticipant,
+    TestRecord,
 )
 
 
@@ -36,6 +39,76 @@ class GeneratedCharacterAdmin(admin.ModelAdmin):
     list_display = ("character_name", "user", "dossier", "status", "public_view", "protection", "source_system", "updated_at")
     list_filter = ("source_system", "status", "protection")
     search_fields = ("character_name", "external_id", "user__username", "dossier__character_name")
+
+
+class SituationParticipantInline(admin.TabularInline):
+    model = SituationParticipant
+    extra = 0
+    fields = ("order", "label", "role", "character", "created_at")
+    readonly_fields = ("created_at",)
+    ordering = ("order", "id")
+    autocomplete_fields = ("character",)
+
+
+@admin.register(Situation)
+class SituationAdmin(admin.ModelAdmin):
+    list_display = ("title", "kind", "status", "parent", "clock_label", "created_by", "created_at")
+    list_filter = ("kind", "status")
+    search_fields = ("title", "clock_label")
+    inlines = [SituationParticipantInline]
+
+
+@admin.register(SituationParticipant)
+class SituationParticipantAdmin(admin.ModelAdmin):
+    list_display = ("label", "situation", "character", "role", "order", "created_at")
+    list_filter = ("role",)
+    search_fields = ("label", "role", "character__character_name", "situation__title")
+    autocomplete_fields = ("situation", "character")
+    readonly_fields = ("created_at",)
+
+
+@admin.register(TestRecord)
+class TestRecordAdmin(admin.ModelAdmin):
+    list_display = (
+        "created_at",
+        "situation",
+        "character",
+        "actor_label",
+        "test_type",
+        "label",
+        "roll",
+        "target",
+        "result",
+        "succeeded",
+        "rolled_by",
+    )
+    list_filter = ("test_type", "result", "succeeded")
+    search_fields = ("label", "actor_label", "character__character_name", "situation__title")
+    date_hierarchy = "created_at"
+    # The row is the record of a roll: the numbers and the ruling are the server's arithmetic
+    # and are not editable here. A correction is a new roll, not an edit to what happened.
+    readonly_fields = (
+        "situation",
+        "character",
+        "actor_label",
+        "test_type",
+        "sheet_revision",
+        "roll",
+        "base_points",
+        "target",
+        "defaulting",
+        "result",
+        "succeeded",
+        "superior_effects",
+        "modifier_parts",
+        "pools",
+        "rolled_by",
+        "created_at",
+    )
+
+    def has_add_permission(self, request):
+        # A test is written by roll_service.roll_and_record or not at all; the admin reads.
+        return False
 
 
 @admin.register(DossierSection)

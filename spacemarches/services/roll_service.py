@@ -120,8 +120,9 @@ def roll_and_record(
 ) -> TestRecord:
     """Roll a test, resolve it by the rules, and write the row.
 
-    ``roller`` exists so a test -- or a storyteller reproducing a disputed roll -- can supply the
-    number instead of taking one from the world. Everything else is the server's arithmetic.
+    ``roller`` is the die, not the result: a callable consulted in place of ``roll_percentile``,
+    so a test -- or a storyteller reproducing a disputed roll -- hands in a number instead of
+    taking one from the world. Everything else is the server's arithmetic.
     """
     actor_label = str(actor_label or "").strip()[:160]
     if character is None and not actor_label:

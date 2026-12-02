@@ -14,7 +14,7 @@ This document is the single cross-agent tracking and handoff source for **Spacem
 | Track | Status | Scope / Blocker | Next Action |
 | --- | --- | --- | --- |
 | **MeshNet (Point-Buy v2 + EP2E Content Migration)** | **IN PROGRESS (Chunk 3 Complete)** | **Chunks 1–3 landed on `production-readiness`:** `DesignPack` CRUD/JSON import/export (`/spacemarches/packs/`), refactored Compendium directory/detail + `ep-crb-storyteller` pack, Django→MeshNet adapter (`GET /spacemarches/api/meshnet/packs/` converting 962 TypeBox-validated CRB/Storyteller/custom entries), and rebuilt MeshNet Point-Buy v2 bundle hydrating live Django packs + Cloud Roster/Dossier/Sheet exports while linking Browse Compendium to `/spacemarches/compendium/`. Remaining: **Chunk 4** — import `TheGam1ngWizard/ep2e-virtual` Character Options into `ep-copt` + confirm binary PDF/DOCX cleanup. | Run local `migrate` + `seed_ep2_data` + `test` + browser QA on `/spacemarches/meshnet/`, then execute Chunk 4 (`ep2e-virtual` `ep-copt` import + binary cleanup). |
-| **Sheet lifecycle & timeline (dossier play layer)** | **IN PROGRESS (hub-centred record + play layer landed)** | Landed: markers (`revision`/`revisedAt`/frozen `createdAt`) + `SheetRevision` (migration `0015`), `NarrativeCondition` vocabulary (migration `0016`), character provisioning (a character is born with its dossier hub; `provision_dossier_hubs` backfills), the Eclipse-Phase success-test port, the play layer (`Situation` + `TestRecord`, migration `0017`), the vendored MeshNet embed **and** the read-only stats embed on the hub, and hub-centring (archives lead into hubs; the row of links leads with the character, with sheets and censuses reached through it). Not built yet: the **play document** (participants behind a tracked situation), the roller UI on the play layer, the scenario as an instrument, the timeline read path (revisions -> lines), anchor/fork browsing. | Build the play document (participants), since both the fuller stats view and the turn tracker read it. |
+| **Sheet lifecycle & timeline (dossier play layer)** | **IN PROGRESS (hub-centred record + play layer landed)** | Landed: markers (`revision`/`revisedAt`/frozen `createdAt`) + `SheetRevision` (migration `0015`), `NarrativeCondition` vocabulary (migration `0016`), character provisioning (a character is born with its dossier hub; `provision_dossier_hubs` backfills), the Eclipse-Phase success-test port, the play layer (`Situation` + `TestRecord`, migration `0017`), the vendored MeshNet embed **and** the read-only stats embed on the hub, and hub-centring (archives lead into hubs; the row of links leads with the character, with sheets and censuses reached through it). Landed in this batch: the **play document** (the cast list behind a tracked situation -- `SituationParticipant`), plus admin for the whole play layer. Not built yet: the roller UI on the play layer, the scenario as an instrument, the timeline read path (revisions -> lines), anchor/fork browsing. | Build the roller UI on the play layer, since the cast list it rolls for now exists. |
 | **Life-Path Character Creator** | **QUEUED (After EP2E Core + MeshNet)** | `GeneratedCharacter.SOURCE_LIFE_PATH` enum/scaffolding already exists in `spacemarches/models.py` and `character_sync_service.py`; full 15-step Life-Path UI & 14 tables live in `TheGam1ngWizard/ep2e-virtual` (`packages/life-path`, `packages/character-options`). | Port Life-Path tables and 15-step wizard after EP2E core content & Point-Buy v2 creator are complete. |
 | **Spacemarches Discord Bot (`run_discord_bot.py`)** | **PAUSED** | Persistent views, `/link`, `/dossier`, `/intake`, `/debrief`, and `start_discord.cmd` are implemented. Paused until character creator & EP2E content stabilize. | Later: add read/sheet commands (`/dossier sheet` / stats lookup) pulling linked `GeneratedCharacter` summaries. |
 | **Misago Forum SSO (OAuth2 IdP)** | **PAUSED** | Phase 1 (Django `django-oauth-toolkit` IdP + `/accounts/oauth/userinfo/` + `docs/misago-oauth-setup.md`) is complete on `production-readiness`. Paused while user sets up Docker for Misago. | Later: register Misago OAuth2 app in `/admin/oauth2_provider/application/` and test end-to-end SSO login. |
@@ -145,6 +145,30 @@ python manage.py test accounts.test_oauth_idp
 
 ### Checkpoints
 
+- **The play document: a situation's cast list, and the admin to read it (2026-12-02):** The
+  last question the roll model left open -- how a participant is modelled -- is now built rather
+  than written down. It was left unbuilt on purpose ("a half-modelled participant list would be
+  worse than none"), and the shape that closes it is `SituationParticipant` (migration `0018`):
+  a character brings a sheet to roll against, an extra brings a name, and the difference between
+  them is only whether the row has a sheet behind it -- the play layer resolves an NPC's test by
+  the same rules as a player's, so a drone rolls too. The situation keeps the words it was
+  written with: `label` is stored, not read through the character, so renaming a sheet (or
+  letting it go -- the FK is `SET_NULL`) leaves a scene readable in its own terms. One row per
+  character per situation (`UniqueConstraint` gated on `character IS NOT NULL`); extras are
+  exempt, because two people called "Guard" are two people. `services/situation_service.py` is
+  the one write path: `add_participant` returns the existing row rather than duplicating a
+  character (so a caller can add a whole party without first asking who is in it) and refuses a
+  name-less extra; `remove_participant` takes the row without unwriting the tests that were
+  rolled, because a cast list is not a history; `characters_in` is the sheets for the parts of
+  play that need numbers, and `participant_details()` carries the row's own label for surfaces
+  that render a scene. The play layer also gained the admin it never had -- `Situation` (with a
+  participant inline), `SituationParticipant`, and `TestRecord` are registered; `TestRecord` is
+  read-only for its numbers and non-addable, because the arithmetic belongs to the server and a
+  correction is a new roll rather than an edit to what happened. Django stays authoritative: the
+  models, the one service, and the admin are the whole surface, and no endpoint was added yet,
+  so nothing is exposed before the roller UI decides its shape. Tests: `test_participants.py`
+  (11).
+
 - **The record page gets the numbers, and Storytellers get the behind-the-scenes view
   (2026-12-02):** Two pieces, one of them a decision signed off this session.
 
@@ -191,7 +215,28 @@ python manage.py test accounts.test_oauth_idp
   which asserts the row carries neither the sheet list nor the census, that both are still
   reachable from the portal, and that the census arrives from the hub.
 
-  Tests: `test_hub_surface.py` 22, `test_sheet_embed.py` 32 (suite **770 OK**, 1 skipped).
+  (4) **The cast list accepts extras** (`0018_situationparticipant`; decided this session). A
+  participant is a character *or* a name: the link to a sheet is optional, so an NPC, a drone or
+  a crowd is not made to own a record before it can be in a room. `SituationParticipant` keeps
+  its own `label` rather than reading the character's name through the link, and that is the
+  point of it -- a situation is a record of what happened, so renaming a character, or letting a
+  sheet go, leaves the scene readable in its own words (`character` is `SET_NULL`; the label
+  stays). One row per character per situation, `CASCADE` from the situation; extras are exempt
+  from the uniqueness, because only a character has an identity to collide over. The write path
+  is `services/situation_service.py`: `add_participant` (idempotent for a character, so a caller
+  can add a whole party without asking who is in it), `participants_in`, `characters_in` (just
+  the sheets, for the parts that need numbers), `participant_details`, `remove_participant` --
+  and removing someone takes the row, not the tests they rolled. Reported in
+  `test_participants.py` (11). Rolling it out to a surface waits on the play document: the cast
+  list is what the roller, the tracker and the wrap ask for first, not a screen of its own.
+
+  Committed together with MetaWizard's concurrent work in the same tree: the admin for the play
+  layer (`admin.py`, inlines for the cast list) and the resolution of the participant question in
+  `docs/roll-model.md`. Their matrix row for this batch was written against this model and is
+  left as they wrote it.
+
+  Tests: `test_hub_surface.py` 22, `test_sheet_embed.py` 32, `test_participants.py` 11
+  (suite **781 OK**, 1 skipped).
   MeshNet's own pre-commit hook runs a real typecheck and caught two mistakes worth keeping: a
   parameter type dropped along with the moved code, and a Solid `render` call passing an element
   where it wants a thunk.
