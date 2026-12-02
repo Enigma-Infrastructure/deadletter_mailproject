@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from spacemarches.models import GeneratedCharacter
+from spacemarches.models import GeneratedCharacter, LifepathSession
 from spacemarches.services.census_service import compute_census_stats
 from spacemarches.services.clearance_service import clearance_state
 
@@ -146,6 +146,89 @@ def _census_instrument(
         "can_start": is_owner,
     }
     return instrument
+
+
+def _lifepath_entries(sessions, *, session_url) -> list[dict[str, Any]]:
+    entries = []
+    for session in sessions:
+        history = (session.state or {}).get("history") or []
+        events = len(history) if isinstance(history, list) else 0
+        step = session.current_step or 0
+        done = session.status == LifepathSession.STATUS_COMPLETED
+        entries.append(
+            {
+                "label": session.character_name,
+                "url": session_url(session),
+                "state": f"{events} events" if events else "no events yet",
+                "tone": TONE_OK if done else TONE_MUTED,
+                "meta": [
+                    session.get_status_display(),
+                    f"Step {step}/15",
+                    f"updated {session.updated_at:%Y-%m-%d}",
+                ],
+            }
+        )
+    return entries
+
+
+def _lifepath_instrument(
+    *,
+    sessions: list,
+    session_url,
+    start_url: str,
+    is_owner: bool,
+) -> dict[str, Any]:
+    """The character's Life-Path walkthrough(s).
+
+    A walkthrough is a scenario path: it is where the character's chronology was
+    rolled -- youth, the Fall, career, the events and incidents that later become
+    mission logs. It keeps its own page (the wizard) and is listed here so the hub
+    can reach it, the same way it reaches censuses and sheets.
+    """
+    entries = _lifepath_entries(sessions, session_url=session_url)
+    in_progress = sum(1 for s in sessions if s.status == LifepathSession.STATUS_IN_PROGRESS)
+    total_events = sum(
+        len((s.state or {}).get("history") or [])
+        for s in sessions
+        if isinstance((s.state or {}).get("history"), list)
+    )
+    if entries:
+        state = f"{len(entries)} on file"
+        tone = TONE_OK
+        if in_progress:
+            state += f" · {in_progress} in progress"
+            tone = TONE_WARN
+    else:
+        state, tone = "None yet", TONE_MUTED
+    return {
+        "key": "lifepath",
+        "category": CATEGORY_SCENARIO_PATHS,
+        "kind": "Scenario path",
+        "label": "Life Path",
+        "summary": (
+            "The fifteen-step EP2e walkthrough that rolled this character's chronology: "
+            "youth, the Fall, career, and the events that feed the narrative rail."
+        ),
+        "state": state,
+        "tone": tone,
+        "primary_url": entries[0]["url"] if entries else (start_url if is_owner else ""),
+        "primary_label": "Open walkthrough" if entries else ("Start a walkthrough" if is_owner else ""),
+        "actions": (
+            [{"label": "New walkthrough for this character", "url": start_url}]
+            if is_owner and entries
+            else []
+        ),
+        "chips": _chips(
+            ("completed", sum(1 for s in sessions if s.status == LifepathSession.STATUS_COMPLETED)),
+            ("in progress", in_progress),
+            ("events logged", total_events),
+        ),
+        "entries": entries,
+        "entry_label": "Walkthroughs on file",
+        "empty_note": "No Life-Path walkthrough has been run for this character yet.",
+        "start_url": start_url,
+        "can_start": is_owner,
+    }
 
 
 def _rail_instrument(
@@ -362,6 +445,12 @@ def build_dossier_hub(
             sealed=sealed_events,
             review_url=urls["review"],
             console_url=urls["console"],
+            is_owner=is_owner,
+        ),
+        _lifepath_instrument(
+            sessions=console["linked_lifepath_sessions"],
+            session_url=urls["lifepath_session"],
+            start_url=urls["lifepath_start"],
             is_owner=is_owner,
         ),
         _sheet_instrument(

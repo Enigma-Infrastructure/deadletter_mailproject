@@ -51,19 +51,49 @@ def _get_lifepath_session_for_browser(request, session_id):
 
     Owned (authed) sessions are always viewable by their owner. Unclaimed
     sessions are viewable only by the browser that started them (the cookie
-    binding). Anything else -> None so callers can 404.
+    binding). A walkthrough attached to a dossier is viewable by that dossier's
+    owner -- the walkthrough is an exploration of *their* character, whatever
+    route created it (the Discord flow leaves ``user`` empty). Anything else ->
+    None so callers can 404.
     """
     try:
-        session = LifepathSession.objects.get(pk=session_id)
+        session = LifepathSession.objects.select_related("dossier").get(pk=session_id)
     except LifepathSession.DoesNotExist:
         return None
     if session.status == LifepathSession.STATUS_ARCHIVED:
         return None
     if request.user.is_authenticated and session.user_id == request.user.pk:
         return session
+    if _viewer_owns_dossier(request, session):
+        return session
     if session.user_id is None and session.pk in _bound_lifepath_pks(request):
         return session
     return None
+
+
+def _viewer_owns_dossier(request, session) -> bool:
+    """True when the walkthrough hangs off a dossier owned by the signed-in viewer."""
+    user = getattr(request, "user", None)
+    if user is None or not user.is_authenticated or not session.dossier_id:
+        return False
+    return session.dossier.user_id == user.pk
+
+
+def _dossier_for_request(request, pk):
+    """Attach target for a walkthrough: only a dossier the requester owns.
+
+    Returns None when the id is missing, malformed, or belongs to someone else,
+    so a crafted parameter can never hang a session off another player's dossier.
+    """
+    try:
+        dossier_pk = int(pk)
+    except (TypeError, ValueError):
+        return None
+    if not request.user.is_authenticated:
+        return None
+    from .models import CharacterDossier
+
+    return CharacterDossier.objects.filter(pk=dossier_pk, user=request.user).first()
 
 
 def _lifepath_session_or_404(request, session_id):
@@ -92,6 +122,20 @@ def _lifepath_index_sessions(request):
                 ],
             ).order_by("-updated_at")
         )
+        # Plus any walkthrough attached to one of this viewer's dossiers -- the
+        # Discord-created ones that carry no ``user``.
+        attached = list(
+            LifepathSession.objects.filter(
+                dossier__user=request.user,
+                status__in=[
+                    LifepathSession.STATUS_IN_PROGRESS,
+                    LifepathSession.STATUS_COMPLETED,
+                ],
+            ).order_by("-updated_at")
+        )
+        for session in attached:
+            if all(s.pk != session.pk for s in sessions):
+                sessions.append(session)
 
     bound_pks = _bound_lifepath_pks(request)
     if bound_pks:
@@ -279,23 +323,34 @@ def _lifepath_context(session):
 
 
 def lifepath_index(request):
-    """Life-Path home: existing sessions + the New walkthrough form."""
+    """Life-Path home: existing sessions + the New walkthrough form.
+
+    ``?dossier=<pk>`` (the hub's "start a walkthrough" route) pre-aims the form at
+    that character: the form carries the dossier through to ``lifepath_start``.
+    """
+    dossier = _dossier_for_request(request, request.GET.get("dossier"))
     return render(
         request,
         "spacemarches/lifepath_index.html",
-        {"sessions": _lifepath_index_sessions(request)},
+        {"sessions": _lifepath_index_sessions(request), "dossier": dossier},
     )
 
 
 @require_POST
 def lifepath_start(request):
-    """Start a new Life-Path session and land on its walkthrough."""
+    """Start a new Life-Path session and land on its walkthrough.
+
+    ``dossier`` (posted by the dossier hub) attaches the walkthrough to the
+    character it explores; it is honoured only for a dossier the requester owns.
+    """
     name = (request.POST.get("character_name") or "").strip() or "Unnamed Lifepath Ego"
     hardcore = request.POST.get("hardcore_flex") in {"1", "true", "on", "yes"}
+    dossier = _dossier_for_request(request, request.POST.get("dossier"))
     session = start_lifepath_session(
         character_name=name,
         user=request.user if request.user.is_authenticated else None,
         hardcore_flex=hardcore,
+        dossier=dossier,
     )
     _bind_browser_session(request, session)
     return redirect("spacemarches:lifepath_detail", session_id=session.pk)

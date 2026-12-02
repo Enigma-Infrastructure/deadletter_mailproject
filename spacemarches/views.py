@@ -1258,6 +1258,9 @@ def _dossier_urls(dossier: CharacterDossier, request, *, by_id: bool) -> dict[st
     def sheet_url(sheet) -> str:
         return per_page("dossier_sheet_embed", sheet_pk=sheet.pk)
 
+    def lifepath_session_url(session) -> str:
+        return reverse("spacemarches:lifepath_detail", kwargs={"session_id": session.pk})
+
     return {
         "route_form": "id" if use_id else "slug",
         "hub": per_page("dossier_hub"),
@@ -1272,6 +1275,9 @@ def _dossier_urls(dossier: CharacterDossier, request, *, by_id: bool) -> dict[st
         "console": reverse("spacemarches:dossier_bucket_manage", kwargs={"pk": pk}),
         "roster": reverse("spacemarches:character_roster"),
         "meshnet": reverse("spacemarches:meshnet"),
+        "lifepath": reverse("spacemarches:lifepath"),
+        "lifepath_start": f"{reverse('spacemarches:lifepath')}?dossier={pk}",
+        "lifepath_session": lifepath_session_url,
     }
 
 
@@ -1292,6 +1298,9 @@ def _dossier_console_context(request, dossier: CharacterDossier, *, by_id: bool)
             primary_sheet = None
     sheet_ctx = build_sheet_prompt_context(primary_sheet)
     linked_censuses = list(dossier.censuses.order_by("-updated_at"))
+    # Every walkthrough hung off this dossier, whoever ran it (the Discord flow
+    # leaves ``user`` empty); the hub lists them as this character's scenario paths.
+    linked_lifepath_sessions = list(dossier.lifepath_sessions.order_by("-updated_at"))
 
     can_admin_reassign = _is_admin(request.user)
     protection = protection_state(dossier, request, viewer=request.user)
@@ -1359,6 +1368,7 @@ def _dossier_console_context(request, dossier: CharacterDossier, *, by_id: bool)
         "sheet_context": sheet_ctx,
         "pending_sheet_changes": pending_sheet_changes,
         "linked_censuses": linked_censuses,
+        "linked_lifepath_sessions": linked_lifepath_sessions,
         "can_start_census": is_owner_view and dossier.user_id is not None,
         "protection": protection,
         "protected_sheets": protected_sheets,
