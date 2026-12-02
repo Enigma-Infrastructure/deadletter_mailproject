@@ -1,0 +1,63 @@
+{% extends "spacemarches/base_spacemarches.html" %}
+{% block title %}The Play Layer — Spacemarches{% endblock %}
+
+{% block spacemarches_content %}
+<div style="max-width: 1000px; margin: 0 auto;">
+  <p style="margin: 0 0 0.6rem;"><a href="{% url 'spacemarches:portal' %}">&larr; Portal</a></p>
+
+  <header style="margin-bottom: 1.25rem;">
+    <p class="sm-eyebrow">Storyteller &mdash; The Play Layer</p>
+    <h1 style="margin: 0.15rem 0 0.35rem;">Where play happens</h1>
+    <p class="text-muted" style="margin: 0;">
+      A situation is a place tests live: a simulspace, an interactive scene, an encounter. Its cast
+      is characters and extras, the rolls made in it are recorded against that cast, and wrapping one
+      commits what happened while keeping everything inside it readable. Rolled numbers live here
+      rather than on a sheet, because the same character rolls in many situations and one situation
+      involves many characters.
+    </p>
+  </header>
+
+  {% if not total %}
+    <p class="text-muted">
+      No situations exist yet. Make one in the admin &mdash; its cast and its rolls appear here.
+    </p>
+  {% endif %}
+
+  {% for group in groups %}
+    {% if group.rows %}
+      <h2 style="margin-top: 1.6rem;">
+        {{ group.heading }}
+        <span class="text-muted" style="font-weight: 400;">({{ group.rows|length }})</span>
+      </h2>
+      {% if group.note %}
+        <p class="text-muted" style="margin-bottom: 0.7rem;">{{ group.note }}</p>
+      {% endif %}
+      <div class="sm-card-grid">
+        {% for situation in group.rows %}
+          <article class="sm-card" style="display: flex; flex-direction: column; gap: 0.5rem;">
+            <p class="sm-eyebrow" style="margin: 0;">
+              {{ situation.get_kind_display }}
+              {% if situation.parent %}&middot; inside {{ situation.parent.title|default:"an untitled situation" }}{% endif %}
+            </p>
+            <h3 style="margin: 0;">
+              <a href="{% url 'spacemarches:situation_detail' pk=situation.pk %}">{{ situation.title|default:"Untitled situation" }}</a>
+            </h3>
+            <div class="sm-meta-strip" style="margin: 0;">
+              <span><span class="sm-meta-key">Rolls</span> <span class="sm-meta-val">{{ situation.test_count }}</span></span>
+              {% if situation.clock_label %}
+                <span><span class="sm-meta-key">Clock</span> <span class="sm-meta-val">{{ situation.clock_label }}</span></span>
+              {% endif %}
+              {% if situation.status == "wrapped" %}
+                <span class="sm-status-flag is-ok">Wrapped</span>
+              {% endif %}
+            </div>
+            <div style="margin-top: auto;">
+              <a class="btn btn-sm" href="{% url 'spacemarches:situation_detail' pk=situation.pk %}">Open</a>
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endfor %}
+</div>
+{% endblock %}

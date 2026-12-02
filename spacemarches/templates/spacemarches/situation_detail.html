@@ -1,0 +1,201 @@
+{% extends "spacemarches/base_spacemarches.html" %}
+{% block title %}{{ situation.title|default:"Situation" }} — Play | Spacemarches{% endblock %}
+
+{% block spacemarches_content %}
+<div style="max-width: 940px; margin: 0 auto;">
+  <p style="margin: 0 0 0.6rem;">
+    <a href="{% url 'spacemarches:situation_list' %}">&larr; The play layer</a> &middot;
+    <a href="{% url 'spacemarches:portal' %}">Portal</a>
+  </p>
+
+  <header style="margin-bottom: 1.1rem;">
+    <p class="sm-eyebrow">
+      {{ situation.get_kind_display }}{% if situation.status == "wrapped" %} &middot; Wrapped{% endif %}
+    </p>
+    <h1 style="margin: 0.15rem 0 0.35rem;">{{ situation.title|default:"Untitled situation" }}</h1>
+    <div class="sm-meta-strip" style="margin-bottom: 0.4rem;">
+      {% if situation.clock_label %}
+        <span><span class="sm-meta-key">Clock</span> <span class="sm-meta-val">{{ situation.clock_label }}</span></span>
+      {% endif %}
+      <span><span class="sm-meta-key">Rolls</span> <span class="sm-meta-val">{{ tests|length }}</span></span>
+      <span><span class="sm-meta-key">In the cast</span> <span class="sm-meta-val">{{ participants|length }}</span></span>
+      <span><span class="sm-meta-key">Started by</span> <span class="sm-meta-val">{{ situation.created_by|default:"&mdash;" }}</span></span>
+    </div>
+    {% if chain|length > 1 %}
+      <p class="text-muted" style="margin: 0; font-size: 0.86rem;">
+        Inside:
+        {% for place in chain %}
+          {% if not forloop.last %}
+            <a href="{% url 'spacemarches:situation_detail' pk=place.pk %}">{{ place.title|default:"an untitled situation" }}</a> &rsaquo;
+          {% endif %}
+        {% endfor %}
+        <strong>{{ situation.title|default:"this situation" }}</strong>
+      </p>
+    {% endif %}
+  </header>
+
+  <section class="sm-card" style="margin-bottom: 1.2rem;">
+    <h2 style="margin-top: 0;">The cast</h2>
+    <p class="text-muted" style="margin-top: 0;">
+      A character brings a sheet; an extra is only a name. They are the same kind of row here,
+      because a test rolled by an NPC and a test rolled by a player resolve by the same rules.
+    </p>
+    {% if participants %}
+      <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.45rem;">
+        {% for who in participants %}
+          <li style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline;">
+            <strong>{{ who.label }}</strong>
+            {% if who.role %}<span class="text-muted">{{ who.role }}</span>{% endif %}
+            {% if who.character_id %}
+              <span class="sm-status-flag is-ok">Sheet</span>
+              {% if who.character.dossier %}
+                <a href="{% url 'spacemarches:dossier_hub_by_id' pk=who.character.dossier.pk %}">Open hub</a>
+              {% endif %}
+            {% else %}
+              <span class="sm-status-flag">Name only</span>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="text-muted" style="margin: 0;">
+        Nobody is in this situation yet. A situation with no cast is a place with nothing in it.
+      </p>
+    {% endif %}
+  </section>
+
+  {% if error %}
+    <div class="sm-panel" style="border-color: var(--sm-tertiary); margin-bottom: 1rem;">
+      <p style="margin: 0;"><strong>Not recorded.</strong> {{ error }}</p>
+      <p class="text-muted" style="margin: 0.35rem 0 0; font-size: 0.84rem;">
+        A roll that cannot be resolved honestly is refused rather than written down with a number
+        nobody chose.
+      </p>
+    </div>
+  {% endif %}
+
+  <section class="sm-card" style="margin-bottom: 1.2rem;">
+    <h2 style="margin-top: 0;">Roll a test</h2>
+    <p class="text-muted" style="margin-top: 0;">
+      The die is the server's, not the browser's. You submit the sources &mdash; the number the
+      character is rolling against and what is modifying it &mdash; and the server adds them up,
+      clamps the target, rolls, and writes down the result with the arithmetic that produced it.
+      Base numbers come from the sheet by hand for now; nothing here reads a sheet's fields yet.
+    </p>
+    <form method="post" style="display: flex; flex-direction: column; gap: 0.8rem;">
+      {% csrf_token %}
+      <div style="display: flex; flex-wrap: wrap; gap: 0.8rem;">
+        <label style="display: flex; flex-direction: column; gap: 0.2rem; flex: 1 1 16rem;">
+          <span class="sm-meta-key">Who is rolling</span>
+          <select name="participant">
+            <option value="">&mdash; someone not in the cast list &mdash;</option>
+            {% for who in participants %}
+              <option value="{{ who.pk }}" {% if submitted.participant == who.pk|stringformat:"s" %}selected{% endif %}>
+                {{ who.label }}{% if not who.character_id %} (name only){% endif %}
+              </option>
+            {% endfor %}
+          </select>
+        </label>
+        <label style="display: flex; flex-direction: column; gap: 0.2rem; flex: 1 1 16rem;">
+          <span class="sm-meta-key">Name, if not from the cast</span>
+          <input type="text" name="actor_label" maxlength="160" value="{{ submitted.actor_label }}" placeholder="the station's cat">
+        </label>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 0.8rem;">
+        <label style="display: flex; flex-direction: column; gap: 0.2rem; flex: 1 1 12rem;">
+          <span class="sm-meta-key">Test type</span>
+          <select name="test_type">
+            {% for value, label in test_types %}
+              <option value="{{ value }}" {% if submitted.test_type == value %}selected{% elif not submitted.test_type and value == "other" %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label style="display: flex; flex-direction: column; gap: 0.2rem; flex: 2 1 18rem;">
+          <span class="sm-meta-key">What is being attempted</span>
+          <input type="text" name="label" maxlength="200" value="{{ submitted.label }}" placeholder="hot-wire the airlock">
+        </label>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 0.8rem;">
+        <label style="display: flex; flex-direction: column; gap: 0.2rem; flex: 0 1 10rem;">
+          <span class="sm-meta-key">Base (0&ndash;99)</span>
+          <input type="number" name="base_points" min="0" max="99" value="{{ submitted.base_points }}" placeholder="60">
+        </label>
+        <label style="display: flex; flex-direction: column; gap: 0.2rem; flex: 0 1 12rem;">
+          <span class="sm-meta-key">In-fiction time</span>
+          <input type="text" name="in_fiction_time" maxlength="120" value="{{ submitted.in_fiction_time }}" placeholder="{{ situation.clock_label|default:'Day 3, 06:40' }}">
+        </label>
+        <label style="display: flex; align-items: center; gap: 0.4rem; flex: 0 1 auto; padding-top: 1.1rem;">
+          <input type="checkbox" name="defaulting" {% if submitted.defaulting %}checked{% endif %}>
+          <span class="sm-meta-key">Defaulting</span>
+        </label>
+      </div>
+
+      <label style="display: flex; flex-direction: column; gap: 0.2rem;">
+        <span class="sm-meta-key">Modifiers, one per line</span>
+        <textarea name="modifiers" rows="3" placeholder="smart vacsuit: +10&#10;called shot: -20&#10;-10">{{ submitted.modifiers }}</textarea>
+        <span class="text-muted" style="font-size: 0.78rem;">
+          &ldquo;name: value&rdquo; or just a value. Sources only &mdash; the sum is the server's.
+        </span>
+      </label>
+
+      <div>
+        <button class="btn btn-sm" type="submit">Roll and record</button>
+      </div>
+    </form>
+  </section>
+
+  <h2>Rolls in this situation</h2>
+  {% if tests %}
+    <div style="display: flex; flex-direction: column; gap: 0.6rem;">
+      {% for record in tests %}
+        <article class="sm-panel" style="padding: 0.7rem 0.85rem;">
+          <div style="display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: baseline; justify-content: space-between;">
+            <div>
+              <strong>{{ record.character|default:record.actor_label }}</strong>
+              {% if record.character and record.actor_label %}<span class="text-muted">({{ record.actor_label }})</span>{% endif %}
+              <span class="text-muted">{{ record.get_test_type_display }}{% if record.label %} &middot; {{ record.label }}{% endif %}</span>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: baseline;">
+              <span><span class="sm-meta-key">Roll</span> <span class="sm-meta-val">{{ record.roll }}</span></span>
+              <span><span class="sm-meta-key">Target</span> <span class="sm-meta-val">{{ record.target }}</span></span>
+              <span class="sm-status-flag {% if record.succeeded %}is-ok{% else %}is-warn{% endif %}">{{ record.result_label }}</span>
+              {% if record.superior_effects %}
+                <span class="sm-status-flag is-ok">{{ record.superior_effects }} superior effect{{ record.superior_effects|pluralize }}</span>
+              {% endif %}
+            </div>
+          </div>
+          <p class="text-muted" style="margin: 0.4rem 0 0; font-size: 0.82rem;">
+            base {{ record.base_points }}
+            {% for part in record.modifier_parts %}&middot; {{ part.name|default:"modifier" }} {% if part.value > 0 %}+{% endif %}{{ part.value }}{% endfor %}
+            {% if record.defaulting %}&middot; defaulting{% endif %}
+            {% for spend in record.pools %}&middot; {{ spend.pool }} {{ spend.action }} ({{ spend.points }}){% if spend.from is not None %} {{ spend.from }}&rarr;{{ spend.to }}{% endif %}{% endfor %}
+            {% if record.sheet_revision is not None %}&middot; read against revision {{ record.sheet_revision }}{% endif %}
+            {% if record.in_fiction_time %}&middot; {{ record.in_fiction_time }}{% endif %}
+            {% if record.rolled_by %}&middot; rolled by {{ record.rolled_by }}{% endif %}
+          </p>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="text-muted">Nothing has been rolled here yet.</p>
+  {% endif %}
+
+  {% if children %}
+    <h2 style="margin-top: 1.6rem;">Inside this situation</h2>
+    <ul style="margin: 0; padding-left: 1.1rem;">
+      {% for child in children %}
+        <li style="margin-bottom: 0.25rem;">
+          <a href="{% url 'spacemarches:situation_detail' pk=child.pk %}">{{ child.title|default:"Untitled situation" }}</a>
+          <span class="text-muted">{{ child.get_kind_display }} &middot; {{ child.tests.count }} roll{{ child.tests.count|pluralize }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+    <p class="text-muted" style="font-size: 0.82rem;">
+      Rolls listed above include the ones made inside these, because a scene happens inside a
+      simulspace and its rolls happened in both.
+    </p>
+  {% endif %}
+</div>
+{% endblock %}

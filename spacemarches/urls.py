@@ -151,6 +151,8 @@ urlpatterns = [
     path("census/<int:pk>/protection/", views.census_protection, name="census_protection"),
     path("census/<int:pk>/export/", views.census_export, name="census_export"),
     path("character/<int:pk>/review/", views.character_review_by_id, name="character_review_by_id"),
+    path("situations/", views.situation_list, name="situation_list"),
+    path("situation/<int:pk>/", views.situation_detail, name="situation_detail"),
     path("census/<int:pk>/review/", views.census_review, name="census_review"),
     path("census/<int:pk>/delete/", views.census_delete, name="census_delete"),
 ]

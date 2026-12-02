@@ -9,7 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.staticfiles import finders
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -31,7 +31,12 @@ from .models import (
     ForumThread,
     GeneratedCharacter,
     ProtectionAccessLog,
+    Situation,
+    SituationParticipant,
+    TestRecord,
 )
+
+from .services import roll_service, success_test
 from .census import (
     get_all_census_questions,
     get_census_attribution,
@@ -174,6 +179,10 @@ def portal(request):
             "recent_threads": recent_threads,
             "summary": summary,
             "ep2_summary": ep2_summary,
+            # The play layer is Storyteller territory, so the portal offers it to the people
+            # who have it and says nothing to anyone else.
+            "is_st": _is_st(request.user),
+            "is_admin": _is_admin(request.user),
         },
     )
 
@@ -3275,3 +3284,158 @@ def api_character_sheet(request, pk: int):
         payload["changes"] = changes
         payload["revision"] = (payload.get("document") or {}).get("revision")
     return JsonResponse(payload)
+
+
+# --------------------------------------------------------------------------------------------
+# The play layer: where play happens, and the roller that records the tests made in it.
+# --------------------------------------------------------------------------------------------
+
+
+def _storyteller_section(request):
+    """The play layer is the table's instrument, so the table's staff is who it answers to.
+
+    A situation is not owned -- its participants are in it -- so there is nothing to scope per
+    viewer: either you are a Storyteller and the play layer is yours, or it does not exist for
+    you. That is why this is a 404 rather than a 403: it is not a door being held shut.
+
+    Narrow on purpose. Whether a player should see the rolls made about their character is a
+    question the table has to answer, and answering it here by accident would publish numbers
+    nobody agreed to publish.
+    """
+    if _is_st(request.user) or _is_admin(request.user):
+        return True
+    raise Http404("The play layer is Storyteller territory.")
+
+
+def situation_list(request):
+    """Every situation on file, with what is happening inside it."""
+    _storyteller_section(request)
+    situations = list(
+        Situation.objects.select_related("parent", "created_by")
+        .annotate(test_count=Count("tests"))
+        .order_by("-updated_at")
+    )
+    active = [situation for situation in situations if situation.status == Situation.STATUS_ACTIVE]
+    wrapped = [situation for situation in situations if situation.status != Situation.STATUS_ACTIVE]
+    return render(
+        request,
+        "spacemarches/situation_list.html",
+        {
+            "groups": [
+                {"heading": "Active", "rows": active, "note": ""},
+                {
+                    "heading": "Wrapped",
+                    "rows": wrapped,
+                    "note": (
+                        "Wrapping commits what happened and keeps it readable. Nothing here is "
+                        "deleted."
+                    ),
+                },
+            ],
+            "total": len(situations),
+        },
+    )
+
+
+def _roll_from_form(request, situation):
+    """One submitted roll, read as sources rather than as a target.
+
+    Raises ``roll_service.TestNotRecordable`` for anything that cannot be resolved honestly: an
+    unknown participant, a target that is not a number, nobody named as the roller. The view
+    shows the refusal instead of writing a row, because a number nobody chose is worse than no
+    number at all.
+    """
+    data = request.POST
+    participant = None
+    raw_participant = (data.get("participant") or "").strip()
+    if raw_participant:
+        try:
+            participant_pk = int(raw_participant)
+        except (TypeError, ValueError):
+            raise roll_service.TestNotRecordable("That is not anyone in this situation.")
+        participant = (
+            situation.participants.filter(pk=participant_pk).select_related("character").first()
+        )
+        if participant is None:
+            # A participant of another situation is not a participant of this one, and a test
+            # recorded in this situation has to be somebody who was in it.
+            raise roll_service.TestNotRecordable("That is not anyone in this situation.")
+
+    character = participant.character if participant is not None else None
+    actor_label = (data.get("actor_label") or "").strip()
+    if not actor_label and participant is not None:
+        actor_label = participant.label
+    if character is None and not actor_label:
+        raise roll_service.TestNotRecordable(
+            "Name who is rolling, or pick them from the cast list."
+        )
+
+    raw_base = (data.get("base_points") or "").strip()
+    try:
+        base_points = int(raw_base) if raw_base else 0
+    except (TypeError, ValueError):
+        raise roll_service.TestNotRecordable(
+            f"The base number has to be a whole number, not {raw_base!r}."
+        )
+
+    return roll_service.roll_and_record(
+        character=character,
+        situation=situation,
+        actor_label=actor_label,
+        test_type=(data.get("test_type") or TestRecord.TEST_TYPE_OTHER),
+        label=data.get("label") or "",
+        base_points=base_points,
+        modifiers=roll_service.parse_modifier_lines(data.get("modifiers") or ""),
+        defaulting=bool(data.get("defaulting")),
+        in_fiction_time=data.get("in_fiction_time") or "",
+        actor=request.user,
+    )
+
+
+def situation_detail(request, pk):
+    """A situation: its cast, the rolls made in it, and the roller that makes more."""
+    _storyteller_section(request)
+    situation = get_object_or_404(
+        Situation.objects.select_related("parent", "created_by"), pk=pk
+    )
+
+    error = ""
+    if request.method == "POST":
+        try:
+            record = _roll_from_form(request, situation)
+        except roll_service.TestNotRecordable as exc:
+            error = str(exc)
+        else:
+            messages.success(
+                request,
+                f"{record.character or record.actor_label} rolled {record.roll} against "
+                f"{record.target}: {success_test.RESULT_LABELS.get(record.result, record.result)}.",
+            )
+            # Redirect after writing, so a refresh re-reads the situation instead of rolling
+            # the same test a second time.
+            return redirect("spacemarches:situation_detail", pk=situation.pk)
+
+    participants = list(
+        situation.participants.select_related("character", "character__dossier").all()
+    )
+    tests = list(roll_service.tests_in(situation))
+    for record in tests:
+        # The ladder's vocabulary lives in the rules, not in a choices table, so its display
+        # name is read from the rules rather than from the model.
+        record.result_label = success_test.RESULT_LABELS.get(record.result, record.result)
+
+    return render(
+        request,
+        "spacemarches/situation_detail.html",
+        {
+            "situation": situation,
+            "chain": roll_service.situation_chain(situation),
+            "participants": participants,
+            "tests": tests,
+            "children": list(situation.children.all()),
+            "test_types": TestRecord.TEST_TYPE_CHOICES,
+            # Handed back what was typed, so a refused roll does not make the table retype it.
+            "submitted": request.POST if error else {},
+            "error": error,
+        },
+    )

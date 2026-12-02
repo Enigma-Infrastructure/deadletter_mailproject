@@ -80,6 +80,27 @@ def normalize_pools(pools: Iterable[Any] = ()) -> list[dict[str, int | str]]:
     return spends
 
 
+def parse_modifier_lines(text: str) -> list[dict[str, int | str]]:
+    """Named modifiers written one per line, the way they are written on paper.
+
+    "Called shot: -20" and "-20" both mean minus twenty: the name is optional because some
+    modifiers are only a number, and losing the name is better than losing the number. What a
+    caller submits is still *sources*, never a target -- a roller that let the table hand in its
+    own total would be recording an argument rather than a rule.
+    """
+    parts: list[dict[str, int | str]] = []
+    for raw_line in str(text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        name, separator, value = line.rpartition(":")
+        if separator and value.strip():
+            parts.append({"name": name.strip()[:80], "value": value.strip()})
+        else:
+            parts.append({"name": "", "value": line})
+    return normalize_modifiers(parts)
+
+
 def current_revision(character) -> int | None:
     """The revision of the character's sheet as it now stands, if it carries one.
 
