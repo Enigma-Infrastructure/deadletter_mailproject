@@ -7,6 +7,7 @@ you create first, because a character now brings its own -- while keeping the em
 the Discord intake flow still needs.
 """
 import io
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -51,12 +52,12 @@ class HubSurfaceTestCase(TestCase):
         ]
         self.owner = User.objects.create_user(username="hub-surface-owner", password="pw-hub-12345")
 
-    def character(self, *, user=None, condition=None, public=False, name="i_Curi"):
+    def character(self, *, user=None, condition=None, public=False, name="i_Curi", document=None):
         character = GeneratedCharacter.objects.create(
             user=user if user is not None else self.owner,
             character_name=name,
             source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
-            raw_data=sheet_document(condition),
+            raw_data=sheet_document(condition) if document is None else document,
             summary={"character_name": name},
             status=GeneratedCharacter.STATUS_COMPLETED,
             public_view=public,
@@ -95,6 +96,93 @@ class HubStateTests(HubSurfaceTestCase):
         # An unknown slug is reported as itself: a reader should see the disagreement.
         self.assertContains(response, "sandblasted")
         self.assertContains(response, "not in the vocabulary")
+
+
+class HubStatsEmbedTests(HubSurfaceTestCase):
+    """The hub carries the character's numbers: read-only, and only when there are numbers."""
+
+    def hub_url(self, character):
+        return reverse("spacemarches:dossier_hub", kwargs={"slug": character.dossier.slug})
+
+    def test_the_hub_mounts_the_stats_component(self):
+        character = self.character()
+        self.client.force_login(self.owner)
+        response = self.client.get(self.hub_url(character))
+        self.assertContains(response, "spacemarches/meshnet-embed/meshnet-stats.js")
+        self.assertContains(response, "spacemarches/meshnet-embed/meshnet-stats.css")
+        self.assertContains(response, 'id="meshnet-stats"')
+        self.assertContains(response, 'id="meshnet-stats-payload"')
+
+    def test_the_hub_gives_the_component_the_cleared_document_and_no_way_to_write(self):
+        character = self.character(condition="hobbled")
+        self.client.force_login(self.owner)
+        response = self.client.get(self.hub_url(character))
+        payload = response.context["stats_embed"]
+        self.assertIn("pointBuy", payload["document"])
+        self.assertIn("state", payload["document"])
+        # Read-only by construction: this mount has no endpoint and no token.
+        self.assertFalse(payload["editable"])
+        self.assertNotContains(response, "data-sheet-save-api")
+        self.assertNotContains(response, 'id="meshnet-sheet-csrf"')
+
+    def test_a_sheet_with_no_numbers_gets_no_mount(self):
+        # A life path has no point-buy block, so there is nothing for the component to hydrate.
+        character = self.character(document={"lifePath": {"name": "Efriel"}})
+        self.client.force_login(self.owner)
+        response = self.client.get(self.hub_url(character))
+        self.assertIsNone(response.context["stats_embed"]["document"])
+        self.assertNotContains(response, 'id="meshnet-stats"')
+        # The hub is still the record: the section renders, with the server's account of it.
+        self.assertContains(response, "The record itself")
+        self.assertContains(response, character.dossier.character_name)
+
+    def test_a_deployment_without_the_build_still_renders_the_hub(self):
+        character = self.character()
+        self.client.force_login(self.owner)
+        with patch("spacemarches.views.STATS_EMBED_ENTRY", "spacemarches/meshnet-embed/missing.js"):
+            response = self.client.get(self.hub_url(character))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "meshnet-stats.js")
+        self.assertFalse(response.context["stats_embed_assets"])
+        # The server-rendered account of the record is the whole story, which is the point.
+        self.assertContains(response, "The record itself")
+
+    def test_a_viewer_who_is_not_the_owner_gets_cleared_fields_and_no_document(self):
+        # The sheet service gives the raw document to its owner alone, so a Storyteller reading
+        # an ST-only sheet gets the cleared fields rendered by the server -- never a document to
+        # hydrate, and never a mount that could be talked into writing.
+        #
+        # Published as well as ST-only: a sheet that is not published is owner-only before
+        # protection is even consulted, so a Storyteller only reaches this one through the
+        # publication flag. That ordering is worth a decision (see the note in the summary).
+        character = self.character(public=True)
+        character.summary = {"character_name": character.character_name, "concept": "capsule tech"}
+        character.protection = GeneratedCharacter.PROTECTION_ST_ONLY
+        character.save(update_fields=["summary", "protection"])
+        storyteller = User.objects.create_user(
+            username="hub-surface-st-stats", password="pw-hub-12345", is_st=True
+        )
+        self.client.force_login(storyteller)
+        response = self.client.get(
+            reverse("spacemarches:dossier_hub_by_id", kwargs={"pk": character.dossier.pk})
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context["stats_embed"]["document"])
+        self.assertNotContains(response, 'id="meshnet-stats"')
+        self.assertContains(response, "capsule tech")
+        self.assertIn("concept", response.context["stats_embed"]["fields"])
+
+    def test_being_signed_in_is_not_being_allowed(self):
+        # A player who is neither the owner nor a Storyteller gets nothing, by the same rule.
+        character = self.character()
+        stranger = User.objects.create_user(
+            username="hub-surface-nobody", password="pw-hub-12345"
+        )
+        self.client.force_login(stranger)
+        response = self.client.get(
+            reverse("spacemarches:dossier_hub_by_id", kwargs={"pk": character.dossier.pk})
+        )
+        self.assertEqual(response.status_code, 404)
 
 
 class ArchiveLeadTests(HubSurfaceTestCase):

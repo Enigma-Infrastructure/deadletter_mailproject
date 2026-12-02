@@ -1,8 +1,23 @@
 {% extends "spacemarches/base_spacemarches.html" %}
+{% load static %}
 {% block title %}{{ dossier.character_name }} | Dossier Hub{% endblock %}
 
 {% block spacemarches_head %}
+{% if stats_embed_assets %}
+  {% comment %}
+  The read-only stats component. The page ships the record itself either way: a reader with no
+  JavaScript still gets the identity, the counts, the state and every instrument below.
+  {% endcomment %}
+  <link rel="stylesheet" href="{% static 'spacemarches/meshnet-embed/meshnet-stats.css' %}">
+  <script defer src="{% static 'spacemarches/meshnet-embed/meshnet-stats.js' %}" type="module"></script>
+{% endif %}
 <style>
+  .meshnet-stats-mount { min-height: 4rem; }
+  .meshnet-stats-mount[data-meshnet="pending"]::before {
+    content: "MeshNet renders the character's numbers here once the stats build ships; the hub's own account of the record is above and below.";
+    display: block; font-size: 0.78rem; color: var(--sm-on-surface-variant);
+    border: 1px dashed var(--sm-outline-variant); border-radius: 8px; padding: 0.4rem 0.55rem;
+  }
   .hub-shelf { display: grid; gap: 0.75rem; }
   .hub-card {
     border: 1px solid var(--sm-outline-variant);
@@ -69,6 +84,65 @@
     </div>
   </div>
 </div>
+
+{% if stats_embed %}
+{% comment %}
+  The character's numbers, on the record page itself. Read-only here by construction: the hub
+  shows the sheet, the sheet page is where it is edited, and the server decided what this
+  viewer may see before the bundle was ever mentioned.
+{% endcomment %}
+<section class="sm-panel" style="margin: 0.9rem 0;" aria-label="Character sheet">
+  <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: space-between; align-items: baseline;">
+    <div>
+      <p class="sm-eyebrow" style="margin: 0;">The record itself</p>
+      <h2 style="margin: 0.1rem 0 0.2rem; font-size: 1.05rem;">{{ dossier.character_name }}&rsquo;s stats</h2>
+      <p class="text-muted" style="margin: 0; font-size: 0.84rem;">
+        {% if stats_embed.document %}From the sheet as it stands, cleared for you{% else %}The fields the server cleared for you{% endif %}, read-only here
+        {% if primary_sheet_embed_url %}&mdash; <a href="{{ primary_sheet_embed_url }}">the sheet page is where it is edited</a>{% endif %}.
+      </p>
+    </div>
+  </div>
+  {% if stats_embed.document %}
+    <div
+      id="meshnet-stats"
+      class="meshnet-stats-mount"
+      style="margin-top: 0.6rem;"
+      data-meshnet="pending"
+      data-sheet-id="{{ stats_sheet_id }}"
+      data-app-url="{{ sheet_embed_app_url }}"
+      aria-label="{{ dossier.character_name }} stats"
+    ></div>
+  {% else %}
+    {% comment %}
+    No document to hand the component: this viewer is not the sheet's owner, so the server
+    rendered the cleared fields instead. Read-only for a different reason than the mount is --
+    these numbers never left the server in a shape anything could edit.
+    {% endcomment %}
+    <div style="margin-top: 0.5rem;">
+      {% for key, value in stats_embed.fields.items %}
+        {% if key != "secret_overlays_applied" %}
+          <div class="hub-entry">
+            <div><span class="sm-meta-key">{{ key|capfirst }}</span></div>
+            <div style="text-align: right; max-width: 62%;">
+              {% if value.items %}
+                {% for k, v in value.items %}<span class="sm-code-tag">{{ k }} {{ v }}</span> {% endfor %}
+              {% elif value|length %}
+                {{ value|join:" &middot; " }}
+              {% else %}
+                {{ value|default:"&mdash;" }}
+              {% endif %}
+            </div>
+          </div>
+        {% endif %}
+      {% empty %}
+        <p class="text-muted" style="margin: 0; font-size: 0.84rem;">
+          This sheet carries no summarized fields yet.
+        </p>
+      {% endfor %}
+    </div>
+  {% endif %}
+</section>
+{% endif %}
 
 <section class="sm-panel" style="margin: 0.9rem 0;" aria-label="Dossier explorations">
   <p class="sm-eyebrow" style="margin: 0;">Explorations of this character</p>
@@ -149,6 +223,8 @@
     </p>
   </details>
 </section>
+
+{% if stats_embed.document %}{{ stats_embed|json_script:"meshnet-stats-payload" }}{% endif %}
 
 {% include "spacemarches/_dossier_protection_panel.html" %}
 

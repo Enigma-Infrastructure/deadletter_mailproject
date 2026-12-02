@@ -1072,16 +1072,24 @@ def _is_st(user) -> bool:
 
 
 def _get_accessible_dossier(user, *, slug: str = "", pk: int | None = None) -> CharacterDossier:
-    is_admin = _is_admin(user)
+    """The dossier this viewer may open, or a 404.
+
+    A Storyteller is not a site admin -- `_is_admin` is staff and superusers -- but the clearance
+    model already grants them ST-only content, which is unreachable if they cannot open the page
+    that holds it: the hub decides sheet and section visibility with `_is_st` in this very file.
+    So the record is reachable by whoever its protection names. Writing is a separate check and
+    still belongs to the owner.
+    """
+    can_reach_others = _is_admin(user) or _is_st(user)
     if pk is not None:
-        if is_admin:
+        if can_reach_others:
             return get_object_or_404(CharacterDossier.objects.select_related("user", "invited_by"), pk=pk)
         return get_object_or_404(CharacterDossier.objects.select_related("user", "invited_by"), pk=pk, user=user)
 
     owned = CharacterDossier.objects.select_related("user", "invited_by").filter(user=user, slug=slug).first()
     if owned is not None:
         return owned
-    if is_admin:
+    if can_reach_others:
         any_match = (
             CharacterDossier.objects.select_related("user", "invited_by")
             .filter(slug=slug)
@@ -1445,6 +1453,12 @@ def _render_dossier_hub(request, dossier: CharacterDossier, *, by_id: bool = Fal
                 if console["primary_sheet"] is not None
                 else ""
             ),
+            "stats_embed": _stats_embed_payload(request, console["primary_sheet"]),
+            "stats_embed_assets": _stats_embed_assets_available(),
+            "stats_sheet_id": (
+                console["primary_sheet"].pk if console["primary_sheet"] is not None else ""
+            ),
+            "sheet_embed_app_url": getattr(settings, "MESHNET_APP_URL", "") or "",
             "attribution_notice": get_attribution_notice(),
             "rendered_attribution": mark_safe(render_markdown_inline_safe(get_attribution_notice())),
         },
@@ -1566,6 +1580,8 @@ def dossier_census_by_id(request, pk: int, census_pk: int):
 
 SHEET_EMBED_ENTRY = "spacemarches/meshnet-embed/meshnet-embed.js"
 
+STATS_EMBED_ENTRY = "spacemarches/meshnet-embed/meshnet-stats.js"
+
 
 def _sheet_embed_assets_available() -> bool:
     """Whether the built sheet component was vendored with this deployment.
@@ -1575,6 +1591,48 @@ def _sheet_embed_assets_available() -> bool:
     client-side editing.
     """
     return finders.find(SHEET_EMBED_ENTRY) is not None
+
+
+def _stats_embed_assets_available() -> bool:
+    """Whether the built stats component was vendored with this deployment."""
+    return finders.find(STATS_EMBED_ENTRY) is not None
+
+
+def _stats_embed_payload(request, character) -> dict | None:
+    """The character's numbers for the hub, as much of them as this viewer may have.
+
+    The hub is the authoritative record, so the numbers belong on it rather than a click away.
+    What a viewer gets is decided by the same service that feeds the sheet endpoint, and that
+    service gives the raw document to its **owner only** -- everyone else receives the cleared,
+    server-rendered summary. So there are two shapes here, not one: the component hydrates the
+    owner's document, and for everyone else the hub renders the cleared fields itself.
+
+    Read-only by construction either way: this mount has no endpoint, no token and no save path.
+    """
+    if character is None:
+        return None
+    viewer = request.user if request.user.is_authenticated else None
+    try:
+        payload = sheet_embed_payload(character, request, viewer)
+    except SheetNotVisible:
+        return None
+
+    sheet = payload.get("sheet") or {}
+    document = payload.get("document") or {}
+    hydratable = (
+        isinstance(document, dict)
+        and bool(document.get("pointBuy"))
+        and bool((payload.get("clearance") or {}).get("is_owner"))
+    )
+    return {
+        # The component's contract, when there is a document to hand it.
+        "document": document if hydratable else None,
+        "editable": False,
+        # What everyone gets: the cleared summary, as rows the server already rendered for the
+        # sheet page. A sealed block never appears here, because it was never in this dict.
+        "fields": payload.get("merged") or {},
+        "source_label": sheet.get("source_label", ""),
+    }
 
 
 def _render_sheet_embed(request, character: GeneratedCharacter):

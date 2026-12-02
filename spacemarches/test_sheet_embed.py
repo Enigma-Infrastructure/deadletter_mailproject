@@ -363,7 +363,7 @@ class SheetEmbedBundleWiringTests(SheetEmbedTestCase):
         self.client.force_login(self.owner)
         response = self.client.get(self.embed)
         self.assertContains(response, "spacemarches/meshnet-embed/meshnet-embed.js")
-        self.assertContains(response, "spacemarches/meshnet-embed/style.css")
+        self.assertContains(response, "spacemarches/meshnet-embed/meshnet-embed.css")
 
     def test_the_owner_is_told_where_to_save_and_what_to_send(self):
         self.client.force_login(self.owner)
