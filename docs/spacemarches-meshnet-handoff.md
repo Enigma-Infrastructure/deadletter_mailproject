@@ -235,6 +235,24 @@ python manage.py test accounts.test_oauth_idp
   `docs/roll-model.md`. Their matrix row for this batch was written against this model and is
   left as they wrote it.
 
+  (5) **The embed was never rendering, and now it can** (MeshNet `1bb7e936`). A read-only study
+  of what these packages require from a host turned up a bug sitting under every slice of this
+  work: `GameScope` reads `getOwner()` in its constructor and throws without an owner, and
+  Solid's `render()` does not open a root of its own — but both embed entries built the game
+  scope *before* calling `render()`. The construction therefore threw at module scope, each
+  entry's `try` swallowed it, and the mount stayed at `data-meshnet="pending"` for good. What a
+  reader has seen on both the sheet page and the hub is the server-rendered copy and nothing
+  else: neither interactive embed has ever rendered, and no browser check had been done to
+  notice. Nothing was wrong with the typecheck or the bundle, which is exactly why neither
+  caught it. Both entries now open the root themselves and mark the mount `"failed"` when it
+  throws, so the DOM distinguishes working from starting from broken. Confirmed two ways:
+  the constructor's own check, and `packages/reactivity/test/design-scope.test.ts`, which has
+  been wrapping its scope in `createRoot` all along — the reason the suite never saw the embed's
+  ordering. New guard: `packages/reactivity/test/game-scope-owner.test.ts` asserts the rule in
+  both directions. **One browser look still owed:** load a hub (or a sheet page) and check that
+  `document.getElementById("meshnet-stats").dataset.meshnet` reads `ready` with a silent
+  console.
+
   Tests: `test_hub_surface.py` 22, `test_sheet_embed.py` 32, `test_participants.py` 11
   (suite **781 OK**, 1 skipped).
   MeshNet's own pre-commit hook runs a real typecheck and caught two mistakes worth keeping: a
