@@ -30,6 +30,9 @@ set +a
 echo "==> Running Django deployment checks, migrations, and collectstatic..."
 "$VENV/bin/python" manage.py check --deploy
 "$VENV/bin/python" manage.py migrate --noinput
+# The sheet's state vocabulary is data, not code: without this a deployed sheet reports an
+# unknown condition and nothing can be moved into one. Idempotent, so it runs every deploy.
+"$VENV/bin/python" manage.py seed_narrative_conditions
 "$VENV/bin/python" manage.py collectstatic --noinput
 
 echo "==> Restarting Gunicorn web server and Discord bot..."
