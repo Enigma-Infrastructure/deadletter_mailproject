@@ -48,6 +48,11 @@
   </div>
   <div style="display: flex; flex-direction: column; gap: 0.45rem; align-items: flex-end;">
     <div class="hub-counts">
+      {% if hub.state %}
+        <span class="{% if hub.state.is_terminal %}hub-sealed{% endif %}" style="font-weight: 600;">
+          State: {{ hub.state.name }}{% if not hub.state.is_known %} (not in the vocabulary){% endif %}
+        </span>
+      {% endif %}
       <span>{{ hub.counts.sheets }} sheets</span>
       <span>{{ hub.counts.censuses }} censuses</span>
       <span>{{ hub.counts.sections }} BIO files</span>

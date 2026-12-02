@@ -33,6 +33,9 @@ echo "==> Running Django deployment checks, migrations, and collectstatic..."
 # The sheet's state vocabulary is data, not code: without this a deployed sheet reports an
 # unknown condition and nothing can be moved into one. Idempotent, so it runs every deploy.
 "$VENV/bin/python" manage.py seed_narrative_conditions
+# Characters that predate provisioning have no hub page; this gives each the one it should have
+# had. Idempotent, and it never touches a character that already has one.
+"$VENV/bin/python" manage.py provision_dossier_hubs
 "$VENV/bin/python" manage.py collectstatic --noinput
 
 echo "==> Restarting Gunicorn web server and Discord bot..."

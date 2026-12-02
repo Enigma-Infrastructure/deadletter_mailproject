@@ -25,16 +25,24 @@
 {% if public_sheets %}
   <section style="margin-top: 2rem;">
     <h2 style="margin: 0 0 0.6rem; font-size: 1.15rem;">Public Review &mdash; Completed Sheets</h2>
-    <p class="text-muted" style="margin: 0 0 0.85rem;">Sheets whose owners enabled public review. Open a publication page to read them.</p>
+    <p class="text-muted" style="margin: 0 0 0.85rem;">Sheets whose owners enabled public review. Where you can open the record itself, the name leads to the character's hub; the publication is what everyone else sees.</p>
     <div style="display: flex; flex-direction: column; gap: 0.7rem;">
       {% for sheet in public_sheets %}
         <article class="sm-card">
           <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; flex-wrap: wrap;">
-            <h3 style="margin: 0;"><a href="{% url 'spacemarches:character_review_by_id' pk=sheet.pk %}">{{ sheet.character_name }}</a></h3>
+            <h3 style="margin: 0;">
+              {% if sheet.viewer_hub_url %}
+                <a href="{{ sheet.viewer_hub_url }}">{{ sheet.character_name }}</a>
+              {% else %}
+                <a href="{% url 'spacemarches:character_review_by_id' pk=sheet.pk %}">{{ sheet.character_name }}</a>
+              {% endif %}
+            </h3>
             <span class="sm-code-tag">{{ sheet.get_source_system_display }}</span>
           </div>
           <p class="text-muted" style="margin: 0.4rem 0 0;">
-            Owner: <strong>{{ sheet.user }}</strong> · <a href="{% url 'spacemarches:character_review_by_id' pk=sheet.pk %}">Read publication</a>
+            Owner: <strong>{{ sheet.user }}</strong> &middot;
+            {% if sheet.viewer_hub_url %}<a href="{{ sheet.viewer_hub_url }}">Open hub</a> &middot; {% endif %}
+            <a href="{% url 'spacemarches:character_review_by_id' pk=sheet.pk %}">Read publication</a>
           </p>
         </article>
       {% endfor %}

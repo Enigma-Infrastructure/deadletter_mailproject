@@ -178,6 +178,24 @@ def portal(request):
     )
 
 
+def _archive_hub_url(request, sheet) -> str:
+    """The hub URL for an archived character, for a viewer who may open it. Empty otherwise.
+
+    A hub is gated (owner, storyteller, staff), so the archive only offers it to viewers who
+    would actually get in. Everyone else keeps the publication, which is what the archive is
+    showing them in the first place.
+    """
+    user = getattr(request, "user", None)
+    if sheet.dossier_id is None or user is None or not user.is_authenticated:
+        return ""
+    is_st = bool(getattr(user, "is_st", False))
+    if sheet.user_id == user.pk:
+        return reverse("spacemarches:dossier_hub", kwargs={"slug": sheet.dossier.slug})
+    if user.is_staff or user.is_superuser or is_st:
+        return reverse("spacemarches:dossier_hub_by_id", kwargs={"pk": sheet.dossier.pk})
+    return ""
+
+
 def archive_list(request):
     """Public declassified lore/containment archives strictly filtered by is_public=True,
     plus completed public-review sheets surfaced as public review publications."""
@@ -191,6 +209,12 @@ def archive_list(request):
         .select_related("user", "dossier")
         .order_by("-updated_at")
     )
+    # Every character brings its own record now, so an entry that leads into one leads somewhere
+    # the reader can act. Computed here rather than in the template because the access rule is
+    # the server's, not the template's.
+    public_sheets = list(public_sheets)
+    for sheet in public_sheets:
+        sheet.viewer_hub_url = _archive_hub_url(request, sheet)
     return render(
         request,
         "spacemarches/archive_list.html",

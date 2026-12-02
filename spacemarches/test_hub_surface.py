@@ -1,0 +1,231 @@
+"""The three surfaces the reframe touches: the hub, the archive, and the dossiers list.
+
+The hub is the authoritative record, so it says out loud what state the character is in rather
+than making a reader open the sheet. The archive leads *into* that record for viewers the hub
+would actually open for. And the dossiers list stops presenting an empty dossier as the thing
+you create first, because a character now brings its own -- while keeping the empty-record path
+the Discord intake flow still needs.
+"""
+import io
+
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.test import TestCase
+from django.urls import reverse
+
+from spacemarches.models import (
+    CharacterDossier,
+    GeneratedCharacter,
+    NarrativeCondition,
+    Situation,
+    TestRecord,
+)
+from spacemarches.services.dossier_service import ensure_dossier_for_character
+
+User = get_user_model()
+
+
+def sheet_document(condition=None, revision=3):
+    document = {
+        "type": "point-buy-exported",
+        "revision": revision,
+        "packs": [{"id": "crb", "name": "Core Rules"}],
+        "pointBuy": {"name": "i_Curi", "aptitudes": {"cog": 10, "int": 10, "ref": 10}},
+    }
+    if condition is not None:
+        document["state"] = {"condition": condition}
+    return document
+
+
+class HubSurfaceTestCase(TestCase):
+    def setUp(self):
+        self.vocabulary = [
+            NarrativeCondition.objects.create(
+                slug="unscathed", name="Unscathed", description="Nothing has happened to you yet.",
+                scope=NarrativeCondition.SCOPE_DURABLE, order=0,
+            ),
+            NarrativeCondition.objects.create(
+                slug="hobbled", name="Hobbled", description="You are moving on a broken leg.",
+                scope=NarrativeCondition.SCOPE_DURABLE, order=10,
+            ),
+        ]
+        self.owner = User.objects.create_user(username="hub-surface-owner", password="pw-hub-12345")
+
+    def character(self, *, user=None, condition=None, public=False, name="i_Curi"):
+        character = GeneratedCharacter.objects.create(
+            user=user if user is not None else self.owner,
+            character_name=name,
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+            raw_data=sheet_document(condition),
+            summary={"character_name": name},
+            status=GeneratedCharacter.STATUS_COMPLETED,
+            public_view=public,
+        )
+        ensure_dossier_for_character(character)
+        return character
+
+
+class HubStateTests(HubSurfaceTestCase):
+    """The hub says what state the character is in, in the vocabulary's words."""
+
+    def test_the_hub_shows_the_characters_state(self):
+        character = self.character(condition="hobbled")
+        self.client.force_login(self.owner)
+        response = self.client.get(
+            reverse("spacemarches:dossier_hub", kwargs={"slug": character.dossier.slug})
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "State:")
+        self.assertContains(response, "Hobbled")
+
+    def test_a_sheet_with_no_state_reads_as_the_default(self):
+        character = self.character(condition=None)
+        self.client.force_login(self.owner)
+        response = self.client.get(
+            reverse("spacemarches:dossier_hub", kwargs={"slug": character.dossier.slug})
+        )
+        self.assertContains(response, "Unscathed")
+
+    def test_a_condition_that_left_the_vocabulary_is_shown_not_hidden(self):
+        character = self.character(condition="sandblasted")
+        self.client.force_login(self.owner)
+        response = self.client.get(
+            reverse("spacemarches:dossier_hub", kwargs={"slug": character.dossier.slug})
+        )
+        # An unknown slug is reported as itself: a reader should see the disagreement.
+        self.assertContains(response, "sandblasted")
+        self.assertContains(response, "not in the vocabulary")
+
+
+class ArchiveLeadTests(HubSurfaceTestCase):
+    """The archive leads into the record for viewers the record would open for."""
+
+    def test_the_owner_is_led_into_the_hub(self):
+        character = self.character(public=True)
+        hub_url = reverse("spacemarches:dossier_hub", kwargs={"slug": character.dossier.slug})
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("spacemarches:archive_list"))
+        self.assertContains(response, hub_url)
+        self.assertContains(response, "Open hub")
+
+    def test_a_stranger_is_given_the_publication_instead(self):
+        character = self.character(public=True)
+        stranger = User.objects.create_user(username="hub-surface-stranger", password="pw-hub-12345")
+        self.client.force_login(stranger)
+        response = self.client.get(reverse("spacemarches:archive_list"))
+        self.assertNotContains(
+            response,
+            reverse("spacemarches:dossier_hub", kwargs={"slug": character.dossier.slug}),
+        )
+        self.assertContains(
+            response, reverse("spacemarches:character_review_by_id", kwargs={"pk": character.pk})
+        )
+
+    def test_an_anonymous_reader_gets_the_publication(self):
+        character = self.character(public=True)
+        response = self.client.get(reverse("spacemarches:archive_list"))
+        self.assertNotContains(response, "Open hub")
+        self.assertContains(
+            response, reverse("spacemarches:character_review_by_id", kwargs={"pk": character.pk})
+        )
+
+    def test_a_storyteller_is_led_into_the_hub_by_id(self):
+        character = self.character(public=True)
+        storyteller = User.objects.create_user(
+            username="hub-surface-st", password="pw-hub-12345", is_st=True
+        )
+        self.client.force_login(storyteller)
+        response = self.client.get(reverse("spacemarches:archive_list"))
+        self.assertContains(
+            response, reverse("spacemarches:dossier_hub_by_id", kwargs={"pk": character.dossier.pk})
+        )
+
+
+class DossierListFramingTests(HubSurfaceTestCase):
+    """A character and its dossier are one record, and the page says so."""
+
+    def test_the_page_says_a_character_brings_its_hub(self):
+        character = self.character()
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("spacemarches:dossier_list"))
+        self.assertContains(response, "Every character brings one")
+        self.assertContains(response, character.dossier.character_name)
+        self.assertContains(
+            response, reverse("spacemarches:dossier_hub", kwargs={"slug": character.dossier.slug})
+        )
+
+    def test_the_empty_record_path_survives_for_discord_intake(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("spacemarches:dossier_list"))
+        # The form stays reachable, relabelled, because a Discord recruit may have no sheet yet.
+        self.assertContains(response, "Open an empty record")
+        self.assertContains(response, "Discord intake")
+
+
+class ProvisionHubsCommandTests(HubSurfaceTestCase):
+    """Existing characters get the hub they should always have had."""
+
+    def test_characters_without_a_hub_get_one(self):
+        bare = GeneratedCharacter.objects.create(
+            user=self.owner,
+            character_name="Ryker Hendrix",
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+            raw_data=sheet_document(),
+            summary={},
+            status=GeneratedCharacter.STATUS_COMPLETED,
+        )
+        self.assertIsNone(bare.dossier_id)
+        out = io.StringIO()
+        call_command("provision_dossier_hubs", stdout=out)
+        bare.refresh_from_db()
+        self.assertIsNotNone(bare.dossier)
+        self.assertEqual(bare.dossier.user, self.owner)
+        self.assertIn("Provisioned 1 hub(s)", out.getvalue())
+
+    def test_it_is_idempotent(self):
+        self.character()
+        self.character(name="Second")
+        before = CharacterDossier.objects.count()
+        for _ in range(2):
+            call_command("provision_dossier_hubs", stdout=io.StringIO())
+        self.assertEqual(CharacterDossier.objects.count(), before)
+
+    def test_a_dry_run_writes_nothing(self):
+        GeneratedCharacter.objects.create(
+            user=self.owner,
+            character_name="Nothing Yet",
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+            raw_data=sheet_document(),
+            summary={},
+            status=GeneratedCharacter.STATUS_COMPLETED,
+        )
+        before = CharacterDossier.objects.count()
+        out = io.StringIO()
+        call_command("provision_dossier_hubs", "--dry-run", stdout=out)
+        self.assertEqual(CharacterDossier.objects.count(), before)
+        self.assertIn("Nothing was written", out.getvalue())
+
+
+class PlayLayerOnTheHubTests(HubSurfaceTestCase):
+    """A test recorded in a situation is readable later without the situation being open."""
+
+    def test_a_wrapped_situation_still_explains_its_tests(self):
+        character = self.character()
+        simulspace = Situation.objects.create(
+            kind=Situation.KIND_SIMULSPACE, title="Arecibo", status=Situation.STATUS_WRAPPED
+        )
+        record = TestRecord.objects.create(
+            situation=simulspace,
+            character=character,
+            test_type=TestRecord.TEST_TYPE_SKILL,
+            label="Fray the edge",
+            base_points=45,
+            target=45,
+            roll=40,
+            result="superior_success",
+            succeeded=True,
+            superior_effects=1,
+        )
+        self.assertEqual(record.reproduce(), record.result)
+        self.assertEqual(simulspace.tests.get(), record)
+        self.assertTrue(simulspace.is_wrapped)

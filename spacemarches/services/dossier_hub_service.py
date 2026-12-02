@@ -20,6 +20,7 @@ from typing import Any
 from spacemarches.models import GeneratedCharacter, LifepathSession
 from spacemarches.services.census_service import compute_census_stats
 from spacemarches.services.clearance_service import clearance_state
+from spacemarches.services.condition_service import character_state
 
 CATEGORY_QUESTIONNAIRES = "Questionnaires"
 CATEGORY_SCENARIO_PATHS = "Scenario paths"
@@ -402,6 +403,17 @@ def _sheet_instrument(
     }
 
 
+def _character_state(primary_sheet) -> dict[str, Any] | None:
+    """The character's durable state, when a sheet carries one.
+
+    Coarse and narratively driven on purpose -- one condition, not a wound track -- and the hub
+    is the surface that shows it without making a reader open the sheet to find out.
+    """
+    if primary_sheet is None:
+        return None
+    return character_state(primary_sheet)
+
+
 def build_dossier_hub(
     request,
     dossier,
@@ -474,6 +486,7 @@ def build_dossier_hub(
         ),
     ]
     return {
+        "state": _character_state(console["primary_sheet"]),
         "instruments": instruments,
         "categories": [
             {

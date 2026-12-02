@@ -6,7 +6,11 @@
   <div>
     <p class="sm-eyebrow">Narrative Tracking</p>
     <h1>Character Dossiers &amp; Discord Link</h1>
-    <p class="text-muted">Manage your Eclipse Phase / Spacemarches narrativization dossiers and sync responses between web and Discord.</p>
+    <p class="text-muted">
+      A character and its dossier are the same record: the hub page. Every character brings one
+      with it &mdash; from a point-buy sheet, a life path, or an anonymous draft you claim on
+      login &mdash; so there is nothing to create here first.
+    </p>
   </div>
   <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
     <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:census_list' %}">Eclipse Phase Census</a>
@@ -38,7 +42,12 @@
 </div>
 
 <details class="sm-panel" style="margin: 1rem 0;">
-  <summary style="cursor: pointer; font-weight: 600;">+ Create New Character Dossier</summary>
+  <summary style="cursor: pointer; font-weight: 600;">Open an empty record (Discord intake, or a character with no sheet yet)</summary>
+  <p class="text-muted" style="margin: 0.5rem 0 0; font-size: 0.85rem;">
+    This creates a dossier with no character behind it, which is what the Discord intake flow
+    needs for a recruit who has not generated a sheet yet. If you have a character &mdash; or
+    want one &mdash; start there instead and its hub will already exist.
+  </p>
   <form method="post" action="{% url 'spacemarches:dossier_list' %}" style="margin-top: 0.85rem;">
     {% csrf_token %}
     <div class="form-group">
