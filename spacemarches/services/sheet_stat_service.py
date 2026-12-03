@@ -32,6 +32,8 @@ the first step of the roller's flow, and a hand-entered base always remains allo
 
 from dataclasses import dataclass
 
+from spacemarches.services.character_sync_service import APTITUDE_FULL_KEYS
+
 APTITUDE_KEYS = ("cog", "int", "ref", "sav", "som", "wil")
 APTITUDE_LABELS = {
     "cog": "COG",
@@ -86,12 +88,23 @@ def _as_int(value):
 
 
 def aptitudes(character) -> dict[str, int]:
-    """The six aptitude values, from whichever half of the document states them."""
+    """The six aptitude values, from whichever half of the document states them.
+
+    Both key families are read. This server stores the short keys (``cog``), but MeshNet's own
+    schema -- and therefore any document that came back through the embedded component -- keys
+    them by full name (``cognition``). A document written the other way is not an empty one, and
+    reading it as empty would offer a roller nothing for a sheet that plainly has numbers.
+    """
     point_buy, sheet = _documents(character)
     source = point_buy.get("aptitudes") or sheet.get("aptitudes") or {}
     if not isinstance(source, dict):
         return {}
-    found = {key: _as_int(source.get(key)) for key in APTITUDE_KEYS}
+    found: dict[str, int | None] = {}
+    for key in APTITUDE_KEYS:
+        value = _as_int(source.get(key))
+        if value is None:
+            value = _as_int(source.get(APTITUDE_FULL_KEYS[key]))
+        found[key] = value
     return {key: value for key, value in found.items() if value is not None}
 
 

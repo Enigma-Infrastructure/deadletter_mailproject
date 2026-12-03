@@ -694,3 +694,32 @@ python manage.py test accounts.test_oauth_idp
   wrong, it is about third-party content we ship, and it should be settled before we embed more.
   Documentation only; no code or schema touched, so no tests apply. The survey was produced by a
   subagent reading the three trees; its citations were spot-checked here, not exhaustively verified.
+
+- **The embedded sheet mounts, and the two contract drifts behind it are fixed (2026-12-03):**
+  The MeshNet embed had never been observed working end-to-end; it now has been, and three defects
+  were standing between it and a mounted builder. (1) **The sheet builder threw on every document.**
+  Instrumenting `mesh-net`'s own dev harness (`apps/embed/index.html` + `dev-fixture.json`) named the
+  fault as a `MappedCollection` built from an undefined node: the `rework` schema keys the sub-strain
+  collection `subStrains` (`packages/point-buy/src/point-buy-model.ts:164`), while records in the DB --
+  and Django's own exporter -- spell it `substrains`. Adding `subStrains` to the fixture made the
+  builder mount (13-step UI, `ready`, no errors), isolating it as a document-contract mismatch, not a
+  payload-transport one. (2) **The stats mount rendered `NaN`** because the summary reads aptitudes by
+  full name (`cognition`), and the records key them short (`cog`). Both are now translated at one
+  boundary, `services/sheet_embed_service.py`: `sheet_document` speaks MeshNet's current schema on the
+  way out (full-name aptitudes, `subStrains`), `stored_document` speaks this server's on the way in,
+  and serving never rewrites the stored row; `sheet_stat_service.aptitudes` reads both key families.
+  **Verified in a browser** against a real legacy record: the owner's sheet page reaches
+  `data-meshnet="ready"` (builder mounted, zero console errors) and the hub stats mount renders real
+  numbers with no `NaN`; a non-owner still gets `"pending"` + the server-rendered copy, the intended
+  degradation. This closes the handoff's long-open "browser check of the embed mount". (3) **The
+  dossier review page printed the questionnaire's attribution** in its header and footer -- crediting
+  the schema's authors for characters they had no part in, the same defect already fixed on the
+  per-character publication; removed. Also: the stale "once the build ships" placeholder on both
+  mounts now reads as what a reader actually sees. Tests: `test_sheet_document_schema.py` (new, 6),
+  `test_dossier_review.py` (new, 5), `test_sheet_stats.py` (+3 full-name cases). Full suite **882
+  tests OK, 1 skipped**. Two open notes: the review page's sheet list stays publication-gated
+  (completed + `public_view` + claimed) and a **sealed** sheet deliberately stays listed as a stub
+  with its cipher form -- so a dossier with no published sheet correctly shows "Sheets in this review
+  (0)"; the hub's "Open published rail" door is rendered unconditionally, which is why a reader can
+  land on that empty page. Separately, `docs/sheet-engine-survey.md` is committed **truncated at 167
+  lines** (ends mid-Q13, same in `git show HEAD`) -- the tail needs re-landing.

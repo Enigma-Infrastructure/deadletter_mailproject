@@ -1796,6 +1796,12 @@ def dossier_sheet_embed_by_id(request, pk: int, sheet_pk: int):
 
 def _handle_dossier_review(request, dossier: CharacterDossier, *, review_url: str):
     """Shared public read-only review handler for slug and PK dossier review routes."""
+    viewer = request.user if request.user.is_authenticated else None
+    # The review publishes a dossier's *public* sheets, so the list asks the publication
+    # question (completed, public_view, claimed) rather than the open-the-door question. A
+    # sealed sheet stays on the list on purpose: it arrives as a stub with its cipher form, and
+    # dropping it here would hide the very lock the reader is meant to be able to open. What a
+    # viewer may *read* is decided per sheet below, by ``protection_state``.
     review_sheets = [
         ch for ch in dossier.generated_characters.order_by("-updated_at")
         if ch.status == GeneratedCharacter.STATUS_COMPLETED
@@ -1838,9 +1844,8 @@ def _handle_dossier_review(request, dossier: CharacterDossier, *, review_url: st
         return redirect(review_url)
 
     # Resolve per-object protection state
-    dossier_protection = protection_state(dossier, request, viewer=request.user if request.user.is_authenticated else None)
+    dossier_protection = protection_state(dossier, request, viewer=viewer)
 
-    viewer = request.user if request.user.is_authenticated else None
     dossier_viewer_is_owner = viewer == dossier.user
 
     if (
@@ -1882,8 +1887,12 @@ def _handle_dossier_review(request, dossier: CharacterDossier, *, review_url: st
             "bucket": bucket,
             "review_url": review_url,
             "is_anonymous": not request.user.is_authenticated,
-            "attribution_notice": get_attribution_notice(),
-            "rendered_attribution": mark_safe(render_markdown_inline_safe(get_attribution_notice())),
+            # No attribution here on purpose. This page publishes a dossier and its characters,
+            # not the questionnaire or the census, and their notice credits people who had no
+            # part in it -- the same reason the per-character publication prints none. Whatever
+            # credit a publication owes (EP2E/MeshNet reference data is CC BY 4.0 per
+            # spacemarches/fixtures/ATTRIBUTION.md) is its own deliberate decision, not one
+            # inherited from whichever schema was nearest.
         },
     )
 

@@ -27,7 +27,10 @@ from django.utils import timezone
 
 from spacemarches.models import GeneratedCharacter, SheetRevision
 from spacemarches.services import roles
-from spacemarches.services.character_sync_service import save_generated_character
+from spacemarches.services.character_sync_service import (
+    APTITUDE_FULL_KEYS,
+    save_generated_character,
+)
 from spacemarches.services.clearance_service import (
     character_overlays_payload,
     merge_overlay_payload,
@@ -38,6 +41,73 @@ from spacemarches.services.protection_service import protection_state
 # verbatim, so the embedded sheet round-trips the app's own format rather than one
 # invented here.
 SHEET_DOCUMENT_TYPE = "point-buy-exported"
+
+
+# --- The document contract the embedded component reads ---------------------------------
+#
+# MeshNet's ``PointBuy`` schema is the contract the embedded component reads, and it is not
+# quite the shape this server stores. Records were written by whatever MeshNet build produced
+# them, so both spellings exist in the database and both have to keep working. The boundary
+# translates rather than either side bending: serving always speaks the current schema, storing
+# always speaks this server's own, and an older record round-trips untouched.
+#
+# The two drifts seen so far (2026-12-03), read off ``mesh-net`` ``rework``
+# (``packages/point-buy/src/point-buy-model.ts``):
+#
+# * the sub-strain collection is ``subStrains``, and pre-``rework`` exports wrote
+#   ``substrains``. A document without the camel-case key leaves the builder's
+#   ``MappedCollection`` node undefined, so ``PointBuyCharacterBuilderView`` throws while it
+#   builds the step list and the mount is never hydrated -- the sheet page silently falls back
+#   to its server-rendered copy;
+# * aptitudes are keyed by full name (``cognition``), while pre-``rework`` exports used the
+#   short keys (``cog``) the rest of this server speaks. The summary reads the full names, so a
+#   short-keyed document renders every aptitude and every derived stat as ``NaN``.
+_APTITUDE_SHORT_TO_FULL: dict[str, str] = dict(APTITUDE_FULL_KEYS)
+_APTITUDE_FULL_TO_SHORT: dict[str, str] = {
+    full: short for short, full in APTITUDE_FULL_KEYS.items()
+}
+
+#: Legacy record key -> the key the current MeshNet schema names it, and back again.
+_POINT_BUY_KEYS_TO_MESHNET: dict[str, str] = {"substrains": "subStrains"}
+_POINT_BUY_KEYS_FROM_MESHNET: dict[str, str] = {
+    meshnet: legacy for legacy, meshnet in _POINT_BUY_KEYS_TO_MESHNET.items()
+}
+
+
+def _remap_aptitude_keys(aptitudes: Any, mapping: dict[str, str]) -> Any:
+    """Rekey an aptitudes map, leaving any key the mapping does not name as it is."""
+    if not isinstance(aptitudes, dict):
+        return aptitudes
+    return {
+        mapping.get(str(key).strip().lower(), key): value
+        for key, value in aptitudes.items()
+    }
+
+
+def _point_buy_to_meshnet(point_buy: Any) -> Any:
+    """A stored ``pointBuy`` block in the shape the embedded component reads."""
+    if not isinstance(point_buy, dict):
+        return point_buy
+    out = dict(point_buy)
+    for legacy, current in _POINT_BUY_KEYS_TO_MESHNET.items():
+        if legacy in out and current not in out:
+            out[current] = out.pop(legacy)
+    if "aptitudes" in out:
+        out["aptitudes"] = _remap_aptitude_keys(out["aptitudes"], _APTITUDE_SHORT_TO_FULL)
+    return out
+
+
+def _point_buy_from_meshnet(point_buy: Any) -> Any:
+    """A ``pointBuy`` block from the component, in the shape this server stores."""
+    if not isinstance(point_buy, dict):
+        return point_buy
+    out = dict(point_buy)
+    for current, legacy in _POINT_BUY_KEYS_FROM_MESHNET.items():
+        if current in out:
+            out[legacy] = out.pop(current)
+    if "aptitudes" in out:
+        out["aptitudes"] = _remap_aptitude_keys(out["aptitudes"], _APTITUDE_FULL_TO_SHORT)
+    return out
 
 
 class SheetNotVisible(Exception):
@@ -167,6 +237,8 @@ def sheet_document(character: GeneratedCharacter) -> dict[str, Any]:
     document["dependencyPacks"] = entries
     document.setdefault("type", SHEET_DOCUMENT_TYPE)
     document.setdefault("createdAt", character.created_at.isoformat())
+    if isinstance(document.get("pointBuy"), dict):
+        document["pointBuy"] = _point_buy_to_meshnet(document["pointBuy"])
     return document
 
 
@@ -208,6 +280,11 @@ def stored_document(character: GeneratedCharacter, document: dict[str, Any]) -> 
     if packs:
         stored["packs"] = packs
     stored.setdefault("type", SHEET_DOCUMENT_TYPE)
+    if isinstance(stored.get("pointBuy"), dict):
+        # The component is authoritative inside its own block, so a save that sent the current
+        # schema is translated back rather than stored twice; the shape this server speaks is
+        # the one every reader downstream (summary, stats, the sync service) already assumes.
+        stored["pointBuy"] = _point_buy_from_meshnet(stored["pointBuy"])
     stored.update(stamp_sheet_revision(existing, character))
     return stored
 

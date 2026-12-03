@@ -151,3 +151,37 @@ class BaseOptionTests(SimpleTestCase):
         self.assertIsNone(stats.base_for(LIFE_PATH, "Fencing"))
         self.assertIsNone(stats.base_for(LIFE_PATH, ""))
         self.assertIsNone(stats.base_for(LIFE_PATH, None))
+
+
+# MeshNet's own schema keys the aptitudes by full name (`cognition`), and a document that
+# round-tripped through the embedded component comes back that way. A sheet written in either
+# spelling has the same numbers, so both have to be read.
+FULL_NAMES = sheet(
+    {
+        "pointBuy": {
+            "aptitudes": {
+                "cognition": 10,
+                "intuition": 20,
+                "reflexes": 30,
+                "savvy": 5,
+                "somatics": 15,
+                "willpower": 25,
+            }
+        }
+    }
+)
+
+
+class FullNameAptitudeTests(SimpleTestCase):
+    def test_full_name_keys_are_read_as_the_same_six_aptitudes(self):
+        self.assertEqual(
+            stats.aptitudes(FULL_NAMES),
+            {"cog": 10, "int": 20, "ref": 30, "sav": 5, "som": 15, "wil": 25},
+        )
+
+    def test_checks_are_derived_from_full_name_keys(self):
+        self.assertEqual(stats.aptitude_checks(FULL_NAMES)["ref"], 90)
+
+    def test_a_full_name_sheet_still_offers_bases(self):
+        labels = [option.label for option in stats.base_options(FULL_NAMES)]
+        self.assertIn("COG check", labels)
