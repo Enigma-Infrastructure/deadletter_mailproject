@@ -1,0 +1,15 @@
+{% comment %} Standing with each network, highest first: the one part of a sheet another character
+   can act on, so it is shown before the lists. A tracked network was one the owner chose to keep
+   score of rather than one the sheet merely holds. {% endcomment %}
+<div class="sm-sheet-read__reps" data-sheet-fragment="reputations">
+  <h4 style="margin: 0 0 0.25rem;">Reputation</h4>
+  <ul style="margin: 0 0 0.5rem; padding-left: 1.1rem;">
+    {% for row in view.reputations %}
+      <li>
+        {% if row.named %}{{ row.name }}{% else %}<span style="opacity: 0.75; font-style: italic;">{{ row.placeholder }}</span>{% endif %}
+        &mdash; {% if row.points is not None %}{{ row.points }}{% else %}&mdash;{% endif %}
+        {% if row.tracked %}<span style="opacity: 0.6; font-size: 0.8em;">(tracked)</span>{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+</div>

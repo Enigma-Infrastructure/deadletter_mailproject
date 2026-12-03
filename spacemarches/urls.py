@@ -151,6 +151,12 @@ urlpatterns = [
     path("census/<int:pk>/protection/", views.census_protection, name="census_protection"),
     path("census/<int:pk>/export/", views.census_export, name="census_export"),
     path("character/<int:pk>/review/", views.character_review_by_id, name="character_review_by_id"),
+    # One state of one sheet, read by the server out of the document it was stored in.
+    path(
+        "character/<int:pk>/revision/<int:revision>/",
+        views.character_sheet_revision,
+        name="character_sheet_revision",
+    ),
     path("situations/", views.situation_list, name="situation_list"),
     path("situation/<int:pk>/", views.situation_detail, name="situation_detail"),
     path("census/<int:pk>/review/", views.census_review, name="census_review"),

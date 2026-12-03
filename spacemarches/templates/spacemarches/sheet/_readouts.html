@@ -1,0 +1,20 @@
+{% comment %} What the sheet carries: morphs, traits, sleights, gear, languages, motivations,
+   skill packs. Named from the document's own packs where it carries them, from the designs this
+   server ships where it does not, and under a placeholder where neither can name a design.
+
+   A section with nothing in it is not drawn. An empty heading would claim the sheet has that
+   category and is empty, which is a claim about the sheet; the absence of the heading is not. {% endcomment %}
+<div class="sm-sheet-read__readouts" data-sheet-fragment="readouts">
+  {% for section in view.readouts %}
+    <h4 style="margin: 0.5rem 0 0.25rem;">{{ section.heading }}</h4>
+    <ul style="margin: 0; padding-left: 1.1rem;">
+      {% for row in section.rows %}
+        <li>
+          {% if row.slot %}<span style="opacity: 0.6;">{{ row.slot }}:</span> {% endif %}
+          {% if row.named %}{{ row.name }}{% else %}<span style="opacity: 0.75; font-style: italic;">{{ row.placeholder }}</span>{% endif %}
+          {% if row.points is not None %}<span style="opacity: 0.7;">&mdash; {{ row.points }}</span>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% endfor %}
+</div>

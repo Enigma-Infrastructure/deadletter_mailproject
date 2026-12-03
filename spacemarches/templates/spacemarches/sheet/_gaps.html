@@ -1,0 +1,14 @@
+{% comment %} What this render could not read, in words. This is the part of the sheet that keeps
+   it honest: a silent omission reads as "this sheet does not have that", and a tolerance that
+   never says what it tolerated is indistinguishable from data loss. It is drawn *first*, because
+   a reader who skims a sheet top-down should meet the caveats before the numbers.
+
+   The root always renders so this block is addressable as a fragment on its own; the list is
+   only drawn when there is something to say, because an empty caveat box is a claim too. {% endcomment %}
+<div class="sm-sheet-read__gaps" data-sheet-fragment="gaps">
+  {% if view.gaps %}
+    <ul style="margin: 0 0 0.6rem; padding: 0.35rem 0.5rem 0.35rem 1.4rem; font-size: 0.8rem; opacity: 0.8; border-left: 2px solid currentColor;">
+      {% for gap in view.gaps %}<li>{{ gap }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+</div>

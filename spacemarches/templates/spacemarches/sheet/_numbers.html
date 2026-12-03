@@ -1,0 +1,57 @@
+{% comment %} The numbers the rules produce from the aptitudes, and the arithmetic that produced
+   them. The formula is printed next to every value on purpose: a number a reader cannot check is
+   a number they have to trust, and this is the one surface whose whole job is to be checkable
+   (`docs/play-layer.md` Q17).
+
+   Where the document states a check that disagrees with the rules, both are shown and the
+   disagreement is named. Making one of them win silently is how a sheet starts lying. {% endcomment %}
+<div class="sm-sheet-read__numbers" data-sheet-fragment="numbers">
+  {% if view.aptitudes %}
+    <table style="width: 100%; border-collapse: collapse; margin-bottom: 0.5rem;">
+      <thead>
+        <tr>
+          <th style="text-align: left;">Aptitude</th>
+          <th style="text-align: right;">Value</th>
+          <th style="text-align: right;">Check</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in view.aptitudes %}
+          <tr>
+            <td>{{ row.label }}</td>
+            <td style="text-align: right;">{% if row.points is not None %}{{ row.points }}{% else %}&mdash;{% endif %}</td>
+            <td style="text-align: right;">
+              {% if row.check is not None %}
+                {{ row.check }}
+                {% if row.check_disagrees %}
+                  <span class="sm-status-flag is-warn" title="The document states {{ row.stated_check }} for this check. The rules make it {{ row.points }} &times; 3.">stated {{ row.stated_check }}</span>
+                {% endif %}
+              {% else %}&mdash;{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+
+  {% if view.derived %}
+    <dl style="display: grid; grid-template-columns: max-content max-content 1fr; gap: 0.15rem 0.75rem; margin: 0;">
+      {% for stat in view.derived %}
+        <dt style="opacity: 0.7;">{{ stat.label }}</dt>
+        <dd style="margin: 0; text-align: right;">{{ stat.value }}</dd>
+        <dd style="margin: 0; opacity: 0.7; font-size: 0.85em;">{{ stat.formula }}</dd>
+      {% endfor %}
+    </dl>
+  {% else %}
+    <p style="margin: 0; opacity: 0.75;">No aptitudes are recorded yet, so nothing can be derived from them.</p>
+  {% endif %}
+  {% if view.flex is not None %}
+    <p style="margin: 0.4rem 0 0; font-size: 0.9rem;">
+      <span style="opacity: 0.7;">Ego Flex</span> &mdash; {{ view.flex }}
+      <span style="opacity: 0.7; font-size: 0.85em;">stated on the document</span>
+    </p>
+    <p class="text-muted" style="margin: 0.15rem 0 0; font-size: 0.78rem; opacity: 0.75;">
+      Insight, Moxie and Vigor follow the morph, not the sheet: they are not derived here.
+    </p>
+  {% endif %}
+</div>

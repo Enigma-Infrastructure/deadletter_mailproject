@@ -46,18 +46,6 @@ def _load_meshnet_design_lookup() -> dict[str, dict[str, Any]]:
     return lookup
 
 
-def _lookup_design_name_by_key(design_key: str) -> str:
-    if not design_key:
-        return ""
-    row = _load_meshnet_design_lookup().get(design_key)
-    if row and row.get("name"):
-        return _unwrap_tagged_text(row.get("name"))
-    entry = Ep2Entry.objects.filter(entry_id__endswith=f":{design_key}").only("name").first()
-    if entry and entry.name:
-        return entry.name
-    return ""
-
-
 def get_sheet_skill_pack_choices() -> dict[str, list[dict[str, str]]]:
     """Return official EP2e skillPack options grouped by background/career/interest/faction."""
     grouped: dict[str, list[dict[str, str]]] = {
@@ -983,8 +971,28 @@ def _meshnet_design_index() -> dict:
 
 
 def _lookup_design_name_by_key(key: str) -> str:
+    """The name a design key has in the designs this server ships with, or "".
+
+    Was defined twice; the second definition silently shadowed the first, which also fell back to
+    an ``Ep2Entry`` row whose ``entry_id`` ends in ``":<key>"``. That fallback is gone rather
+    than resurrected: ``Ep2Entry.entry_id`` is mostly a bare key with no type prefix (738 of 1791
+    rows are ``ep-crb:<key>`` and the rest are not), so the query would match almost nothing
+    while scanning the table, and a name silently sourced from a partly-matching lookup is worse
+    than an honest "cannot name this". Naming a design outside the bundled set is a data-source
+    question, and `docs/play-layer.md` Q19 holds that decision.
+    """
     row = _load_meshnet_design_lookup().get(key) or {}
     return _unwrap_tagged_text(row.get("name"))
+
+
+# --- One resolver, three public names -------------------------------------------------------
+# The summary, the sheet renderer and anything that reads a document later all have to turn a
+# design reference into words the same way, or two surfaces of one sheet will disagree about what
+# the same skill is called. These are the public names of that one implementation.
+design_label = _extract_design_label
+format_uid_label = _format_uid_label
+plain_text = _unwrap_tagged_text
+design_name_by_key = _lookup_design_name_by_key
 
 
 def _find_skill_design(name: str, *, prefer_know: bool = False):

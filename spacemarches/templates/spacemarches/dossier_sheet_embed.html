@@ -75,22 +75,25 @@
   aria-label="{{ character.character_name }} sheet"
 >
   {% if not clearance.locked %}
+    {% if sheet_read_html %}
+      {% comment %}
+      The server's read of the same document the component is given. It is *inside* the mount
+      so the bundle replaces it on hydration rather than showing the sheet twice, and so a
+      reader with no script gets a sheet instead of a field list. `merged` below stays as the
+      fallback for a viewer the document is not served to at all.
+      {% endcomment %}
+      <p class="sm-eyebrow" style="margin: 0 0 0.35rem;">Sheet as the server reads it</p>
+      {{ sheet_read_html|safe }}
+    {% else %}
+    {% comment %} The cleared summary, for a viewer the document is not served to. The rows are
+       shaped in the view rather than here: `join` on a string joins its *characters*, and a
+       template has no way to tell a list from a string in order to avoid that. {% endcomment %}
     <p class="sm-eyebrow" style="margin: 0 0 0.35rem;">Sheet as cleared for you</p>
-    {% for key, value in merged.items %}
-      {% if key != "secret_overlays_applied" %}
-        <div class="sheet-embed-field">
-          <div class="sheet-embed-key">{{ key|capfirst }}</div>
-          <div style="text-align: right; max-width: 62%;">
-            {% if value.items %}
-              {% for k, v in value.items %}<span class="sm-code-tag">{{ k }} {{ v }}</span> {% endfor %}
-            {% elif value|length %}
-              {{ value|join:" · " }}
-            {% else %}
-              {{ value|default:"—" }}
-            {% endif %}
-          </div>
-        </div>
-      {% endif %}
+    {% for row in merged_rows %}
+      <div class="sheet-embed-field">
+        <div class="sheet-embed-key">{{ row.key|capfirst }}</div>
+        <div style="text-align: right; max-width: 62%;">{{ row.display }}</div>
+      </div>
     {% empty %}
       <p class="text-muted" style="margin: 0;">This sheet has no summarized fields yet.</p>
     {% endfor %}
@@ -98,6 +101,7 @@
       <p class="text-muted" style="margin: 0.5rem 0 0; font-size: 0.78rem;">
         Includes hidden sub-sheets you cleared: {{ merged.secret_overlays_applied|join:", " }}.
       </p>
+    {% endif %}
     {% endif %}
   {% endif %}
 </div>

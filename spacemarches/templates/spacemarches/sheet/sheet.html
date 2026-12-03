@@ -1,0 +1,21 @@
+{% comment %} The authoritative read: one sheet, drawn by the server from one document.
+
+   Nothing here resolves a name, applies a rule or decides what is readable -- the view model
+   arrives finished (`spacemarches/services/sheet_render_service.py`), so there is one
+   implementation of each and it is testable without going through a page.
+
+   The whole thing is a *fragment*, not a page: it is what a bundle swaps in when there is one to
+   swap, what the export prints, and what a reader sees when the script never runs at all. The
+   `data-sheet-fragment` names are the names `SHEET_FRAGMENTS` holds, so the block the bundle
+   replaces is the block this produced. {% endcomment %}
+<div class="sm-sheet-read" data-sheet-fragment="sheet">
+  {% include "spacemarches/sheet/_gaps.html" %}
+  {% include "spacemarches/sheet/_identity.html" %}
+  {% include "spacemarches/sheet/_numbers.html" %}
+  {% if view.skills %}{% include "spacemarches/sheet/_skills.html" %}{% endif %}
+  {% if view.reputations %}{% include "spacemarches/sheet/_reputations.html" %}{% endif %}
+  {% include "spacemarches/sheet/_readouts.html" %}
+  <p class="sm-sheet-read__source" style="margin: 0.5rem 0 0; font-size: 0.75rem; opacity: 0.75;">
+    {% if view.revision_number %}Revision {{ view.revision_number }}{% if view.revision_saved_at %}, saved {{ view.revision_saved_at }}{% endif %} &middot; {% endif %}Read from the stored document itself{% if view.record %} of {{ view.record.name }}{% endif %}, not from the component's screen{% if view.document_type %} ({{ view.document_type }}){% endif %}.
+  </p>
+</div>

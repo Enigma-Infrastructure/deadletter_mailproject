@@ -1,0 +1,16 @@
+{% comment %} Who this sheet is. Only the lines the document actually states: a blank field on a
+   sheet in progress is not rendered as an empty row, because a row of nothing reads as data.
+   A description tagged as rich text was already sanitised by the renderer. {% endcomment %}
+<div class="sm-sheet-read__identity" data-sheet-fragment="identity">
+  {% if view.identity %}
+    <dl style="display: grid; grid-template-columns: max-content 1fr; gap: 0.15rem 0.75rem; margin: 0 0 0.6rem;">
+      {% for line in view.identity %}
+        <dt style="opacity: 0.7;">{{ line.label }}</dt>
+        {# Rich text arrives already sanitised and marked safe; plain text is escaped here. #}
+        <dd style="margin: 0;">{{ line.value }}</dd>
+      {% endfor %}
+    </dl>
+  {% else %}
+    <p style="margin: 0 0 0.6rem; opacity: 0.75;">This document does not state who the sheet is for.</p>
+  {% endif %}
+</div>

@@ -1,0 +1,64 @@
+{% extends "spacemarches/base_spacemarches.html" %}
+{% block title %}{{ character.character_name }} revision {{ sheet_revision.revision }} | Sheet{% endblock %}
+
+{% comment %} One state of one sheet, read by the server out of the document the state was
+   stored in. No component and no script: this is the page a link to a past state has to be able
+   to open, and the reason the renderer takes a document rather than a character
+   (`docs/sheet-lifecycle-model.md`). Owner and table only -- see the view. {% endcomment %}
+
+{% block spacemarches_content %}
+<p>
+  {% if dossier_hub_url %}<a href="{{ dossier_hub_url }}">&larr; {{ character.character_name }} hub</a> &middot; {% endif %}
+  <a href="{{ review_url }}">Publication view</a>
+</p>
+
+<h1 style="margin-bottom: 0.2rem;">{{ character.character_name }}</h1>
+<p class="text-muted" style="margin: 0 0 0.6rem; font-size: 0.85rem;">
+  Revision {{ sheet_revision.revision }} of {{ revision_count }}
+  &middot; saved {{ sheet_revision.created_at }}
+  {% if sheet_revision.saved_by %}&middot; by {{ sheet_revision.saved_by }}{% else %}&middot; by the server{% endif %}
+  {% if document_marker %}
+    &middot; the document calls itself revision {{ document_marker }}
+    {% if marker_mismatch %}<span class="sm-status-flag is-warn">disagrees with the record</span>{% endif %}
+  {% endif %}
+</p>
+
+<p style="margin: 0 0 0.6rem; font-size: 0.85rem;">
+  {% if previous_revision %}
+    <a href="{% url 'spacemarches:character_sheet_revision' pk=character.pk revision=previous_revision %}">&larr; revision {{ previous_revision }}</a>
+  {% endif %}
+  {% if previous_revision and next_revision %}&middot;{% endif %}
+  {% if next_revision %}
+    <a href="{% url 'spacemarches:character_sheet_revision' pk=character.pk revision=next_revision %}">revision {{ next_revision }} &rarr;</a>
+  {% endif %}
+</p>
+
+<section class="sm-panel">
+  {{ sheet_read_html|safe }}
+</section>
+
+<section class="sm-panel" style="margin-top: 0.85rem;">
+  <p class="sm-eyebrow" style="margin: 0 0 0.35rem;">What changed to produce this state</p>
+  {% comment %} The stored report of the change, in the document's own JSON paths: the account
+     that travels with the state instead of being reconstructed from the state before it. {% endcomment %}
+  {% if sheet_revision.changes %}
+    <ul style="margin: 0; padding-left: 1.1rem; font-size: 0.82rem;">
+      {% for change in sheet_revision.changes %}
+        <li>
+          <code>{{ change.path|default:change }}</code>
+          {% if change.before is not None %}&middot; was <code>{{ change.before }}</code>{% endif %}
+          {% if change.after is not None %}&middot; now <code>{{ change.after }}</code>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="text-muted" style="margin: 0;">This state was recorded without a change report.</p>
+  {% endif %}
+</section>
+
+<p class="text-muted" style="margin-top: 1rem; font-size: 0.76rem;">
+  {% comment %} No attribution: this page publishes a character's own sheet, and the
+     questionnaire's notice credits the schema's authors for a sheet they had no part in. {% endcomment %}
+  Rendered by the server from the state stored at <code>{{ revision_url }}</code>.
+</p>
+{% endblock %}

@@ -1,0 +1,34 @@
+{% comment %} Every skill the document holds. An identity-keyed skill we could not name is shown
+   under a placeholder that says so, in the same column and the same type as a real name -- a
+   sheet that hides them looks like a sheet that never had them (`docs/play-layer.md` Q9).
+
+   The number is the number stored. A keyed skill's *total* is its points plus its linked
+   aptitude, and that aptitude belongs to the design rather than to the document, so a total is
+   not claimed here; `_gaps.html` says so in words. {% endcomment %}
+<div class="sm-sheet-read__skills" data-sheet-fragment="skills">
+  <h4 style="margin: 0 0 0.25rem;">Skills</h4>
+  <table style="width: 100%; border-collapse: collapse;">
+    <thead>
+      <tr>
+        <th style="text-align: left;">Skill</th>
+        <th style="text-align: right;">Points</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in view.skills %}
+        <tr>
+          <td>
+            {% if row.named %}
+              {{ row.name }}
+            {% else %}
+              <span style="opacity: 0.75; font-style: italic;">{{ row.placeholder }}</span>
+            {% endif %}
+          </td>
+          <td style="text-align: right;">
+            {% if row.points is not None %}{{ row.points }}{% else %}&mdash;{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

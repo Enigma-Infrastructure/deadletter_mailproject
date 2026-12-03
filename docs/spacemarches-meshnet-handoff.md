@@ -756,3 +756,60 @@ python manage.py test accounts.test_oauth_idp
   fetch-on-demand path appears. Full suite: **896 tests OK, 1 skipped** (from 882; the 14 new tests
   are the contract class, the two payload/attribute checks on each mount, and the fingerprint check).
   Documentation and tests only for Pass 0; Pass 1 adds one serving normalisation and its tests.
+
+- **Pass 2: the authoritative read -- a sheet that renders from a document (2026-12-03):** Q13(A)'s
+  renderer, and the door a stored state needs. `services/sheet_render_service.py` takes **a
+  document** and returns HTML fragments: identity, aptitudes with their checks, the four derived
+  numbers *with the arithmetic printed beside each*, skills, reputation, the lists a sheet carries,
+  and a footer saying where the page was read from. It takes a document rather than a character
+  because that is what a revision is -- `docs/sheet-lifecycle-model.md` rule 3 ("every snapshot
+  renders ... so a snapshot taken a week ago looks like a sheet and not like a row in a history
+  table") is the requirement, and it is the reason that doc gives for why a "load the character"
+  embed contract cannot serve it. New route `GET /spacemarches/character/<pk>/revision/<n>/` renders
+  one `SheetRevision` that way, with the document's own revision marker printed beside the number
+  the row is filed under (rule 4's premise: the marker is *stored*, so it can be compared rather
+  than trusted). The door is deliberately **narrower than the embed**: `sheet_visibility`, then
+  owner-or-table only, 404 throughout. A revision taken before a hidden sub-sheet was sealed still
+  contains that sub-sheet, so history offered to everyone who may read the *current* sheet would
+  hand out the state the owner chose to hide -- history is not a publication surface, the current
+  sheet is. **Clearance is not a renderer argument**: it is asked once, by the service that owns the
+  door, and the module docstring says so, because passing a viewer in here would spread one
+  authorization rule across every call site and invite a disagreeing second copy of it.
+  **Naming (Q9).** A design is named from the document's own packs, then from the designs this
+  server ships with, and neither of those may invent a name: `_design_name` refuses the resolver's
+  uid fallback, so `activeSkill:ep-crb:notARealDesignKey` renders as *"Active skill (unnamed ...nKey)"*
+  in italics and is counted in the gaps as something this server cannot name -- the uid never
+  reaches the name column, and the number is still shown. A document that keys a collection by
+  identity without repeating it on the entry (the `LEGACY` shape) is named from the key, which the
+  first version missed and the tests caught. **Rules (Q17).** Checks and derived numbers are
+  computed by `sheet_stat_service`; where the document states a check and disagrees, both are shown
+  ("stated 99") rather than one winning silently. The arithmetic is pinned to the worked example this
+  repo already carries (`docs/ep2e-lifepath-character-creation.md`, from Character Options pp. 35/49):
+  15/10/15/10/20/20 gives Initiative 5, Lucidity 40, Trauma Threshold 8, Insanity Rating 80 and
+  checks 45/30/45/30/60/60 -- rules and example must agree, or one of them is wrong. `derived_stats`
+  is for **reading** only: Initiative is not added to `base_options`, since what a roller may be
+  asked to roll is its own wiring decision. **Tolerance** is tested against ten hostile documents
+  (none raises; each says what it could not read), and `sheet_stat_service` now accepts a document
+  as readily as a character (`raw_document`), so the roller and the renderer read the same shapes.
+  Fragments are addressed by name through `SHEET_FRAGMENTS`, so a fragment name arriving over the
+  wire cannot name a template this module does not already hold. **The embed's fallback** is now the
+  renderer: the owner's page carries the server's read of *the same document* inside the mount, so
+  the bundle replaces it on hydration instead of doubling it, and a reader with no script gets a
+  sheet instead of a field list. Writing its tests found two things. (1) The cleared-summary block
+  passed a **string** through Django's `join` filter, which joins characters: `Ryker` rendered as
+  `R · y · k · e · r`. Latent -- no row in the dev DB has a summary, so it was never seen -- and now
+  shaped in `_merged_rows` in the view, where a template can express the type test. The same
+  `join`-on-a-string idiom sits in `dossier_hub.html`, `character_review.html` and
+  `_bucket_publication.html`; **not touched here** (the last is inside another session's
+  uncommitted work). (2) `character_sync_service` defined `_lookup_design_name_by_key` **twice** --
+  the version with an `Ep2Entry` fallback was dead behind the one that survived. Removed the dead
+  copy rather than resurrecting its fallback, recorded in place: `Ep2Entry.entry_id` is mostly a bare
+  key (738 of 1791 rows carry a type prefix), so the query would scan the table to match almost
+  nothing, and a name sourced from a partly-matching lookup is worse than an honest "cannot name
+  this". Whether non-bundled designs should be nameable at all is Q19's, not this pass's. Four
+  public aliases (`design_label`, `format_uid_label`, `plain_text`, `design_name_by_key`) now name
+  that one resolver, so summary and renderer cannot drift apart. Tests: `test_sheet_render.py`
+  (new, **44**). Full suite **940 tests OK, 1 skipped** (from 896); `check` clean,
+  `makemigrations --check --dry-run` clean. **Not built:** Pass 3's history list/timeline read path
+  (this pass is one state, reachable by number), the scenario instrument, anchor/fork browsing, and
+  any pool beyond the Flex the document states.

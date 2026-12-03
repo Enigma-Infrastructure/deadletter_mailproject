@@ -28,8 +28,15 @@ exist (2026-12-02) rather than assumed from the exporter:
 
 Nothing here rolls, stores or decides. It answers "what could this sheet roll against", which is
 the first step of the roller's flow, and a hand-entered base always remains allowed.
+
+**Every function here takes a document, not a character.** A character is only one way to hold a
+document, and not the interesting one: a revision's stored state is a document too, and a sheet
+taken last week has to be readable on its own terms. So a `GeneratedCharacter` and a plain
+`{"pointBuy": ...}` dict are both accepted, and a renderer reading a past state asks the sheet
+exactly the questions the roller asks of the sheet as it stands.
 """
 
+import math
 from dataclasses import dataclass
 
 from spacemarches.services.character_sync_service import APTITUDE_FULL_KEYS
@@ -60,11 +67,21 @@ class BaseOption:
     source: str
 
 
-def _documents(character):
+def raw_document(source) -> dict:
+    """The stored document, from a character or from a document already in hand."""
+    if isinstance(source, dict):
+        return source
+    raw = getattr(source, "raw_data", None) or {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _documents(source):
     """The two halves of a stored sheet, each an empty dict when it is not there."""
-    raw = getattr(character, "raw_data", None) or {}
-    if not isinstance(raw, dict):
-        raw = {}
+    raw = raw_document(source)
+    if "pointBuy" not in raw and "lifePath" not in raw:
+        # A bare point-buy half is still a document, just a shorter one. Reading it as an empty
+        # envelope would report a sheet with numbers as a sheet with none.
+        return (raw, {})
     point_buy = raw.get("pointBuy") or {}
     life_path = raw.get("lifePath") or {}
     sheet = life_path.get("sheet") or {}
@@ -87,7 +104,7 @@ def _as_int(value):
     return None
 
 
-def aptitudes(character) -> dict[str, int]:
+def aptitudes(source) -> dict[str, int]:
     """The six aptitude values, from whichever half of the document states them.
 
     Both key families are read. This server stores the short keys (``cog``), but MeshNet's own
@@ -95,26 +112,37 @@ def aptitudes(character) -> dict[str, int]:
     them by full name (``cognition``). A document written the other way is not an empty one, and
     reading it as empty would offer a roller nothing for a sheet that plainly has numbers.
     """
-    point_buy, sheet = _documents(character)
-    source = point_buy.get("aptitudes") or sheet.get("aptitudes") or {}
-    if not isinstance(source, dict):
+    point_buy, sheet = _documents(source)
+    stated = point_buy.get("aptitudes") or sheet.get("aptitudes") or {}
+    if not isinstance(stated, dict):
         return {}
     found: dict[str, int | None] = {}
     for key in APTITUDE_KEYS:
-        value = _as_int(source.get(key))
+        value = _as_int(stated.get(key))
         if value is None:
-            value = _as_int(source.get(APTITUDE_FULL_KEYS[key]))
+            value = _as_int(stated.get(APTITUDE_FULL_KEYS[key]))
         found[key] = value
     return {key: value for key, value in found.items() if value is not None}
 
 
-def aptitude_checks(character) -> dict[str, int]:
-    """The six aptitude checks: read where the sheet states them, computed where it does not."""
-    point_buy, sheet = _documents(character)
+def stated_aptitude_checks(source) -> dict[str, int]:
+    """The aptitude checks the document states outright, verbatim, whether or not we agree.
+
+    A life-path sheet carries these; a point-buy sheet does not. Read separately from the
+    computed ones so a renderer can show a stated check that disagrees with the rules instead of
+    silently re-deriving it (Q17), rather than only being able to show the winner.
+    """
+    point_buy, sheet = _documents(source)
     stated = sheet.get("aptitude_checks") or point_buy.get("aptitude_checks") or {}
     if not isinstance(stated, dict):
-        stated = {}
-    values = aptitudes(character)
+        return {}
+    return {key: value for key in APTITUDE_KEYS if (value := _as_int(stated.get(key))) is not None}
+
+
+def aptitude_checks(source) -> dict[str, int]:
+    """The six aptitude checks: read where the sheet states them, computed where it does not."""
+    stated = stated_aptitude_checks(source)
+    values = aptitudes(source)
 
     checks: dict[str, int] = {}
     for key in APTITUDE_KEYS:
@@ -126,9 +154,9 @@ def aptitude_checks(character) -> dict[str, int]:
     return checks
 
 
-def named_skills(character) -> dict[str, int]:
+def named_skills(source) -> dict[str, int]:
     """Skills the document states as a name and a number, which are the ones a roller can offer."""
-    point_buy, sheet = _documents(character)
+    point_buy, sheet = _documents(source)
     skills = point_buy.get("skills") or sheet.get("skills") or {}
     if not isinstance(skills, dict):
         return {}
@@ -141,21 +169,21 @@ def named_skills(character) -> dict[str, int]:
     return named
 
 
-def keyed_skill_count(character) -> int:
+def keyed_skill_count(source) -> int:
     """How many skills are stored by identity, with a number we have and a name we cannot read.
 
     Counted so a surface can say so. The alternative -- dropping them silently -- turns "the
     roller does not know this name" into "this sheet has no such skill", which is a different
     claim and a false one (Q9).
     """
-    point_buy, sheet = _documents(character)
+    point_buy, sheet = _documents(source)
     skills = point_buy.get("skills") or sheet.get("skills") or {}
     if not isinstance(skills, dict):
         return 0
     return sum(1 for value in skills.values() if isinstance(value, dict))
 
 
-def base_options(character) -> list[BaseOption]:
+def base_options(source) -> list[BaseOption]:
     """Everything this sheet could roll against: the aptitude checks, then the named skills."""
     options = [
         BaseOption(
@@ -164,7 +192,7 @@ def base_options(character) -> list[BaseOption]:
             kind=KIND_APTITUDE,
             source="aptitude_checks",
         )
-        for key, value in aptitude_checks(character).items()
+        for key, value in aptitude_checks(source).items()
     ]
     options += [
         BaseOption(
@@ -173,12 +201,12 @@ def base_options(character) -> list[BaseOption]:
             kind=KIND_SKILL,
             source="skills",
         )
-        for name, value in named_skills(character).items()
+        for name, value in named_skills(source).items()
     ]
     return sorted(options, key=lambda option: (option.kind != KIND_APTITUDE, option.label.casefold()))
 
 
-def base_for(character, label: str) -> int | None:
+def base_for(source, label: str) -> int | None:
     """The base for the thing a caller named, or None.
 
     None is not a failure: a base may always be typed in, which is how a sheet whose numbers are
@@ -187,20 +215,104 @@ def base_for(character, label: str) -> int | None:
     wanted = (label or "").strip().casefold()
     if not wanted:
         return None
-    for option in base_options(character):
+    for option in base_options(source):
         if option.label.casefold() == wanted:
             return option.base
     return None
 
 
-def no_options_reason(character) -> str:
+def no_options_reason(source) -> str:
     """Why the roller has nothing to offer for this sheet, in words a storyteller can act on."""
-    if base_options(character):
+    if base_options(source):
         return ""
-    keyed = keyed_skill_count(character)
+    keyed = keyed_skill_count(source)
     if keyed:
         return (
             f"This sheet stores {keyed} skill(s) by identity rather than by name, so their "
             "numbers cannot be offered yet. Type a base instead."
         )
     return "This sheet has no numbers on it yet. Type a base instead."
+
+
+# --- Derived numbers, as the rules produce them --------------------------------------------
+#
+# Read off the rewrite's own arithmetic (`mesh-net` @ `rework`,
+# `packages/reactivity/src/mappings/common/aptitudes.ts`) and pinned against the worked example
+# this repository already carries (`docs/ep2e-lifepath-character-creation.md`): aptitudes
+# 15/10/15/10/20/20 -> Initiative 5, Lucidity 40, Trauma Threshold 8, Insanity Rating 80.
+#
+# These are for *reading*, not for rolling. Whether Initiative also belongs in `base_options` is
+# a wiring question for the roller's own pass, and offering it now would quietly change what a
+# roller may be asked to roll.
+
+#: `(key, label)` in the order a sheet prints them. The arithmetic is not here because it is
+#: only readable with the numbers substituted in -- see the `formulas` map in `derived_stats`.
+DERIVED_STAT_RULES = (
+    ("initiative", "Initiative"),
+    ("lucidity", "Lucidity (LUC)"),
+    ("trauma_threshold", "Trauma Threshold (TT)"),
+    ("insanity_rating", "Insanity Rating (IR)"),
+)
+
+
+@dataclass(frozen=True)
+class DerivedStat:
+    """One number the rules produce from the aptitudes, with the arithmetic that produced it."""
+
+    key: str
+    label: str
+    value: int | float
+    formula: str
+    stated: int | float | None = None
+
+    @property
+    def disagrees(self) -> bool:
+        """Whether the document states a different number than the rules produce (Q17)."""
+        return self.stated is not None and self.stated != self.value
+
+
+def _tidy(value: float) -> int | float:
+    """5.0 prints as 5; 5.2 keeps its point. Aptitude arithmetic lands on either."""
+    return int(value) if float(value).is_integer() else round(value, 2)
+
+
+def derived_stats(source) -> list[DerivedStat]:
+    """The numbers the rules derive from the aptitudes, in sheet order.
+
+    An empty list when there are no aptitudes to derive from: a sheet in progress is a normal
+    state, not an error. Each rule is applied only when the aptitudes it needs are present, so a
+    half-filled sheet yields a half-filled readout rather than a wrong one.
+    """
+    values = aptitudes(source)
+    if not values:
+        return []
+    ref = values.get("ref")
+    int_ = values.get("int")
+    wil = values.get("wil")
+    lucidity = wil * 2 if wil is not None else None
+
+    produced: dict[str, int | float | None] = {
+        "initiative": _tidy((ref + int_) / 5) if ref is not None and int_ is not None else None,
+        "lucidity": lucidity,
+        "trauma_threshold": (
+            math.ceil(lucidity / 5) if lucidity is not None else None
+        ),
+        "insanity_rating": lucidity * 2 if lucidity is not None else None,
+    }
+    formulas = {
+        "initiative": f"(REF {ref} + INT {int_}) \u00f7 5",
+        "lucidity": f"WIL {wil} \u00d7 2",
+        "trauma_threshold": f"LUC {lucidity} \u00f7 5, rounded up",
+        "insanity_rating": f"LUC {lucidity} \u00d7 2",
+    }
+    return [
+        DerivedStat(
+            key=key,
+            label=label,
+            value=produced[key],
+            formula=formulas[key],
+            stated=None,
+        )
+        for key, label in DERIVED_STAT_RULES
+        if produced[key] is not None
+    ]

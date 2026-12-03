@@ -31,6 +31,7 @@ from .models import (
     ForumThread,
     GeneratedCharacter,
     ProtectionAccessLog,
+    SheetRevision,
     Situation,
     SituationParticipant,
     TestRecord,
@@ -87,7 +88,9 @@ from .services.sheet_embed_service import (
     save_sheet_document,
     sheet_embed_allowed,
     sheet_embed_payload,
+    sheet_visibility,
 )
+from .services.sheet_render_service import render_sheet
 from .bucket_views import handle_bucket_unlock_post, overlay_stubs_for_publication
 from .services.character_sync_service import (
     APTITUDE_TEMPLATES,
@@ -1701,6 +1704,30 @@ def _stats_embed_payload(request, character) -> dict | None:
     }
 
 
+def _merged_rows(merged) -> list[dict]:
+    """The cleared summary as rows the template can draw without guessing at a type.
+
+    A scalar, a list and a mapping are three different things on a page, and Django's ``join``
+    filter cannot tell any of them from a *string* -- handed one it joins its characters, so
+    ``"Ryker"`` renders as ``R \u00b7 y \u00b7 k \u00b7 e \u00b7 r``. Deciding that here rather than in the
+    template also keeps the template free of a type test Django templates cannot express.
+    """
+    rows: list[dict] = []
+    for key, value in (merged or {}).items():
+        if key == "secret_overlays_applied":
+            continue
+        if isinstance(value, dict):
+            display = " ".join(f"{name} {number}" for name, number in value.items())
+        elif isinstance(value, (list, tuple)):
+            display = " \u00b7 ".join(str(item) for item in value)
+        elif value is None or value == "":
+            display = "\u2014"
+        else:
+            display = str(value)
+        rows.append({"key": key, "display": display})
+    return rows
+
+
 def _render_sheet_embed(request, character: GeneratedCharacter):
     """Render one sheet as an embedded component, cleared for this viewer.
 
@@ -1722,6 +1749,13 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
             if handled is not None:
                 return handled
         return redirect(request.path)
+
+    # The server's own read of the very document the component is about to be handed, so a
+    # reader whose script never runs gets the sheet itself instead of a list of fields. Same
+    # document, so this fallback cannot drift from what the bundle draws -- and where the
+    # bundle's own editor is the one showing it, the fragment is replaced rather than doubled.
+    document = payload.get("document") or {}
+    sheet_read_html = mark_safe(render_sheet(document, character=character)) if document else ""
 
     clearance = payload["clearance"]
     if clearance["protection"] == GeneratedCharacter.PROTECTION_ST_ONLY and not clearance["is_owner"]:
@@ -1753,6 +1787,7 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
             "sheet": payload["sheet"],
             "summary": payload["sheet"]["summary"],
             "merged": payload["merged"],
+            "merged_rows": _merged_rows(payload["merged"]),
             "overlays": payload["overlays"],
             "locked_overlays": payload["locked_overlays"],
             "clearance": clearance,
@@ -1762,6 +1797,72 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
             # Where the standalone app lives, so a design link can leave this page.
             "sheet_embed_app_url": getattr(settings, "MESHNET_APP_URL", "") or "",
             "sheet_embed_assets": _sheet_embed_assets_available(),
+            "sheet_read_html": sheet_read_html,
+            "dossier_hub_url": _dossier_hub_link(request, character.dossier_id),
+        },
+    )
+
+
+@require_http_methods(["GET"])
+def character_sheet_revision(request, pk: int, revision: int):
+    """One sheet as it was at one revision: the authoritative read, of a past state.
+
+    A revision is a document, so it renders through the same renderer the live sheet does
+    (`services/sheet_render_service.py`) and looks like a sheet rather than a row in a
+    history table. No bundle, no component, no bundle's cooperation: this is what a link to
+    a state has to be able to do.
+
+    Read-only, and deliberately **narrower than the embed**: owner and table only. A revision
+    taken before a hidden sub-sheet was sealed still contains that sub-sheet, so serving
+    history to everyone who may read the *current* sheet would hand out the state the owner
+    chose to hide. History is not a publication surface; the current sheet is.
+
+    404 rather than 403 throughout, for the reason the rest of these doors give: a 403 tells a
+    stranger that the record is there.
+    """
+    character = get_object_or_404(
+        GeneratedCharacter.objects.select_related("dossier", "user"),
+        pk=pk,
+    )
+    viewer = request.user if request.user.is_authenticated else None
+    try:
+        clearance = sheet_visibility(character, request, viewer)
+    except SheetNotVisible as err:
+        raise Http404(str(err))
+    if not (clearance["is_owner"] or roles.runs_the_play_layer(viewer)):
+        raise Http404("A sheet's revision history is not public.")
+
+    recorded = get_object_or_404(
+        SheetRevision.objects.select_related("saved_by"),
+        character=character,
+        revision=revision,
+    )
+    numbers = sorted(character.sheet_revisions.values_list("revision", flat=True))
+    earlier = [number for number in numbers if number < revision]
+    later = [number for number in numbers if number > revision]
+    # The marker the document carries about itself, shown next to the number the row is filed
+    # under. They are written by different code and a reader comparing a past state to a record
+    # deserves to see them agree rather than be told that they do.
+    document = recorded.document if isinstance(recorded.document, dict) else {}
+    marker = document.get("revision")
+
+    return render(
+        request,
+        "spacemarches/sheet_revision.html",
+        {
+            "character": character,
+            "sheet_revision": recorded,
+            "sheet_read_html": mark_safe(render_sheet(document, character=character, revision=recorded)),
+            "document_marker": marker,
+            "marker_mismatch": marker is not None and marker != revision,
+            "revision_count": len(numbers),
+            "previous_revision": earlier[-1] if earlier else None,
+            "next_revision": later[0] if later else None,
+            "revision_url": reverse(
+                "spacemarches:character_sheet_revision",
+                kwargs={"pk": character.pk, "revision": revision},
+            ),
+            "review_url": reverse("spacemarches:character_review_by_id", kwargs={"pk": character.pk}),
             "dossier_hub_url": _dossier_hub_link(request, character.dossier_id),
         },
     )
