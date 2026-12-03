@@ -107,9 +107,9 @@
         {% if overlay.payload %}
           <div class="sm-meta-strip" style="font-size: 0.78rem;">
             {% for key, value in overlay.payload.items %}
-              <span><span class="sm-meta-key">{{ key }}</span>
-                {% if value.items %}{{ value }}{% elif value|length %}{{ value|join:", " }}{% else %}{{ value }}{% endif %}
-              </span>
+              {% comment %} `cleared_value` rather than a `|join` chain: a string joined is its
+                 own characters, and a mapping fell through to its Python repr. {% endcomment %}
+              <span><span class="sm-meta-key">{{ key }}</span> {{ value|cleared_value }}</span>
             {% endfor %}
           </div>
         {% endif %}

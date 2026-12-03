@@ -99,7 +99,7 @@
     {% endfor %}
     {% if merged.secret_overlays_applied %}
       <p class="text-muted" style="margin: 0.5rem 0 0; font-size: 0.78rem;">
-        Includes hidden sub-sheets you cleared: {{ merged.secret_overlays_applied|join:", " }}.
+        Includes hidden sub-sheets you cleared: {{ merged.secret_overlays_applied|cleared_value:", " }}.
       </p>
     {% endif %}
     {% endif %}

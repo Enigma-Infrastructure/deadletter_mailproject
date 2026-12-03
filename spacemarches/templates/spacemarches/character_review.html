@@ -62,11 +62,11 @@
         {% if summary.skill_count is not None %}<span><strong>Skills:</strong> {{ summary.skill_count }}</span>{% endif %}
         {% if summary.aptitudes %}<span>COG {{ summary.aptitudes.cog|default:"-" }} · INT {{ summary.aptitudes.int|default:"-" }} · REF {{ summary.aptitudes.ref|default:"-" }} · SAV {{ summary.aptitudes.sav|default:"-" }} · SOM {{ summary.aptitudes.som|default:"-" }} · WIL {{ summary.aptitudes.wil|default:"-" }}</span>{% endif %}
       </div>
-      {% if summary.morphs %}<p style="margin: 0.35rem 0 0;"><strong>Morphs:</strong> {{ summary.morphs|join:", " }}</p>{% endif %}
-      {% if summary.traits %}<p style="margin: 0.35rem 0 0;"><strong>Traits:</strong> {{ summary.traits|join:", " }}</p>{% endif %}
-      {% if summary.sleights %}<p style="margin: 0.35rem 0 0;"><strong>Sleights:</strong> {{ summary.sleights|join:", " }}</p>{% endif %}
-      {% if summary.languages %}<p style="margin: 0.35rem 0 0;"><strong>Languages:</strong> {{ summary.languages|join:", " }}</p>{% endif %}
-      {% if summary.motivations %}<p style="margin: 0.35rem 0 0;"><strong>Motivations:</strong> {{ summary.motivations|join:" · " }}</p>{% endif %}
+      {% if summary.morphs %}<p style="margin: 0.35rem 0 0;"><strong>Morphs:</strong> {{ summary.morphs|cleared_value:", " }}</p>{% endif %}
+      {% if summary.traits %}<p style="margin: 0.35rem 0 0;"><strong>Traits:</strong> {{ summary.traits|cleared_value:", " }}</p>{% endif %}
+      {% if summary.sleights %}<p style="margin: 0.35rem 0 0;"><strong>Sleights:</strong> {{ summary.sleights|cleared_value:", " }}</p>{% endif %}
+      {% if summary.languages %}<p style="margin: 0.35rem 0 0;"><strong>Languages:</strong> {{ summary.languages|cleared_value:", " }}</p>{% endif %}
+      {% if summary.motivations %}<p style="margin: 0.35rem 0 0;"><strong>Motivations:</strong> {{ summary.motivations|cleared_value:" · " }}</p>{% endif %}
     </section>
 
     <section class="sm-panel">
@@ -122,9 +122,9 @@
               {% if overlay.note %}<div class="sm-primer" style="font-size: 0.85rem;">{{ overlay.note|linebreaksbr }}</div>{% endif %}
               <div class="sm-meta-strip" style="font-size: 0.78rem;">
                 {% for key, value in overlay.payload.items %}
-                  <span><span class="sm-meta-key">{{ key }}</span>
-                    {% if value.items %}{{ value }}{% elif value|length %}{{ value|join:", " }}{% else %}{{ value }}{% endif %}
-                  </span>
+                  {% comment %} `cleared_value` rather than a `|join` chain: a string joined is its
+                     own characters, and a mapping fell through to its Python repr. {% endcomment %}
+                  <span><span class="sm-meta-key">{{ key }}</span> {{ value|cleared_value }}</span>
                 {% endfor %}
               </div>
             {% endif %}

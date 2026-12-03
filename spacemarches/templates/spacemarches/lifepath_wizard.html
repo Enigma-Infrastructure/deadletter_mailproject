@@ -295,7 +295,7 @@
         {% if sheet.interest %}<p style="margin: 0 0 0.25rem;"><span class="sm-meta-key">Interest</span> {{ sheet.interest }}</p>{% endif %}
         {% if sheet.faction %}<p style="margin: 0 0 0.25rem;"><span class="sm-meta-key">Faction</span> {{ sheet.faction }}</p>{% endif %}
         {% if sheet.strain %}<p style="margin: 0 0 0.25rem;"><span class="sm-meta-key">Strain</span> {{ sheet.strain }}</p>{% endif %}
-        {% if sheet.languages %}<p style="margin: 0 0 0.25rem;"><span class="sm-meta-key">Languages</span> {{ sheet.languages|join:", " }}</p>{% endif %}
+        {% if sheet.languages %}<p style="margin: 0 0 0.25rem;"><span class="sm-meta-key">Languages</span> {{ sheet.languages|cleared_value:", " }}</p>{% endif %}
       </div>
       <hr>
       <div class="lp-stat-grid">
@@ -345,7 +345,7 @@
       {% endif %}
       {% if sheet.motivations %}
         <p class="sm-eyebrow" style="margin: 0.5rem 0 0.3rem;">Motivations</p>
-        <p style="margin: 0; font-size: 0.85rem;">{{ sheet.motivations|join:" · " }}</p>
+        <p style="margin: 0; font-size: 0.85rem;">{{ sheet.motivations|cleared_value:" · " }}</p>
       {% endif %}
       {% if sheet.morph and sheet.morph.name %}
         <p style="margin: 0.5rem 0 0; font-size: 0.8rem; color: var(--sm-on-surface-variant);">Morph: <strong>{{ sheet.morph.name }}</strong></p>

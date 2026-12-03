@@ -72,7 +72,7 @@
             <p class="text-muted" style="font-size: 0.82rem; margin-bottom: 0.35rem;">{{ ch.summary.concept }}</p>
           {% endif %}
           <div class="sm-meta-strip" style="font-size: 0.78rem; margin-bottom: 0.55rem;">
-            {% if ch.summary.morphs %}<span>Morph: <strong>{{ ch.summary.morphs|join:", " }}</strong></span>{% endif %}
+            {% if ch.summary.morphs %}<span>Morph: <strong>{{ ch.summary.morphs|cleared_value:", " }}</strong></span>{% endif %}
             {% if ch.summary.skill_count %}<span>Skills: <strong>{{ ch.summary.skill_count }}</strong></span>{% endif %}
             {% if ch.summary.aptitudes %}
               <span>

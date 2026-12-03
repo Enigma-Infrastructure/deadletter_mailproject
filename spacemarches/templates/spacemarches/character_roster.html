@@ -105,7 +105,7 @@
             <span><span class="sm-meta-key">Interest</span> <span class="sm-meta-val">{{ sheet_context.interest }}</span></span>
           {% endif %}
           {% if ch.summary.morphs %}
-            <span><span class="sm-meta-key">Morph</span> <span class="sm-meta-val">{{ ch.summary.morphs|join:", " }}</span></span>
+            <span><span class="sm-meta-key">Morph</span> <span class="sm-meta-val">{{ ch.summary.morphs|cleared_value:", " }}</span></span>
           {% endif %}
           {% if ch.summary.skill_count %}
             <span><span class="sm-meta-key">Skills</span> <span class="sm-meta-val">{{ ch.summary.skill_count }}</span></span>

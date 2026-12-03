@@ -125,11 +125,12 @@
             <div><span class="sm-meta-key">{{ key|capfirst }}</span></div>
             <div style="text-align: right; max-width: 62%;">
               {% if value.items %}
+                {% comment %} A mapping keeps its chips here: this is the hub's own look for the
+                   reputations and score fields. Everything else goes through `cleared_value`,
+                   which is the one place that can tell a list from a string. {% endcomment %}
                 {% for k, v in value.items %}<span class="sm-code-tag">{{ k }} {{ v }}</span> {% endfor %}
-              {% elif value|length %}
-                {{ value|join:" &middot; " }}
               {% else %}
-                {{ value|default:"&mdash;" }}
+                {{ value|cleared_value }}
               {% endif %}
             </div>
           </div>

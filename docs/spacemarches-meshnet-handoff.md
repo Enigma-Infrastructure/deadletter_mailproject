@@ -1,6 +1,6 @@
 # Spacemarches & MeshNet — Cross-Agent Status Tracker & Engineering Handoff
 
-**Last updated:** 2026-12-02  
+**Last updated:** 2026-12-03  
 **Repository:** `Enigma-Infrastructure/deadletter_mailproject`  
 **Active branch:** `production-readiness` (synced after `c37d1d1`; `main` remains at `3cd4abc`, 63 commits behind)  
 **Primary local environment:** Windows, Conda env `DeadletterMail` (`Python 3.13`), SQLite dev DB
@@ -14,7 +14,7 @@ This document is the single cross-agent tracking and handoff source for **Spacem
 | Track | Status | Scope / Blocker | Next Action |
 | --- | --- | --- | --- |
 | **MeshNet (Point-Buy v2 + EP2E Content Migration)** | **IN PROGRESS (Chunk 3 Complete)** | **Chunks 1–3 landed on `production-readiness`:** `DesignPack` CRUD/JSON import/export (`/spacemarches/packs/`), refactored Compendium directory/detail + `ep-crb-storyteller` pack, Django→MeshNet adapter (`GET /spacemarches/api/meshnet/packs/` converting 962 TypeBox-validated CRB/Storyteller/custom entries), and rebuilt MeshNet Point-Buy v2 bundle hydrating live Django packs + Cloud Roster/Dossier/Sheet exports while linking Browse Compendium to `/spacemarches/compendium/`. Remaining: **Chunk 4** — import `TheGam1ngWizard/ep2e-virtual` Character Options into `ep-copt` + confirm binary PDF/DOCX cleanup. | Run local `migrate` + `seed_ep2_data` + `test` + browser QA on `/spacemarches/meshnet/`, then execute Chunk 4 (`ep2e-virtual` `ep-copt` import + binary cleanup). |
-| **Sheet lifecycle & timeline (dossier play layer)** | **IN PROGRESS (hub-centred record + play layer landed)** | Landed: markers (`revision`/`revisedAt`/frozen `createdAt`) + `SheetRevision` (migration `0015`), `NarrativeCondition` vocabulary (migration `0016`), character provisioning (a character is born with its dossier hub; `provision_dossier_hubs` backfills), the Eclipse-Phase success-test port, the play layer (`Situation` + `TestRecord`, migration `0017`), the vendored MeshNet embed **and** the read-only stats embed on the hub, and hub-centring (archives lead into hubs; the row of links leads with the character, with sheets and censuses reached through it). Landed in this batch: the **play document** (the cast list behind a tracked situation -- `SituationParticipant`), plus admin for the whole play layer; and **one character = one sheet** -- a browser's anonymous draft is adopted by identity rather than twinned, every sheet carries a stable `external_id` (migration `0019` backfills the ones that had none), and every MeshNet door in the UI hands that identity over. The character page also carries its own sheets now, so the record says what has been built in it instead of sending the reader to a separate list. The play layer now has a surface of its own (`/spacemarches/situations/`): a situation's cast, the rolls recorded in it, and a **roller** -- the server rolls, the row keeps the target and every modifier part, and a roll that cannot be resolved honestly is refused rather than stored with a made-up target. Storyteller-only, 404 for everyone else. Not built yet: the scenario as an instrument, the timeline read path (revisions -> lines), anchor/fork browsing. | Read the timeline out of the revisions (revisions -> lines), now that play has a place to record what happened in it. |
+| **Sheet lifecycle & timeline (dossier play layer)** | **IN PROGRESS (hub-centred record + play layer landed)** | Landed: markers (`revision`/`revisedAt`/frozen `createdAt`) + `SheetRevision` (migration `0015`), `NarrativeCondition` vocabulary (migration `0016`), character provisioning (a character is born with its dossier hub; `provision_dossier_hubs` backfills), the Eclipse-Phase success-test port, the play layer (`Situation` + `TestRecord`, migration `0017`), the vendored MeshNet embed **and** the read-only stats embed on the hub, and hub-centring (archives lead into hubs; the row of links leads with the character, with sheets and censuses reached through it). Landed in this batch: the **play document** (the cast list behind a tracked situation -- `SituationParticipant`), plus admin for the whole play layer; and **one character = one sheet** -- a browser's anonymous draft is adopted by identity rather than twinned, every sheet carries a stable `external_id` (migration `0019` backfills the ones that had none), and every MeshNet door in the UI hands that identity over. The character page also carries its own sheets now, so the record says what has been built in it instead of sending the reader to a separate list. The play layer now has a surface of its own (`/spacemarches/situations/`): a situation's cast, the rolls recorded in it, and a **roller** -- the server rolls, the row keeps the target and every modifier part, and a roll that cannot be resolved honestly is refused rather than stored with a made-up target. Storyteller-only, 404 for everyone else. Also landed: **the sheet renders from its own document** (a server-side read of the stored document, in fragments an embed can swap, and one past state reachable by number and rendered *from itself*) and the **cleared-value bug** that drew a string one character at a time on three viewer-facing pages. Not built yet: the timeline read path -- a character's retained states and its anchors read back as **lines**, briefed in `timeline-read-path.md` and not started -- the scenario as an instrument, and anchor/fork browsing. | Build the timeline read path; the brief is `timeline-read-path.md`, and its first question (how an anchor names the state it produced) is a migration, not a page. |
 | **Life-Path Character Creator** | **QUEUED (After EP2E Core + MeshNet)** | `GeneratedCharacter.SOURCE_LIFE_PATH` enum/scaffolding already exists in `spacemarches/models.py` and `character_sync_service.py`; full 15-step Life-Path UI & 14 tables live in `TheGam1ngWizard/ep2e-virtual` (`packages/life-path`, `packages/character-options`). | Port Life-Path tables and 15-step wizard after EP2E core content & Point-Buy v2 creator are complete. |
 | **Spacemarches Discord Bot (`run_discord_bot.py`)** | **PAUSED** | Persistent views, `/link`, `/dossier`, `/intake`, `/debrief`, and `start_discord.cmd` are implemented. Paused until character creator & EP2E content stabilize. | Later: add read/sheet commands (`/dossier sheet` / stats lookup) pulling linked `GeneratedCharacter` summaries. |
 | **Misago Forum SSO (OAuth2 IdP)** | **PAUSED** | Phase 1 (Django `django-oauth-toolkit` IdP + `/accounts/oauth/userinfo/` + `docs/misago-oauth-setup.md`) is complete on `production-readiness`. Paused while user sets up Docker for Misago. | Later: register Misago OAuth2 app in `/admin/oauth2_provider/application/` and test end-to-end SSO login. |
@@ -813,3 +813,34 @@ python manage.py test accounts.test_oauth_idp
   `makemigrations --check --dry-run` clean. **Not built:** Pass 3's history list/timeline read path
   (this pass is one state, reachable by number), the scenario instrument, anchor/fork browsing, and
   any pool beyond the Flex the document states.
+
+- **The cleared-value bug closed, and Pass 3 prepared (2026-12-03):** the `join`-on-a-string fault
+  the last checkpoint recorded as latent now has one decision in one place.
+  `spacemarches/templatetags/sm_display.py` holds `cleared_value` -- mappings flattened, lists joined,
+  scalars as themselves, and a string returned **whole**, which is the behaviour `join` cannot be asked
+  for -- registered as a template **builtin** (`settings.TEMPLATES[0]["OPTIONS"]["builtins"]`), because
+  a forgotten `{% load %}` fails as an empty value and that failure mode is the bug this ends. The
+  sweep did not stop at the three pages named last time: `grep -rn "|join"` found **eleven** more sites
+  (the five summary lines on `character_review.html`; `character_roster.html`, `dossier_detail.html`,
+  `dossier_review.html`; two in `lifepath_wizard.html`; and the cleared-sub-sheet list on the embed).
+  Every one is behind a truthiness `{% if %}`, so for a list the conversion is behaviour-preserving and
+  for a string it is the fix -- and the invariant is now small enough to state: **no template calls
+  `join`**. `test_display_filters.py` (new, **17**) holds the filter, the builtin registration, three
+  page checks (including the string-shaped summary only a legacy row or an admin edit produces), and a
+  scan of every template that fails on `|join` or `value|length` outside a comment -- proven
+  non-vacuous by injecting each fault and watching it name the file and line.
+  `_bucket_publication.html` is also another session's uncommitted file: only this change's hunk was
+  staged (`git apply --cached`), its 2-line comment fix left unstaged, so the peer's work is still
+  theirs to commit. Then Pass 3 was **prepared rather than started**: `docs/timeline-read-path.md`
+  (indexed in `docs/README.md`) is the brief -- both ingredients and what each already has, the two
+  clocks that must not be conflated, the three clearance gates that compose, what is already decided
+  and must not be re-opened, the five things to decide first (the first being how an anchor names the
+  state it produced, which is a migration), the non-goals, and the tests that will pin it. Writing it
+  corrected the plan as it was spoken: "revisions -> lines" is **half** the pass, because the anchors
+  have no read surface at all and one state already renders on its own, so the first migration is the
+  join rather than the lines. Two facts found while checking, both recorded there: a state is written
+  at **both** sheet-write call sites (`sheet_embed_service.py:504`, `condition_service.py:208`), and
+  the **local database holds 0 states and 0 anchors** against 9 characters -- retention is proven by
+  `test_sheet_timeline.py` posting to the real endpoint and by no row a person has made -- so Pass 3
+  makes its own data before trusting a local page in either direction. Full suite **957 tests OK, 1
+  skipped** (from 940); `check` clean, `makemigrations --check --dry-run` clean.

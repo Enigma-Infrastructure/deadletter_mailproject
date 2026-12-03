@@ -145,6 +145,10 @@ TEMPLATES = [
         "DIRS": [BASE_DIR / "templates"],  # <-- add this
         "APP_DIRS": True,
         "OPTIONS": {
+            # Filters every template may use without a `{% load %}`. A forgotten load fails as a
+            # silently empty value, which is how a string came to be rendered one character at a
+            # time; see spacemarches/templatetags/sm_display.py.
+            "builtins": ["spacemarches.templatetags.sm_display"],
             "context_processors": [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",

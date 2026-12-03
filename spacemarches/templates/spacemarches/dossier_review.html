@@ -82,7 +82,7 @@
                   <p class="text-muted" style="margin: 0 0 0.5rem;">{{ item.sheet.summary.concept }}</p>
                 {% endif %}
                 <div class="sm-meta-strip" style="font-size: 0.8rem; margin-bottom: 0.6rem;">
-                  {% if item.sheet.summary.morphs %}<span>Morph: <strong>{{ item.sheet.summary.morphs|join:", " }}</strong></span>{% endif %}
+                  {% if item.sheet.summary.morphs %}<span>Morph: <strong>{{ item.sheet.summary.morphs|cleared_value:", " }}</strong></span>{% endif %}
                   {% if item.sheet.summary.skill_count %}<span>Skills: <strong>{{ item.sheet.summary.skill_count }}</strong></span>{% endif %}
                   {% if item.sheet.summary.aptitudes %}
                     <span>COG {{ item.sheet.summary.aptitudes.cog|default:"-" }} · INT {{ item.sheet.summary.aptitudes.int|default:"-" }} · REF {{ item.sheet.summary.aptitudes.ref|default:"-" }} · SAV {{ item.sheet.summary.aptitudes.sav|default:"-" }} · SOM {{ item.sheet.summary.aptitudes.som|default:"-" }} · WIL {{ item.sheet.summary.aptitudes.wil|default:"-" }}</span>
