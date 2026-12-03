@@ -44,7 +44,7 @@ class GeneratedCharacterAdmin(admin.ModelAdmin):
 class SituationParticipantInline(admin.TabularInline):
     model = SituationParticipant
     extra = 0
-    fields = ("order", "label", "role", "character", "created_at")
+    fields = ("order", "label", "role", "character", "revealed", "created_at")
     readonly_fields = ("created_at",)
     ordering = ("order", "id")
     autocomplete_fields = ("character",)

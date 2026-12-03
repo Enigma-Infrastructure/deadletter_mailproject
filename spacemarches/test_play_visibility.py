@@ -175,3 +175,72 @@ class WhatAPlayerCanReachTests(PlayVisibilityTestCase):
         response = self.page(self.player)
         self.assertNotContains(response, "Roll and record")
         self.assertNotContains(response, "Who may read it")
+
+
+class RevealedCastTests(PlayVisibilityTestCase):
+    """A player sees their own part and the parts the storytellers have shown, and no others.
+
+    The three cases are deliberately separate: what a player is shown, what a storyteller is
+    shown, and who is allowed to change the answer.
+    """
+
+    def cast(self, user):
+        self.client.force_login(user)
+        return self.client.get(
+            reverse("spacemarches:situation_detail", kwargs={"pk": self.scene.pk})
+        )
+
+    def other_player_row(self):
+        return self.scene.participants.get(character=self.theirs)
+
+    def test_a_player_sees_their_own_part_and_not_an_unrevealed_one(self):
+        response = self.cast(self.player)
+        self.assertContains(response, "Lightbringer")
+        self.assertNotContains(response, "Second Cousin")
+
+    def test_a_revealed_part_reaches_the_players(self):
+        situation_service.set_revealed(self.other_player_row())
+        self.assertContains(self.cast(self.player), "Second Cousin")
+
+    def test_hiding_a_revealed_part_takes_it_back(self):
+        row = self.other_player_row()
+        situation_service.set_revealed(row, revealed=True)
+        situation_service.set_revealed(row, revealed=False)
+        self.assertNotContains(self.cast(self.player), "Second Cousin")
+
+    def test_an_extra_can_be_revealed_before_anybody_plays_it(self):
+        # The common case: the narrators bring someone on. An extra has no owner to see it, so
+        # unrevealed it is a name nobody has, which is exactly what "not yet said out loud" means.
+        situation_service.add_participant(self.scene, label="A station cat", role="cat")
+        self.assertNotContains(self.cast(self.player), "A station cat")
+        situation_service.set_revealed(self.scene.participants.get(label="A station cat"))
+        self.assertContains(self.cast(self.player), "A station cat")
+
+    def test_the_storyteller_sees_the_whole_cast_revealed_or_not(self):
+        response = self.cast(self.st)
+        self.assertContains(response, "Lightbringer")
+        self.assertContains(response, "Second Cousin")
+
+    def test_the_storyteller_reveals_from_the_page_and_a_player_cannot(self):
+        row = self.other_player_row()
+
+        # A player posting the storyteller's control is refused, and nothing changes.
+        self.client.force_login(self.player)
+        response = self.client.post(
+            reverse("spacemarches:situation_detail", kwargs={"pk": self.scene.pk}),
+            {"action": "reveal", "participant": str(row.pk)},
+        )
+        self.assertEqual(response.status_code, 404)
+        row.refresh_from_db()
+        self.assertFalse(row.revealed)
+
+        # The storyteller's own POST does the thing the button says.
+        self.client.force_login(self.st)
+        response = self.client.post(
+            reverse("spacemarches:situation_detail", kwargs={"pk": self.scene.pk}),
+            {"action": "reveal", "participant": str(row.pk)},
+        )
+        self.assertEqual(response.status_code, 302)
+        row.refresh_from_db()
+        self.assertTrue(row.revealed)
+        self.assertContains(self.cast(self.player), "Second Cousin")

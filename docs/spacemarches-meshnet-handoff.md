@@ -548,4 +548,22 @@ python manage.py test accounts.test_oauth_idp
   documentation changes, so no tests apply; `manage.py check` was already clean and no migration was
   touched by this batch. One overloaded word found and written down: **"participant" means a mail
   participant in `docs/participant-*.md` and a tabletop cast member in the play layer** -- the two
-  documents do not apply to each other's code.
+  documents do not apply to each other's code.- **A player reads the cast the storytellers have said out loud (2026-12-02, migration `0021`):**
+  Q7 of `docs/play-layer.md` decided and built in the same pass, because a decision that lives only
+  in prose is not a decision the code keeps. `SituationParticipant.revealed` (default **False**)
+  is the table's line: a player is shown **their own part, always, plus whichever parts have been
+  revealed**, and a storyteller is shown the whole cast. The rule sits in
+  `situation_service.cast_for(viewer, situation)` and the write path in
+  `set_revealed(participant, revealed=True)` -- beside the roll filter and for the same reason, so a
+  surface that forgets to filter cannot happen quietly; `situation_detail` now asks the service
+  instead of building the filter itself. Revealing is a **POST of its own** (`action=reveal|hide`
+  with `participant=<pk>`) and is the storyteller's seat: a player posting it gets **404** and
+  nothing changes. The cast list renders a Reveal/Hide button and a "Revealed" flag for
+  storytellers, and "Your part" for a player's own row; the admin inline carries the field.
+  Verified (exact): `manage.py check` no issues; `makemigrations --check --dry-run` no changes after
+  `0021_situationparticipant_revealed` was generated and applied; `test_play_visibility` -> **16 OK**
+  (10 + 6 new: own-part-only, reveal reaches a player, hide takes it back, an extra revealed before
+  anyone plays it, the storyteller sees all of it, and the player-posting-the-control case);
+  with `test_roll_ui`, `test_play_layer`, `test_participants`, `test_play_admin`, `test_hub_surface`
+  and `test_sheet_identity` -> **117 OK**. Not built, and named as open rather than assumed: who
+  revealed a part and when (the timeline will want it), and any UI outside the situation page.

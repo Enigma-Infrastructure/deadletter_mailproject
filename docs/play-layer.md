@@ -1,8 +1,9 @@
 # The play layer: situations, the cast, and who reads a roll
 
-Status: **built and in use** (situations, cast list, roller, visibility, player view). The
-**roller's stat-driven flow** — `docs/roll-model.md` §"The flow we agreed on" — is the slice in
-progress. Open design questions are numbered at the end; they are the reason this document exists.
+Status: **built and in use** (situations, cast list, roller, visibility, player view, revealed
+cast). The **roller's stat-driven flow** — `docs/roll-model.md` §"The flow we agreed on" — is the
+slice in progress. Open design questions are numbered at the end; they are the reason this
+document exists.
 
 Related: `roll-model.md` (the rules, and the Bubz source study), `sheet-lifecycle-model.md`
 (source → sheet → narration, and the revision marker), `hub-page-plan.md` (one authoritative
@@ -28,10 +29,11 @@ member**. Neither doc applies to the other's code.
 ## What exists
 
 - **Models** — `Situation`, `SituationParticipant`, `TestRecord`. Migrations `0017`, `0018`,
-  `0019` (external ids), `0020` (roll visibility).
+  `0019` (external ids), `0020` (roll visibility), `0021` (revealed cast).
 - **Services** — `success_test.py` (the rules only), `roll_service.py` (the one write path for a
   test, and `visible_tests` for the read path), `situation_service.py` (the one write path for the
-  cast), `roles.py` (the single definition of Storyteller/admin).
+  cast, `cast_for` for what a viewer is shown, `set_revealed` for revealing), `roles.py` (the
+  single definition of Storyteller/admin).
 - **Pages** — `/spacemarches/situations/` (list, scoped to the reader) and
   `/spacemarches/situation/<pk>/` (parent chain, cast, rolls, the roller). Both are server-rendered;
   the roller posts sources, never a target.
@@ -64,6 +66,11 @@ member**. Neither doc applies to the other's code.
    situation; it does not grant access to the situation it happened in.
 9. **Nested situations are the storyteller's map.** A player reading their own scene does not walk
    down into the scene that holds it.
+10. **A cast list is shown, not opened.** A player is shown their own part and the parts the
+    storytellers have revealed (`SituationParticipant.revealed`; `situation_service.cast_for` is
+    the rule, `set_revealed` the write path, and the reveal control sits on the situation page for
+    storytellers only). An extra the narrators have not said out loud yet is a reveal waiting to
+    happen, so an unrevealed row is not a name withheld -- it is a name not yet said.
 
 ## The access ladder (as built)
 
@@ -73,6 +80,9 @@ member**. Neither doc applies to the other's code.
 | Player (owns a character in the cast) | the scenes they are in | announcements; their own rolls in full; a **kept** roll of theirs as "it happened", without the number |
 | Signed in, in no cast | none (404) | none |
 | Anonymous | redirected to sign in | nothing written |
+
+**And the cast itself:** a player is shown their own part plus whichever parts have been revealed;
+a storyteller is shown all of them. See **Q7**.
 
 ## Open design questions
 
@@ -113,10 +123,14 @@ timeline.*
 situations), currently unbuilt. Bubz's `Action`/`ActionType` vocabulary may be the model. *Decides:
 user.*
 
-**Q7 — Revealed cast.** ✅ **Decided (2026-12-02):** a player sees only **revealed** cast, plus
-their own row. The flag is `SituationParticipant.revealed`. The wider shape is expected to come
-from the **game-at-carousel canvas framework**, which is planned material — the intent here is to
-keep the flag honest and small so the canvas can adopt or replace it rather than inherit a guess.
+**Q7 — Revealed cast.** ✅ **Decided (2026-12-02), and built** (migration `0021`): a player sees
+only **revealed** cast, plus their own row, and only a storyteller may change that. The narrower
+cases are covered by tests: an extra revealed before anyone plays it, an unrevealed part staying
+quiet through the roller, a player posting the reveal control (404, nothing changes). The wider
+shape is expected to come from the **game-at-carousel canvas framework**, which is planned material
+— the intent here is to keep the flag honest and small so the canvas can adopt or replace it rather
+than inherit a guess. What that framework will want and this does not invent: who revealed a part,
+and when.
 
 **Q8 — The play document.** The whole situation (a `SoloSimulspaceExportedModel`-shaped document
 with a revision marker) is not stored; only the situation row, its cast and its tests are. This is

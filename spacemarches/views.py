@@ -3444,8 +3444,24 @@ def situation_detail(request, pk):
     if request.method == "POST":
         if not is_storyteller:
             # The roller is the table's instrument. A player rolling their own numbers is the
-            # next question, not this one, and it must not arrive here by accident.
-            raise Http404("Rolling is the storyteller's seat.")
+            # next question, not this one, and it must not arrive here by accident. Revealing is
+            # the storytellers' for the same reason: it is a decision about the table, not a
+            # decision about oneself.
+            raise Http404("The play layer's controls are the storyteller's seat.")
+
+        action = (request.POST.get("action") or "").strip()
+        if action in {"reveal", "hide"}:
+            who = situation.participants.filter(pk=request.POST.get("participant") or "").first()
+            if who is None:
+                raise Http404("No such participant in this situation.")
+            situation_service.set_revealed(who, revealed=action == "reveal")
+            messages.success(
+                request,
+                f"{who.label} is now shown to the table."
+                if action == "reveal"
+                else f"{who.label} is hidden again.",
+            )
+            return redirect("spacemarches:situation_detail", pk=situation.pk)
         try:
             record = _roll_from_form(request, situation)
         except roll_service.TestNotRecordable as exc:
@@ -3460,18 +3476,12 @@ def situation_detail(request, pk):
             # the same test a second time.
             return redirect("spacemarches:situation_detail", pk=situation.pk)
 
-    if is_storyteller:
-        participants = list(
-            situation.participants.select_related("character", "character__dossier").all()
-        )
-    else:
-        # A player sees their own part in the scene rather than the cast list: an extra added
-        # quietly is a reveal, and a page that lists everybody is a page that spoils it.
-        participants = list(
-            situation.participants.filter(character__user=request.user).select_related(
-                "character", "character__dossier"
-            )
-        )
+    # Who is shown what lives in the service, beside the rule the page itself is read by, so a
+    # surface that forgets to filter cannot happen quietly. A player sees their own part and the
+    # parts the storytellers have revealed; an extra added quietly stays quiet.
+    participants = list(situation_service.cast_for(request.user, situation))
+    for who in participants:
+        who.is_mine = who.character is not None and who.character.user_id == request.user.pk
 
     tests = roll_service.visible_tests(request.user, situation)
     for record in tests:

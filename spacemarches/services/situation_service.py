@@ -12,6 +12,8 @@ the question the roller, the turn tracker and the wrap all ask first.
 
 from typing import Any
 
+from django.db.models import Q
+
 from spacemarches.models import GeneratedCharacter, Situation, SituationParticipant
 from spacemarches.services import roles
 
@@ -136,3 +138,35 @@ def participant_details(participant: SituationParticipant) -> dict[str, Any]:
         "character_name": character.character_name if character is not None else "",
         "has_sheet": participant.character_id is not None,
     }
+
+
+# --- what a viewer is shown
+
+def cast_for(viewer, situation: Situation):
+    """The parts of a situation this viewer may see.
+
+    Storytellers see the whole cast; everyone else sees their own part and the parts that have
+    been revealed. This lives here rather than in the view for the same reason the roll filter
+    does: a surface that forgets to filter is a leak, and the way that happens is by making the
+    filter something a caller opts into.
+    """
+    queryset = situation.participants.select_related("character", "character__dossier")
+    if roles.runs_the_play_layer(viewer):
+        return queryset
+    # A row with no character can never be "mine": an extra is the narrators' to bring on.
+    return queryset.filter(Q(character__user=viewer) | Q(revealed=True))
+
+
+def set_revealed(participant: SituationParticipant, revealed: bool = True) -> SituationParticipant:
+    """Show a part to the table, or hide it again.
+
+    The write path for the one field a player's own page reads: revealing is a decision about
+    what everyone else is shown, so it is a small deliberate act rather than a form detail that
+    came along with something else. Who revealed it, and when, is the kind of thing the timeline
+    will want and this does not invent.
+    """
+    if participant.revealed == revealed:
+        return participant
+    participant.revealed = revealed
+    participant.save(update_fields=["revealed"])
+    return participant

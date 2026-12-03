@@ -40,6 +40,8 @@
       <p class="text-muted" style="margin-top: 0;">
         A character brings a sheet; an extra is only a name. They are the same kind of row here,
         because a test rolled by an NPC and a test rolled by a player resolve by the same rules.
+        <strong>Reveal</strong> shows a part to the players; they always see their own, and they
+        see the others only once you say them out loud.
       </p>
     {% else %}
       <p class="text-muted" style="margin-top: 0;">
@@ -59,6 +61,19 @@
               {% endif %}
             {% else %}
               <span class="sm-status-flag">Name only</span>
+            {% endif %}
+            {% if is_storyteller_view %}
+              {% if who.revealed %}<span class="sm-status-flag is-ok">Revealed</span>{% endif %}
+              <form method="post" style="margin: 0;">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="{% if who.revealed %}hide{% else %}reveal{% endif %}">
+                <input type="hidden" name="participant" value="{{ who.pk }}">
+                <button type="submit" class="sm-btn-sm">
+                  {% if who.revealed %}Hide from the table{% else %}Reveal to the table{% endif %}
+                </button>
+              </form>
+            {% elif who.is_mine %}
+              <span class="sm-status-flag is-ok">Your part</span>
             {% endif %}
           </li>
         {% endfor %}

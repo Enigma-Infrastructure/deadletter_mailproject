@@ -1369,6 +1369,10 @@ class SituationParticipant(models.Model):
 
     ``role`` is free text because the table's vocabulary is not mine to fix ("security
     contractor", "the station's cat", "nine drones in one body").
+
+    ``revealed`` is the table's line rather than the situation's: a player always sees their own
+    part, and sees the others only once the storytellers have said them out loud. An extra nobody
+    has been told about yet is a reveal waiting to happen, not a name being withheld.
     """
 
     situation = models.ForeignKey(
@@ -1390,6 +1394,14 @@ class SituationParticipant(models.Model):
         help_text="What the situation calls them, kept in the situation's own words.",
     )
     role = models.CharField(max_length=120, blank=True)
+    revealed = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text=(
+            "Whether this part has been shown to the table. A player always sees their own; "
+            "this decides what everyone else is shown."
+        ),
+    )
     order = models.PositiveIntegerField(default=0, help_text="Where they sit in the cast list.")
     created_at = models.DateTimeField(auto_now_add=True)
 
