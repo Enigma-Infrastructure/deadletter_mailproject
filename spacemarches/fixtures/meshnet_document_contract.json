@@ -1,0 +1,73 @@
+{
+  "_comment": [
+    "The document contract between this server and the vendored MeshNet component",
+    "(spacemarches/static/spacemarches/meshnet-embed/). Read off the component's own schema,",
+    "packages/point-buy/src/point-buy-model.ts and mappings/point-buy.ts (mesh-net, branch",
+    "`rework` at 1bb7e936). This file exists because the two drifts that broke the embedded",
+    "sheet were both a key named here, and because nothing else would have caught either.",
+    "Prose: docs/meshnet-embed-contract.md. Vendor story: static/spacemarches/README_DROPIN.md."
+  ],
+
+  "envelope_keys": ["type", "createdAt", "packs", "pointBuy"],
+
+  "pointBuy_collection_keys": [
+    "egoTraits",
+    "skills",
+    "subStrains",
+    "reputations",
+    "sleights",
+    "morphs",
+    "gear",
+    "motivations",
+    "expertTraining"
+  ],
+
+  "pointBuy_legacy_keys": ["substrains"],
+
+  "aptitude_full_keys": [
+    "cognition",
+    "intuition",
+    "reflexes",
+    "savvy",
+    "somatics",
+    "willpower"
+  ],
+
+  "mount_state_attribute": "data-meshnet",
+  "mount_states": ["pending", "ready", "failed"],
+
+  "mounts": {
+    "sheet": {
+      "id": "meshnet-sheet",
+      "entry": "spacemarches/meshnet-embed/meshnet-embed.js",
+      "payload_id": "meshnet-sheet-payload",
+      "payload_keys": ["document"],
+      "attributes": [
+        "data-sheet-api",
+        "data-sheet-save-api",
+        "data-sheet-id",
+        "data-sheet-mode",
+        "data-app-url"
+      ]
+    },
+    "stats": {
+      "id": "meshnet-stats",
+      "entry": "spacemarches/meshnet-embed/meshnet-stats.js",
+      "payload_id": "meshnet-stats-payload",
+      "payload_keys": ["document"],
+      "attributes": ["data-sheet-id", "data-app-url"]
+    }
+  },
+
+  "vendored_bundles": {
+    "_comment": "What shipped, and from where. A rebuild changes these on purpose.",
+    "source": "mesh-net branch `rework` @ 1bb7e936 (2026-12-02)",
+    "fingerprinted": "2026-12-03",
+    "files": {
+      "meshnet-embed.js": {"bytes": 2915360, "sha256_prefix": "4bad201bbbf7cdbd"},
+      "meshnet-embed.css": {"bytes": 300922, "sha256_prefix": "e7be98b43515fed9"},
+      "meshnet-stats.js": {"bytes": 2314373, "sha256_prefix": "985c7c5c9710621d"},
+      "meshnet-stats.css": {"bytes": 246825, "sha256_prefix": "7bcdbe0ea139b44e"}
+    }
+  }
+}

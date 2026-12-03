@@ -8,13 +8,17 @@ no payload, no answer hash — on both the JSON endpoint and the rendered mount.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+from pathlib import Path
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from unittest.mock import patch
 from django.test import TestCase
 from django.urls import reverse
 
+from spacemarches.contract_support import hydratable_violations, load_contract
 from spacemarches.models import (
     CharacterDossier,
     CharacterSecretOverlay,
@@ -345,6 +349,25 @@ class SheetEmbedPageTests(SheetEmbedTestCase):
         self.assertFalse(component["editable"])
         self.assertEqual(component["document"], {})
 
+    def test_the_document_handed_to_the_component_satisfies_the_declared_contract(self):
+        """The page ships a document the component can actually mount.
+
+        ``sheet_document`` is the one place the translation happens, so this checks the whole
+        chain: a record stored in the server's own spelling, served on a real page, read back
+        out of the payload the component parses. The owner's record here is a pre-envelope one
+        -- no ``pointBuy`` block, uppercase aptitude keys -- which is the shape that used to
+        mount nothing at all.
+        """
+        self.client.force_login(self.owner)
+        document = self.component_payload(self.client.get(self.embed))["document"]
+        self.assertEqual(hydratable_violations(document), [])
+
+    def test_the_component_payload_carries_the_keys_the_declaration_names(self):
+        self.client.force_login(self.owner)
+        payload = self.component_payload(self.client.get(self.embed))
+        for key in load_contract()["mounts"]["sheet"]["payload_keys"]:
+            self.assertIn(key, payload)
+
     def test_the_page_does_not_ship_template_comment_text(self):
         """`{# #}` does not span lines; a multi-line one renders as visible text."""
         self.client.force_login(self.owner)
@@ -428,6 +451,38 @@ class SheetEmbedBundleWiringTests(SheetEmbedTestCase):
         # The server-rendered copy and the payload are still there to be read.
         self.assertContains(response, 'id="meshnet-sheet"')
         self.assertContains(response, 'id="meshnet-sheet-payload"')
+
+    def test_the_mount_element_carries_the_attributes_the_declaration_names(self):
+        """Every attribute the component reads off its host element is actually emitted."""
+        self.client.force_login(self.owner)
+        response = self.client.get(self.embed)
+        for attribute in load_contract()["mounts"]["sheet"]["attributes"]:
+            self.assertContains(response, f"{attribute}=")
+
+    def test_the_vendored_bundles_match_their_recorded_fingerprints(self):
+        """The vendored copies are the deployment's only record of what shipped.
+
+        Rebuilding the component and copying it in is a deliberate act, so the recorded bytes
+        and hash move with it, and this failing is how a silent swap gets noticed. Update
+        ``fixtures/meshnet_document_contract.json`` and ``static/spacemarches/README_DROPIN.md``
+        together when you rebuild.
+        """
+        recorded = load_contract()["vendored_bundles"]["files"]
+        root = (
+            Path(settings.BASE_DIR) / "spacemarches" / "static" / "spacemarches" / "meshnet-embed"
+        )
+        for name, expected in recorded.items():
+            path = root / name
+            self.assertTrue(path.exists(), f"{name} was never vendored")
+            raw = path.read_bytes()
+            self.assertEqual(
+                len(raw), expected["bytes"], f"{name} changed size -- was a rebuild recorded?"
+            )
+            self.assertEqual(
+                hashlib.sha256(raw).hexdigest()[:16],
+                expected["sha256_prefix"],
+                f"{name} changed content -- was a rebuild recorded?",
+            )
 
 
 class UnclaimedSheetVisibilityTests(SheetEmbedTestCase):

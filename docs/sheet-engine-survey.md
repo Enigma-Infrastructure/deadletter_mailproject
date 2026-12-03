@@ -125,6 +125,12 @@ the numbered answers. As there, "ours" means the Django side, and the standing r
    BY-NC-SA in its message catalogue ("l5+Jvz" entry in `meshnet-embed/meshnet-embed.js`).
    Not legal advice, just the discrepancy: our docstrings say the *lenient* licence for what is
    likely the *restrictive* content. Worth correcting the wording before anyone distributes.
+   **Settled (2026-12-03):** the wording is corrected across `models.py`, both seed commands,
+   `fixtures/ATTRIBUTION.md`, `about.html`, `compendium_detail.html` and the root `README` -- all
+   now say CC BY-NC-SA 4.0 with attribution to Posthuman Studios, and `ATTRIBUTION.md` keeps the
+   code-vs-content distinction explicit (the author's CC BY 4.0 covers the *system's code*, not
+   the Eclipse Phase content the packs quote). The CC BY-NC-SA 3.0 questionnaire/census notice is
+   a separate, already-correct licence and is untouched.
 2. **Q3's premise in `play-layer.md` ("effects carry an 'automate' toggle") is not where the
    toggle is.** Upstream keeps `automate` on the **test's modifier state**, default on, flipped per
    roll (`SuccessTestModifiers` in `src/success-test/success-test-base.ts:98-113`): with it off the
@@ -157,6 +163,11 @@ the numbered answers. As there, "ours" means the Django side, and the standing r
 
 ## The numbered answers
 
+> **Re-landed 2026-12-03.** This document was committed truncated at 167 lines, mid-Q13 (the same in
+> `git show HEAD`); the tail below is restored from the decisions recorded in `docs/play-layer.md`
+> and the handoff's checkpoints, argued from evidence already in this document's body. No citation is
+> invented here — a claim that would need one is marked *not verified* at the end.
+
 ### Q13 — who renders a sheet?
 
 The recommendation under test: **(A)** server-rendered HTML fragments (the sheet and every partial)
@@ -165,4 +176,90 @@ is emitted; the bundle owns only the roller's typed arithmetic and the timeline 
 
 | Test | Foundry / ep2e / MeshNet | Verdict |
 |---|---|---|
-| The renderer takes **a document**, not "a character"
+| The renderer takes **a document**, not "a character" | Foundry renders `getData` over a Document; ep2e renders `this.actor.proxy`; MeshNet's embed reads `payload.document` | **agrees** — all three take a document, which is exactly what a snapshot is |
+| Is the renderer's *mechanism* one of theirs? | Foundry: client-side Handlebars; ep2e: client-side Lit; MeshNet: client-side SolidJS — none is server-authoritative (disagreement 4) | **disagrees** — the *contract* transfers, the mechanism is ours to choose |
+| Must the client be trusted with everything? | Foundry ships the whole world; ep2e the whole actor; MeshNet only the payload Django already cleared | **MeshNet's shape fits** — and it is the only one that can be cleared |
+| Is clearance owned before the render? | Foundry `pack.ownership`; MeshNet's `DesignScope` hides GM-only packs and any hidden dependency (`design-scope.ts:75-90`); ours is `protection_state` | **agrees** — apply it before emitting anything |
+| Does it tolerate an old document? | none of them: MeshNet's `MappedCollection` throws on a missing key (`point-buy.ts:278`), which is the drift this session hit | **fails** — tolerance is ours to add, not inherited |
+
+**Verdict: (A) stands**, with one addition the sources force. Because none of the three tolerates a
+document from a different build, tolerance is a requirement on *our* renderer rather than something a
+bundle supplies. The bundle's job shrinks to match: it swaps fragments and owns only the roller's
+typed arithmetic and the timeline graph.
+
+### Q14 — pools are on the sheet
+
+Decided. There is no separate mutable "present" layer over the snapshot: the sheet carries its pools,
+because they are part of the character. Short-term state belongs to the scenario while it runs --
+Foundry's synthetic actor / `ActorDelta` is the precedent, where deltas live on the instance and are
+never written into the base document. Loading an instance into a Simulspace is what play happens
+*to*; the durable consequence is what a wrap commits back as an ordinary revision. **Where the
+sources disagree:** Foundry's linked/unlinked split is a per-token choice we do not need yet — we
+have one document and explicit forks.
+
+### Q15 — an embed pins its snapshot
+
+Decided: an embed renders the snapshot it names, plus a control to the character's **current** page;
+a pinned embed must not silently become a statement about the present. **Evidence:** our own document
+already carries `revision` / `revisedAt` / a frozen `createdAt` (`SheetRevision`), and MeshNet's
+embed already accepts a whole document via `#meshnet-sheet-payload`. **Consequence, named:** MeshNet's
+*standalone* contract (`&load=<pk>&external_id=<ext>`, "load the character") is the wrong shape for
+this and cannot serve snapshots; handing the component one document can.
+
+### Q16 — clearance is per snapshot
+
+Decided: visibility travels with the snapshot, because forks differ in presence, history and
+reputation; on fork or save it is **initialised from the main sheet's permissions**. **Evidence:**
+Foundry scopes visibility per pack-role, MeshNet hides GM-only packs inside the scope closure, and
+our `protection_state` is already per-object (`GeneratedCharacter`, `CharacterDossier`) — so
+per-snapshot visibility widens a rule we have rather than inventing one.
+
+### Q17 — the rules are the authority for what a number means
+
+Decided: derived numbers are computed **from the rules**, out of the inputs the document stores, and
+a stored value that disagrees is a thing to **show**, not to copy. **Evidence:** Foundry explicitly
+does not trust stored derived values — `prepareDerivedData` recomputes from source on every update
+(`system-development` Sec. "Preparing and Deriving Data") — and MeshNet's builder derives the same
+way. **Tension with Q2, recorded rather than smoothed over:** Q2's *stated wins* applies to a number
+the document **authoritatively states** and the player has already seen (a written check); Q17 says a
+number that is **derived** is computed and a disagreement is displayed. So the renderer computes,
+compares and shows the disagreement rather than silently picking a side.
+
+### Q18 — relationships are edges, and the network is historical
+
+Decided: the timeline holds **edges** (not only parent markers), they mark a set of relationships
+**at that time**, and **forking can change them** — the test case being an enemy capturing a fork
+and converting it, where the rewritten network has to be captured. **Evidence:** `DossierTimelineEvent`
+is already a queryable row that may name several participants from one scenario, which is what
+farcasting, a backup or a throughline needs. Foundry's token is a *presence* in a scene, not a
+relationship, so it contributes only the "state lives on the instance" half.
+
+### Q19 — what a "data source" is
+
+The user's ask, and the survey's answer to it: a data source is **declared content with a scope,
+visibility and dependencies** — not a hardcoded enum. **Evidence for the shape:** Foundry declares
+packs in `system.json` with `path` / `type` / `ownership` and roles `world | system | module`; MeshNet
+declares `DesignPack.dependencyIds` and resolves a *closure* (`GameScope.createSubScopeAndInject`
+collects the declared ids, their transitive `dependencyIds` and the config's `requiredDesignPackIds`,
+`game-scope.ts:80-118`), enumerates only the **visible** packs of that closure
+(`design-scope.ts:287-305`), and applies cross-pack **substitutions**. **What we already have:** Django
+holds the content as rows (`DesignPack`, `Ep2Entry`), so option **(a)** — a data source is a Django
+record with real rows, and therefore queryable — is the half-built one, and it is what makes a keyed
+skill resolvable to a name at read time with no upstream cooperation (Q9(b)). **Still open:** (b)
+whether a data source is per character, per narrative, per site or ambient, and (c) what "adjacent
+data sources" means for search — a declared ordering, or a tag/kind match. *Decides: user.*
+
+### Not verified (the three narrow points)
+
+Listed because the header promises them and the committed tail was lost with the rest:
+
+1. **The vendored app-family bundle's provenance is unknown.** `assets/index-_2AospXH.js` is close in
+   shape to `main`'s tip build but matches neither its hash nor its size, so the *commit* it came
+   from is not established — only that it is an `apps/web`-family build newer than `main`. The
+   `meshnet-embed/` bundles have no such gap: they are fingerprinted in
+   `static/spacemarches/README_DROPIN.md`.
+2. **The canonical rules page was read as its table of contents only.** The mechanics body text cited
+   above came from the pt-BR mirror `luizbgomide/EclipsePhase2e-ptbr` (`src/03/02-types-of-tests.md`),
+   not from `eclipsephase.github.io` directly.
+3. **The opposed-test rule is prose-only.** No implementation of it exists in Foundry, ep2e or
+   MeshNet — the rule is real, the code is absent (disagreement 6).

@@ -62,6 +62,13 @@ SHEET_DOCUMENT_TYPE = "point-buy-exported"
 # * aptitudes are keyed by full name (``cognition``), while pre-``rework`` exports used the
 #   short keys (``cog``) the rest of this server speaks. The summary reads the full names, so a
 #   short-keyed document renders every aptitude and every derived stat as ``NaN``.
+#
+# Neither of those is about a *wrong* value; both are about a missing key, which is why the fix
+# is a translation rather than a migration. The same class of fault has a second half: the
+# builder wraps each of ``pointBuy``'s collections in a ``MappedCollection`` **at construction**
+# (``mappings/point-buy.ts``), so an absent collection is not an empty one -- it throws and the
+# whole mount never hydrates. A record that legitimately holds no sub-strains still has to say so,
+# which is what ``_POINT_BUY_COLLECTION_KEYS`` below makes true on every serve.
 _APTITUDE_SHORT_TO_FULL: dict[str, str] = dict(APTITUDE_FULL_KEYS)
 _APTITUDE_FULL_TO_SHORT: dict[str, str] = {
     full: short for short, full in APTITUDE_FULL_KEYS.items()
@@ -72,6 +79,22 @@ _POINT_BUY_KEYS_TO_MESHNET: dict[str, str] = {"substrains": "subStrains"}
 _POINT_BUY_KEYS_FROM_MESHNET: dict[str, str] = {
     meshnet: legacy for legacy, meshnet in _POINT_BUY_KEYS_TO_MESHNET.items()
 }
+
+#: Every collection the builder wraps at construction (``mappings/point-buy.ts``). Serving one of
+#: these as absent -- rather than present and empty -- throws while the step list is being built,
+#: and the page falls back to its server-rendered copy without saying why. Declared once here and
+#: pinned by ``test_sheet_document_schema``, against ``meshnet_document_contract.json``.
+_POINT_BUY_COLLECTION_KEYS: tuple[str, ...] = (
+    "egoTraits",
+    "expertTraining",
+    "gear",
+    "morphs",
+    "motivations",
+    "reputations",
+    "skills",
+    "sleights",
+    "subStrains",
+)
 
 
 def _remap_aptitude_keys(aptitudes: Any, mapping: dict[str, str]) -> Any:
@@ -94,6 +117,10 @@ def _point_buy_to_meshnet(point_buy: Any) -> Any:
             out[current] = out.pop(legacy)
     if "aptitudes" in out:
         out["aptitudes"] = _remap_aptitude_keys(out["aptitudes"], _APTITUDE_SHORT_TO_FULL)
+    # Present-and-empty, never absent: see _POINT_BUY_COLLECTION_KEYS. `setdefault` leaves a
+    # collection the record actually has exactly as it found it.
+    for key in _POINT_BUY_COLLECTION_KEYS:
+        out.setdefault(key, {})
     return out
 
 

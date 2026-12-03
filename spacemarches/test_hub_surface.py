@@ -14,6 +14,7 @@ from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 
+from spacemarches.contract_support import hydratable_violations, load_contract
 from spacemarches.models import (
     CharacterDossier,
     GeneratedCharacter,
@@ -113,6 +114,28 @@ class HubStatsEmbedTests(HubSurfaceTestCase):
         self.assertContains(response, "spacemarches/meshnet-embed/meshnet-stats.css")
         self.assertContains(response, 'id="meshnet-stats"')
         self.assertContains(response, 'id="meshnet-stats-payload"')
+
+    def test_the_stats_mount_carries_the_attributes_the_declaration_names(self):
+        """Every attribute the stats component reads off its host element is emitted."""
+        character = self.character()
+        self.client.force_login(self.owner)
+        response = self.client.get(self.hub_url(character))
+        for attribute in load_contract()["mounts"]["stats"]["attributes"]:
+            self.assertContains(response, f"{attribute}=")
+
+    def test_the_document_the_hub_hands_the_component_satisfies_the_declared_contract(self):
+        """The hub ships the same document the sheet page does, so it has to mount too."""
+        character = self.character(condition="hobbled")
+        self.client.force_login(self.owner)
+        document = self.client.get(self.hub_url(character)).context["stats_embed"]["document"]
+        self.assertEqual(hydratable_violations(document), [])
+
+    def test_the_stats_payload_carries_the_keys_the_declaration_names(self):
+        character = self.character()
+        self.client.force_login(self.owner)
+        payload = self.client.get(self.hub_url(character)).context["stats_embed"]
+        for key in load_contract()["mounts"]["stats"]["payload_keys"]:
+            self.assertIn(key, payload)
 
     def test_the_hub_gives_the_component_the_cleared_document_and_no_way_to_write(self):
         character = self.character(condition="hobbled")

@@ -723,3 +723,36 @@ python manage.py test accounts.test_oauth_idp
   (0)"; the hub's "Open published rail" door is rendered unconditionally, which is why a reader can
   land on that empty page. Separately, `docs/sheet-engine-survey.md` is committed **truncated at 167
   lines** (ends mid-Q13, same in `git show HEAD`) -- the tail needs re-landing.
+
+- **Pass 0 + 1: the MeshNet seam is written down, and tested (2026-12-03):** two passes about making
+  the seam legible rather than adding surface.
+  **Pass 0 -- what was lost, and what was wrong.** `docs/sheet-engine-survey.md` was committed
+  truncated at 167 lines, mid-Q13, while claiming to answer Q10-Q19, so three planned passes cited
+  decisions nobody could read. Its tail is re-landed from the decisions recorded in
+  `docs/play-layer.md` and this log, argued from evidence already in the survey's body, with a note
+  saying so and no invented citation; it now carries Q13's verdict table ((A) stands, plus a
+  requirement the sources force: *tolerance* is ours to add, because none of Foundry/ep2e/MeshNet
+  survives a document from a different build), Q14-Q19, and the three unverified points the header
+  promised. The licence wording the survey flagged is settled: every site now reads CC BY-NC-SA 4.0
+  with attribution to Posthuman Studios (`models.py`, both seed commands,
+  `fixtures/ATTRIBUTION.md`, `about.html`, `compendium_detail.html`, root `README`), and
+  `ATTRIBUTION.md` keeps the distinction the old text collapsed -- the author's CC BY 4.0 covers the
+  *system's code*, not the Eclipse Phase content its packs quote. The vendored embed bundles also
+  gained a provenance record (build command, source commit `mesh-net` `rework` @ `1bb7e936`, bytes
+  and sha256) in `static/spacemarches/README_DROPIN.md`.
+  **Pass 1 -- the anti-drift pass.** Every fault of the last two sessions was one missing key, found
+  with a browser. It is now declared and tested: `fixtures/meshnet_document_contract.json` names what
+  the component reads, `spacemarches/contract_support.py` is the one check over it, and four test
+  classes hold it -- the served document, the page's own payload read back, the mount attributes and
+  payload keys of **both** mounts, and the vendored bundles' fingerprints. Writing the check found a
+  **third** drift of the same class: the builder wraps each `pointBuy` collection in a
+  `MappedCollection` **at construction**, so an absent collection is not an empty one -- it throws
+  and the whole mount is lost. `_point_buy_to_meshnet` now fills any of the nine a record does not
+  name with `{}`, serving only (storing and the save diff are untouched). Verified by breaking each
+  drift on purpose -- the rename, the aptitude rekey, the collection fill -- and watching the suite
+  go red with a message naming the key. New: `docs/meshnet-embed-contract.md` (indexed in
+  `docs/README.md`) is the written seam. Also found while writing it: `data-sheet-api` is emitted on
+  the sheet mount but **no current bundle reads it**, recorded there as dead weight unless a
+  fetch-on-demand path appears. Full suite: **896 tests OK, 1 skipped** (from 882; the 14 new tests
+  are the contract class, the two payload/attribute checks on each mount, and the fingerprint check).
+  Documentation and tests only for Pass 0; Pass 1 adds one serving normalisation and its tests.

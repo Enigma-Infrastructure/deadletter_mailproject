@@ -115,7 +115,8 @@ Then visit the entry points below and confirm each renders.
 
 ## Eclipse Phase 2e reference data (Ep2Entry)
 
-1,791 total seeded entries (`1,042` from Bubz43/ep2e Foundry packs + `749` MeshNet-native `ep-crb` / `ep-crb-storyteller` entries; `91` `ep-copt` entries intentionally skipped — CC BY 4.0, see `spacemarches/fixtures/ATTRIBUTION.md`). Read it via:
+1,791 total seeded entries (`1,042` from Bubz43/ep2e Foundry packs + `749` MeshNet-native `ep-crb` / `ep-crb-storyteller` entries; `91` `ep-copt` entries intentionally skipped — Eclipse Phase content under CC BY-NC-SA 4.0, © Posthuman Studios
+LLC; see `spacemarches/fixtures/ATTRIBUTION.md`). Read it via:
 - `GET /spacemarches/api/ep2/` (filters: `pack`, `category`, `q`, `limit`, `offset`)
 - `GET /spacemarches/api/ep2/<entry_id>/`
 - `GET /spacemarches/api/meshnet/packs/` (MeshNet `DesignPackPartial` hydration payload)

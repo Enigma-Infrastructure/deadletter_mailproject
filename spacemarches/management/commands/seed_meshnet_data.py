@@ -2,7 +2,8 @@
 
 Source: spacemarches/fixtures/meshnet-pack-designs.json — plain-English export of the
 embedded design packs (ep-crb, ep-crb-gm / epsilon-sleights storyteller pack) from the
-mesh-net fork (TheGam1ngWizard/mesh-net, CC BY 4.0 lineage from Bubz43/ep2e).
+mesh-net fork (TheGam1ngWizard/mesh-net, CC BY-NC-SA 4.0; Eclipse Phase content Copyright
+Posthuman Studios LLC, lineage from Bubz43/ep2e).
 
 Rows are created/updated keyed by entry_id (pack:design_type:key). ep-copt (Character
 Options) is deliberately NOT imported: it ships templated and must not be filled.

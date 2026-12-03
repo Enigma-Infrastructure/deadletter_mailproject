@@ -1890,7 +1890,7 @@ def _handle_dossier_review(request, dossier: CharacterDossier, *, review_url: st
             # No attribution here on purpose. This page publishes a dossier and its characters,
             # not the questionnaire or the census, and their notice credits people who had no
             # part in it -- the same reason the per-character publication prints none. Whatever
-            # credit a publication owes (EP2E/MeshNet reference data is CC BY 4.0 per
+            # credit a publication owes (EP2E/MeshNet reference data is CC BY-NC-SA 4.0 per
             # spacemarches/fixtures/ATTRIBUTION.md) is its own deliberate decision, not one
             # inherited from whichever schema was nearest.
         },
@@ -3075,7 +3075,7 @@ def character_review_by_id(request, pk: int):
             # No attribution here on purpose. This page publishes a character, not the
             # questionnaire or the census, and their notice credits people who had no part
             # in it. Whatever credit a publication owes (EP2E/MeshNet reference data is
-            # CC BY 4.0 per spacemarches/fixtures/ATTRIBUTION.md) is its own decision, to be
+            # CC BY-NC-SA 4.0 per spacemarches/fixtures/ATTRIBUTION.md) is its own decision, to be
             # made deliberately rather than inherited from whichever schema was closest.
         },
     )

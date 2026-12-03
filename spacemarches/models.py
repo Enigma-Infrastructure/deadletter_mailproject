@@ -739,8 +739,9 @@ class DesignPack(models.Model):
 class Ep2Entry(models.Model):
     """A seeded or custom Eclipse Phase 2e reference data entry (item, tech, morph, trait, …).
 
-    Sourced from the Bubz43/ep2e Foundry packs (CC BY 4.0) or custom DesignPacks.
-    One row per pack entry; the full pack ``system`` payload is preserved in the
+    Sourced from the Bubz43/ep2e Foundry packs (Eclipse Phase content, CC BY-NC-SA 4.0,
+    Copyright Posthuman Studios LLC -- see ``spacemarches/fixtures/ATTRIBUTION.md``) or custom
+    DesignPacks. One row per pack entry; the full pack ``system`` payload is preserved in the
     ``system`` JSONField so data is lossless even before dedicated typed fields exist.
     """
 

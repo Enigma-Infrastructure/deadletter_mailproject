@@ -1,8 +1,9 @@
 """Idempotently load the Eclipse Phase 2e reference-data fixture into Ep2Entry.
 
 The fixture (spacemarches/fixtures/ep2_entries.json) is generated from the
-Bubz43/ep2e Foundry packs (CC BY 4.0) and preserves the full pack `system`
-payload per entry. Safe to re-run: existing rows are updated in place keyed
+Bubz43/ep2e Foundry packs (Eclipse Phase content under CC BY-NC-SA 4.0, Copyright
+Posthuman Studios LLC -- see spacemarches/fixtures/ATTRIBUTION.md) and preserves
+the full pack `system` payload per entry. Safe to re-run: existing rows are updated in place keyed
 by entry_id, new rows are created, missing rows are left alone (no deletes).
 """
 

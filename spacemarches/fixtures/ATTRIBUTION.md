@@ -5,10 +5,17 @@ system (Unofficial Eclipse Phase 2e system for Foundry VTT, Bubz43 and contribut
 
 - Repository: https://github.com/Bubz43/ep2e
 - Source content: `src/packs/` (per-item JSON for 55 packs, 1042 entries)
-- License: [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
-  (the repository's README states CC BY 4.0). Posthuman Studios SA has
-  the underlying Eclipse Phase intellectual property; this derived data keeps
-  attribution as required by CC BY 4.0.
+- License: the **system's code** is offered by its author under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (the repository's README says so), but
+  the **Eclipse Phase content** those packs reproduce is Posthuman Studios' and travels under
+  [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) -- the same licence as
+  the MeshNet rewrite's `LICENSE` and the app's own attribution card. This directory holds
+  *content*, so CC BY-NC-SA 4.0 is the term that applies, with attribution to Posthuman Studios
+  LLC.
+
+  > Correction (2026-12-03): this file previously stated CC BY 4.0 here, reading the code
+  > repository's badge as though it relicensed the rules content it quotes. It does not, and the
+  > distinction is now written down rather than collapsed.
 
 Derived here by a lossless-enough converter: each fixture entry stores the
 pack's full `system` payload verbatim (including description, reference, and
