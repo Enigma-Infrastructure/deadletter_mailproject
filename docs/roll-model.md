@@ -208,3 +208,10 @@ either, it is written down here with the reason (`improve` being refused is the 
 For the sheet engine itself the user named two further frames: **Foundry VTT** as *the implementation
 on one virtual table top*, and **Bubz MeshNet** as *the rewrite example/implementation*. See
 `docs/play-layer.md` Q10 for what each is for.
+
+### The rules repositories the user named
+
+- `https://eclipsephase.github.io/en/03/00-game-mechanics.html` -- the EP2e rules site (prose).
+- `https://github.com/luizbgomide/EclipsePhase2e-ptbr/tree/main/src/03` -- the same chapter as source,
+  named by the user for both **pools** (Q14) and **derived numbers** (Q17). Directory `03` is the
+  mechanics chapter, so this is where a number's definition is settled before any port.

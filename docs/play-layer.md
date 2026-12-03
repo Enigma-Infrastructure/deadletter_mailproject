@@ -183,49 +183,78 @@ Stated by the user for this work, each with a different job:
 And `github.com/Bubz43/ep2e` (the Foundry system itself, already surveyed for the roll rules in
 `roll-model.md`) remains the fourth, narrower source for a specific mechanic.
 
-### The engine's gating questions
+### The engine: decided (2026-12-02)
 
-Asked and answered on 2026-12-02 as "what still needs answering before the engine can be called
-done". **A** gates the shape of the thing; **B** gates whether it is still correct in a year; **C**
-is listed so it is not reopened. Each of these wants a decision before the slice that needs it.
+Answered by the user. **The record below is the decision, not a proposal.**
 
-**Q11 — Where does a snapshot live?** One sheet row per snapshot with a revision marker (the
-character is then a *query* over its rows), or a snapshot table (or content-addressed blobs) beside a
-single "current" row? Decides whether `CharacterDossier.generated_characters` is the character or a
-history of it, and how the hub pages forty snapshots. *Decides: user.*
+**Q11 — A snapshot is an actor instance, picked for a Simulspace.** Answered in behaviour: *"a single
+instance will need to be picked to be loaded into the 'Simulspace' as an actor"*, and like Foundry,
+**one instance can be loaded multiple times** -- so "which snapshot am I playing" is a property of the
+scene's loading, not of the character. The storage shape follows from Q12's history semantics below.
 
-**Q12 — Is a snapshot immutable?** "Copy the document, don't diff it" implies yes. If a snapshot may
-be corrected after the fact, the timeline's markers stop being a history and become a series of
-current states -- option **Q1(a)** (a correction *entry* pointing at the original) is the shape that
-keeps both. *Decides: user.*
+**Q12 — A snapshot is editable, and editing is history.** Not immutable. Editing happens in an
+**edit mode**, which may be entered by loading the instance into the Simulspace; an edit must leave a
+trace in the **sheet history**. The user's own framing, and the one to build to: *in SQL/git terms, a
+record can be rolled back and/or forked from a previous commit*. So a snapshot is a **commit**: edits
+add revisions, a fork branches, a rollback re-points. This is what makes the timeline meaningful
+rather than decorative.
 
-**Q13 — Who renders the sheet?** Server-side Django templates, or the client bundle handed a
-document (Foundry renders client-side from actor data, and MeshNet is already mounted as a component)?
-The answer *is* the embed contract: "give me a document and I render it" versus "server renders HTML,
-the page iframes it". *Decides: user; the survey supplies the evidence.*
+**Q13 — Who renders the sheet.** ⏳ *Open, and handed to this session for a recommendation* -- see
+"Rendering, and why the answer is neither" below.
 
-**Q14 — Are pools on the snapshot or on a live layer over it?** Flex, Insight, Moxie, Vigor and stress
-change during play. If they live on the snapshot, taking one mid-session freezes the pool; if they
-live on a mutable "present" layer, the past stays readable and play changes only the present. This is
-the question that touches the most other things (Q1's amend, Q5's wrap, the roster's ego-cache idea).
-*Decides: user.*
+**Q14 — Pools are on the sheet, because they are part of the character.** Decided, with the rules
+cited: `github.com/luizbgomide/EclipsePhase2e-ptbr/tree/main/src/03`. There is no separate mutable
+"present" layer over the snapshot; the sheet carries its pools, and loading an instance into a
+Simulspace is what play happens *to*.
 
-**Q15 — Does an embedded sheet pin its snapshot or follow the character?** An event page that showed a
-character at the time of the event should probably keep showing *that* snapshot; a reference page
-probably wants the latest. Answered per embed or per page? *Decides: user.*
+**Q15 — An embed pins its snapshot, and offers the way forward.** Decided: the embed renders the
+snapshot it names, plus a control to go to that character's **current** page. A pinned embed is a
+statement about the past, and it must not silently become a statement about the present.
 
-**Q16 — Is clearance per snapshot or inherited from the character?** The ladder today runs at the
-sheet/dossier level. A fork kept private ("what if"), or a snapshot made before a clearance change,
-would need per-snapshot visibility. *Decides: user.*
+**Q16 — Clearance is per snapshot, defaulting to the sheet's.** Decided: forks can differ in
+presence, history and reputation, so visibility travels with the snapshot; **on fork or save it is
+initialised from the main sheet's permissions**.
 
-**Q17 — Where do derived numbers come from?** A life-path document already states `derived`
-(initiative, lucidity, trauma threshold, insanity rating). On render, do we trust the stored values,
-recompute from the rules, or recompute and show a disagreement? Ties to **Q2**'s stated-wins rule and
-to the resolution order in `roll-model.md`. *Decides: user.*
+**Q17 — The rules are the authority for what a number means.** Answered by citing the rules text
+(`.../src/03`): derived numbers are computed **from the rules**, out of the inputs the document
+stores, rather than trusted because a document happens to state them. This extends **Q2**'s
+stated-wins rule to the whole sheet and points the other way -- rules win, and a stored value that
+disagrees is a thing to *show*, not to copy.
 
-**Q18 — Are timeline relationships markers or edges?** The marker says where a document sits in a
-line; "forked from", "replayed from" and "inspired by" are edges, and an edge can be richer than a
-parent pointer (and many-to-many). *Decides: user.*
+**Q18 — Relationships are edges, and the network is historical.** Decided: the timeline holds
+**edges** (not just parent markers), they mark a specific set of relationships **at that time**, and
+**forking can change them**. The user's example, which is the test case this must pass: *an enemy
+captures a fork of you and converts it against you* -- the mindwipe changes the relationships, and
+that **new network has to be captured**. So edges are versioned alongside the snapshot: the graph is
+historical, and a fork can carry a rewritten graph.
+
+### Rendering, and why the answer is neither
+
+Q13 asks whether Django templates or the client bundle render a sheet. The dilemma dissolves when the
+two jobs are separated, and the separation is already this project's stated architecture (*Django
+authoritative; MeshNet reads server-authorized JSON*):
+
+- **The authoritative read** -- a snapshot must render anywhere, indefinitely, without a bundle's
+  cooperation: a pasted link, a crawler, a printed sheet, an export, a Discord card, the future
+  timeline, and the browser check we still owe. That must be **server-rendered HTML**, because it is
+  the only renderer guaranteed to exist later and the only one that cannot leak what it never emits.
+- **The live instrument** -- the roller, pool spends, edit mode, and Foundry's "stays in sync" -- must
+  be **client-side**, because it is interactive, stateful, and already vendored.
+
+**Recommendation: server-rendered fragments, swapped by the bundle.** The server renders the sheet
+(and every partial: a pools block, a stats block, a cast line) as HTML through ordinary templates,
+tolerant of old documents and with clearance applied before anything is emitted. The bundle does not
+re-implement the sheet: it posts to the server and **swaps in the returned fragment**, owning only the
+state the server cannot own -- the roller's arithmetic while it is being typed, and the timeline
+graph. This keeps one layout in one place, keeps a snapshot renderable with JS off, makes **pinning
+free** (a pinned embed is just a URL to a snapshot, with no bundle version to keep alive), and gives
+exports and the timeline the same source. What we do *not* do: let a bundle become the only way to see
+a character, which is how a "Django-authoritative" system stops being one.
+
+**And "stays in sync" is a different decision, not this one.** Electron's live sync is a *session*
+concern: our equivalent is that a loaded instance is an actor in a Simulspace, the server is the single
+writer, and clients read (SSE or websockets later). That belongs to the scene/Simulspace workstream and
+is not the sheet renderer question.
 
 **Q9 — A skill stored by identity has a number but no name.** `pointBuy.skills` in the keyed
 shape is `{"activeSkill:ep-crb:7O13YYJMcejRbw1T": {"points": 90, "design": {"uid": ...}}}`: the

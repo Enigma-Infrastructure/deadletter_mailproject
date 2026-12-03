@@ -628,3 +628,24 @@ python manage.py test accounts.test_oauth_idp
   already uses (what we take, what we leave, where they disagree), written against this decision.
   Documentation only -- no code, no schema, so no tests apply; `manage.py check` and
   `makemigrations --check --dry-run` were clean at the commit before this one.
+- **The engine's questions answered, and the renderer recommended (2026-12-02):** the user
+  answered Q11-Q18 of `docs/play-layer.md` and handed **Q13** back for a recommendation. Recorded as
+  decisions, not proposals. **Q11/Q14:** pools are part of the character (rules cited:
+  `github.com/luizbgomide/EclipsePhase2e-ptbr/tree/main/src/03`) -- there is no mutable "present"
+  layer, and **a single instance is picked to be loaded into a Simulspace as an actor**, loadable more
+  than once as in Foundry. **Q12:** a snapshot is **not immutable**: editing happens in an edit mode,
+  leaves a trace in the sheet history, and the user's own frame is the one to build to -- *in SQL/git
+  terms, a record can be rolled back and/or forked from a previous commit*, so a snapshot is a
+  **commit**. **Q15:** an embed **pins its snapshot** and offers a control to the character's current
+  page. **Q16:** clearance is **per snapshot**, initialised from the main sheet's permissions on fork
+  or save. **Q17:** the **rules are the authority** for what a number means -- derived numbers are
+  computed from the rules out of the document's stored inputs, and a disagreeing stored value is
+  something to show rather than copy. **Q18:** timeline relationships are **edges**, marking a set of
+  relationships at a time, and **forking can change them** -- the test case being an enemy capturing a
+  fork and converting it, where the rewritten network has to be captured, so edges are versioned with
+  the snapshot. **Q13 (open, recommended):** server-rendered fragments swapped by the bundle -- the
+  authoritative read must be server HTML (renderable with JS off, nothing emitted that should stay
+  locked, pinning becomes a URL, exports and the timeline reuse it), while the live instrument (roller,
+  pool spends, edit mode, live sync) stays client-side and re-requests fragments rather than
+  re-implementing the layout. Live sync is explicitly a *session/Simulspace* decision, not this one.
+  Documentation only; no code or schema touched, so no tests apply.
