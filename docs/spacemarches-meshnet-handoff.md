@@ -567,3 +567,23 @@ python manage.py test accounts.test_oauth_idp
   with `test_roll_ui`, `test_play_layer`, `test_participants`, `test_play_admin`, `test_hub_surface`
   and `test_sheet_identity` -> **117 OK**. Not built, and named as open rather than assumed: who
   revealed a part and when (the timeline will want it), and any UI outside the situation page.
+- **The roller's first step: read the base out of the sheet (2026-12-02):** the flow the user
+  named -- *stats/sheet -> roll trigger -> modifications -> roll -> pools -> result* -- began with
+  its first step, because the number has to come from somewhere real. New
+  **`spacemarches/services/sheet_stat_service.py`** answers "what could this sheet roll against"
+  and nothing else: it rolls nothing, stores nothing, and a hand-entered base stays legal on every
+  path. The shapes it implements were read off the rows in the dev database, not assumed from the
+  exporter, and two of them are worth knowing: an **aptitude check** is the aptitude **x3** and a
+  life-path sheet *states* its checks (`lifePath.sheet.aptitude_checks`, verified 15 -> 45 and
+  20 -> 60) so a stated check wins over the computed one, and `pointBuy.skills` has a second shape
+  where the key is an **identity** and only the number is readable
+  (`{"activeSkill:ep-crb:...": {"points": 90, "design": {...}}}`) -- a skill with a number and no
+  name in the document, which is now `docs/play-layer.md` **Q9** and is **counted rather than
+  dropped**, so a roller can say what it is not showing instead of appearing to have lost it. A
+  point-buy sheet in progress is legitimately `skills = {}`, so "no numbers yet" is a normal state
+  with a message, not an error. `docs/play-layer.md` **Q2** was rewritten as the verified table of
+  what is stored where. Verified (exact): `test_sheet_stats` -> **14 OK** (pure functions over
+  documents, no database; 0.002s); `manage.py check` no issues; `makemigrations --check --dry-run`
+  no changes (no schema touched). **Not built yet:** the form that offers these options (flow steps
+  2-3) and the pool step; the service is the foundation they need, and Q1/Q3 are the questions they
+  will run into.

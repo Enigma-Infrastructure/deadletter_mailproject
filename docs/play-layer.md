@@ -32,8 +32,9 @@ member**. Neither doc applies to the other's code.
   `0019` (external ids), `0020` (roll visibility), `0021` (revealed cast).
 - **Services** — `success_test.py` (the rules only), `roll_service.py` (the one write path for a
   test, and `visible_tests` for the read path), `situation_service.py` (the one write path for the
-  cast, `cast_for` for what a viewer is shown, `set_revealed` for revealing), `roles.py` (the
-  single definition of Storyteller/admin).
+  cast, `cast_for` for what a viewer is shown, `set_revealed` for revealing), `sheet_stat_service.py`
+  (the numbers a sheet can roll against — flow step 1), `roles.py` (the single definition of
+  Storyteller/admin).
 - **Pages** — `/spacemarches/situations/` (list, scoped to the reader) and
   `/spacemarches/situation/<pk>/` (parent chain, cast, rolls, the roller). Both are server-rendered;
   the roller posts sources, never a target.
@@ -96,12 +97,25 @@ path onto a table whose premise is "everything needed to disagree with it later"
 intact; **(b)** an in-place amend with the previous value kept in `pools` and an audit trail;
 **(c)** refuse post-test pools entirely until the timeline exists. *Decides: user.*
 
-**Q2 — Where does a base number come from when the sheet has none?** A point-buy sheet carries
-`pointBuy.aptitudes` and its skills, so the base can be read. A **life-path** payload does not, and
-neither does a sheet imported from Discord intake. Options: **(a)** hand-entered base on those
-sheets, stated in the form; **(b)** port the life-path stat tables (the `Life-Path Character
-Creator` track); **(c)** allow a "quick test" that takes a bare number for anyone. *Decides: user
-(and depends on the Life-Path track).*
+**Q2 — Where does a base number come from when the sheet has none?** ✅ **Answered in part by
+reading the rows (2026-12-02)** — the documents are not one shape, and what is actually stored is
+now the contract `sheet_stat_service.py` implements:
+
+| What | Where it is | Verified |
+|---|---|---|
+| The six aptitudes | `pointBuy.aptitudes` (or `lifePath.sheet.aptitudes`), whole numbers | every sheet seen |
+| An **aptitude check** | stated in `lifePath.sheet.aptitude_checks`, else **aptitude x3** | aptitude 15 -> 45, 20 -> 60 |
+| A named skill | `pointBuy.skills` as `{name: number}` | `"Interface": 60` |
+| A keyed skill | `pointBuy.skills` as `{identity: {"points": n}}` — a number with **no name** | see **Q9** |
+| No numbers at all | a point-buy sheet in progress is `skills = {}` | normal, not an error |
+
+Where the document states a check, the stated value wins over the computed one: the document is the
+authority on its own numbers, and re-deriving would silently change checks the player never saw.
+Still open: a **life-path payload with no numbers** and a sheet from Discord intake are answered by
+a hand-entered base (option **(a)**), which stays allowed on every path; **(b)** porting the
+life-path stat tables remains open, and **(c)** is what the roller already does for anyone. A test
+fact worth keeping: the aptitudes and the checks agree (x3) in every life-path row inspected, so the
+computation is a fallback and not the common path.
 
 **Q3 — Automatic modifiers.** Bubz splits modifiers into **effects** (from ware, traits, drugs —
 with an "automate" toggle) and **simple** toggles. Do we model effects as data on the sheet, as a
@@ -132,6 +146,18 @@ shape is expected to come from the **game-at-carousel canvas framework**, which 
 than inherit a guess. What that framework will want and this does not invent: who revealed a part,
 and when.
 
+**Q9 — A skill stored by identity has a number but no name.** `pointBuy.skills` in the keyed
+shape is `{"activeSkill:ep-crb:7O13YYJMcejRbw1T": {"points": 90, "design": {"uid": ...}}}`: the
+number is right there and readable, and the *name* is not in the document at all — it is in the
+pack design data the identity points at. So the roller can see that this sheet has skill points and
+cannot offer them as "Interface". Options: **(a)** leave them counted and unofferable, with the
+roller saying so (what `sheet_stat_service.keyed_skill_count` and `no_options_reason` do today, so
+the sheet never looks like it lost them); **(b)** resolve the identity against the pack design
+content at read time, which needs the pack data available server-side; **(c)** resolve and cache the
+name onto the sheet when the document is written, which is really a question about the **exporter**
+(`docs/meshnet-source-survey.md`) rather than about the roller. **(c)** is the one that makes the
+document self-describing, and it lands upstream. *Decides: user.*
+
 **Q8 — The play document.** The whole situation (a `SoloSimulspaceExportedModel`-shaped document
 with a revision marker) is not stored; only the situation row, its cast and its tests are. This is
 the join between this layer and `sheet-lifecycle-model.md`. *Decides: user.*
@@ -142,3 +168,13 @@ Add a numbered question with its options and who decides; when it is decided, re
 with the decision and a date rather than deleting the entry, and keep the number (numbers are
 citable from commits and the handoff). What *landed* goes in the handoff's checkpoint log; the
 rules and the porting state go in `roll-model.md`.
+
+
+## Flow step 1 is built: the numbers a sheet can roll against
+
+`sheet_stat_service.py` (2026-12-02) reads the base out of the stored document, verified against
+the rows that exist rather than the exporter's intent: `aptitude_checks` (stated, or aptitude x3),
+`named_skills`, `base_options` (aptitudes first, then skills), `base_for(label)`, and
+`keyed_skill_count` / `no_options_reason` for what it cannot read. It rolls nothing and stores
+nothing; a hand-entered base stays legal on every path, which is what keeps a numbers-less sheet
+playable. Tested by `test_sheet_stats.py` (14, pure functions over documents — no database).
