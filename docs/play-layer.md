@@ -146,6 +146,27 @@ shape is expected to come from the **game-at-carousel canvas framework**, which 
 than inherit a guess. What that framework will want and this does not invent: who revealed a part,
 and when.
 
+**Q10 — The sheet engine, and sheets as individually tracked design events.** Stated by the user
+on 2026-12-02, redirecting the plan: *if the character sheet engine is not yet finished, rip
+fundamentals to get sheets — embedded in pages, trackable as individual design events — working,
+taking from ep2e and MeshNet*, with **Foundry VTT** as the likely source for most of what goes into
+an embed.
+
+The engineering half is clear and is a **survey next**, in the shape `roll-model.md` already uses for
+the roll rules: read `/tmp/ep2e-foundry` (the EP2e system: sheet data prep, the item/actor model, the
+`SuccessTest` dialog, and the templates that render a sheet) and the MeshNet bundle (what its
+embedded components already do, per `meshnet-source-survey.md`), then write down what we take, what
+we leave, and where the two disagree. Foundry's own sheet/model conventions are the third source.
+
+The half that must **not** be guessed is what "**individual design events**" means, because it decides
+whether an embedded sheet is a *document* or a *moment*. Readings: **(a)** each embed is a revision —
+the sheet as it stood at a point in time, tied to the revision marker in `sheet-lifecycle-model.md`,
+which is also what the playlist/ego-cache idea on the roster needs; **(b)** each embed is an
+**authoring event** in the page — an act of having placed or changed a sheet, tracked so a page's
+design can be diffed; **(c)** each embed tracks **design-system** events (a component's render, an
+audit of what a page is made of). *Decides: user — one line settles it, and the survey is written
+against whichever reading is true.*
+
 **Q9 — A skill stored by identity has a number but no name.** `pointBuy.skills` in the keyed
 shape is `{"activeSkill:ep-crb:7O13YYJMcejRbw1T": {"points": 90, "design": {"uid": ...}}}`: the
 number is right there and readable, and the *name* is not in the document at all — it is in the

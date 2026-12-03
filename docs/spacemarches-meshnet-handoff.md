@@ -587,3 +587,22 @@ python manage.py test accounts.test_oauth_idp
   no changes (no schema touched). **Not built yet:** the form that offers these options (flow steps
   2-3) and the pool step; the service is the foundation they need, and Q1/Q3 are the questions they
   will run into.
+- **Direction change: the sheet engine, and the three places to rip fundamentals from
+  (2026-12-02):** the user redirected the plan -- *if the character sheet engine is not yet
+  finished, rip fundamentals to get the sheets, embedded in pages and trackable as individual design
+  events, working; take from ep2e and MeshNet; Foundry VTT is probably where most of what goes into
+  an embed comes from.* Recorded as `docs/play-layer.md` **Q10** rather than acted on immediately,
+  in two halves. The **engineering** half is a source survey in the shape `docs/roll-model.md`
+  already uses for the roll rules: `/tmp/ep2e-foundry` (sheet data prep, actor/item model, the
+  `SuccessTest` dialog, the sheet templates), the vendored MeshNet bundle (what its embedded
+  components already do, extending `docs/meshnet-source-survey.md`), and Foundry's own sheet/model
+  conventions -- what we take, what we leave, where the two disagree. The half **not guessed at**:
+  what "**individual design events**" means, because it decides whether an embed is a **document** or
+  a **moment** -- (a) each embed is a revision (the sheet as it stood at a point in time, tied to the
+  revision marker in `docs/sheet-lifecycle-model.md`, and what the roster's ego-cache idea wants),
+  (b) each embed is an **authoring event** in the page (placed or changed, so a page's design can be
+  diffed), or (c) each embed tracks **design-system** events (a component's render, an audit of a
+  page's parts). One line from the user settles it and the survey is written against it. Meanwhile
+  flow step 1 (the base number read out of the sheet) had already landed in the same working block --
+  see the checkpoint above; it is not undone by this direction, since any sheet engine needs the
+  numbers read out of the document.
