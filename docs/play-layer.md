@@ -183,6 +183,50 @@ Stated by the user for this work, each with a different job:
 And `github.com/Bubz43/ep2e` (the Foundry system itself, already surveyed for the roll rules in
 `roll-model.md`) remains the fourth, narrower source for a specific mechanic.
 
+### The engine's gating questions
+
+Asked and answered on 2026-12-02 as "what still needs answering before the engine can be called
+done". **A** gates the shape of the thing; **B** gates whether it is still correct in a year; **C**
+is listed so it is not reopened. Each of these wants a decision before the slice that needs it.
+
+**Q11 — Where does a snapshot live?** One sheet row per snapshot with a revision marker (the
+character is then a *query* over its rows), or a snapshot table (or content-addressed blobs) beside a
+single "current" row? Decides whether `CharacterDossier.generated_characters` is the character or a
+history of it, and how the hub pages forty snapshots. *Decides: user.*
+
+**Q12 — Is a snapshot immutable?** "Copy the document, don't diff it" implies yes. If a snapshot may
+be corrected after the fact, the timeline's markers stop being a history and become a series of
+current states -- option **Q1(a)** (a correction *entry* pointing at the original) is the shape that
+keeps both. *Decides: user.*
+
+**Q13 — Who renders the sheet?** Server-side Django templates, or the client bundle handed a
+document (Foundry renders client-side from actor data, and MeshNet is already mounted as a component)?
+The answer *is* the embed contract: "give me a document and I render it" versus "server renders HTML,
+the page iframes it". *Decides: user; the survey supplies the evidence.*
+
+**Q14 — Are pools on the snapshot or on a live layer over it?** Flex, Insight, Moxie, Vigor and stress
+change during play. If they live on the snapshot, taking one mid-session freezes the pool; if they
+live on a mutable "present" layer, the past stays readable and play changes only the present. This is
+the question that touches the most other things (Q1's amend, Q5's wrap, the roster's ego-cache idea).
+*Decides: user.*
+
+**Q15 — Does an embedded sheet pin its snapshot or follow the character?** An event page that showed a
+character at the time of the event should probably keep showing *that* snapshot; a reference page
+probably wants the latest. Answered per embed or per page? *Decides: user.*
+
+**Q16 — Is clearance per snapshot or inherited from the character?** The ladder today runs at the
+sheet/dossier level. A fork kept private ("what if"), or a snapshot made before a clearance change,
+would need per-snapshot visibility. *Decides: user.*
+
+**Q17 — Where do derived numbers come from?** A life-path document already states `derived`
+(initiative, lucidity, trauma threshold, insanity rating). On render, do we trust the stored values,
+recompute from the rules, or recompute and show a disagreement? Ties to **Q2**'s stated-wins rule and
+to the resolution order in `roll-model.md`. *Decides: user.*
+
+**Q18 — Are timeline relationships markers or edges?** The marker says where a document sits in a
+line; "forked from", "replayed from" and "inspired by" are edges, and an edge can be richer than a
+parent pointer (and many-to-many). *Decides: user.*
+
 **Q9 — A skill stored by identity has a number but no name.** `pointBuy.skills` in the keyed
 shape is `{"activeSkill:ep-crb:7O13YYJMcejRbw1T": {"points": 90, "design": {"uid": ...}}}`: the
 number is right there and readable, and the *name* is not in the document at all — it is in the
@@ -215,3 +259,14 @@ the rows that exist rather than the exporter's intent: `aptitude_checks` (stated
 `keyed_skill_count` / `no_options_reason` for what it cannot read. It rolls nothing and stores
 nothing; a hand-entered base stays legal on every path, which is what keeps a numbers-less sheet
 playable. Tested by `test_sheet_stats.py` (14, pure functions over documents — no database).
+
+
+## What is already settled (do not reopen these)
+
+Listed because a question that has been answered and then asked again costs a session: the bucket is
+the character; a snapshot is a whole document plus a revision marker (copy, do not diff); every
+snapshot renders a real sheet; the timeline is built from stored markers, not timestamps; the base
+number is read out of the document with a stated check winning over a computed one (Q2); rolls carry
+three visibility modes; cast is revealed rather than listed. What the survey settles without a
+decision: how Foundry models and duplicates an actor, what the MeshNet bundle can already be handed,
+the embed's exact boot contract, and whether the bundle may be extended in place or only consumed.
