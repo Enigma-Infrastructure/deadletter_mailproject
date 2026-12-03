@@ -649,3 +649,27 @@ python manage.py test accounts.test_oauth_idp
   pool spends, edit mode, live sync) stays client-side and re-requests fragments rather than
   re-implementing the layout. Live sync is explicitly a *session/Simulspace* decision, not this one.
   Documentation only; no code or schema touched, so no tests apply.
+- **Second round of engine decisions: corrections as commits, and two model corrections
+  (2026-12-02):** the user answered four more of `docs/play-layer.md`'s questions, and two of them
+  corrected the model rather than picking an option. **Q1 -> (a):** a roll the table has seen is never
+  rewritten -- a post-test pool spend (a flip-flop) writes a **correction entry pointing at the
+  original**, which is the same act as a sheet edit under Q12, so the play layer has one history
+  semantic instead of two and a roll stays evidence. **Q3 -> (b)+(c):** standing modifiers as data on
+  the sheet now, effects read from the document, with the user's note that (c) "seems accurate and in
+  line with our software, although seems to come into play with developing for the simulspace" -- so
+  effect resolution lands with the Simulspace. **Q9 -> corrected and architectural:** the system must
+  **not be prescriptive**; a skill with no name gets a **template name**, and the real model is
+  **custom configurable data sources** (the user's long-standing ask of Bubz, implemented in the
+  rewrite) so the EP2e ruleset can drive other settings -- the rewrite's UI is a **searchable "select
+  skill" field pulling from the compendium of active skills and adjacent data sources**. So resolving a
+  keyed skill identity is *not* the fix; giving it a template name and letting search answer from the
+  active data sources is. Carried as new **Q19 (what is a data source in our model)** -- explicitly not
+  `source_system`, which says how a sheet was *made* -- with three sub-decisions and a vocabulary
+  warning that "source" now means three different things here. **Q5 -> corrected:** **a situation is a
+  kind of Simulspace narrative**, "like Ren'Py on a Foundry table": it has **content** (stories,
+  prompts, self-guided questions, enemies, actors, cast, or any combination) and a **driver**, which is
+  either self-guided (decision tree / Ren'Py-style engine / AI storyteller) or a **logged-in storyteller
+  guiding the same material by hand**. Same content, different driver -- and that is why the roller is
+  the storyteller's seat today. **Q6** reframed accordingly: a scenario is a sequence of Simulspace
+  narratives, built after the simulspace can load an actor instance. Documentation only; no code or
+  schema touched, so no tests apply.

@@ -299,3 +299,61 @@ number is read out of the document with a stated check winning over a computed o
 three visibility modes; cast is revealed rather than listed. What the survey settles without a
 decision: how Foundry models and duplicates an actor, what the MeshNet bundle can already be handed,
 the embed's exact boot contract, and whether the bundle may be extended in place or only consumed.
+
+## Decisions, second round (2026-12-02)
+
+These **supersede** the matching entries above; the numbers are kept so commits can cite them.
+
+**Q1 — (a), a correction entry.** ✅ A roll the table has seen is never rewritten in place: a pool
+spent after the fact (a flip-flop) writes a **correction entry pointing at the original**. This is the
+same act as editing a sheet under **Q12** — a commit, rollback-able and fork-able — so the play layer
+owns one history semantic rather than two, and a roll stays evidence: the disagreement is kept, not
+hidden, and can be attributed to whoever spent the pool.
+
+**Q3 — (b) plus (c).** ✅ Standing modifiers are declared **as data on the sheet** (b), and effects are
+**read from the document** (c). The user's note: (c) "seems accurate and in line with our software.
+Although seems to come into play with developing for the simulspace" — i.e. (b) can serve the roller
+now, and effect resolution lands **with the Simulspace**, not before it. It shares its root cause with
+Q9's original framing, corrected below.
+
+**Q9 — corrected, and the correction is architectural.** ✅ **The system must not be prescriptive.** A
+skill with no name gets a **template name** — nothing is blocked, and nothing invents a name for the
+user either. The real model, which the user asked Bubz for and which Bubz's rewrite implements: a
+narrative's rules data comes from **custom configurable data sources**, so the Eclipse Phase ruleset
+can drive other settings (fantasy, OSR, ...), and the rewrite's UI treats a skill as a **searchable
+"select skill" field that pulls from the compendium of the active skills and any adjacent data
+sources**. So the fix for a keyed skill is *not* "resolve the identity against our hardcoded list" —
+it is "give it a template name, and let the search field answer from whichever data sources are
+active". Carried forward as **Q19**.
+
+**Q5 — corrected: a situation is a kind of Simulspace narrative.** ✅ Not a container of outcomes but a
+**narrative form**, and the user's frame is exact: *like Ren'Py on a Foundry table*. A situation
+therefore has **content** — a set of stories, prompts, self-guided questions, enemies, actors, a cast,
+or any combination of those — and a **driver**, which is either a **self-guided** engine (a decision
+tree, a Ren'Py-style story engine, an AI storyteller) or a **logged-in storyteller prompting and
+guiding the same material by hand**. Same content, different driver; the human storyteller is one
+driver rather than a special case, which is *why* the roller is the storyteller's seat today. This
+reframes the ordering: the narrative's content model is a **simulspace** concern, and the wrap (writing
+pool spends, conditions, a snapshot commit and edges) is what a narrative does when it closes.
+
+**Q6 — reframed by Q5.** A scenario is **a sequence of Simulspace narratives**, so it is built *after*
+the simulspace can load an actor instance and drive a narrative (Q11). Bubz's `Action`/`ActionType`
+vocabulary is where to read for the driver's vocabulary; the self-guided/storyteller split above is
+what the driver has to abstract over.
+
+**Q19 — What is a "data source", in our model?** Named and asked for by the user: custom configurable
+**data sources** for driving the ruleset in other settings (fantasy, OSR, and so on), surfaced as a
+searchable select pulled from "the compendium of active skills and adjacent data sources". In our terms
+this is *not* `GeneratedCharacter.source_system` (that says **how a sheet was made**: point-buy,
+life-path). A data source says **which rules data a sheet's names resolve against**, and it is
+plausibly its own record: a named bundle of skills/aptitudes/effects/pool definitions that a character
+or a narrative declares as active. What has to be decided next: **(a)** whether a data source is a
+Django record with real rows (so a skill's name and effect are queryable) or a declaration that points
+at vendored pack content; **(b)** whether it is per character, per narrative, per site, or ambient;
+**(c)** what "adjacent data sources" means for search — a declared ordering, or a tag/kind match.
+*Decides: user.*
+
+⚠️ Vocabulary: **"source"** now means three different things in this repository — a source *system*
+(how a sheet was made), a data *source* (which rules data names resolve against), and the `Source`
+model in `sheet-lifecycle-model.md` (the origin a sheet came from). Whatever Q19 decides, the three
+need distinct names in code.
