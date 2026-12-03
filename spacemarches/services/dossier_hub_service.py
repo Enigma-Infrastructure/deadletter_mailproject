@@ -372,6 +372,7 @@ def _sheet_instrument(
     roster_url: str,
     meshnet_url: str,
     is_owner: bool,
+    primary_sheet=None,
 ) -> dict[str, Any]:
     entries = _sheet_entries(sheet_states, sheet_url=sheet_url)
     if not sheets:
@@ -380,9 +381,33 @@ def _sheet_instrument(
         completed = sum(1 for ch in sheets if ch.status == GeneratedCharacter.STATUS_COMPLETED)
         state = f"{len(sheets)} linked · {completed} completed"
         tone = TONE_OK
-    actions = [{"label": "Open MeshNet", "url": meshnet_url}]
+    # The MeshNet door opens *this* character. A bare builder is not the door a character's own
+    # page should offer -- and it is the door the duplicate sheets came through, because an empty
+    # MeshNet has no identity to hand back and mints a new one.
+    sheet_meshnet_url = meshnet_url
+    if primary_sheet is not None:
+        identity = (
+            f"&external_id={primary_sheet.external_id}" if primary_sheet.external_id else ""
+        )
+        sheet_meshnet_url = f"{meshnet_url}?load={primary_sheet.pk}{identity}"
+
+    actions = [{"label": "Open MeshNet", "url": sheet_meshnet_url}]
     if is_owner:
         actions.append({"label": "Manage roster", "url": roster_url})
+
+    if is_owner and primary_sheet is not None:
+        # For the owner of a sheet the action is the point of the card: the roster is an
+        # inventory, and being sent to an inventory from a character's own page is the detour
+        # this hub exists to remove.
+        primary_url, primary_label = sheet_meshnet_url, "Open in MeshNet"
+        actions = [{"label": "Manage roster", "url": roster_url}]
+    elif is_owner:
+        primary_url, primary_label = roster_url, "Manage roster"
+    elif entries:
+        primary_url, primary_label = entries[0]["url"], "Open a sheet"
+    else:
+        primary_url, primary_label = sheet_meshnet_url, "Open in MeshNet"
+
     return {
         "key": "sheets",
         "category": CATEGORY_RECORDS,
@@ -394,8 +419,8 @@ def _sheet_instrument(
         ),
         "state": state,
         "tone": tone,
-        "primary_url": roster_url if is_owner else (entries[0]["url"] if entries else meshnet_url),
-        "primary_label": "Manage roster" if is_owner else "Open a sheet",
+        "primary_url": primary_url,
+        "primary_label": primary_label,
         "actions": actions,
         "entries": entries,
         "entry_label": "Linked sheets",
@@ -472,6 +497,7 @@ def build_dossier_hub(
             roster_url=urls["roster"],
             meshnet_url=urls["meshnet"],
             is_owner=is_owner,
+            primary_sheet=console.get("primary_sheet"),
         ),
         _records_instrument(
             sections=sections,

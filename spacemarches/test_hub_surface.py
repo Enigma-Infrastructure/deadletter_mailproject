@@ -19,6 +19,7 @@ from spacemarches.models import (
     GeneratedCharacter,
     NarrativeCondition,
     Situation,
+    SituationParticipant,
     TestRecord,
 )
 from spacemarches.services.dossier_service import ensure_dossier_for_character
@@ -411,4 +412,79 @@ class TheCharacterPageCarriesItsSheetsTests(HubSurfaceTestCase):
             response,
             reverse("spacemarches:dossier_hub_by_id", kwargs={"pk": character.dossier.pk}),
         )
+
+
+class TheDoorsBetweenPagesTests(HubSurfaceTestCase):
+    """Four things a reader does on a character and could not do, checked where they were broken.
+
+    The hub's MeshNet door opened a bare builder; making a character landed on the questionnaire
+    instead of the record's front page; the play layer could not be reached from the character it
+    was about, nor from the site at all by anyone who was not already looking at the portal; and
+    the reverse door -- play to character -- has worked since the cast list landed.
+    """
+
+    def storyteller(self):
+        if not hasattr(self, "_flow_st"):
+            self._flow_st = User.objects.create_user(
+                username="flow-storyteller", password="pw-flow-12345", is_st=True
+            )
+        return self._flow_st
+
+    def hub(self, character):
+        return reverse("spacemarches:dossier_hub", kwargs={"slug": character.dossier.slug})
+
+    def nav(self):
+        body = self.client.get(reverse("spacemarches:portal")).content.decode()
+        return body.split("<nav", 1)[1].split("</nav>", 1)[0]
+
+    def test_the_hubs_meshnet_door_opens_this_character(self):
+        character = self.character()
+        GeneratedCharacter.objects.filter(pk=character.pk).update(external_id="client-9")
+        self.client.force_login(self.owner)
+        response = self.client.get(self.hub(character))
+        # Both halves: which record to open, and the identity MeshNet keys the draft by, so the
+        # save lands on this sheet instead of minting a second one. The ampersand is escaped in
+        # the attribute, which is the HTML being correct rather than the URL being wrong.
+        self.assertContains(response, f"load={character.pk}&amp;external_id=client-9")
+
+    def test_making_a_character_lands_on_its_front_page(self):
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("spacemarches:dossier_list"), {"character_name": "A New Recruit"}
+        )
+        self.assertEqual(response.status_code, 302)
+        dossier = CharacterDossier.objects.get(character_name="A New Recruit")
+        self.assertEqual(
+            response.url, reverse("spacemarches:dossier_hub", kwargs={"slug": dossier.slug})
+        )
+
+    def test_the_hub_shows_where_the_character_has_been_to_the_people_who_run_play(self):
+        character = self.character()
+        situation = Situation.objects.create(kind=Situation.KIND_SCENE, title="The airlock")
+        SituationParticipant.objects.create(
+            situation=situation, character=character, label="i_Curi", role="security contractor"
+        )
+
+        self.client.force_login(self.storyteller())
+        response = self.client.get(self.hub(character))
+        self.assertContains(response, "Where this character has been")
+        self.assertContains(
+            response, reverse("spacemarches:situation_detail", kwargs={"pk": situation.pk})
+        )
+
+        # The owner is not a Storyteller, and the play layer is a 404 for them: a scene's title
+        # must not leak out through the character's own page.
+        self.client.force_login(self.owner)
+        response = self.client.get(self.hub(character))
+        self.assertNotContains(response, "Where this character has been")
+        self.assertNotContains(response, "The airlock")
+
+    def test_the_play_layer_is_in_the_nav_for_the_people_who_can_open_it(self):
+        play_layer = reverse("spacemarches:situation_list")
+
+        self.client.force_login(self.storyteller())
+        self.assertIn(play_layer, self.nav())
+
+        self.client.force_login(self.owner)
+        self.assertNotIn(play_layer, self.nav())
 

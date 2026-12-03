@@ -226,6 +226,29 @@
 
 {% if stats_embed.document %}{{ stats_embed|json_script:"meshnet-stats-payload" }}{% endif %}
 
+{% if situation_appearances %}
+  {% comment %}
+  Shown to Storytellers and admins only, and only when there is something to show: the play
+  layer is a 404 for everyone else, so a player must not learn a scene's name from this page.
+  {% endcomment %}
+  <section class="sm-panel" style="margin: 0.9rem 0;" aria-label="Play layer appearances">
+    <p class="sm-eyebrow" style="margin: 0;">Storyteller &mdash; the play layer</p>
+    <h2 style="margin: 0.1rem 0 0.45rem; font-size: 1.05rem;">Where this character has been</h2>
+    <ul style="margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.3rem;">
+      {% for appearance in situation_appearances %}
+        <li>
+          <a href="{% url 'spacemarches:situation_detail' pk=appearance.situation.pk %}">{{ appearance.situation.title|default:"Untitled situation" }}</a>
+          <span class="text-muted">
+            {{ appearance.situation.get_kind_display }}{% if appearance.role %} &middot; {{ appearance.role }}{% endif %}
+            &middot; {{ appearance.rolls }} roll{{ appearance.rolls|pluralize }}
+            {% if appearance.situation.status == "wrapped" %}&middot; wrapped{% endif %}
+          </span>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
 {% include "spacemarches/_dossier_protection_panel.html" %}
 
 {% include "spacemarches/_dossier_reassign_panel.html" %}

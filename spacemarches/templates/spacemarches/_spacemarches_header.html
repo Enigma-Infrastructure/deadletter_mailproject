@@ -26,6 +26,13 @@
         a reader they stand on their own, which is the reading this reframe exists to remove.
         {% endcomment %}
         <a class="sm-nav-link {% if 'dossier' in request.resolver_match.url_name %}is-active{% endif %}" href="{% url 'spacemarches:dossier_list' %}" rel="external">Characters</a>
+        {% if user.is_st or user.is_staff or user.is_superuser %}
+          {% comment %}
+          The play layer answers 404 to everyone else, so the link follows the same predicate the
+          views use -- Storyteller or admin -- rather than being offered and then refused.
+          {% endcomment %}
+          <a class="sm-nav-link {% if 'situation' in request.resolver_match.url_name %}is-active{% endif %}" href="{% url 'spacemarches:situation_list' %}" rel="external">Play Layer</a>
+        {% endif %}
       {% endif %}
     </nav>
 

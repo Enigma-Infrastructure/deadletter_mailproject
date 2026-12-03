@@ -455,3 +455,24 @@ python manage.py test accounts.test_oauth_idp
   ownership, so it updates in place. Two tests pin both halves, and the first was verified to fail
   against the pre-fix code (`git stash` the service file: `FAIL: ..._is_not_a_claim_ticket`,
   `AssertionError: False is not true`, with the other 16 green). `test_sheet_identity` -> 17 OK.
+
+- **UX / flow pass (2026-12-02, with the user):** four doors fixed, each one a place a reader was
+  sent somewhere other than what they clicked. *(1)* The hub's sheet instrument built its MeshNet
+  URL as a bare `reverse("spacemarches:meshnet")`, so "Open MeshNet" from a character's own page
+  opened an **empty builder** -- and an empty MeshNet has no identity to hand back, so that door is
+  where the duplicate sheets came from. It now opens *this* character
+  (`?load=<pk>&external_id=<ext>`) and, for an owner, is the card's primary action (the roster
+  stays as "Manage roster"; the roster is not being folded away -- the user's framing is that it is
+  the surface for saving a *moment* of a character's history, which is timeline work). *(2)* Creating
+  a character redirected to the questionnaire; it now lands on the hub, whose first instrument is
+  "Begin questionnaire" -- same click, with the model visible. *(3)* A hub could not reach play.
+  New "Where this character has been" panel (situations the character is a participant in, with
+  roll counts), shown to **Storytellers and admins only**: the play layer is a 404 for everyone
+  else, so a scene's title must not leak through a page a player can open. *(4)* The play layer is
+  in the site nav for Storyteller/staff/superuser, instead of only on the portal card.
+  Verification: `test_hub_surface` -> **30 OK** (4 new); with `test_dossier_hub`,
+  `test_dossier_provision`, `test_bucket_console` -> **84 OK**; `manage.py check` clean.
+  Correction to my own first reading, recorded because it was wrong: I initially took the hub for a
+  dead end because I grepped templates for `{% url %}` tags and the hub builds its instrument URLs
+  in `dossier_hub_service`; the shelf (questionnaire, census, life path, rail, clearance files,
+  sheets) was already well linked.

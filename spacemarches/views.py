@@ -32,6 +32,7 @@ from .models import (
     GeneratedCharacter,
     ProtectionAccessLog,
     Situation,
+    SituationParticipant,
     TestRecord,
 )
 
@@ -1136,7 +1137,9 @@ def dossier_list(request):
             slug=slug,
             narrative_voice=narrative_voice,
         )
-        return redirect("spacemarches:dossier_detail", slug=dossier.slug)
+        # The hub, not the questionnaire: the hub is the record's front page and its first
+        # instrument is "Begin questionnaire", so this is the same click with the model visible.
+        return redirect("spacemarches:dossier_hub", slug=dossier.slug)
 
     dossiers = list(
         CharacterDossier.objects.filter(user=request.user)
@@ -1472,6 +1475,7 @@ def _render_dossier_hub(request, dossier: CharacterDossier, *, by_id: bool = Fal
             "dossier": dossier,
             "stats": stats,
             "hub": hub,
+            "situation_appearances": _character_situations(request, dossier),
             "primary_sheet_embed_url": (
                 console["urls"]["sheet"](console["primary_sheet"])
                 if console["primary_sheet"] is not None
@@ -1487,6 +1491,40 @@ def _render_dossier_hub(request, dossier: CharacterDossier, *, by_id: bool = Fal
             "rendered_attribution": mark_safe(render_markdown_inline_safe(get_attribution_notice())),
         },
     )
+
+
+def _character_situations(request, dossier: CharacterDossier) -> list[dict[str, Any]]:
+    """Where this character has been, for the people who run the play layer.
+
+    A situation is not owned, so this appears only to Storytellers and admins: a scene's title is
+    scene information, and the play layer answers 404 to everyone else for the same reason. The
+    link runs one way today -- the cast list of a situation already reaches each character's hub.
+    """
+    if not (_is_st(request.user) or _is_admin(request.user)):
+        return []
+    sheet_pks = list(dossier.generated_characters.values_list("pk", flat=True))
+    if not sheet_pks:
+        return []
+
+    appearances: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    for participant in (
+        SituationParticipant.objects.filter(character_id__in=sheet_pks)
+        .select_related("situation")
+        .order_by("-situation__updated_at")
+    ):
+        situation = participant.situation
+        if situation.pk in seen:
+            continue  # one character is one row per situation; the newest is what is shown
+        seen.add(situation.pk)
+        appearances.append(
+            {
+                "situation": situation,
+                "role": participant.role,
+                "rolls": situation.tests.count(),
+            }
+        )
+    return appearances
 
 
 def _render_dossier_detail(request, dossier: CharacterDossier, *, by_id: bool = False):
