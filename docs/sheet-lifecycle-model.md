@@ -212,3 +212,32 @@ belongs to as free text, because forks and backups are already anchors and a dea
 must not kill the continuation. That is enough while forks are anchors; if forks ever need
 concurrent live state, the condition moves onto the instance and the sheet shows the active
 one. Not built, and cheap to build when something needs it.
+
+## Snapshots: a bucket holds many actors (2026-12-02)
+
+Stated by the user, and it settles the shape of the hub:
+
+> the 'hub' of a character needs to hold many different timeline 'snapshots' of that character. (In
+> foundry terms, like duplicating a character sheet to get a backup.) Whatever our django
+> implementation does, it needs to support nicely rendered character sheets on *each snapshot* (In
+> foundry terms, each sheet is an 'actor' of the larger bucket. Eventually, we will be utilizing the
+> 'timeline' feature to visualize/render the relationships between those snapshots/characters.)
+
+Read precisely, this says four things about the Django model:
+
+1. **The bucket is the character.** A `CharacterDossier` is not a folder of unrelated sheets; it is
+   the character, and the hub is its face.
+2. **A snapshot is a whole document plus a revision marker** — the rule this document already holds.
+   Duplicating a sheet is how Foundry takes a backup, and it is how we take one too: copy the
+   document, don't diff it.
+3. **Every snapshot renders.** Not "the character renders, and old snapshots are data": the sheet
+   component must accept **a document** and render it, so a snapshot taken a week ago looks like a
+   sheet and not like a row in a history table. This is a constraint on the renderer, and it is the
+   reason a "load the character" embed contract cannot serve this.
+4. **The timeline is the relationship read path.** Forks, throughlines and ancestry are visualised
+   over snapshots, which is why the revision marker has to be *stored on the document* rather than
+   inferred: the graph is built from markers, not from timestamps.
+
+Consequence for the doors between pages: the roster's per-sheet actions are where a snapshot is
+**taken**, and the hub is where the snapshots of one character are **seen**. Neither is folded into
+the other.

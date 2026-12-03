@@ -158,14 +158,30 @@ the roll rules: read `/tmp/ep2e-foundry` (the EP2e system: sheet data prep, the 
 embedded components already do, per `meshnet-source-survey.md`), then write down what we take, what
 we leave, and where the two disagree. Foundry's own sheet/model conventions are the third source.
 
-The half that must **not** be guessed is what "**individual design events**" means, because it decides
-whether an embedded sheet is a *document* or a *moment*. Readings: **(a)** each embed is a revision —
-the sheet as it stood at a point in time, tied to the revision marker in `sheet-lifecycle-model.md`,
-which is also what the playlist/ego-cache idea on the roster needs; **(b)** each embed is an
-**authoring event** in the page — an act of having placed or changed a sheet, tracked so a page's
-design can be diffed; **(c)** each embed tracks **design-system** events (a component's render, an
-audit of what a page is made of). *Decides: user — one line settles it, and the survey is written
-against whichever reading is true.*
+✅ **Decided (2026-12-02), and more specific than the options:** reading **(a)**. The hub of a
+character holds **many timeline snapshots** of that character — in Foundry's terms, *duplicating a
+character sheet to get a backup* — and **each snapshot renders its own nicely rendered character
+sheet**. In Foundry's vocabulary: **each sheet is an `actor` of the larger bucket**, and the
+**timeline** is what later visualises the relationships between those snapshots. The architectural
+consequence, stated now because it constrains the engine rather than the page: the renderer must take
+a **document** and render *that*, not take "a character" and render the current one. MeshNet's embed
+today loads a character by `pk`/`external_id` (`&load=<pk>&external_id=<ext>`), which is the wrong
+shape for this — the embed needs to be able to be handed **one snapshot's document**, which is the
+revision marker of `sheet-lifecycle-model.md` and **Q8**'s play document. Where a snapshot is *taken*
+is the roster's action surface, as noted there.
+
+### The three sources for the engine survey
+
+Stated by the user for this work, each with a different job:
+
+| Source | Its job |
+|---|---|
+| `https://eclipsephase.github.io/en/03/00-game-mechanics.html` | **The rules.** The canonical EP2e mechanics text — what a number means, before any implementation. |
+| **Foundry VTT** | **The implementation on one virtual table top** — how a sheet is modelled, duplicated and rendered in practice. |
+| **Bubz MeshNet** | **The rewrite example** — Bubz's own standalone reimplementation, which is the closest thing to our target shape. |
+
+And `github.com/Bubz43/ep2e` (the Foundry system itself, already surveyed for the roll rules in
+`roll-model.md`) remains the fourth, narrower source for a specific mechanic.
 
 **Q9 — A skill stored by identity has a number but no name.** `pointBuy.skills` in the keyed
 shape is `{"activeSkill:ep-crb:7O13YYJMcejRbw1T": {"points": 90, "design": {"uid": ...}}}`: the

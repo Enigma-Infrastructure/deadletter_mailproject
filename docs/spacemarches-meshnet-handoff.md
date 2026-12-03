@@ -606,3 +606,25 @@ python manage.py test accounts.test_oauth_idp
   flow step 1 (the base number read out of the sheet) had already landed in the same working block --
   see the checkpoint above; it is not undone by this direction, since any sheet engine needs the
   numbers read out of the document.
+- **Snapshots settled: a bucket holds many actors, and every one of them renders (2026-12-02):** the
+  user answered Q10 and the shape is now recorded in the document that owns it --
+  `docs/sheet-lifecycle-model.md` gained a **Snapshots** section, and `docs/play-layer.md` Q10 is
+  decided. The model: a **bucket** is the character (`CharacterDossier`), a **snapshot** is a whole
+  document plus a revision marker (Foundry's "duplicate the sheet" is how we take a backup too: copy
+  the document, do not diff it), **every snapshot renders a real sheet** rather than being a row in a
+  history table, and the **timeline** is the relationship read path built from stored markers rather
+  than timestamps. The architectural consequence, named now because it constrains the engine and not
+  the page: the sheet component must take **a document** and render *that*, so MeshNet's current
+  embed contract (`&load=<pk>&external_id=<ext>`, "load the character") cannot serve snapshots --
+  handing it **one snapshot's document** is the shape this needs, which is Q8's play document and the
+  revision marker. Where a snapshot is **taken** is the roster's action surface; where snapshots are
+  **seen** is the hub; neither is folded into the other. Also recorded: the user named the three
+  sources for the engine survey -- the canonical rules text
+  (`https://eclipsephase.github.io/en/03/00-game-mechanics.html`, now cited in `docs/roll-model.md`
+  as the authority on what a number *means*, with the resolution order prose -> Foundry -> our port),
+  **Foundry VTT** as *the implementation on one virtual table top*, and **Bubz MeshNet** as *the
+  rewrite example/implementation*; `github.com/Bubz43/ep2e` stays the narrower source for a specific
+  mechanic. **Next action: the engine survey**, read off those sources in the shape `roll-model.md`
+  already uses (what we take, what we leave, where they disagree), written against this decision.
+  Documentation only -- no code, no schema, so no tests apply; `manage.py check` and
+  `makemigrations --check --dry-run` were clean at the commit before this one.

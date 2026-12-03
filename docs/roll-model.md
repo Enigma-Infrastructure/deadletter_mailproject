@@ -195,3 +195,16 @@ Mapped onto what exists:
    already seen.
 6. **Result** -- stored with the target and every modifier part (`modifiersAsParts` is exactly
    `TestRecord.modifier_parts`), so the row can be reproduced and disagreed with later.
+
+## The canonical rules text (2026-12-02)
+
+The user named where the mechanics live in prose:
+**`https://eclipsephase.github.io/en/03/00-game-mechanics.html`** — the EP2e rules site, the
+authority on *what a number means*, as against `github.com/Bubz43/ep2e`, which is the authority on
+*how one table has implemented it*. When the two disagree, this is the order to resolve it in: the
+prose rules first, then the Foundry system, then our own port — and where we knowingly differ from
+either, it is written down here with the reason (`improve` being refused is the current example).
+
+For the sheet engine itself the user named two further frames: **Foundry VTT** as *the implementation
+on one virtual table top*, and **Bubz MeshNet** as *the rewrite example/implementation*. See
+`docs/play-layer.md` Q10 for what each is for.
