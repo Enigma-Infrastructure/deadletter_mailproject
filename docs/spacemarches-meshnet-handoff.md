@@ -673,3 +673,24 @@ python manage.py test accounts.test_oauth_idp
   the storyteller's seat today. **Q6** reframed accordingly: a scenario is a sequence of Simulspace
   narratives, built after the simulspace can load an actor instance. Documentation only; no code or
   schema touched, so no tests apply.
+- **The sheet engine survey is in, and it found a licence problem (2026-12-02/03):** new
+  **`docs/sheet-engine-survey.md`** (167 lines, indexed in `docs/README.md`) is the source study
+  `docs/play-layer.md` Q10-Q19 asked for, written in `docs/roll-model.md`'s shape: what each Foundry
+  fundamental *mechanically* is (compendium packs, actor sheets, items, the actor data model, the
+  synthetic actor / `ActorDelta`), what ep2e adds on top, what MeshNet's rewrite adds on top, then
+  what we take, what we leave, and where the sources disagree -- with ~35 file:line or URL citations
+  and three points explicitly marked *not verified* rather than guessed. Headline findings: a data
+  source is **declared content with scope, visibility and dependencies** (Foundry `system.json`
+  `packs` + pack ownership; MeshNet `DesignPack.dependencyIds`), which is Q19's shape; identity-first
+  keys (`type:pack:designKey`, hash-stable, **name kept out of the key**) are what our stored keyed
+  skills already are, which reframes Q9 from "resolve the identity" to "keep the key, render a
+  template name"; **scene state lives on the instance (token deltas), never in the base document** --
+  Foundry's synthetic actor is the precedent for our "load an instance into the Simulspace"; and
+  backup-by-copy is Foundry's, which our commit-with-history snapshot improves on. ⚠️ **The licence
+  claims do not stack:** `Bubz43/ep2e`'s README carries CC **BY** 4.0, mesh-net's `LICENSE` is
+  CC **BY-NC-SA** 4.0, the app's attribution card says CC BY-NC-SA with attribution to Posthuman
+  Studios, and **our own** `Ep2Entry` / `seed_ep2_data` docstrings claim the fixture is "(CC BY 4.0)"
+  (`spacemarches/models.py:742`, `management/commands/seed_ep2_data.py:3`). One of those four is
+  wrong, it is about third-party content we ship, and it should be settled before we embed more.
+  Documentation only; no code or schema touched, so no tests apply. The survey was produced by a
+  subagent reading the three trees; its citations were spot-checked here, not exhaustively verified.

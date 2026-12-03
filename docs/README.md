@@ -20,6 +20,7 @@ Start here when anchoring on system design. Two rules make this navigable:
 | `spacemarches-dossier-bucket-spec.md` | The bucket console: dossiers, entitlements, the clearance ladder. |
 | `ep2e-lifepath-character-creation.md` | Life-path sheets and the intake that produces them. |
 | `meshnet-source-survey.md` | What the vendored MeshNet bundle contains, and which parts we embed. |
+| `sheet-engine-survey.md` | The sheet engine, read off three sources: **Foundry VTT** fundamentals (compendium packs, actor sheets, items, actor data), the **EP2e** system for Foundry, and **Bubz MeshNet** as the rewrite. Answers `play-layer.md` Q10–Q19; includes a licence discrepancy to settle before embedding more. |
 
 ## Deadletter Mail (the letters app)
 
