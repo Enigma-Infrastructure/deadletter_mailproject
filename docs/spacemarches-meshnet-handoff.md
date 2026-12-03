@@ -443,3 +443,15 @@ python manage.py test accounts.test_oauth_idp
   -> **109 OK**; `manage.py check` clean. Still open from the earlier batch: the browser check of
   the embed mount, and the twins in the dev database (`dedupe_character_sheets` reports, and
   declines while they are under a day old).
+
+- **Security fix from the morning review (2026-12-02):** the adoption added overnight was too
+  broad. `sm-<pk>` is literally the record's pk, so accepting a derived identity for adoption let
+  any signed-in visitor claim any unclaimed record by counting to it. Adoption now accepts only an
+  identity a **client** minted -- a value this server handed to one browser and never published --
+  and skips the identity derived from the row (`character_sync_service.derived_identity`, now the
+  single source of the `sm-<pk>` format). The anonymous path already had the stricter version
+  (`save_unclaimed_character` matches only session-bound pks) and is unchanged. What the reported
+  duplicate needed is untouched: an **owner** quoting `sm-<pk>` still matches their record by
+  ownership, so it updates in place. Two tests pin both halves, and the first was verified to fail
+  against the pre-fix code (`git stash` the service file: `FAIL: ..._is_not_a_claim_ticket`,
+  `AssertionError: False is not true`, with the other 16 green). `test_sheet_identity` -> 17 OK.

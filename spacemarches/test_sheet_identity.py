@@ -130,6 +130,48 @@ class AnonymousDraftAdoptionTests(SheetIdentityTestCase):
         self.assertEqual(owned.dossier_id is not None, True)
         self.assertEqual(owned.dossier.user_id, self.owner.pk)
 
+    def test_a_derived_identity_is_not_a_claim_ticket(self):
+        """The identity we derive from a row is a name, not proof: it can be counted to.
+
+        It is literally the record's pk, so accepting it for adoption would let any signed-in
+        visitor claim any unclaimed record by trying 1, 2, 3. The record stays unclaimed, and
+        the saver gets a row of their own instead of somebody else's.
+        """
+        unclaimed = GeneratedCharacter.objects.create(
+            user=None,
+            character_name="Ryker Hendrix",
+            source_system=GeneratedCharacter.SOURCE_LIFE_PATH,
+            raw_data=life_path(name="Ryker Hendrix"),
+        )
+        GeneratedCharacter.objects.filter(pk=unclaimed.pk).update(
+            external_id=f"sm-{unclaimed.pk}"
+        )
+        unclaimed.refresh_from_db()
+
+        mine, created = self.owned(
+            user=self.other, external_id=unclaimed.external_id, character_name="Ryker Hendrix"
+        )
+        self.assertTrue(created)
+        self.assertNotEqual(mine.pk, unclaimed.pk)
+        unclaimed.refresh_from_db()
+        self.assertIsNone(unclaimed.user_id)
+
+    def test_the_owner_quoting_their_own_derived_identity_still_updates_it(self):
+        """The duplicate fix stands: ownership is what matches a derived identity, not adoption."""
+        record, _ = self.owned(external_id="", character_name="Lightbringer")
+        self.assertEqual(record.external_id, f"sm-{record.pk}")
+
+        again, created = self.owned(
+            external_id=record.external_id, character_name="Lightbringer", raw_data=life_path(marker=3)
+        )
+        self.assertFalse(created)
+        self.assertEqual(again.pk, record.pk)
+        again.refresh_from_db()
+        self.assertEqual(again.raw_data["marker"], 3)
+        self.assertEqual(
+            GeneratedCharacter.objects.filter(external_id=record.external_id).count(), 1
+        )
+
     def test_an_owned_record_is_never_adopted_by_quoting_its_id(self):
         # An id somebody can quote is not a claim on a record that already has an owner.
         mine, _ = self.owned(user=self.other, external_id="theirs-1", character_name="Not Yours")

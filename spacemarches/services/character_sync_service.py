@@ -522,13 +522,21 @@ def save_generated_character(
             # second with a hub named after whatever the builder happened to call it.
             #
             # Newest first: if a draft was saved under one id more than once, the later save is
-            # the one being continued. Unclaimed only -- a record with an owner is not adopted
-            # on the strength of an id somebody can quote back at it.
-            existing = (
-                GeneratedCharacter.objects.filter(user__isnull=True, external_id=norm_ext_id)
-                .order_by("-updated_at")
-                .first()
-            )
+            # the one being continued. Unclaimed only -- a record with an owner is not adopted on
+            # the strength of an id somebody can quote back at it.
+            #
+            # An identity is only accepted when a *client* minted it. The identity we derive from
+            # the row (``sm-<pk>``) is enumerable straight off the table, so it is not evidence of
+            # anything; accepting it would let any signed-in visitor claim any unclaimed record by
+            # counting. A client-minted id is a value this server handed to one browser and has
+            # never published, which is the closest thing to proof a quoted string can carry.
+            for candidate in GeneratedCharacter.objects.filter(
+                user__isnull=True, external_id=norm_ext_id
+            ).order_by("-updated_at"):
+                if candidate.external_id == derived_identity(candidate):
+                    continue
+                existing = candidate
+                break
 
         if existing is not None:
             if norm_source == GeneratedCharacter.SOURCE_POINT_BUY_V2 and isinstance(existing.raw_data, dict):
@@ -1793,6 +1801,20 @@ def save_unclaimed_character(
         return created_obj, True
 
 
+DERIVED_IDENTITY = "sm-{pk}"
+
+
+def derived_identity(character: GeneratedCharacter) -> str:
+    """The identity this record would be given if it arrived with none.
+
+    Stable across saves and equal to the row's own pk, so a client that was handed one can quote
+    it back and still be understood. It is deliberately not a secret, and that is exactly why it
+    is never treated as one: anything derived from the row is enumerable by reading the table.
+    A derived identity is a name, not a claim ticket.
+    """
+    return DERIVED_IDENTITY.format(pk=character.pk)[:64]
+
+
 def ensure_external_id(character: GeneratedCharacter) -> str:
     """Give a record the identity a builder quotes back, if it arrived without one.
 
@@ -1807,7 +1829,7 @@ def ensure_external_id(character: GeneratedCharacter) -> str:
     """
     if character.external_id or not character.pk:
         return character.external_id or ""
-    character.external_id = f"sm-{character.pk}"[:64]
+    character.external_id = derived_identity(character)
     character.save(update_fields=["external_id"])
     return character.external_id
 
