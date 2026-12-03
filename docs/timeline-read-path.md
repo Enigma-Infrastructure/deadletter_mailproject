@@ -8,7 +8,7 @@ the survey was committed truncated at Q13 and three planned passes cited a page 
 Program status, the dated log and the rules for agents are in
 `spacemarches-meshnet-handoff.md`. The model decisions this pass must *obey* are in
 `sheet-lifecycle-model.md`; do not re-open them. The hub's shape, including where a rail is meant
-to sit, is in `hub-page-plan.md` (status: proposed).
+to sit, is in `hub-page-plan.md` (built, except that rail).
 
 **Read those three before starting.** Everything below is either a verified fact about the code as
 it stands, or a thing to decide. Nothing below is a decision that is still open elsewhere.
@@ -22,7 +22,7 @@ it stands, or a thing to decide. Nothing below is a decision that is still open 
 | **States** -- `SheetRevision` | one retained sheet document per accepted save, with the change report that reached it | model + retention (`models.py:197`, migration `0015_sheet_revision.py`), unique on `(character, revision)`, `Meta.ordering = ["character", "-revision"]`; the diff layer (`sheet_embed_service.diff_sheet_documents`, `:340`); **one state renders on its own** (`sheet_render_service`, `views.character_sheet_revision`) | reading them as a **sequence**, and saying what each change *means* |
 
 A state is written wherever a sheet is actually written, not only on the MeshNet save: `save_sheet_document` records one per accepted save (`sheet_embed_service.py:504`) and a narrative-condition change records one too (`condition_service.py:208`), in both cases unconditionally -- a save that changed nothing is still a state.
-| **Anchors** -- `DossierTimelineEvent` | an authored node on the narrative rail: event, mission log, debrief, fork, throughline | model (`models.py:1172`), clearance-gated per row, owner-facing CRUD in the bucket console (`bucket_views.py:240`), and a clearance-correct JSON read path (`clearance_service.serialize_timeline_event`, `:305`) | **any rendered read surface**, and any link to the state it produced |
+| **Anchors** -- `DossierTimelineEvent` | an authored node on the narrative rail: event, mission log, debrief, fork, throughline | model (`models.py:1172`), clearance-gated per row, owner-facing CRUD in the bucket console (`bucket_views.py:240`), a clearance-correct JSON read path (`clearance_service.serialize_timeline_event`, `:305`), and a **rendered rail** on the published review page (`_bucket_publication.html:46`, in authored-date order, with cipher unlocks for sealed entries) | the link to the state it produced; and the rail carries **anchors only**, so a character with forty saves and no anchor shows an empty one |
 
 Both related names already hang off a character: `character.sheet_revisions`, and
 `character.timeline_events` (`DossierTimelineEvent.character` is nullable, because an anchor may
@@ -30,10 +30,15 @@ name several participants from one scenario).
 
 ## 2. What is missing, precisely
 
-* **No rendered rail anywhere.** `dossier_bucket.html:171` draws the anchors as *editing forms* for
-  the owner; `dossier_review.html` (the public read surface) renders none; `dossier_hub.html:75`
-  prints a *count* of them. So anchors have rows and no page -- exactly the gap
-  `hub-page-plan.md` §6 names.
+* **The rail shows anchors and nothing else.** A rendered rail does exist -- the published review
+  page's "Chronological Rail", which lists the anchors in authored-date order -- but no line on it
+  comes from a save. A character that has been played on the sheet and never narrated by hand has an
+  **empty rail**, which is most characters, because anchors are authored one at a time.
+* **Nothing classifies a change.** The change reports are stored and complete, and
+  `sheet-lifecycle-model.md` settles what they are for -- `deltas -> events -> narration`, with the
+  narrator rewriting only the last step -- but no code reads a delta *as* an event. A morph swapped
+  is `pointBuy.morphs.<uid>: {before: null, after: "7O13YYJMcejRbw1T"}`, and nothing says "sleeved
+  into X".
 * **Nothing links an anchor to the state it produced.** There is no `revision` field on
   `DossierTimelineEvent` and no event field on `SheetRevision`. `sheet-lifecycle-model.md` settles
   that a scenario wrap is "a commit, not a special write": the durable outcome goes through the
@@ -133,6 +138,14 @@ first step of this pass is to produce data -- save one sheet twice through the M
 trusting any conclusion drawn from a local page, in either direction.
 
 One correction to the plan as it was spoken: "revisions -> lines" is only half the pass. The states
-already render **one at a time** (Pass 2). What is missing is the sequence *and* the anchors, and the
-anchors have no read surface at all -- so the first migration of this pass is likely to be about the
-join, not about the lines.
+already render **one at a time** (Pass 2) and the anchors already have a rendered rail, so what is
+missing is the **sequence** and the **classification**, not another surface. The join -- how an
+anchor names the state it produced -- is what would put a state in the fiction's order, and without
+it a state has only its wall clock. That is why it is the second question, not the first.
+
+**And a correction to this document's own first draft, kept because the mistake is instructive.** It
+claimed the anchors had "no page", which was reached by reading `dossier_review.html` and stopping
+there. The rail is rendered by `_bucket_publication.html`, which that page *includes* -- the same
+file whose uncommitted peer edit this session had to stage around. What a page shows is a claim about
+its includes as much as its own text, which is the lesson `hub-page-plan.md` already records in other
+words: grep whatever renders the thing, not only the file you opened.

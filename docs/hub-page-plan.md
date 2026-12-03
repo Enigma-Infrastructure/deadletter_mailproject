@@ -1,9 +1,10 @@
 # The hub page: one authoritative surface per character
 
-Status: **proposed**, awaiting confirmation of three decisions at the end. Nothing here is
-built yet; this document exists so the flow is decided before it is wired, because the last
-round of page work shipped without it and the result was three surfaces that each looked
-half-finished.
+Status: **built, except the rail.** The hub and the pages it links to exist -- see the 2026-12-02
+update at the end, which supersedes this header. Of the two decisions that section still lists, the
+registry stays open by design and provisioning is built. Section 6 is the exception: the anchors have
+a published rail, but a rail of the character's own **sheet states** is not built and is what
+`timeline-read-path.md` prepares.
 
 ## What the user asked for
 
@@ -55,8 +56,10 @@ One page, sections in reading order, all of it cleared server-side for the viewe
 4. **Extracted stats** -- the MeshNet-derived readouts (derived stats, pools, the things the
    builder computes) rendered as text so they are readable without JavaScript.
 5. **Tools** -- the roller and the tactical generator, once we agree what those are.
-6. **Anchors and the rail** -- the timeline events, forks and throughlines that already have
-   rows and no page.
+6. **Anchors and the rail** -- the timeline events, forks and throughlines. These have rows and a
+   *published* rail (the review page's "Chronological Rail"); what is missing is the character's own
+   sheet **states** on it, so that the rail reflects what was played as well as what was narrated.
+   `timeline-read-path.md` is the brief for that.
 7. **Governance** -- protection, publication toggle, access log, reassignment. Owner and
    storyteller only, as now.
 

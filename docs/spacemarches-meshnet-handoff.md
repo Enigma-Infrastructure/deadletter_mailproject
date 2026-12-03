@@ -844,3 +844,12 @@ python manage.py test accounts.test_oauth_idp
   `test_sheet_timeline.py` posting to the real endpoint and by no row a person has made -- so Pass 3
   makes its own data before trusting a local page in either direction. Full suite **957 tests OK, 1
   skipped** (from 940); `check` clean, `makemigrations --check --dry-run` clean.
+
+- **Correction to the above, before Pass 3 started (2026-12-03):** the brief claimed the anchors had
+  no read surface. They do -- the published review page's "Chronological Rail"
+  (`_bucket_publication.html:46`, *included* by `dossier_review.html`) has listed them in
+  authored-date order all along, with cipher unlocks for sealed entries. The error came from grepping
+  the page and stopping there, which is the same shape as the hub plan's own recorded lesson.
+  `timeline-read-path.md` and `hub-page-plan.md` §6 are corrected, and the remaining gap is narrower
+  and sharper than planned: the states are never read as a **sequence**, nothing **classifies** a
+  change as an event, and nothing links an anchor to the state it produced.
