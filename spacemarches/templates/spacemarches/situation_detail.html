@@ -35,11 +35,17 @@
   </header>
 
   <section class="sm-card" style="margin-bottom: 1.2rem;">
-    <h2 style="margin-top: 0;">The cast</h2>
-    <p class="text-muted" style="margin-top: 0;">
-      A character brings a sheet; an extra is only a name. They are the same kind of row here,
-      because a test rolled by an NPC and a test rolled by a player resolve by the same rules.
-    </p>
+    <h2 style="margin-top: 0;">{% if is_storyteller_view %}The cast{% else %}Your part in it{% endif %}</h2>
+    {% if is_storyteller_view %}
+      <p class="text-muted" style="margin-top: 0;">
+        A character brings a sheet; an extra is only a name. They are the same kind of row here,
+        because a test rolled by an NPC and a test rolled by a player resolve by the same rules.
+      </p>
+    {% else %}
+      <p class="text-muted" style="margin-top: 0;">
+        Who you are in this scene. The rest of the cast is the storytellers' to reveal.
+      </p>
+    {% endif %}
     {% if participants %}
       <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.45rem;">
         {% for who in participants %}
@@ -64,7 +70,7 @@
     {% endif %}
   </section>
 
-  {% if error %}
+  {% if is_storyteller_view %}{% if error %}
     <div class="sm-panel" style="border-color: var(--sm-tertiary); margin-bottom: 1rem;">
       <p style="margin: 0;"><strong>Not recorded.</strong> {{ error }}</p>
       <p class="text-muted" style="margin: 0.35rem 0 0; font-size: 0.84rem;">
@@ -115,6 +121,17 @@
           <span class="sm-meta-key">What is being attempted</span>
           <input type="text" name="label" maxlength="200" value="{{ submitted.label }}" placeholder="hot-wire the airlock">
         </label>
+        <label style="display: flex; flex-direction: column; gap: 0.2rem; flex: 1 1 14rem;">
+          <span class="sm-meta-key">Who may read it</span>
+          <select name="visibility">
+            {% for value, label in visibilities %}
+              <option value="{{ value }}" {% if submitted.visibility == value %}selected{% elif not submitted.visibility and value == "gm_and_roller" %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          <span class="text-muted" style="font-size: 0.78rem;">
+            Default discloses to the roller and the storytellers, and to nobody else.
+          </span>
+        </label>
       </div>
 
       <div style="display: flex; flex-wrap: wrap; gap: 0.8rem;">
@@ -145,8 +162,9 @@
       </div>
     </form>
   </section>
+  {% endif %}
 
-  <h2>Rolls in this situation</h2>
+  <h2>{% if is_storyteller_view %}Rolls in this situation{% else %}Your rolls, and what was announced{% endif %}</h2>
   {% if tests %}
     <div style="display: flex; flex-direction: column; gap: 0.6rem;">
       {% for record in tests %}
@@ -158,14 +176,23 @@
               <span class="text-muted">{{ record.get_test_type_display }}{% if record.label %} &middot; {{ record.label }}{% endif %}</span>
             </div>
             <div style="display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: baseline;">
-              <span><span class="sm-meta-key">Roll</span> <span class="sm-meta-val">{{ record.roll }}</span></span>
-              <span><span class="sm-meta-key">Target</span> <span class="sm-meta-val">{{ record.target }}</span></span>
-              <span class="sm-status-flag {% if record.succeeded %}is-ok{% else %}is-warn{% endif %}">{{ record.result_label }}</span>
-              {% if record.superior_effects %}
-                <span class="sm-status-flag is-ok">{{ record.superior_effects }} superior effect{{ record.superior_effects|pluralize }}</span>
+              {% if record.numbers_hidden %}
+                {% comment %}
+                A roll the storytellers keep: the roller is told it happened, and not what it was.
+                A roll nobody can see at all is a roll nobody can be told about either.
+                {% endcomment %}
+                <span class="sm-status-flag is-warn">Kept by the storytellers</span>
+              {% else %}
+                <span><span class="sm-meta-key">Roll</span> <span class="sm-meta-val">{{ record.roll }}</span></span>
+                <span><span class="sm-meta-key">Target</span> <span class="sm-meta-val">{{ record.target }}</span></span>
+                <span class="sm-status-flag {% if record.succeeded %}is-ok{% else %}is-warn{% endif %}">{{ record.result_label }}</span>
+                {% if record.superior_effects %}
+                  <span class="sm-status-flag is-ok">{{ record.superior_effects }} superior effect{{ record.superior_effects|pluralize }}</span>
+                {% endif %}
               {% endif %}
             </div>
           </div>
+          {% if not record.numbers_hidden %}
           <p class="text-muted" style="margin: 0.4rem 0 0; font-size: 0.82rem;">
             base {{ record.base_points }}
             {% for part in record.modifier_parts %}&middot; {{ part.name|default:"modifier" }} {% if part.value > 0 %}+{% endif %}{{ part.value }}{% endfor %}
@@ -175,6 +202,7 @@
             {% if record.in_fiction_time %}&middot; {{ record.in_fiction_time }}{% endif %}
             {% if record.rolled_by %}&middot; rolled by {{ record.rolled_by }}{% endif %}
           </p>
+          {% endif %}
         </article>
       {% endfor %}
     </div>

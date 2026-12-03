@@ -36,7 +36,7 @@ from .models import (
     TestRecord,
 )
 
-from .services import roll_service, success_test
+from .services import roles, roll_service, situation_service, success_test
 from .census import (
     get_all_census_questions,
     get_census_attribution,
@@ -1072,12 +1072,12 @@ def api_character_link_dossier(request, pk: int):
 
 def _is_admin(user) -> bool:
     """Site-wide admin privilege (staff or superuser). Distinct from is_st (Storyteller)."""
-    return bool(user and getattr(user, "is_authenticated", False) and (user.is_staff or user.is_superuser))
+    return roles.is_admin(user)
 
 
 def _is_st(user) -> bool:
     """Storyteller privilege - required to view ST-only sections."""
-    return bool(user and getattr(user, "is_authenticated", False) and getattr(user, "is_st", False))
+    return roles.is_storyteller(user)
 
 
 def _get_accessible_dossier(user, *, slug: str = "", pk: int | None = None) -> CharacterDossier:
@@ -1496,20 +1496,20 @@ def _render_dossier_hub(request, dossier: CharacterDossier, *, by_id: bool = Fal
 def _character_situations(request, dossier: CharacterDossier) -> list[dict[str, Any]]:
     """Where this character has been, for the people who run the play layer.
 
-    A situation is not owned, so this appears only to Storytellers and admins: a scene's title is
-    scene information, and the play layer answers 404 to everyone else for the same reason. The
-    link runs one way today -- the cast list of a situation already reaches each character's hub.
+    Filtered by what this viewer may read, not by their role: a player sees the scenes they were
+    in and not the ones they were not, and the page this links to enforces the same rule, so the
+    panel cannot offer a door that answers 404. The link runs one way today -- the cast list of a
+    situation already reaches each character's hub.
     """
-    if not (_is_st(request.user) or _is_admin(request.user)):
-        return []
     sheet_pks = list(dossier.generated_characters.values_list("pk", flat=True))
     if not sheet_pks:
         return []
 
+    readable = situation_service.readable_situations(request.user)
     appearances: list[dict[str, Any]] = []
     seen: set[int] = set()
     for participant in (
-        SituationParticipant.objects.filter(character_id__in=sheet_pks)
+        SituationParticipant.objects.filter(character_id__in=sheet_pks, situation__in=readable)
         .select_related("situation")
         .order_by("-situation__updated_at")
     ):
@@ -3328,27 +3328,28 @@ def api_character_sheet(request, pk: int):
 # --------------------------------------------------------------------------------------------
 
 
-def _storyteller_section(request):
-    """The play layer is the table's instrument, so the table's staff is who it answers to.
+def _readable_situation_or_404(request, pk):
+    """A situation this viewer may open, or nothing to see.
 
-    A situation is not owned -- its participants are in it -- so there is nothing to scope per
-    viewer: either you are a Storyteller and the play layer is yours, or it does not exist for
-    you. That is why this is a 404 rather than a 403: it is not a door being held shut.
-
-    Narrow on purpose. Whether a player should see the rolls made about their character is a
-    question the table has to answer, and answering it here by accident would publish numbers
-    nobody agreed to publish.
+    Not ownership: the table's staff read every situation, and a player reads the scene they are
+    in. Everyone else gets a 404 rather than a 403, because a refusal that admits there is
+    something here is itself a disclosure -- and the section is not a door being held shut, it is
+    a room they have no part in.
     """
-    if _is_st(request.user) or _is_admin(request.user):
-        return True
-    raise Http404("The play layer is Storyteller territory.")
+    situation = get_object_or_404(
+        Situation.objects.select_related("parent", "created_by"), pk=pk
+    )
+    if not situation_service.may_read(request.user, situation):
+        raise Http404("A situation is between the people who were in it.")
+    return situation
 
 
+@login_required
 def situation_list(request):
-    """Every situation on file, with what is happening inside it."""
-    _storyteller_section(request)
+    """Every situation this viewer may read, with what is happening inside it."""
     situations = list(
-        Situation.objects.select_related("parent", "created_by")
+        situation_service.readable_situations(request.user)
+        .select_related("parent", "created_by")
         .annotate(test_count=Count("tests"))
         .order_by("-updated_at")
     )
@@ -3370,6 +3371,7 @@ def situation_list(request):
                 },
             ],
             "total": len(situations),
+            "is_storyteller_view": roles.runs_the_play_layer(request.user),
         },
     )
 
@@ -3420,6 +3422,9 @@ def _roll_from_form(request, situation):
         situation=situation,
         actor_label=actor_label,
         test_type=(data.get("test_type") or TestRecord.TEST_TYPE_OTHER),
+        # Who may read the number. The service refuses a word it does not know rather than
+        # storing the roll as public because the form said something undefined.
+        visibility=(data.get("visibility") or TestRecord.VISIBILITY_GM_AND_ROLLER),
         label=data.get("label") or "",
         base_points=base_points,
         modifiers=roll_service.parse_modifier_lines(data.get("modifiers") or ""),
@@ -3429,15 +3434,18 @@ def _roll_from_form(request, situation):
     )
 
 
+@login_required
 def situation_detail(request, pk):
     """A situation: its cast, the rolls made in it, and the roller that makes more."""
-    _storyteller_section(request)
-    situation = get_object_or_404(
-        Situation.objects.select_related("parent", "created_by"), pk=pk
-    )
+    situation = _readable_situation_or_404(request, pk)
+    is_storyteller = roles.runs_the_play_layer(request.user)
 
     error = ""
     if request.method == "POST":
+        if not is_storyteller:
+            # The roller is the table's instrument. A player rolling their own numbers is the
+            # next question, not this one, and it must not arrive here by accident.
+            raise Http404("Rolling is the storyteller's seat.")
         try:
             record = _roll_from_form(request, situation)
         except roll_service.TestNotRecordable as exc:
@@ -3452,10 +3460,20 @@ def situation_detail(request, pk):
             # the same test a second time.
             return redirect("spacemarches:situation_detail", pk=situation.pk)
 
-    participants = list(
-        situation.participants.select_related("character", "character__dossier").all()
-    )
-    tests = list(roll_service.tests_in(situation))
+    if is_storyteller:
+        participants = list(
+            situation.participants.select_related("character", "character__dossier").all()
+        )
+    else:
+        # A player sees their own part in the scene rather than the cast list: an extra added
+        # quietly is a reveal, and a page that lists everybody is a page that spoils it.
+        participants = list(
+            situation.participants.filter(character__user=request.user).select_related(
+                "character", "character__dossier"
+            )
+        )
+
+    tests = roll_service.visible_tests(request.user, situation)
     for record in tests:
         # The ladder's vocabulary lives in the rules, not in a choices table, so its display
         # name is read from the rules rather than from the model.
@@ -3469,8 +3487,12 @@ def situation_detail(request, pk):
             "chain": roll_service.situation_chain(situation),
             "participants": participants,
             "tests": tests,
-            "children": list(situation.children.all()),
+            # Nested situations are the storyteller's map: a player reading their own scene has
+            # no business walking down into the scene that holds it.
+            "children": list(situation.children.all()) if is_storyteller else [],
             "test_types": TestRecord.TEST_TYPE_CHOICES,
+            "visibilities": TestRecord.VISIBILITY_CHOICES,
+            "is_storyteller_view": is_storyteller,
             # Handed back what was typed, so a refused roll does not make the table retype it.
             "submitted": request.POST if error else {},
             "error": error,

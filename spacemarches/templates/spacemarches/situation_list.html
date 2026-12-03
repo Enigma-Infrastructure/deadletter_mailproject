@@ -6,21 +6,37 @@
   <p style="margin: 0 0 0.6rem;"><a href="{% url 'spacemarches:portal' %}">&larr; Portal</a></p>
 
   <header style="margin-bottom: 1.25rem;">
-    <p class="sm-eyebrow">Storyteller &mdash; The Play Layer</p>
-    <h1 style="margin: 0.15rem 0 0.35rem;">Where play happens</h1>
-    <p class="text-muted" style="margin: 0;">
-      A situation is a place tests live: a simulspace, an interactive scene, an encounter. Its cast
-      is characters and extras, the rolls made in it are recorded against that cast, and wrapping one
-      commits what happened while keeping everything inside it readable. Rolled numbers live here
-      rather than on a sheet, because the same character rolls in many situations and one situation
-      involves many characters.
-    </p>
+    {% if is_storyteller_view %}
+      <p class="sm-eyebrow">Storyteller &mdash; The Play Layer</p>
+      <h1 style="margin: 0.15rem 0 0.35rem;">Where play happens</h1>
+      <p class="text-muted" style="margin: 0;">
+        A situation is a place tests live: a simulspace, an interactive scene, an encounter. Its cast
+        is characters and extras, the rolls made in it are recorded against that cast, and wrapping one
+        commits what happened while keeping everything inside it readable. Rolled numbers live here
+        rather than on a sheet, because the same character rolls in many situations and one situation
+        involves many characters.
+      </p>
+    {% else %}
+      <p class="sm-eyebrow">The Play Layer</p>
+      <h1 style="margin: 0.15rem 0 0.35rem;">Scenes you are in</h1>
+      <p class="text-muted" style="margin: 0;">
+        The scenes your character is part of. You can read the rolls made for you and the ones
+        announced to the whole table; anything the storytellers have kept shows as kept rather than
+        as a number.
+      </p>
+    {% endif %}
   </header>
 
   {% if not total %}
-    <p class="text-muted">
-      No situations exist yet. Make one in the admin &mdash; its cast and its rolls appear here.
-    </p>
+    {% if is_storyteller_view %}
+      <p class="text-muted">
+        No situations exist yet. Make one in the admin &mdash; its cast and its rolls appear here.
+      </p>
+    {% else %}
+      <p class="text-muted">
+        You are not in any scenes yet. When a Storyteller puts your character in one, it appears here.
+      </p>
+    {% endif %}
   {% endif %}
 
   {% for group in groups %}

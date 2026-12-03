@@ -15,6 +15,8 @@ from typing import Any, Iterable
 from django.db import transaction
 
 from spacemarches.models import Situation, TestRecord
+from spacemarches.services import roles
+from spacemarches.services import situation_service
 from spacemarches.services.success_test import (
     POOL_ACTION_COST,
     POOL_TEST_BONUS,
@@ -36,6 +38,7 @@ POST_TEST_ACTIONS = frozenset({"improve", "flip_flop"})
 POOL_ACTIONS = PRE_TEST_ACTIONS | POST_TEST_ACTIONS
 
 VALID_TEST_TYPES = frozenset(choice[0] for choice in TestRecord.TEST_TYPE_CHOICES)
+VALID_VISIBILITIES = frozenset(choice[0] for choice in TestRecord.VISIBILITY_CHOICES)
 
 
 def normalize_modifiers(modifiers: Iterable[Any] = ()) -> list[dict[str, int | str]]:
@@ -136,6 +139,7 @@ def roll_and_record(
     pools: Iterable[Any] = (),
     in_fiction_time: str = "",
     sheet_revision: int | None = None,
+    visibility: str = TestRecord.VISIBILITY_GM_AND_ROLLER,
     actor=None,
     roller=None,
 ) -> TestRecord:
@@ -155,6 +159,14 @@ def roll_and_record(
         base_points = int(base_points)
     except (TypeError, ValueError):
         raise TestNotRecordable(f"Base points must be a whole number: {base_points!r}")
+
+    visibility = str(visibility or TestRecord.VISIBILITY_GM_AND_ROLLER).strip().lower()
+    if visibility not in VALID_VISIBILITIES:
+        # Refused rather than defaulted: a roll the table believes is private must never be
+        # stored as an announcement because a caller sent a word nobody defined.
+        raise TestNotRecordable(
+            f"Unknown visibility: {visibility!r}. Known: {', '.join(sorted(VALID_VISIBILITIES))}."
+        )
 
     parts = normalize_modifiers(modifiers)
     spends = normalize_pools(pools)
@@ -202,12 +214,53 @@ def roll_and_record(
         result=result,
         succeeded=succeeded(result),
         superior_effects=superior_effect_count(result),
+        visibility=visibility,
         modifier_parts=parts,
         pools=spent,
         in_fiction_time=str(in_fiction_time or "").strip()[:120],
         rolled_by=actor if getattr(actor, "is_authenticated", False) else None,
     )
     return record
+
+
+def visible_tests(viewer, situation: Situation | None, *, include_children: bool = True):
+    """Every test in a situation this viewer may read, with the numbers they may not read flagged.
+
+    The rules are the three modes the model defines, and they live here rather than in a view,
+    because a surface that forgets to filter is a leak: the filter is not something a caller
+    opts into. Read from the storyteller's side everything is legible; from a player's side, an
+    announced roll is legible, their own roll is legible, and a kept roll tells them it happened
+    and not what it was.
+
+    A viewer who may not read the situation at all gets nothing -- the caller is expected to have
+    refused them already (``situation_service.may_read``), and this returns nothing rather than
+    everything if it has not.
+    """
+    if situation is None or not situation_service.may_read(viewer, situation):
+        return []
+
+    storyteller = roles.runs_the_play_layer(viewer)
+    viewer_pk = getattr(viewer, "pk", None)
+    readable = []
+    for record in tests_in(situation, include_children=include_children):
+        if storyteller:
+            readable.append(record)
+            continue
+        public = record.visibility == TestRecord.VISIBILITY_PUBLIC
+        mine = bool(viewer_pk) and (
+            (record.character_id and record.character.user_id == viewer_pk)
+            or record.rolled_by_id == viewer_pk
+        )
+        if public or (mine and record.visibility != TestRecord.VISIBILITY_GM):
+            readable.append(record)
+        elif mine:
+            # A roll the storytellers keep. The roller is told it happened and is not shown the
+            # number -- the same trade a blind roll makes at a real table, and the reason this is
+            # a flag rather than the record being withheld: a roll nobody can see is a roll
+            # nobody can be told about either.
+            record.numbers_hidden = True
+            readable.append(record)
+    return readable
 
 
 def situation_chain(situation: Situation) -> list[Situation]:

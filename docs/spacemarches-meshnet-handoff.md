@@ -476,3 +476,54 @@ python manage.py test accounts.test_oauth_idp
   dead end because I grepped templates for `{% url %}` tags and the hub builds its instrument URLs
   in `dossier_hub_service`; the shelf (questionnaire, census, life path, rail, clearance files,
   sheets) was already well linked.
+
+- **Player-side play layer + roll visibility (2026-12-02, with the user; migration `0020`):** the
+  user's decision -- *players can see scenes they're in plus their rolls* -- implemented as three
+  modes on `TestRecord.visibility`, mirroring the vocabulary a virtual tabletop uses for the same
+  decision: **`public`** (announced to the table), **`gm_and_roller`** (storytellers + whoever
+  rolled; the default), **`gm`** (storytellers only). Foundry's fourth mode (*only the roller*) was
+  deliberately **not** carried: while the roller is the Storyteller's seat it would be a synonym for
+  `gm_and_roller` on every roll a character owns, so it is the mode to add back if players ever roll
+  for themselves. The rules are enforced in `roll_service.visible_tests`, **not** in the view that
+  renders them -- a surface that forgets to filter is a leak, so filtering is not something a caller
+  opts into. Read from a player's side: an announced roll is legible; their own roll is legible;
+  a **kept** roll tells them it *happened* and not what it was (`numbers_hidden`, rendered as
+  "Kept by the storytellers"), because a roll nobody can be told about is not one anybody can act
+  on. Access to a situation is `situation_service.may_read`: the staff read every one, a player
+  reads the scene they are in (a character they own is in it), everyone else gets **404**. Also
+  landed: `services/roles.py` as the single definition of Storyteller/admin (the views' `_is_st` /
+  `_is_admin` now delegate to it), a player's `/spacemarches/situations/` lists only their scenes,
+  the situation page shows a player their own part rather than the cast list, nested situations are
+  the storyteller's map, the roller refuses players (404, nothing written), the roller form gained
+  the visibility choice, and the hub's "Where this character has been" panel is now filtered by what
+  the viewer may actually open rather than by role -- so it cannot offer a door that answers 404.
+  Verification (exact): `test_play_visibility` -> **10 OK** (new); with `test_roll_ui`, `test_play_layer`,
+  `test_participants`, `test_play_admin`, `test_hub_surface`, `test_dossier_hub`, `test_sheet_embed`,
+  `test_success_test` -> **167 OK**; `manage.py check` clean; `makemigrations --check --dry-run` no
+  changes. Two tests that asserted the previous stricter policy were rewritten with it (a player who
+  is in a scene reads it; a stranger is redirected to sign in rather than 404, and writes nothing).
+  **Deliberately left open:** whether a player should see the *cast list* of a scene. They see their
+  own part only, because an extra added quietly is a reveal; the obvious companion is a `hidden`
+  flag on `SituationParticipant` (the storyteller's private NPC), which is not built.
+- **Reference: Bubz's Foundry implementation (read this session, for the roll UX):** the user
+  pointed at the Eclipse Phase 2e Foundry system by the same author as MeshNet --
+  `https://github.com/Bubz43/ep2e` (cloned to `/tmp/ep2e-foundry`, 19 MB). Its `SuccessTestBase`
+  (`src/success-test/success-test-base.ts`) is the model our port already follows: `basePoints`
+  from the sheet, `modifiers` split into **effects** (automatic, from ware/traits, with an
+  "automate" toggle) and **simple** toggles (difficulty ladder Very Easy..Very Hard, rushing x20 /
+  taking time x10, full move -20), **pools** as a single active pre-test action (`bonus` adds a
+  test modifier, `ignore_mods` drops the modifiers), `target = basePoints + (ignoreModifiers ? 0 :
+  modifierTotal)` then clamped -- which is exactly `roll_service.roll_and_record` -- and
+  `modifiersAsParts` as `{name, value}` pairs, which is exactly `TestRecord.modifier_parts`.
+  Visibility comes from `src/chat/create-message.ts::rollModeToVisibility` (blind -> GM only,
+  private -> GM + roller, self, default public). Post-test pool actions live in the same class
+  (`flip_flop` is ported; `improve` is deliberately refused pending a source ruling -- see
+  `docs/roll-model.md`).
+  **Next slice named by the user:** *rolls from stat + asking for active modifiers + pools usage*.
+  Concretely: pick a participant -> pick a skill or aptitude **from the sheet document** (a
+  point-buy sheet carries `pointBuy.aptitudes` and its skills; life-path payloads do not, so the
+  base stays hand-entered there) -> the server computes the base -> the form prompts for active
+  modifiers (difficulty ladder, circumstance modifiers, automatic effects) -> pool spends (bonus /
+  ignore mods / flip-flop, with `improve` refused until ported) -> visibility -> roll. The service
+  side already accepts all of it; what is missing is reading the stat out of the document and the
+  form that asks the question.

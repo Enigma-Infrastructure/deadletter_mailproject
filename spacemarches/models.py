@@ -1486,6 +1486,32 @@ class TestRecord(models.Model):
     result = models.CharField(max_length=32, default="success")
     succeeded = models.BooleanField(default=False)
     superior_effects = models.PositiveSmallIntegerField(default=0)
+    # Who may read the number. The vocabulary is the one a virtual tabletop uses for the same
+    # decision -- an announcement to the table, a roll shared with the storytellers and the person
+    # who made it, one the storytellers keep, one only the roller sees -- because the table
+    # already knows those words.
+    # Three modes, because three is how many mean something while the roller is the
+    # Storyteller's: a virtual tabletop offers a fourth ("only the roller") that here would be
+    # the same as the second for every roll a character owns. If players ever roll for
+    # themselves, that is the mode to add back, not to carry in advance.
+    VISIBILITY_PUBLIC = "public"
+    VISIBILITY_GM_AND_ROLLER = "gm_and_roller"
+    VISIBILITY_GM = "gm"
+    VISIBILITY_CHOICES = [
+        (VISIBILITY_PUBLIC, "Announced to the table"),
+        (VISIBILITY_GM_AND_ROLLER, "Storytellers and the roller"),
+        (VISIBILITY_GM, "Storytellers only"),
+    ]
+    visibility = models.CharField(
+        max_length=16,
+        choices=VISIBILITY_CHOICES,
+        default=VISIBILITY_GM_AND_ROLLER,
+        db_index=True,
+        help_text=(
+            "Who may read the number. The default discloses it to the roller and to the "
+            "storytellers, and to nobody else."
+        ),
+    )
     modifier_parts = models.JSONField(
         default=list,
         blank=True,

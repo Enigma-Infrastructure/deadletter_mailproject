@@ -13,6 +13,7 @@ the question the roller, the turn tracker and the wrap all ask first.
 from typing import Any
 
 from spacemarches.models import GeneratedCharacter, Situation, SituationParticipant
+from spacemarches.services import roles
 
 
 class ParticipantNeedsAName(ValueError):
@@ -57,6 +58,36 @@ def add_participant(
         role=str(role or "").strip()[:120],
         order=_next_order(situation),
     )
+
+
+def may_read(viewer, situation: Situation | None) -> bool:
+    """Whether this viewer may open a situation at all.
+
+    A situation is not owned, so this is not ownership. Storytellers and admins read every one;
+    a player reads the scene they are in and nothing else, and "they" means a character they own,
+    because that is who a player is at the table. Everyone else is refused -- the situation
+    answers 404 rather than 403, since a section a reader has no part in is not a door being held
+    shut, and a refusal that admits there is something here is itself a disclosure.
+    """
+    if situation is None:
+        return False
+    if roles.runs_the_play_layer(viewer):
+        return True
+    if not getattr(viewer, "is_authenticated", False):
+        return False
+    return situation.participants.filter(character__user=viewer).exists()
+
+
+def readable_situations(viewer, queryset=None):
+    """The situations this viewer may read, as a queryset they can still order and annotate."""
+    situations = Situation.objects.all() if queryset is None else queryset
+    if roles.runs_the_play_layer(viewer):
+        return situations
+    if not getattr(viewer, "is_authenticated", False):
+        return situations.none()
+    # ``distinct`` because a character can only be in a situation once, but a *player* can have
+    # more than one character in it, and the join would then return the situation twice.
+    return situations.filter(participants__character__user=viewer).distinct()
 
 
 def characters_in(situation: Situation) -> list[GeneratedCharacter]:

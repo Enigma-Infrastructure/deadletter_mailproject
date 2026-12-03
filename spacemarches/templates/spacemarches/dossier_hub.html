@@ -228,11 +228,11 @@
 
 {% if situation_appearances %}
   {% comment %}
-  Shown to Storytellers and admins only, and only when there is something to show: the play
-  layer is a 404 for everyone else, so a player must not learn a scene's name from this page.
+  Only the scenes this viewer may open, and only when there are any: the same rule the play layer
+  enforces, so this panel cannot offer a door that answers 404.
   {% endcomment %}
   <section class="sm-panel" style="margin: 0.9rem 0;" aria-label="Play layer appearances">
-    <p class="sm-eyebrow" style="margin: 0;">Storyteller &mdash; the play layer</p>
+    <p class="sm-eyebrow" style="margin: 0;">The play layer</p>
     <h2 style="margin: 0.1rem 0 0.45rem; font-size: 1.05rem;">Where this character has been</h2>
     <ul style="margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.3rem;">
       {% for appearance in situation_appearances %}

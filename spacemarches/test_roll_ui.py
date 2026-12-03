@@ -72,6 +72,8 @@ class PlayLayerTestCase(TestCase):
 
 
 class WhoSeesThePlayLayerTests(PlayLayerTestCase):
+    """The table's staff read every situation, a player reads the scene they are in, and nobody
+    else is told the section exists."""
     def test_a_storyteller_sees_the_situations_and_their_cast(self):
         self.client.force_login(self.st)
         self.assertEqual(self.client.get(reverse("spacemarches:situation_list")).status_code, 200)
@@ -81,18 +83,29 @@ class WhoSeesThePlayLayerTests(PlayLayerTestCase):
         self.assertContains(response, "Lightbringer")
         self.assertContains(response, "the station&#x27;s cat")
 
-    def test_a_player_is_not_told_that_the_play_layer_exists(self):
-        # 404 rather than 403: a section that is the table's tool is not a door being held shut,
-        # and a player should not learn from a refusal that there are numbers about them here.
+    def test_a_player_reads_the_scene_they_are_in(self):
+        # This player owns a character in the scene, so the scene is theirs to read.
         self.client.force_login(self.player)
-        self.assertEqual(self.client.get(reverse("spacemarches:situation_list")).status_code, 404)
-        self.assertEqual(self.client.get(self.url()).status_code, 404)
+        self.assertEqual(self.client.get(reverse("spacemarches:situation_list")).status_code, 200)
+        self.assertEqual(self.client.get(self.url()).status_code, 200)
 
-    def test_a_stranger_cannot_roll_into_the_play_layer(self):
-        self.assertEqual(self.roll(participant=str(self.participant.pk)).status_code, 404)
+    def test_a_player_is_refused_a_scene_they_are_not_in(self):
+        elsewhere = Situation.objects.create(kind=Situation.KIND_SCENE, title="Somewhere else")
+        self.client.force_login(self.player)
+        response = self.client.get(
+            reverse("spacemarches:situation_detail", kwargs={"pk": elsewhere.pk})
+        )
+        # 404 rather than 403: a section a reader has no part in is not a door being held shut,
+        # and a refusal that admits there is something here is itself a disclosure.
+        self.assertEqual(response.status_code, 404)
+
+    def test_a_stranger_is_sent_to_sign_in_and_writes_nothing(self):
+        self.assertEqual(self.roll(participant=str(self.participant.pk)).status_code, 302)
         self.assertEqual(TestRecord.objects.count(), 0)
 
     def test_a_player_cannot_roll_either(self):
+        # The roller is the table's instrument; a player rolling their own numbers is the next
+        # question, and it must not arrive by accident.
         self.client.force_login(self.player)
         self.assertEqual(self.roll(participant=str(self.participant.pk)).status_code, 404)
         self.assertEqual(TestRecord.objects.count(), 0)

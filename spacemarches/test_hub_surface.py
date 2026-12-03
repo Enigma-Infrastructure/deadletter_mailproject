@@ -472,10 +472,17 @@ class TheDoorsBetweenPagesTests(HubSurfaceTestCase):
             response, reverse("spacemarches:situation_detail", kwargs={"pk": situation.pk})
         )
 
-        # The owner is not a Storyteller, and the play layer is a 404 for them: a scene's title
-        # must not leak out through the character's own page.
+        # The owner is in the scene, so it is theirs to read.
         self.client.force_login(self.owner)
         response = self.client.get(self.hub(character))
+        self.assertContains(response, "Where this character has been")
+        self.assertContains(response, "The airlock")
+
+        # A character who was not in it is not told about it, even to the Storyteller looking at
+        # that character: the panel offers only scenes that character was actually part of.
+        bystander = self.character(name="Bystander")
+        self.client.force_login(self.storyteller())
+        response = self.client.get(self.hub(bystander))
         self.assertNotContains(response, "Where this character has been")
         self.assertNotContains(response, "The airlock")
 
