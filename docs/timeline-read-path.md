@@ -1,9 +1,11 @@
 # The timeline read path: sheet states as lines
 
-Status: **prepared, not built.** This is the brief for the pass that reads a character's retained
-sheet states (and its anchors) back out as something a person can read. It exists because the plan
-for that work lived only in conversation, and the last time a decision lived only in conversation
-the survey was committed truncated at Q13 and three planned passes cited a page nobody could read.
+Status: **built 2026-12-03** -- the classifier, the anchor-names-its-state migration and the history
+read model + hub rail all landed; the "## Built" section at the end answers §6 and lists what it
+cost. The brief below is kept as written (it is the reasoning, and one of its guesses was wrong in a
+way worth keeping). It exists because the plan for that work lived only in conversation, and the last
+time a decision lived only in conversation the survey was committed truncated at Q13 and three
+planned passes cited a page nobody could read.
 
 Program status, the dated log and the rules for agents are in
 `spacemarches-meshnet-handoff.md`. The model decisions this pass must *obey* are in
@@ -85,7 +87,7 @@ A line is a *join* of two records, so it must not become a way around either one
 * `SheetRevision.changes` skips `createdAt`/`revisedAt`/`revision` at the root, so the bookkeeping
   that moves on every save does not claim a character changed.
 
-## 6. To decide in this pass, before the read model is written
+## 6. To decide in this pass, before the read model is written (all five answered -- see "Built")
 
 1. **How does an anchor name its state?** Options: a `revision` integer on the event (matches the
    marker the document already carries, no new join table); a nullable FK to `SheetRevision` (strict,
@@ -96,9 +98,8 @@ A line is a *join* of two records, so it must not become a way around either one
    majority case first: most states will have no anchor and a change report of a handful of paths.
 3. **How are states with no anchor drawn?** The rail is meant to carry meaning; a sheet that was
    saved twenty times is twenty lines that mostly mean "still working on it".
-4. **Where does the rail live?** `hub-page-plan.md` §6 puts it on the hub; `hub-page-plan.md` is
-   still *proposed* with three open decisions of its own, one of which is the hub's route shape. If
-   the rail needs the hub, that gate comes first.
+4. **Where does the rail live?** `hub-page-plan.md` §6 puts it on the hub; the hub is now built, so
+   that gate is open and the rail goes there (it did).
 5. **What a change *names* when it names a design.** `play-layer.md` Q4/Q8/Q19 gate the passes after
    this one and so do not block it -- but Q19 (whether a design outside the bundled set can ever be
    named) lands here first: a change report carries a raw uid, and a line that reads
@@ -149,3 +150,52 @@ there. The rail is rendered by `_bucket_publication.html`, which that page *incl
 file whose uncommitted peer edit this session had to stage around. What a page shows is a claim about
 its includes as much as its own text, which is the lesson `hub-page-plan.md` already records in other
 words: grep whatever renders the thing, not only the file you opened.
+
+---
+
+## Built 2026-12-03
+
+Scope was the three things the user picked: a **classifier** that reads a change report as events,
+a **`revision` on `DossierTimelineEvent` so an anchor names the state it produced**, and the
+**history read model + hub rail** that renders states and anchors as ordered lines. The §6 questions,
+answered:
+
+1. **How an anchor names its state** -- a nullable `revision` integer plus the character it belongs
+   to (`DossierTimelineEvent.character`, already there, made non-null when a revision is set by a
+   `CheckConstraint`). No join table and no FK to the snapshot: the marker matches the one the
+   document already carries, and a state that is ever pruned leaves a line that still says what it
+   said. The event is `KIND_NOTE` ("Note on a save") when it names a state, because a revision marker
+   with no sheet beside it means nothing -- which is what the constraint enforces.
+2. **What an unclassified change reads as** -- a **fact in the schema's own words**: "Raised
+   Athletics 30 → 40". Nothing is dropped: every delta becomes an event, and the ones no rule claims
+   are emitted as facts rather than silently discarded. The rules that *do* claim a delta (sleeved
+   in, left a morph, skills, aptitudes, collection entries, mind wiped) write meaning; the rest are
+   the record speaking plainly.
+3. **How states with no anchor are drawn** -- under an "Saves nobody has dated yet" heading, newest
+   first, capped at twelve with the remainder **counted** rather than hidden. A save enters the
+   fiction's order only by being given a dated note, so an undated save is never quietly promoted to
+   "when it happened".
+4. **Where the rail lives** -- the hub, immediately before the governance panels, gated `{% if rail %}`.
+5. **Naming a design** -- `design_name_by_key` resolves a uid to a name from the bundled fixture; a
+   uid it cannot resolve reads as "a skill" / "a morph" / "a trait", **never as the raw uid**. Q19
+   (can a design outside the bundled set ever be named) stays open where it was, but its default
+   answer is no longer the bad one.
+
+**Artifacts.** `services/sheet_event_service.py` (the classifier), `services/sheet_history_service.py`
+(the rail read model), migration `0022_timeline_event_states`, `templates/.../_rail_line.html` + the
+panel in `dossier_hub.html`, `bucket_views._state_options/_state_from_post`, the console's "Note on a
+save" select, `admin.py`, and `views._character_rail`. Tests: `test_sheet_events.py` (34),
+`test_sheet_history.py` (27), `test_hub_rail.py` (17), `TimelineStateNoteTests` in
+`test_bucket_console.py` (8).
+
+**The mistake this pass made, kept because it is the §2 lesson again.** The rail renders a sealed
+note as a lock -- except it did not: a stub from `serialize_timeline_event` had no `character_id`, so
+the read model could not attach the note to its state and the note *vanished* instead of showing as
+sealed. It was caught by the hub test asserting a lock was visible to a reader who had not cleared
+it, and fixed by putting `character_id` (and `revision`) on the stub: sealing hides the words, not the
+existence of the line or where it belongs. Both are now pinned in `test_dossier_bucket.py`.
+
+**Still open.** The local database holds 9 characters, **0 states and 0 anchors**, so every claim
+here is proven by tests and not by a page a person has looked at; the first browser check of state +
+note + rail on real data is still owed. Classification is read-time only by design (§5), so no
+migration is needed to improve a rule.

@@ -1,10 +1,10 @@
 # The hub page: one authoritative surface per character
 
-Status: **built, except the rail.** The hub and the pages it links to exist -- see the 2026-12-02
-update at the end, which supersedes this header. Of the two decisions that section still lists, the
-registry stays open by design and provisioning is built. Section 6 is the exception: the anchors have
-a published rail, but a rail of the character's own **sheet states** is not built and is what
-`timeline-read-path.md` prepares.
+Status: **built.** The hub and the pages it links to exist -- see the 2026-12-02 update at the end,
+which supersedes this header. Of the two decisions that section still lists, the registry stays open
+by design and provisioning is built. The last exception, the rail, landed 2026-12-03: the hub now
+carries a rail of the character's own **sheet states** and its anchors in one ordered sequence, built
+to the brief in `timeline-read-path.md` (which is where the reasoning lives; read it, not this line).
 
 ## What the user asked for
 
@@ -57,8 +57,9 @@ One page, sections in reading order, all of it cleared server-side for the viewe
    builder computes) rendered as text so they are readable without JavaScript.
 5. **Tools** -- the roller and the tactical generator, once we agree what those are.
 6. **Anchors and the rail** -- the timeline events, forks and throughlines. These have rows and a
-   *published* rail (the review page's "Chronological Rail"); what is missing is the character's own
-   sheet **states** on it, so that the rail reflects what was played as well as what was narrated.
+   *published* rail (the review page's "Chronological Rail"). Built 2026-12-03: the hub's own rail
+   carries the character's sheet **states** beside those anchors, so it reflects what was played as
+   well as what was narrated. See `timeline-read-path.md` for the read model and the two-clock rule.
    `timeline-read-path.md` is the brief for that.
 7. **Governance** -- protection, publication toggle, access log, reassignment. Owner and
    storyteller only, as now.

@@ -120,9 +120,20 @@ class DossierSectionAdmin(admin.ModelAdmin):
 
 @admin.register(DossierTimelineEvent)
 class DossierTimelineEventAdmin(admin.ModelAdmin):
-    list_display = ("title", "dossier", "kind", "occurred_on", "sort_order", "clearance_kind", "is_published")
+    list_display = (
+        "title",
+        "dossier",
+        "kind",
+        "character",
+        "revision",
+        "occurred_on",
+        "sort_order",
+        "clearance_kind",
+        "is_published",
+    )
     list_filter = ("kind", "clearance_kind", "is_published")
     search_fields = ("title", "body", "dossier__character_name")
+    list_select_related = ("dossier", "character")
 
 
 @admin.register(CharacterSecretOverlay)

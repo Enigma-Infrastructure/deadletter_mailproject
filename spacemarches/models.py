@@ -1183,8 +1183,12 @@ class DossierTimelineEvent(ClearanceGated):
     KIND_MISSION_LOG = "mission_log"
     KIND_DEBRIEF = "debrief"
     KIND_THROUGHLINE = "throughline"
+    #: The one kind that belongs to a save rather than standing on its own: a note like "1 rez" or
+    #: "skyworm ate my leg", attached to the state it happened at. Paired with ``revision``.
+    KIND_NOTE = "note"
     KIND_CHOICES = [
         (KIND_EVENT, "Event"),
+        (KIND_NOTE, "Note on a save"),
         (KIND_FORK, "Fork"),
         (KIND_MISSION_LOG, "Mission log"),
         (KIND_DEBRIEF, "Debrief"),
@@ -1215,6 +1219,15 @@ class DossierTimelineEvent(ClearanceGated):
     title = models.CharField(max_length=200)
     body = models.TextField(blank=True, help_text="Markdown body, rendered server-side.")
     occurred_on = models.DateField(null=True, blank=True)
+    revision = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text=(
+            "The sheet state this node is about, by its revision marker. Set together with the "
+            "sheet: a node with a revision is what the save at that revision *meant*, and it is "
+            "where a note like \"skyworm ate my leg\" belongs. Null for a node about no one save."
+        ),
+    )
     sort_order = models.IntegerField(default=0, help_text="Tie-breaker within the same date.")
     cipher_hint = models.CharField(
         max_length=200,
@@ -1227,9 +1240,23 @@ class DossierTimelineEvent(ClearanceGated):
 
     class Meta:
         ordering = ["occurred_on", "sort_order", "id"]
+        constraints = [
+            # A revision is a marker *on one character's sheet*, so an event that names a state has
+            # to name the character it is a state of. Enforced here rather than in a form, because
+            # the console, the admin and any future write path all reach the same table.
+            models.CheckConstraint(
+                condition=models.Q(revision__isnull=True) | models.Q(character__isnull=False),
+                name="spacemarches_event_revision_needs_character",
+            )
+        ]
 
     def __str__(self) -> str:
         return f"{self.title} [{self.get_kind_display()}]"
+
+    @property
+    def is_note_on_a_state(self) -> bool:
+        """Whether this node is what one save *meant*, rather than a node in its own right."""
+        return self.revision is not None and self.character_id is not None
 
 
 class ReputationGrant(models.Model):

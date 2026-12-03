@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError
 from django.test import TestCase
 
 from spacemarches.models import (
@@ -22,6 +23,7 @@ from spacemarches.models import (
     DossierTimelineEvent,
     GeneratedCharacter,
     ReputationGrant,
+    SheetRevision,
 )
 
 User = get_user_model()
@@ -194,6 +196,117 @@ class TimelineAuthoringTests(BucketConsoleTestCase):
             "/spacemarches/dossier/id/%d/bucket/timeline/%d/delete/" % (self.dossier.pk, event.pk)
         )
         self.assertFalse(DossierTimelineEvent.objects.filter(pk=event.pk).exists())
+
+
+class TimelineStateNoteTests(BucketConsoleTestCase):
+    """Attaching an entry to one save: the note the rail reads back against the changes.
+
+    A note is not a new record type. It is an entry that names the state it happened at, which is
+    what `revision` is for, and the state decides the sheet as well because a revision marker is
+    only meaningful with the sheet it belongs to.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.state = SheetRevision.objects.create(
+            character=self.character,
+            revision=1,
+            document={"pointBuy": {"name": "i_First"}},
+            changes=[{"path": "pointBuy.flexPoints", "op": "changed", "before": 4, "after": 3}],
+            saved_by=self.owner,
+        )
+        self.create_url = "/spacemarches/dossier/id/%d/bucket/timeline/" % self.dossier.pk
+
+    def test_an_entry_attached_to_a_save_becomes_a_note_on_it(self):
+        self.client.post(
+            self.create_url,
+            {"title": "skyworm ate my leg", "kind": "event", "state": str(self.state.pk), "is_published": "1"},
+        )
+        note = DossierTimelineEvent.objects.get(title="skyworm ate my leg")
+        self.assertEqual(note.character_id, self.character.pk)
+        self.assertEqual(note.revision, 1)
+        # A node about one save is a note, whatever the form's kind said.
+        self.assertEqual(note.kind, DossierTimelineEvent.KIND_NOTE)
+        self.assertTrue(note.is_note_on_a_state)
+
+    def test_a_node_not_about_a_save_stays_a_node(self):
+        self.client.post(self.create_url, {"title": "Root event", "kind": "event", "is_published": "1"})
+        node = DossierTimelineEvent.objects.get(title="Root event")
+        self.assertIsNone(node.revision)
+        self.assertFalse(node.is_note_on_a_state)
+
+    def test_another_dossiers_state_cannot_be_attached(self):
+        foreign_dossier = CharacterDossier.objects.create(user=self.other, character_name="Other")
+        foreign_character = GeneratedCharacter.objects.create(
+            user=self.other, dossier=foreign_dossier, character_name="Other"
+        )
+        foreign_state = SheetRevision.objects.create(
+            character=foreign_character, revision=1, document={}, changes=[]
+        )
+        self.client.post(
+            self.create_url,
+            {"title": "Not mine", "state": str(foreign_state.pk), "is_published": "1"},
+        )
+        event = DossierTimelineEvent.objects.get(title="Not mine")
+        self.assertIsNone(event.revision)
+        self.assertIsNone(event.character_id)
+
+    def test_junk_in_the_state_field_is_ignored_rather_than_stored(self):
+        self.client.post(
+            self.create_url,
+            {"title": "Junk", "state": "drop table", "is_published": "1"},
+        )
+        self.assertIsNone(DossierTimelineEvent.objects.get(title="Junk").revision)
+
+    def test_the_console_offers_the_retained_states(self):
+        html = self.client.get("/spacemarches/dossier/id/%d/bucket/" % self.dossier.pk).content.decode()
+        self.assertIn("Note on a save", html)
+        self.assertIn(f"{self.character.character_name} — revision 1", html)
+
+    def test_an_existing_note_shows_its_state_as_selected(self):
+        note = DossierTimelineEvent.objects.create(
+            dossier=self.dossier,
+            character=self.character,
+            revision=1,
+            kind=DossierTimelineEvent.KIND_NOTE,
+            title="1 rez",
+        )
+        html = self.client.get("/spacemarches/dossier/id/%d/bucket/" % self.dossier.pk).content.decode()
+        self.assertIn(f'value="{self.state.pk}" selected', html)
+        self.assertEqual(note.revision, 1)
+
+    def test_the_database_refuses_a_revision_with_no_sheet(self):
+        # A marker is a marker *on a sheet*; the constraint says so, so no write path can forget.
+        with self.assertRaises(IntegrityError):
+            DossierTimelineEvent.objects.create(dossier=self.dossier, title="Nowhere", revision=3)
+
+    def test_the_state_is_offered_again_when_the_entry_is_edited(self):
+        self.client.post(
+            self.create_url, {"title": "1 rez", "state": str(self.state.pk), "is_published": "1"}
+        )
+        note = DossierTimelineEvent.objects.get(title="1 rez")
+        self.client.post(
+            "/spacemarches/dossier/id/%d/bucket/timeline/%d/" % (self.dossier.pk, note.pk),
+            {"title": "2 rez", "state": str(self.state.pk), "is_published": "1"},
+        )
+        note.refresh_from_db()
+        self.assertEqual(note.title, "2 rez")
+        self.assertEqual(note.revision, 1)
+
+    def test_detaching_a_note_from_its_save_clears_the_revision(self):
+        note = DossierTimelineEvent.objects.create(
+            dossier=self.dossier,
+            character=self.character,
+            revision=1,
+            kind=DossierTimelineEvent.KIND_NOTE,
+            title="1 rez",
+        )
+        self.client.post(
+            "/spacemarches/dossier/id/%d/bucket/timeline/%d/" % (self.dossier.pk, note.pk),
+            {"title": "1 rez", "state": "", "is_published": "1"},
+        )
+        note.refresh_from_db()
+        self.assertIsNone(note.revision)
 
 
 class OverlayAuthoringTests(BucketConsoleTestCase):

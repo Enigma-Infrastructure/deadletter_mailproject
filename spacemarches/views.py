@@ -79,9 +79,11 @@ from .services.character_cross_sync import (
 from .services.clearance_service import (
     bucket_payload,
     character_overlays_payload,
+    character_rail_nodes,
     submit_cipher,
 )
 from .services.dossier_hub_service import build_dossier_hub
+from .services.sheet_history_service import rail_counts, sheet_history
 from .services.sheet_embed_service import (
     SheetNotEditable,
     SheetNotVisible,
@@ -1482,6 +1484,7 @@ def _render_dossier_hub(request, dossier: CharacterDossier, *, by_id: bool = Fal
             "stats": stats,
             "hub": hub,
             "situation_appearances": _character_situations(request, dossier),
+            "rail": _character_rail(request, console["primary_sheet"]),
             "primary_sheet_embed_url": (
                 console["urls"]["sheet"](console["primary_sheet"])
                 if console["primary_sheet"] is not None
@@ -1498,6 +1501,39 @@ def _render_dossier_hub(request, dossier: CharacterDossier, *, by_id: bool = Fal
             "rendered_attribution": mark_safe(render_markdown_inline_safe(get_attribution_notice())),
         },
     )
+
+
+def _character_rail(request, character) -> dict[str, Any] | None:
+    """This character's history as a rail: its retained saves and the nodes written about them.
+
+    Owner and table only, the same rule a stored state gets everywhere (`character_sheet_revision`):
+    a state may predate a sub-sheet that has since been sealed, so history is narrower than the
+    sheet. The hub is already gated to those viewers and this asks again rather than assuming --
+    the door that decides is `sheet_visibility`, and a second opinion here would be a second
+    authorization rule.
+
+    It is the *primary* sheet's rail, because a rail belongs to one character's record. A dossier
+    that holds two sheets has two histories, and each is reachable from its own sheet.
+    """
+    if character is None:
+        return None
+    viewer = request.user if request.user.is_authenticated else None
+    try:
+        clearance = sheet_visibility(character, request, viewer)
+    except SheetNotVisible:
+        return None
+    if not (clearance["is_owner"] or roles.runs_the_play_layer(viewer)):
+        return None
+
+    history = sheet_history(
+        character,
+        nodes=character_rail_nodes(character, request, viewer, render=render_markdown_safe),
+        state_url=lambda revision: reverse(
+            "spacemarches:character_sheet_revision",
+            kwargs={"pk": character.pk, "revision": revision},
+        ),
+    )
+    return {"lines": history, "counts": rail_counts(history), "character": character}
 
 
 def _character_situations(request, dossier: CharacterDossier) -> list[dict[str, Any]]:

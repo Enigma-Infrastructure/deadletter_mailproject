@@ -1,0 +1,50 @@
+{# One line of the rail: a retained save, or a node somebody wrote. #}
+{# Shared by the fiction's order and the undated group so a save reads the same wherever it sits. #}
+<article style="border-left: 3px solid var(--sm-outline-variant); padding-left: 0.7rem; margin-bottom: 0.8rem;">
+  <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: baseline;">
+    {% if line.is_state %}
+      <a class="sm-code-tag" href="{% if line.url %}{{ line.url }}{% else %}#{% endif %}">revision {{ line.revision }}</a>
+      {% comment %} The fiction's date, when the note gives one. Beside the table's timestamp, and
+         never standing in for it. {% endcomment %}
+      {% if line.when %}<span class="sm-code-tag">{{ line.when }}</span>{% endif %}
+      <span class="text-muted" style="font-size: 0.78rem;">
+        saved {{ line.saved_at|date:"Y-m-d H:i" }}{% if line.saved_by %} by {{ line.saved_by }}{% endif %}
+      </span>
+    {% else %}
+      <span class="sm-code-tag">{{ line.node_kind|default:"entry" }}</span>
+      {% if line.when %}<span class="sm-code-tag">{{ line.when }}</span>{% endif %}
+      {% if line.fork_of %}<span class="sm-code-tag">branch</span>{% endif %}
+    {% endif %}
+  </div>
+
+  {% if line.is_state %}
+    {% comment %}
+    The note is what the save *meant*: authored text attached to this state. A sealed note is a
+    stub by the time it reaches here -- its title never left the server.
+    {% endcomment %}
+    {% if line.note %}
+      {% if line.note.locked %}
+        <p style="margin: 0.4rem 0 0;"><span class="sm-code-tag">{{ line.note.redaction_label|default:"sealed" }}</span>
+          <span class="text-muted" style="font-size: 0.8rem;">{{ line.note.clearance.reason }}</span></p>
+      {% else %}
+        <p style="margin: 0.4rem 0 0;"><strong>{{ line.note.title }}</strong></p>
+        {% if line.note.body_html %}<div class="sm-primer" style="font-size: 0.85rem;">{{ line.note.body_html|safe }}</div>{% endif %}
+      {% endif %}
+    {% endif %}
+    <p style="margin: 0.35rem 0 0; font-size: 0.88rem;">{{ line.summary }}</p>
+    {% if line.meanings or line.facts %}
+      <details style="margin-top: 0.3rem;">
+        <summary class="text-muted" style="cursor: pointer; font-size: 0.78rem;">What this save changed</summary>
+        <ul style="margin: 0.35rem 0 0; padding-left: 1.1rem; font-size: 0.82rem;">
+          {% for event in line.meanings %}<li>{{ event.detail }}</li>{% endfor %}
+          {% for event in line.facts %}<li class="text-muted">{{ event.detail }}</li>{% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+  {% elif line.locked %}
+    <p style="margin: 0.4rem 0 0;"><span class="sm-code-tag">{{ line.redaction_label|default:"sealed" }}</span></p>
+  {% else %}
+    <p style="margin: 0.4rem 0 0;"><strong>{{ line.title }}</strong></p>
+    {% if line.body_html %}<div class="sm-primer" style="font-size: 0.85rem;">{{ line.body_html|safe }}</div>{% endif %}
+  {% endif %}
+</article>

@@ -250,6 +250,46 @@
   </section>
 {% endif %}
 
+{% if rail %}
+  {% comment %}
+  The record's own history: every retained save, and every node written about one. Only for the
+  owner and the table -- a state may predate a sub-sheet that has since been sealed, so history is
+  narrower than the sheet, and the view decides that before this panel is ever built.
+
+  Two groups, and which one a line sits in is the fiction's decision, not the clock's: a save
+  enters the story by being given a note with a date.
+  {% endcomment %}
+  <section class="sm-panel" style="margin: 0.9rem 0;" aria-label="This character's rail">
+    <p class="sm-eyebrow" style="margin: 0;">The narrative rail</p>
+    <h2 style="margin: 0.1rem 0 0.45rem; font-size: 1.05rem;">What has happened to {{ rail.character.character_name }}</h2>
+    <p class="text-muted" style="margin: 0 0 0.5rem; font-size: 0.8rem;">
+      {{ rail.counts }}. Dates in the fiction order this rail; every save keeps the table's own
+      timestamp beside it, and neither is shown in place of the other.
+    </p>
+
+    {% if rail.lines.dated %}
+      <h3 class="sm-eyebrow" style="margin: 0.7rem 0 0.35rem;">In the fiction's order</h3>
+      {% for line in rail.lines.dated %}{% include "spacemarches/_rail_line.html" with line=line %}{% endfor %}
+    {% endif %}
+
+    {% if rail.lines.undated %}
+      <h3 class="sm-eyebrow" style="margin: 0.7rem 0 0.35rem;">Saves nobody has dated yet</h3>
+      {% for line in rail.lines.undated %}{% include "spacemarches/_rail_line.html" with line=line %}{% endfor %}
+      {% if rail.lines.hidden %}
+        <p class="text-muted" style="font-size: 0.8rem;">
+          {{ rail.lines.hidden }} earlier save{{ rail.lines.hidden|pluralize }} not shown here.
+        </p>
+      {% endif %}
+    {% endif %}
+
+    {% if not rail.lines.dated and not rail.lines.undated %}
+      <p class="text-muted" style="margin: 0;">
+        Nothing here yet -- no save has been kept, and no entry has been written.
+      </p>
+    {% endif %}
+  </section>
+{% endif %}
+
 {% include "spacemarches/_dossier_protection_panel.html" %}
 
 {% include "spacemarches/_dossier_reassign_panel.html" %}

@@ -219,6 +219,18 @@
               </select>
             </div>
             <div class="bk-field">
+              {% comment %} Attaching a state is what turns the entry into a note on one save: the
+                 rail reads it back against the changes that save reported. It sets the sheet too,
+                 because a revision marker only means anything with the sheet it belongs to. {% endcomment %}
+              <label for="t-state-{{ event.pk }}">Note on a save</label>
+              <select id="t-state-{{ event.pk }}" name="state">
+                <option value="">— not about one save —</option>
+                {% for option in state_options %}
+                  <option value="{{ option.pk }}" {% if event.character_id == option.character_id and event.revision == option.revision %}selected{% endif %}>{{ option.label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="bk-field">
               <label for="t-parent-{{ event.pk }}">Fork of</label>
               <select id="t-parent-{{ event.pk }}" name="parent">
                 <option value="">— root —</option>
@@ -271,6 +283,15 @@
           <div class="bk-field">
             <label for="new-t-sort">Sort</label>
             <input id="new-t-sort" name="sort_order" type="number" value="0" style="width: 5rem;">
+          </div>
+        </div>
+        <div class="bk-row" style="margin-top: 0.45rem;">
+          <div class="bk-field" style="flex: 1; min-width: 12rem;">
+            <label for="new-t-state">Note on a save</label>
+            <select id="new-t-state" name="state">
+              <option value="">— not about one save —</option>
+              {% for option in state_options %}<option value="{{ option.pk }}">{{ option.label }}</option>{% endfor %}
+            </select>
           </div>
         </div>
         <div class="bk-field" style="margin-top: 0.45rem;">

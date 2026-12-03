@@ -29,6 +29,7 @@ from .models import (
     GeneratedCharacter,
     ProtectionAccessLog,
     ReputationGrant,
+    SheetRevision,
 )
 from .services.character_sync_service import get_sheet_rep_choices
 from .services.clearance_service import (
@@ -168,6 +169,7 @@ def dossier_bucket_manage(request, pk: int):
             "clearance_choices": ClearanceGated.CLEARANCE_CHOICES,
             "section_kinds": DossierSection.KIND_CHOICES,
             "timeline_kinds": DossierTimelineEvent.KIND_CHOICES,
+            "state_options": _state_options(dossier),
             "rep_choices": get_sheet_rep_choices(),
             "my_reputation": rep_view,
             "security_log": _security_log(dossier),
@@ -231,6 +233,42 @@ def bucket_section_delete(request, pk: int, section_pk: int):
 # --------------------------------------------------
 
 
+def _state_options(dossier: CharacterDossier):
+    """Every retained state of this dossier's sheets, for attaching an entry to one save.
+
+    The option's value is the revision row's pk rather than the number, because a revision marker
+    is only meaningful with the sheet it belongs to: revision 4 exists on every sheet, and a
+    console that sent the number alone would let an entry point at a state of another character.
+    """
+    rows = (
+        SheetRevision.objects.filter(character__dossier=dossier)
+        .select_related("character")
+        .order_by("character__character_name", "-revision")
+    )
+    return [
+        {
+            "pk": row.pk,
+            "character_id": row.character_id,
+            "revision": row.revision,
+            "label": f"{row.character.character_name} — revision {row.revision}",
+            "saved_at": row.created_at,
+        }
+        for row in rows
+    ]
+
+
+def _state_from_post(request, dossier: CharacterDossier):
+    """The retained state this entry is about, resolved inside this dossier or not at all."""
+    raw = (request.POST.get("state") or "").strip()
+    if not raw.isdigit():
+        return None
+    return (
+        SheetRevision.objects.filter(pk=raw, character__dossier=dossier)
+        .select_related("character")
+        .first()
+    )
+
+
 @login_required
 @require_POST
 def bucket_timeline_save(request, pk: int, event_pk: int | None = None):
@@ -253,6 +291,13 @@ def bucket_timeline_save(request, pk: int, event_pk: int | None = None):
     character_id = (request.POST.get("character") or "").strip()
     parent_id = (request.POST.get("parent") or "").strip()
 
+    # A state, when one is chosen, decides the sheet as well as the revision: they are one fact,
+    # and letting the two controls disagree would produce an entry pointing at revision 4 of a
+    # sheet that has never been saved.
+    state = _state_from_post(request, dossier)
+    if state is not None:
+        kind = DossierTimelineEvent.KIND_NOTE if kind == DossierTimelineEvent.KIND_EVENT else kind
+
     event.kind = kind
     event.title = title[:200]
     event.body = request.POST.get("body") or ""
@@ -260,9 +305,10 @@ def bucket_timeline_save(request, pk: int, event_pk: int | None = None):
     event.sort_order = _int_or(request, "sort_order", event.sort_order or 0)
     event.cipher_hint = (request.POST.get("cipher_hint") or "").strip()[:200]
     event.is_published = request.POST.get("is_published") == "1"
-    event.character = (
+    event.character = state.character if state is not None else (
         dossier.generated_characters.filter(pk=character_id).first() if character_id.isdigit() else None
     )
+    event.revision = state.revision if state is not None else None
     event.parent = (
         dossier.timeline_events.filter(pk=parent_id).exclude(pk=event.pk).first() if parent_id.isdigit() else None
     )

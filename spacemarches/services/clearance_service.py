@@ -309,6 +309,12 @@ def serialize_timeline_event(event: DossierTimelineEvent, request, viewer, *, re
         stub["occurred_on"] = event.occurred_on.isoformat() if event.occurred_on else None
         stub["fork_of"] = event.parent_id
         stub["event_kind"] = event.kind
+        # A sealed note still has to say *which* save it is about, and whose: the timestamp, the
+        # sheet and the marker are metadata, not content, and a reader who may see the save is
+        # entitled to know that somebody wrote about it. Without these the note is not "sealed"
+        # on the rail, it is *absent* -- which is how a lock silently became a missing line.
+        stub["revision"] = event.revision
+        stub["character_id"] = event.character_id
         return stub
     if state["via"] == "st" and not state["is_owner"]:
         log_st_access(event, viewer)
@@ -323,6 +329,7 @@ def serialize_timeline_event(event: DossierTimelineEvent, request, viewer, *, re
         "sort_order": event.sort_order,
         "fork_of": event.parent_id,
         "character_id": event.character_id,
+        "revision": event.revision,
         "locked": False,
         "clearance": {"kind": state["clearance_kind"], "cleared_via": state["via"]},
     }
@@ -418,6 +425,23 @@ def bucket_payload(dossier, request, viewer=None, *, render=None) -> dict[str, A
             ),
         },
     }
+
+
+def character_rail_nodes(character, request, viewer=None, *, render=None) -> list[dict[str, Any]]:
+    """One character's timeline entries, cleared for one viewer.
+
+    The same two rules `bucket_payload` applies to a whole dossier, applied to a single sheet's
+    nodes: an unpublished entry is the owner's alone, and an entry the viewer has not cleared
+    arrives as a stub with no title and no body. A note attached to a state is still a node, so it
+    comes through here with its `revision` and is attached to that state by the rail.
+    """
+    nodes: list[dict[str, Any]] = []
+    for event in character.timeline_events.select_related("character", "parent"):
+        state = clearance_state(event, request, viewer)
+        if not event.is_published and not state["is_owner"]:
+            continue
+        nodes.append(serialize_timeline_event(event, request, viewer, render=render))
+    return nodes
 
 
 def character_overlays_payload(character, request, viewer=None) -> dict[str, Any]:

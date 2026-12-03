@@ -330,6 +330,26 @@ class TimelineTests(BucketTestCase):
         self.assertNotIn("THE REAL EVENTS", json.dumps(stub))
         self.assertEqual(stub["event_kind"], DossierTimelineEvent.KIND_MISSION_LOG)
 
+    def test_a_locked_stub_keeps_the_metadata_a_reader_needs_to_place_it(self):
+        """Sealing hides the words, not the fact that a line exists or where it belongs.
+
+        The sheet and the revision marker are what let a sealed note stay *on* the rail attached
+        to the save it is about. Leaving them out did not make the note private -- it made it
+        disappear, which is a different thing and a worse one.
+        """
+        event = self.event(
+            title="Redacted run",
+            character=self.character,
+            revision=2,
+            kind=DossierTimelineEvent.KIND_NOTE,
+        )
+        set_clearance(event, kind=GATE_SECRET, puzzle="Where is it hidden?", answer="vanish")
+        stub = self.timeline_by_id(bucket_payload(self.dossier, self._request(), self.stranger))[event.pk]
+        self.assertTrue(stub["locked"])
+        self.assertEqual(stub["character_id"], self.character.pk)
+        self.assertEqual(stub["revision"], 2)
+        self.assertNotIn("Redacted run", json.dumps(stub))
+
     def test_forks_reference_their_parent(self):
         root = self.event(title="Root", sort_order=1)
         fork = self.event(title="Alternate outcome", kind=DossierTimelineEvent.KIND_FORK, parent=root, sort_order=2)
