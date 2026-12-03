@@ -79,7 +79,10 @@ That the spend is recorded nowhere else is a problem for a server-authoritative 
 
 ## What upstream does not have (so it is ours to decide)
 
-- **Opposed rolls are not resolved.** `SkillTest.opposing {testName, messageId}` only relabels
+- ***Corrected 2026-12-03: the survey in `docs/sheet-engine-survey.md` found that opposed rolls **are** in
+the prose (`.../src/03/02-types-of-tests.md` §Opposed Tests: both sides roll, the higher roll under
+target wins, criticals trump). Upstream's gap is the implementation, not the rule, so what follows
+should read "that is the prose's rule to port" rather than "our rule to write".* Opposed rolls are not resolved.** `SkillTest.opposing {testName, messageId}` only relabels
   a card and links it to another message (`skill-test.ts:296-315`); no two rolls are ever
   compared numerically. If scenarios need opposed tests, that is our rule to write.
 - **No seeding and no custom PRNG** -- `Percentile` uses Foundry's `DiceTerm`, everything else

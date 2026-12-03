@@ -12,10 +12,17 @@ exist (2026-12-02) rather than assumed from the exporter:
   document is the authority on its own numbers, and a sheet whose aptitudes were later edited
   would otherwise silently re-derive checks the player never saw.
 - `pointBuy.skills` comes in two shapes. One is `{name: number}` ("Interface": 60). The other is
-  `{identity: {"points": number, "design": {"uid": ...}}}` -- a number with **no name in the
-  document**; resolving it means the pack design data, which is not in the document at all. Those
-  are counted rather than offered, so a roller can say what it is not showing instead of appearing
-  to have lost them. `docs/play-layer.md` **Q9** is that question.
+  `{identity: {"points": number, "design": {"uid": ...}}}` -- an identity and a number with no name
+  on the row. Corrected 2026-12-03 after a source survey contradicted an earlier claim here: the
+  name is **not** missing from the document as a rule. The export path writes `dependencyPacks`
+  into every document (`apps/embed/src/embed.tsx:52-61` in the frontend) and `stored_document`
+  accumulates them into `stored["packs"]` as "the evidence a reader needs to render the sheet's
+  designs" (`sheet_embed_service.py:180-190`), so a name is *resolvable* -- for the rows that carry
+  packs, which the row this was first read from did not (its `packs` map was empty). Until a
+  resolver reads them, these are counted rather than offered, so a roller can say what it is not
+  showing instead of appearing to have lost it. `docs/play-layer.md` **Q9** holds the decision that
+  governs the naming either way: never prescriptive, template names for anything still unnamed, real
+  names from data sources.
 - A point-buy sheet in progress is often `skills = {}`, so "the sheet has no numbers yet" is a
   normal state and not an error.
 
