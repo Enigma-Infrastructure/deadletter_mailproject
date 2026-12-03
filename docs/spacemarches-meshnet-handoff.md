@@ -142,6 +142,7 @@ python manage.py test accounts.test_oauth_idp
 2. **Never commit secrets, API keys, `.env`, or GitHub PATs** into code, scripts, or markdown docs.
 3. **Never infer test results** — record exact commands run, pass/fail/skip counts, and browser checks performed.
 4. **Update Section 1 & add a checkpoint entry below** whenever a MeshNet bundle drop-in, EP2E content pack, or Django schema change lands.
+5. **Design questions and discoveries do not live only in the checkpoint log.** A checkpoint says what landed; an **open design question** goes in the topical document for its area as a numbered entry with its options and who decides (`docs/play-layer.md` and `docs/roll-model.md` are the current examples), and a **discovery about how the system works** -- a trap, an overloaded word, a claim that turned out to be wrong -- goes in that same topical document. `docs/README.md` indexes them. Numbered questions keep their number when they close, so commits and checkpoints can cite them.
 
 ### Checkpoints
 
@@ -527,3 +528,24 @@ python manage.py test accounts.test_oauth_idp
   ignore mods / flip-flop, with `improve` refused until ported) -> visibility -> roll. The service
   side already accepts all of it; what is missing is reading the stat out of the document and the
   form that asks the question.
+- **Design questions and discoveries now have a home (2026-12-02):** the topical documents
+  gained the two surfaces they were missing, because the checkpoint log was carrying questions that
+  are not about what landed. New **`docs/play-layer.md`** -- the play layer's own design document:
+  its vocabulary, its invariants, the access ladder, and **eight numbered open design questions**
+  (Q1 whether a recorded roll may be amended after the table has seen it, Q2 where a base number
+  comes from when a life-path sheet has none, Q3 automatic modifiers, Q4 players rolling their own
+  numbers, Q5 what wrapping a situation commits, Q6 the scenario as an instrument, Q7 revealed cast,
+  Q8 the play document). New **`docs/README.md`** indexes every document by area and states where
+  things go: what *landed* in this handoff, *open questions* in the topical doc. **`docs/roll-model.md`**
+  gained the visibility ladder as verified in upstream's own source (`MessageVisibility` /
+  `rollModeToVisibility`: blind -> GM only, private -> GM and the roller, self, public; ours carries
+  three and why) and **the flow the user named** -- stats/sheet -> roll trigger -> modifications ->
+  roll -> pools -> result -- mapped onto what exists, with the post-test pools (`flip_flop` ported,
+  `improve` refused) called out as the reason Q1 exists. **`docs/hub-page-plan.md`** gained what the
+  link pass found, including the method note that two of its four defects were invisible from the
+  templates because the hub builds its instrument URLs in the service. Handoff rule **5** was added
+  to make all of this a rule rather than a habit. Recorded here rather than inferred: these are
+  documentation changes, so no tests apply; `manage.py check` was already clean and no migration was
+  touched by this batch. One overloaded word found and written down: **"participant" means a mail
+  participant in `docs/participant-*.md` and a tabletop cast member in the play layer** -- the two
+  documents do not apply to each other's code.

@@ -105,3 +105,25 @@ are set aside for now, per the user.
    hub to whoever the draft turns out to belong to. A record from before this rule gains one on
    claim. See `spacemarches/services/dossier_service.py::ensure_dossier_for_character` and
    `spacemarches/test_dossier_provision.py`.
+## Update (2026-12-02): what landed, and what reading the templates would have missed
+
+Status: **built** -- the hub exists, as do the pages it links to. Recorded here because this
+document owns the hub's flow, and because two of the four defects found in this pass were invisible
+from the templates:
+
+1. **A link that looked right and went nowhere.** The hub's MeshNet door opened a bare builder.
+   Reading `templates/spacemarches/dossier_hub.html` shows no URL at all: the hub builds its
+   instrument URLs in **`dossier_hub_service._sheet_instrument`**, so a template-only reading of
+   this page cannot tell you what it links to. Two of these links existed and neither carried the
+   sheet identity; MeshNet reads `initial_external_id` from its boot payload, so both produced
+   twins. Fixed with `?load=<sheet pk>&external_id=<ext>`.
+2. **Create landed a step too early.** Making a character dropped the reader on the questionnaire
+   rather than the hub whose first instrument *is* the questionnaire.
+3. **The hub had no door to the play layer** and the play layer had no door to the hub. Both now
+   exist: a "Where this character has been" panel, filtered to the scenes the viewer may actually
+   open (the decision is in `play-layer.md`), and the situation page already reached the hub.
+4. **The play layer was not in the navigation** for the people who run it.
+
+Method note worth keeping: the earlier revision of this pass called the hub a dead end, which was
+wrong -- and wrong because the URLs are constructed in a service. When a claim is about *what a page
+links to*, grep the service that renders it, not only the template.

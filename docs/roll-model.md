@@ -5,8 +5,11 @@ under `src/`, built to `build/dist/index.js` -- there is no Handlebars roll temp
 What follows is the part that matters for us: the rules, and the decisions that follow from
 putting them on the server.
 
-Ported so far: **`spacemarches/services/success_test.py`**, tested by
-`spacemarches/test_success_test.py`.
+Ported so far: **`spacemarches/services/success_test.py`** (the rules), tested by
+`spacemarches/test_success_test.py`, and **`spacemarches/services/roll_service.py`** (the write path
+and the read filter), tested by `spacemarches/test_success_test.py` and
+`spacemarches/test_play_visibility.py`. The stat sheet, the roller's UI flow and pools-as-a-tool
+are the slice in progress (see "The flow we agreed on" below).
 
 ## The die: two digits, not a percentage
 
@@ -139,3 +142,56 @@ That the spend is recorded nowhere else is a problem for a server-authoritative 
   character -- or letting its sheet go -- does not rewrite a scene. It is a reference, not
   ownership: the character stays its own record on its own sheet. The one write path is
   `spacemarches/services/situation_service.py`; see `spacemarches/test_participants.py`.
+## The visibility ladder (verified in the source, 2026-12-02)
+
+Upstream keeps the roll mode in the chat card, not in the test: `MessageVisibility` and
+`rollModeToVisibility` in `src/chat/create-message.ts` map Foundry's roll modes onto it --
+**blind -> GM only**, **private -> GM and the roller**, **self -> the roller**, default **public**.
+Ours mirrors that vocabulary but carries three modes rather than four:
+
+| Ours | Upstream | Who reads the number |
+|---|---|---|
+| `public` | public | everyone who can read the situation |
+| `gm_and_roller` | private | the storytellers, and whoever rolled |
+| `gm` | blind | the storytellers; the roller is told it *happened*, not what it was |
+
+Upstream's fourth (`self`, only the roller) is deliberately not carried while the roller is the
+Storyteller's seat: for every roll a character owns it would be the same as `gm_and_roller`. It is
+the mode to add back the day players roll for themselves -- see `play-layer.md` **Q4**, and note
+that adding it means `rolled_by` stops being the same person as the storyteller.
+
+Reading is filtered in `roll_service.visible_tests` rather than in the view that renders it: a
+surface that forgets to filter is a leak, and that happens exactly when filtering is something a
+caller opts into. `docs/play-layer.md` holds the access ladder in full.
+
+## The flow we agreed on (2026-12-02)
+
+The user named the pipeline to build, and it is one pass with a loop in the middle:
+
+    stats / character sheet -> roll trigger -> modifications -> roll the dice -> pools -> result
+
+Mapped onto what exists:
+
+1. **Stats / character sheet** -- pick the participant, then what is being tested. The base comes
+   out of the **sheet document**: a point-buy sheet carries `pointBuy.aptitudes` and skills; a
+   life-path payload does not (`play-layer.md` **Q2**). Hand-entered base is the fallback.
+2. **Roll trigger** -- the roller's form: who, what, and which stat. Today it takes the numbers as
+   text; this is the step being built.
+3. **Modifications** -- the vocabulary to mirror, from `success-test-base.ts`:
+   - the difficulty ladder (`successTestDifficulty`: Very Easy +30, Easy +20, ... Very Hard -30);
+   - **rushing** x20 and **taking time** x10 (as test-modifier multipliers on the *target*);
+   - **full move** (-20), and the same shape for the other named circumstance modifiers;
+   - **effects** (from ware, traits, drugs) which are automatic and carry an "automate" toggle,
+     versus **simple** toggles the storyteller ticks by hand (`play-layer.md` **Q3**).
+4. **Roll the dice** -- the server rolls (`Percentile`: two d10s, digits concatenated, so `"00"` is
+   zero and the range is 0-99). Already built.
+5. **Pools** -- one pool action per test, and they split either side of the roll:
+   - **before** the roll: `bonus` (the spend becomes a test modifier) and `ignore_mods` (drop the
+     modifiers entirely, `target = basePoints`), both computed in `SuccessTestBase`;
+   - **after** the roll: `flip_flop` (swaps the digits -- 73 becomes 37) is ported, and
+     **`improve` is refused** pending a source ruling, which is why `pools.improve` raises rather
+     than silently doing nothing.
+   Post-test pools are the reason `play-layer.md` **Q1** exists: they change a roll the table has
+   already seen.
+6. **Result** -- stored with the target and every modifier part (`modifiersAsParts` is exactly
+   `TestRecord.modifier_parts`), so the row can be reproduced and disagreed with later.

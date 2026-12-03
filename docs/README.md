@@ -1,0 +1,47 @@
+# Where things live
+
+Start here when anchoring on system design. Two rules make this navigable:
+
+1. **What landed** goes in `spacemarches-meshnet-handoff.md` — Section 1 for the live status
+   matrix, and a dated checkpoint entry for each batch (with exact commands and counts).
+2. **Open design questions** go in the topical document for their area, as a numbered entry with
+   its options and who decides; when decided, the entry keeps its number and records the decision
+   and date. Numbers are citable from commits. `play-layer.md` is the current example.
+
+## Spacemarches (the tabletop layer)
+
+| Document | What it holds |
+|---|---|
+| `spacemarches-meshnet-handoff.md` | **The authority.** Status matrix, then a dated log of every batch (newest last). Read Section 1 first, then the last few checkpoints. |
+| `sheet-lifecycle-model.md` | The core model: **source → sheet → narration**; store a whole document with a revision marker; timeline, forks and throughline hang off versioned documents; scenarios are their own records; anchors are rows. |
+| `play-layer.md` | Situations, the cast, who reads a roll, and the access ladder. **Numbered open design questions live at the end.** |
+| `roll-model.md` | The rules, and the source study of `Bubz43/ep2e`: the percentile die, criticals, pools, the modifier vocabulary, the flow we agreed on, and what is ported. |
+| `hub-page-plan.md` | One authoritative surface per character: the hub's flow, the instruments, and the doors between pages. |
+| `spacemarches-dossier-bucket-spec.md` | The bucket console: dossiers, entitlements, the clearance ladder. |
+| `ep2e-lifepath-character-creation.md` | Life-path sheets and the intake that produces them. |
+| `meshnet-source-survey.md` | What the vendored MeshNet bundle contains, and which parts we embed. |
+
+## Deadletter Mail (the letters app)
+
+⚠️ Its **"participant"** is a mail participant (a recipient, an approved writer). Spacemarches'
+**participant** is a tabletop cast member. The two docs below are about letters only.
+
+| Document | What it holds |
+|---|---|
+| `participant-roadmap.md` | The letters app's sequence (B2, A2, C…) and its invariants. |
+| `participant-privacy.md` | The audience contract for requests, bodies and media; the policy module. |
+
+## Validation and operations
+
+| Document | What it holds |
+|---|---|
+| `production-readiness.md` | The production-readiness track as a whole. |
+| `account-layout-validation.md`, `account-schema-validation.md` | Accounts: layout, schema. |
+| `registration-validation.md`, `password-reset-validation.md` | Registration and password reset. |
+| `email-contact-validation.md`, `email-metadata-correction.md` | Email contact flow and metadata. |
+| `domain-foundation-validation.md`, `domain-access-transition.md` | Custom domain: foundation, then access. |
+| `source-audit-validation.md`, `source-backfill-validation.md` | Source audit, and the backfill. |
+| `traffic-hardening-validation.md` | Traffic hardening. |
+| `misago-oauth-setup.md` | Misago SSO through `django-oauth-toolkit`. |
+| `reputation-backlog.md` | The reputation backlog. |
+| `ec2-deployment-guide.md` | Deploying. **`deploy.sh` lives outside the checkout** — new lines are copied by hand. |
