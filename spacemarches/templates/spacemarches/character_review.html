@@ -81,7 +81,7 @@
         {% endfor %}
       </ul>
       {% if dossier %}
-        <p style="margin: 0.55rem 0 0;"><strong>Associated Dossier:</strong> <a href="{% url 'spacemarches:dossier_review_by_id' pk=dossier.pk %}">{{ dossier.character_name }}</a></p>
+        <p style="margin: 0.55rem 0 0;"><strong>Associated Dossier:</strong> <a href="{% url 'spacemarches:dossier_hub_by_id' pk=character.dossier_id %}">{{ dossier.character_name }}</a></p>
       {% endif %}
     </section>
 

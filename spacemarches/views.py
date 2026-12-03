@@ -85,6 +85,7 @@ from .services.sheet_embed_service import (
     SheetNotEditable,
     SheetNotVisible,
     save_sheet_document,
+    sheet_embed_allowed,
     sheet_embed_payload,
 )
 from .bucket_views import handle_bucket_unlock_post, overlay_stubs_for_publication
@@ -1381,18 +1382,19 @@ def _dossier_console_context(request, dossier: CharacterDossier, *, by_id: bool)
     sheet_states = []
     for ch in linked_characters:
         state = protection_state(ch, request, viewer=request.user)
-        visible = True
-        if not is_owner_view:
-            visible = (
-                state["protection"] == GeneratedCharacter.PROTECTION_NONE
-                or (state["protection"] == GeneratedCharacter.PROTECTION_ST_ONLY and _is_st(request.user))
+        # One opinion about this sheet's visibility, held by the service that answers the
+        # embed page: the hub links only what that service would open.
+        visible = sheet_embed_allowed(ch, request, request.user)
+        if (
+            not is_owner_view
+            and state["protection"] == GeneratedCharacter.PROTECTION_ST_ONLY
+            and _is_st(request.user)
+        ):
+            log_protection_access(
+                target_kind="character", target_pk=ch.pk, owner=ch.user,
+                viewer=request.user,
+                protection_type=GeneratedCharacter.PROTECTION_ST_ONLY, note="Section view",
             )
-            if state["protection"] == GeneratedCharacter.PROTECTION_ST_ONLY and _is_st(request.user):
-                log_protection_access(
-                    target_kind="character", target_pk=ch.pk, owner=ch.user,
-                    viewer=request.user,
-                    protection_type=GeneratedCharacter.PROTECTION_ST_ONLY, note="Section view",
-                )
         sheet_states.append({"sheet": ch, "visible": visible, "protection": state})
 
     linked_sheet_pks = [ch.pk for ch in linked_characters]
@@ -1467,6 +1469,7 @@ def _render_dossier_hub(request, dossier: CharacterDossier, *, by_id: bool = Fal
         urls=console["urls"],
         stats=stats,
     )
+    viewer = request.user if request.user.is_authenticated else None
     return render(
         request,
         "spacemarches/dossier_hub.html",
@@ -1479,6 +1482,7 @@ def _render_dossier_hub(request, dossier: CharacterDossier, *, by_id: bool = Fal
             "primary_sheet_embed_url": (
                 console["urls"]["sheet"](console["primary_sheet"])
                 if console["primary_sheet"] is not None
+                and sheet_embed_allowed(console["primary_sheet"], request, viewer)
                 else ""
             ),
             "stats_embed": _stats_embed_payload(request, console["primary_sheet"]),

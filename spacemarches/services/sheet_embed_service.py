@@ -26,6 +26,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from spacemarches.models import GeneratedCharacter, SheetRevision
+from spacemarches.services import roles
 from spacemarches.services.character_sync_service import save_generated_character
 from spacemarches.services.clearance_service import (
     character_overlays_payload,
@@ -77,9 +78,12 @@ def _pack_map(packs: Any) -> dict[str, dict[str, Any]]:
 def sheet_visibility(character: GeneratedCharacter, request, viewer) -> dict[str, Any]:
     """Whether ``viewer`` may read this sheet, mirroring the publication rules.
 
-    Unclaimed records never appear on shared surfaces; draft or non-public sheets
-    are owner-only, with one exception: an ``st_only`` sheet reaches a Storyteller
-    whether or not it has been published.
+    Unclaimed records are refused to everyone but the table: nobody owns the record,
+    so there is no owner's consent to ask, and the dossier holding it is already open
+    to exactly those accounts by :func:`spacemarches.views._get_accessible_dossier`.
+    A sheet that refused them would be a door the hub could not honestly offer.
+    Draft or non-public sheets are owner-only, with one exception: an ``st_only``
+    sheet reaches a Storyteller whether or not it has been published.
 
     Publication is what makes a sheet public. An ST-only sheet was never asking to be,
     so waiting for a flag that says "everyone may see this" before letting the one
@@ -104,16 +108,36 @@ def sheet_visibility(character: GeneratedCharacter, request, viewer) -> dict[str
         and getattr(viewer, "is_st", False)
     )
     st_granted = is_st_viewer and character.protection == GeneratedCharacter.PROTECTION_ST_ONLY
-    if character.user_id is None:
+    # The claim gate and the dossier door are one rule: ``roles.runs_the_play_layer`` is the
+    # whole of what the dossier door asks, and it is asked here for an unclaimed record only.
+    unclaimed = character.user_id is None
+    table_read = bool(unclaimed and roles.runs_the_play_layer(viewer))
+    if unclaimed and not table_read:
         raise SheetNotVisible("Unclaimed records stay private.")
-    if not character.public_view and not (is_owner or st_granted):
+    may_read = is_owner or st_granted or table_read
+    if not character.public_view and not may_read:
         raise SheetNotVisible("Sheet is private.")
-    if character.status != GeneratedCharacter.STATUS_COMPLETED and not (is_owner or st_granted):
+    if character.status != GeneratedCharacter.STATUS_COMPLETED and not may_read:
         raise SheetNotVisible("Sheet is not published.")
     protection = protection_state(character, request, viewer=viewer)
-    if protection["locked"] and not (is_owner or st_granted):
+    if protection["locked"] and not may_read:
         raise SheetNotVisible(protection["reason"] or "Sheet is sealed.")
     return {"is_owner": is_owner, "protection": protection, "st_granted": st_granted}
+
+
+def sheet_embed_allowed(character: GeneratedCharacter, request, viewer) -> bool:
+    """Whether ``viewer`` may open this sheet's embed page: the one link gate.
+
+    The hub asks this rather than deciding for itself which sheets look openable, so the
+    doors it renders are exactly the doors :func:`sheet_embed_payload` answers with a page
+    instead of a 404. A sheet that fails the check is a sealed stub on the hub -- empty
+    url, no name -- because a link that leads nowhere is worse than no link.
+    """
+    try:
+        sheet_visibility(character, request, viewer)
+    except SheetNotVisible:
+        return False
+    return True
 
 
 def sheet_document(character: GeneratedCharacter) -> dict[str, Any]:

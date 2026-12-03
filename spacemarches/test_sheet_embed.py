@@ -428,3 +428,30 @@ class SheetEmbedBundleWiringTests(SheetEmbedTestCase):
         # The server-rendered copy and the payload are still there to be read.
         self.assertContains(response, 'id="meshnet-sheet"')
         self.assertContains(response, 'id="meshnet-sheet-payload"')
+
+
+class UnclaimedSheetVisibilityTests(SheetEmbedTestCase):
+    """The claim gate and the dossier door are the same rule, asked in one place.
+
+    There is no owner whose consent an unclaimed record could carry, so the table reads it
+    exactly as it may read the dossier holding it -- and everyone the dossier door would
+    refuse is refused here too, which is what lets the hub stop offering them a link.
+    """
+
+    def _unclaim(self):
+        GeneratedCharacter.objects.filter(pk=self.sheet.pk).update(user=None)
+        self.sheet.refresh_from_db()
+
+    def test_a_storyteller_reads_an_unclaimed_sheet(self):
+        self._unclaim()
+        self.client.force_login(self.storyteller())
+        self.assertEqual(self.client.get(self.embed_pk).status_code, 200)
+
+    def test_nobody_the_dossier_door_would_refuse_is_offered_it(self):
+        self._unclaim()
+        self.assertEqual(self.client.get(self.embed_pk).status_code, 404)
+        self.client.force_login(self.stranger)
+        self.assertEqual(self.client.get(self.embed_pk).status_code, 404)
+        # The dossier's owner is not this sheet's owner, because the sheet has none.
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(self.embed_pk).status_code, 404)

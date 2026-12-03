@@ -68,7 +68,7 @@
                 {% csrf_token %}
                 <input type="hidden" name="action" value="{% if who.revealed %}hide{% else %}reveal{% endif %}">
                 <input type="hidden" name="participant" value="{{ who.pk }}">
-                <button type="submit" class="sm-btn-sm">
+                <button type="submit" class="btn btn-sm">
                   {% if who.revealed %}Hide from the table{% else %}Reveal to the table{% endif %}
                 </button>
               </form>

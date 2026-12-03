@@ -495,3 +495,64 @@ class TheDoorsBetweenPagesTests(HubSurfaceTestCase):
         self.client.force_login(self.owner)
         self.assertNotIn(play_layer, self.nav())
 
+
+
+class UnclaimedSheetDoorTests(HubSurfaceTestCase):
+    """The hub offers a sheet door only when it opens -- one predicate, both surfaces.
+
+    An unclaimed record (``user_id`` empty) used to be refused by the sheet service while
+    the dossier holding it stayed open to the same Storyteller, so the hub rendered
+    "Open a sheet" into a 404; and a viewer the service refuses was handed the same link,
+    because the hub was deciding visibility for itself. The service that answers the
+    embed page decides for both, and it asks ``roles.runs_the_play_layer`` for a record
+    nobody owns.
+    """
+
+    def unclaimed_character(self):
+        character = self.character()
+        # Claimed by no account at all, while still linked to a dossier somebody owns.
+        GeneratedCharacter.objects.filter(pk=character.pk).update(user=None)
+        return GeneratedCharacter.objects.get(pk=character.pk)
+
+    def test_a_storyteller_reads_an_unclaimed_sheet_through_the_hub(self):
+        character = self.unclaimed_character()
+        storyteller = User.objects.create_user(
+            username="unclaimed-storyteller", password="pw-hub-12345", is_st=True
+        )
+        embed = reverse(
+            "spacemarches:dossier_sheet_embed_by_id",
+            kwargs={"pk": character.dossier.pk, "sheet_pk": character.pk},
+        )
+        self.client.force_login(storyteller)
+        response = self.client.get(
+            reverse("spacemarches:dossier_hub_by_id", kwargs={"pk": character.dossier.pk})
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, embed)
+        # The door opens rather than answering 404.
+        self.assertEqual(self.client.get(embed).status_code, 200)
+
+    def test_a_viewer_who_may_not_read_it_is_offered_no_link(self):
+        character = self.unclaimed_character()
+        self.client.force_login(self.owner)
+        response = self.client.get(
+            reverse("spacemarches:dossier_hub", kwargs={"slug": character.dossier.slug})
+        )
+        self.assertEqual(response.status_code, 200)
+        # The dossier's owner is not this sheet's owner, because the sheet has none: the
+        # hub keeps the sheet on the page as a sealed stub and renders no url for it.
+        self.assertContains(response, "Sealed Sheet")
+        self.assertNotContains(
+            response,
+            reverse(
+                "spacemarches:dossier_sheet_embed",
+                kwargs={"slug": character.dossier.slug, "sheet_pk": character.pk},
+            ),
+        )
+        self.assertNotContains(
+            response,
+            reverse(
+                "spacemarches:dossier_sheet_embed_by_id",
+                kwargs={"pk": character.dossier.pk, "sheet_pk": character.pk},
+            ),
+        )
