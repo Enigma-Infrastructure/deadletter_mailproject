@@ -165,6 +165,24 @@ class SkillTests(SimpleTestCase):
         self.assertEqual(events[0].detail, "Raised a skill 30 → 40.")
         self.assertNotIn("NotAKeyInAny", events[0].detail)
 
+    def test_a_skill_gained_is_a_headline_and_not_a_filed_delta(self):
+        # Spending rez on a new skill is the most common thing a save does. It reads like every
+        # other collection entry that arrives, rather than as a raw change in the change list.
+        events = events_for([added(f"pointBuy.skills.{ATHLETICS}", 30)])
+        self.assertEqual(events[0].kind, MEANING)
+        self.assertEqual(events[0].key, "skill_gained")
+        self.assertEqual(events[0].detail, "Gained Athletics (skill).")
+
+    def test_a_skill_that_left_is_named(self):
+        events = events_for([removed(f"pointBuy.skills.{ATHLETICS}", 30)])
+        self.assertEqual(events[0].key, "skill_lost")
+        self.assertEqual(events[0].label, "lost")
+        self.assertEqual(events[0].detail, "Lost Athletics (skill).")
+
+    def test_a_skill_change_whose_sides_are_not_numbers_is_reported_as_the_fact(self):
+        events = events_for([{"path": f"pointBuy.skills.{ATHLETICS}", "op": "changed", "before": {"a": 1}, "after": {"a": 2}}])
+        self.assertEqual(events[0].kind, FACT)
+
 
 class AptitudeTests(SimpleTestCase):
     def test_an_aptitude_moved_reads_in_words(self):
@@ -175,6 +193,13 @@ class AptitudeTests(SimpleTestCase):
         events = events_for([removed("pointBuy.aptitudes.wil", 20)])
         self.assertEqual(events[0].kind, FACT)
         self.assertEqual(events[0].detail, "Willpower: lost 20")
+
+    def test_an_aptitude_key_that_is_not_a_short_key_is_never_printed_raw(self):
+        # The short keys are named; anything else is an aptitude, because a design key in the
+        # reader's face is the one thing this module promises never to do.
+        events = events_for([removed(f"pointBuy.aptitudes.{ACUMEN}", 15)])
+        self.assertEqual(events[0].detail, "an aptitude: lost 15")
+        self.assertNotIn("FZE66IEp8eKMoJlC", events[0].detail)
 
 
 class CollectionTests(SimpleTestCase):

@@ -885,3 +885,22 @@ python manage.py test accounts.test_oauth_idp
   browsing, and the play document proper. **Owed:** the local DB still holds 9 characters, 0 states and
   0 anchors, so nothing here has been seen on a page a person made -- the first browser check of a
   save, its note and its rail on real data is still outstanding.
+
+- **Bug pass on Pass 3 (2026-12-03):** three defects, all found by reading the new code against its
+  own promises rather than by anything failing, and all three the same shape -- **a line that was
+  not there and did not say so**. (1) A **second note on one save silently overwrote the first**:
+  the rail's note attach was a dict keyed by revision, so the extra note was not merely unattached,
+  it appeared nowhere, because having a revision excluded it from the standalone nodes too. The
+  attach is now a **slot** -- one note is the save's line (dated first, then the author's
+  tie-breaker, then the row), every other note stands beside it -- which is the rule the undated cap
+  already kept ("a cap on saves must not be a way to lose somebody's words") applied to the join.
+  (2) A **note naming a save that is not on the rail vanished** (same cause; reachable as soon as a
+  state is pruned, which is exactly why the marker is not a foreign key), and so did one whose
+  `revision` cannot be read; both stand on their own now. (3) An **aptitude whose key cannot be
+  named printed the raw key** -- `_describe_path`'s fallback contradicted the module's own rule that
+  a name comes from data or not at all; it reads "an aptitude" now, and a gained skill gained a
+  meaning ("Gained Athletics (skill)") because burying it in the change list read as an oversight.
+  The pin is `NothingIsLostTests` in `test_sheet_history.py`, which includes the property all three
+  broke -- **every node and every state appears on the rail exactly once** -- with two more tests on
+  the hub page and two in `test_sheet_events.py`. Dead imports in the two new services removed;
+  dead imports elsewhere found by the same sweep and left alone, because they predate the pass.

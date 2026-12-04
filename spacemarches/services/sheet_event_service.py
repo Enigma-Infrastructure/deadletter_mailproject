@@ -29,7 +29,7 @@ because no stash block is written by anything; it is left out rather than guesse
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Iterable, Sequence
 
 from spacemarches.services.character_sync_service import design_name_by_key
@@ -134,7 +134,10 @@ def _describe_path(path: str) -> str:
     if match:
         collection = match.group("collection")
         if collection == "aptitudes":
-            return _APTITUDES.get(str(match.group("uid")).lower(), str(match.group("uid")))
+            # The short keys (cog, wil, ...) are named; anything else is *an aptitude* rather than
+            # the key it arrived as. A design key printed raw is the uid-in-the-reader's-face this
+            # module exists to avoid, and an unnamed aptitude is not a reason to make an exception.
+            return _APTITUDES.get(str(match.group("uid")).lower(), "an aptitude")
         return f"{_subject(match.group('uid'), collection)} ({_COLLECTIONS.get(collection, collection)})"
     if path.startswith("lifePath."):
         return f"the source record ({path.split('.', 1)[1]})"
@@ -246,20 +249,39 @@ def _rule_left_a_morph(changes, document):
 
 
 def _rule_skills(changes, document):
-    """A skill's rating moved. The detail names the skill and both sides of the number."""
-    moved = [
-        c
-        for c in _under(changes, "pointBuy.skills")
-        if c.get("op") == "changed"
-        and isinstance(c.get("before"), (int, float))
-        and isinstance(c.get("after"), (int, float))
-    ]
+    """A skill's rating moved, or the skill itself arrived or left.
+
+    All three belong here rather than in the catch-all: spending rez on a new skill is the most
+    common thing a save does, and it is a headline ("Gained Athletics"), not a delta filed under
+    the change list. Aptitudes are the opposite case and stay where they are -- they are laid down
+    once at creation, so an aptitude *appearing* is an oddity, not an event worth a line.
+
+    A `changed` skill whose sides are not numbers is left unclaimed and reported as the fact it is.
+    """
     events = []
-    for change in moved:
+    claimed = []
+    for change in _under(changes, "pointBuy.skills"):
+        op = change.get("op")
         name = _subject(_uid_of(change), "skills")
-        rose = change["after"] > change["before"]
-        events.append(
-            SheetEvent(
+        if op == "added":
+            event = SheetEvent(
+                key="skill_gained",
+                label="gained",
+                detail=f"Gained {name} ({_COLLECTIONS['skills']}).",
+                changes=(change,),
+            )
+        elif op == "removed":
+            event = SheetEvent(
+                key="skill_lost",
+                label="lost",
+                detail=f"Lost {name} ({_COLLECTIONS['skills']}).",
+                changes=(change,),
+            )
+        elif op == "changed" and isinstance(change.get("before"), (int, float)) and isinstance(
+            change.get("after"), (int, float)
+        ):
+            rose = change["after"] > change["before"]
+            event = SheetEvent(
                 key="skill_raised" if rose else "skill_lowered",
                 label="raised" if rose else "lowered",
                 detail=(
@@ -268,8 +290,11 @@ def _rule_skills(changes, document):
                 ),
                 changes=(change,),
             )
-        )
-    return events, _without(changes, moved)
+        else:
+            continue
+        events.append(event)
+        claimed.append(change)
+    return events, _without(changes, claimed)
 
 
 def _rule_aptitudes(changes, document):

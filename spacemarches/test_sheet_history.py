@@ -5,8 +5,10 @@ Two things these tests are here to hold, because both are easy to lose later:
 * **the fiction orders the rail, and the wall clock does not.** A line is in the dated group
   because the author dated it -- a save enters the story by being given a note with a date --
   and the saves nobody has written about sit in their own group, in save order;
-* **nothing is listed twice.** A note is a node that names a save, so it is attached to that save
-  rather than appearing again as a node of its own.
+* **nothing is listed twice, and nothing is lost.** A note is a node that names a save, so it is
+  attached to that save rather than appearing again as a node of its own -- but the attach is one
+  slot, not a filter, so a second note on the same save, or a note naming a save this rail does not
+  hold, stands beside it. Both of those used to be lines that simply were not there.
 
 Clearance is not tested here on purpose: the read model takes nodes that have already been
 serialized for a viewer, and the door is `sheet_embed_service.sheet_visibility`.
@@ -264,6 +266,86 @@ class LoudnessTests(HistoryTestCase):
         history = sheet_history(self.character, nodes=[self.node(id=99, title="A debrief nobody dated")])
         self.assertEqual(history["hidden"], 4)
         self.assertIn("A debrief nobody dated", [line.title for line in history["undated"]])
+
+
+class NothingIsLostTests(HistoryTestCase):
+    """A node is somebody's words: whatever save it names, it ends up on the rail.
+
+    Both ways a note used to disappear are here. The attach is a slot rather than a filter, so a
+    second note on one save cannot overwrite the first, and a note naming a save this rail does
+    not hold matches nothing and so used to appear nowhere at all.
+    """
+
+    def test_a_second_note_on_one_save_stands_on_its_own(self):
+        self.add_state(1)
+        first = self.node(id=1, title="1 rez", revision=1)
+        second = self.node(id=2, title="skyworm ate my leg", revision=1)
+        history = sheet_history(self.character, nodes=[first, second])
+        nodes = [line.title for line in history["undated"] if line.kind == "node"]
+        self.assertEqual(nodes, ["skyworm ate my leg"])
+        # One note is the save's own line, the other stands beside it, and neither is listed twice.
+        attached = [line.note["title"] for line in history["undated"] if line.is_state and line.note]
+        self.assertEqual(attached, ["1 rez"])
+        self.assertEqual(history["note_count"], 1)
+        self.assertEqual(history["node_count"], 1)
+
+    def test_a_dated_note_takes_the_save_and_the_undated_one_stands_beside_it(self):
+        self.add_state(1)
+        remark = self.node(id=1, title="a remark", revision=1)
+        rez = self.node(id=2, title="1 rez", revision=1, occurred_on="2190-04-01")
+        history = sheet_history(self.character, nodes=[remark, rez])
+        # Dating is what puts a save in the fiction, so the dated note is the rail's line for it.
+        self.assertEqual(
+            [(line.kind, (line.note or {}).get("title")) for line in history["dated"]],
+            [("state", "1 rez")],
+        )
+        self.assertEqual([line.title for line in history["undated"] if line.kind == "node"], ["a remark"])
+
+    def test_a_note_naming_a_save_that_is_not_here_still_appears(self):
+        self.add_state(1)
+        orphan = self.node(id=5, title="about a save that is gone", revision=9)
+        history = sheet_history(self.character, nodes=[orphan])
+        self.assertEqual(
+            [line.title for line in history["undated"] if line.kind == "node"],
+            ["about a save that is gone"],
+        )
+        # Nothing was attached to a save, and the rail does not claim otherwise.
+        self.assertEqual(history["note_count"], 0)
+
+    def test_a_revision_this_module_cannot_read_does_not_take_the_node_with_it(self):
+        self.add_state(1)
+        odd = self.node(id=6, title="unreadable marker", revision="")
+        history = sheet_history(self.character, nodes=[odd])
+        self.assertIn("unreadable marker", [line.title for line in history["undated"] if line.kind == "node"])
+
+    def test_every_node_and_state_is_on_the_rail_exactly_once(self):
+        """The invariant both defects broke, checked as one property."""
+        for revision in (1, 2, 3):
+            self.add_state(revision)
+        nodes = [
+            self.node(id=1, title="plain node"),
+            self.node(id=2, title="a note", revision=2),
+            self.node(id=3, title="second note", revision=2),
+            self.node(id=4, title="orphan note", revision=7, occurred_on="2190-01-01"),
+            self.node(id=5, title="other character", character_id=self.other_character.pk),
+        ]
+        history = sheet_history(self.character, nodes=nodes)
+        lines = history["dated"] + history["undated"]
+        keys = [line.key for line in lines]
+        self.assertEqual(len(keys), len(set(keys)), "a line was listed twice")
+        # Three of the four nodes on this sheet stand alone: the plain one, the second note on a
+        # save, and the note naming a save that is not here.
+        self.assertEqual(
+            {key for key in keys if key[0] == "node"},
+            {("node", 1), ("node", 3), ("node", 4)},
+        )
+        # The fourth is the save's own line, and it is there once.
+        self.assertEqual(
+            [line.note["title"] for line in lines if line.is_state and line.note], ["a note"]
+        )
+        self.assertEqual(len({key for key in keys if key[0] == "state"}), 3)
+        # And the other sheet's node is not on this character's rail at all.
+        self.assertNotIn("other character", [line.title for line in lines])
 
 
 class CountsTests(HistoryTestCase):

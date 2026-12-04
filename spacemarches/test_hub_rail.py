@@ -170,6 +170,21 @@ class NoteDisplayTests(HubRailTestCase):
         self.assertIn("Private note", self.page())
         self.assertNotIn("Private note", self.page(self.storyteller))
 
+    def test_two_notes_on_one_save_are_both_on_the_page(self):
+        # One of them is the save's own note and the other stands beside it; both are somebody's
+        # words, and a rail that showed only the last one would be losing a note without saying so.
+        self.add_state(1)
+        self.note(revision=1, title="1 rez")
+        self.note(revision=1, title="skyworm ate my leg")
+        html = self.page()
+        self.assertIn("1 rez", html)
+        self.assertIn("skyworm ate my leg", html)
+
+    def test_a_note_naming_a_save_that_is_gone_is_still_on_the_page(self):
+        self.add_state(1)
+        self.note(revision=9, title="about a save that is gone")
+        self.assertIn("about a save that is gone", self.page())
+
     def test_a_sealed_note_does_not_seal_the_save_itself(self):
         self.add_state(1)
         sealed = self.note(revision=1, title="The secret twist")

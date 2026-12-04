@@ -199,3 +199,41 @@ existence of the line or where it belongs. Both are now pinned in `test_dossier_
 here is proven by tests and not by a page a person has looked at; the first browser check of state +
 note + rail on real data is still owed. Classification is read-time only by design (§5), so no
 migration is needed to improve a rule.
+
+---
+
+## Bug pass on what was just built (2026-12-03)
+
+Three defects, all of them found by reading the new code against its own promises rather than by
+anything failing, and all three the same shape: **a line that was not there and did not say so.**
+Two of them were in the rail's note attach, one in the classifier's naming.
+
+1. **A second note on one save silently overwrote the first.** The attach was a dict keyed by
+   revision, so two notes naming the same state kept the last and dropped the other -- and it was
+   not merely unattached, it appeared *nowhere*: it had a revision, so it was excluded from the
+   standalone nodes as well. The attach is now a **slot**: exactly one note becomes the save's own
+   line (a dated note first, since being dated is what puts a save in the fiction, then the
+   author's tie-breaker, then the row itself), and every other note stands beside it. This is the
+   rule the rail already applied to the undated cap -- a cap on saves must not be a way to lose
+   somebody's words -- applied to the attach.
+2. **A note naming a save that is not on the rail vanished.** Same cause: it had a revision, so it
+   was not a standalone node, and it matched no state. Reachable the moment anything prunes a state
+   or an admin edits a marker, and it is why the marker is deliberately not a foreign key. Such a
+   node now stands on its own, and so does one whose `revision` cannot be read at all: the read
+   model never drops a row because of which save it points at.
+3. **An aptitude whose key could not be named printed the raw key.** `_describe_path` fell back to
+   the uid for the aptitude branch while every other branch describes an unnamed thing as "a skill"
+   / "a morph". The fallback is now "an aptitude", which is what the module's own third rule says:
+   a name comes from data or not at all. (An aptitude *appearing* stays a fact rather than a
+   meaning -- aptitudes are laid down at creation, and a removed one reading
+   `"Willpower: lost 20"` in the schema's words is pinned by a test, so the bug pass left it.)
+   Not fixed but worth recording: a **gained skill** does get a meaning now
+   ("Gained Athletics (skill)"), because spending rez on a new skill is the most common thing a
+   save does and burying it in the change list read as an oversight rather than a rule.
+
+The pins: `NothingIsLostTests` in `test_sheet_history.py`, including one test that asserts the
+property all three broke -- **every node and every state appears on the rail exactly once** -- plus
+two on the hub page, two in `test_sheet_events.py`, and the dead `field`/`Sequence` imports the two
+new modules had left behind. Dead imports elsewhere (`views.py`, `bucket_views.py`,
+`clearance_service.py`, and most test modules) were found by the same sweep and deliberately left:
+they predate this pass and touching them is somebody else's diff.

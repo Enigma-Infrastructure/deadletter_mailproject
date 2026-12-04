@@ -26,8 +26,8 @@ would be a second copy of an authorization rule, and two copies disagree.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Sequence
+from dataclasses import dataclass
+from typing import Any, Callable, Iterable
 
 from spacemarches.models import GeneratedCharacter
 from spacemarches.services.sheet_event_service import SheetEvent, events_for, summarise
@@ -132,9 +132,38 @@ def _order_key(line: RailLine) -> tuple:
     """Fiction order: the date the author set, then their tie-breaker, then insertion.
 
     The date is compared as text because that is what arrives -- the serializer writes ISO dates --
-    and it keeps a hand-built `date` from colliding with a string in the same sort.
+    and it keeps a hand-built `date` from colliding with a string in the same sort. Two lines that
+    agree on all three are left in the order the caller supplied, which is states before nodes; a
+    tie needs the same date *and* the same tie-breaker on two different rows, and the sort is
+    stable, so the rail does not reshuffle itself between two reads.
     """
     return (str(line.when or ""), line.sort_order, line.key[1])
+
+
+def _revision_of(node: dict[str, Any]) -> int | None:
+    """The revision a node names, or None when it names none (or names one unreadably).
+
+    A row is never dropped for having a revision this module cannot read: it stands on its own
+    instead, which is the same treatment a note naming a save that is not here gets.
+    """
+    raw = node.get("revision")
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _note_priority(node: dict[str, Any]) -> tuple:
+    """Which note is *the* note on a save when somebody wrote two.
+
+    A dated note comes first, because being dated is what puts the save into the fiction's order,
+    and a second note on the same save is more likely a comment on it than the intended marker.
+    Then the date, the author's tie-breaker, and the row itself, so the choice is deterministic.
+    """
+    occurred = str(node.get("occurred_on") or "")
+    return (0 if occurred else 1, occurred, int(node.get("sort_order") or 0), int(node.get("id") or 0))
 
 
 def sheet_history(
@@ -146,19 +175,49 @@ def sheet_history(
     """One character's rail: the dated fiction, then the saves nobody has dated yet.
 
     `nodes` are this character's timeline entries, already serialized for the viewer -- a note is a
-    node with a `revision`, and it is attached to the state it names rather than listed twice.
-    `state_url` builds the link to a state's own page; without it the lines simply carry no link.
+    node with a `revision`, and it is attached to the state it names rather than listed twice. The
+    attach is a **slot**, not a filter: exactly one note becomes a save's own line (the dated one
+    first, then by the author's tie-breaker), and every other node -- a second note on that save, a
+    note naming a save that is not on this rail -- stands on its own. `state_url` builds the link to
+    a state's own page; without it the lines simply carry no link.
     """
     node_list = [dict(node) for node in (nodes or []) if isinstance(node, dict)]
-    notes = {
-        int(node["revision"]): node
-        for node in node_list
-        if node.get("revision") is not None and node.get("character_id") == character.pk
-    }
 
     states = list(
         character.sheet_revisions.select_related("saved_by").order_by("revision")
     )
+    state_revisions = {state.revision for state in states}
+
+    # Every node of this character must end up somewhere on the rail: attached to the save it
+    # names, or standing on its own. Both halves of that matter, and each was a defect once --
+    # a second note on one save overwrote the first, and a note naming a save that is not here
+    # (pruned, or not written yet) matched nothing and so appeared nowhere at all. Somebody's
+    # words do not get to be quietly absent because of which save they point at.
+    grouped: dict[int, list[dict[str, Any]]] = {}
+    detached: list[dict[str, Any]] = []
+    for node in node_list:
+        if node.get("character_id") != character.pk:
+            # A node about another sheet is not this rail's line, and attaching it here would be
+            # showing one character's history on another's page. This is an equality test, not a
+            # fallback: a node whose `character_id` is *absent* is also not this rail's, because
+            # the caller passes one character's entries and a missing id would otherwise put a
+            # dossier-level node on whichever sheet was asked for first.
+            continue
+        revision = _revision_of(node)
+        if revision is None:
+            detached.append(node)
+            continue
+        grouped.setdefault(revision, []).append(node)
+
+    notes: dict[int, dict[str, Any]] = {}
+    for revision, group in grouped.items():
+        if revision not in state_revisions:
+            detached.extend(group)
+            continue
+        ordered = sorted(group, key=_note_priority)
+        notes[revision] = ordered[0]
+        detached.extend(ordered[1:])
+
     state_lines = [
         _state_line(
             state,
@@ -168,11 +227,7 @@ def sheet_history(
         for state in states
     ]
 
-    standalone = [
-        _node_line(node)
-        for node in node_list
-        if node.get("revision") is None and node.get("character_id") == character.pk
-    ]
+    standalone = [_node_line(node) for node in detached]
 
     dated = sorted(
         [line for line in state_lines + standalone if line.dated],
