@@ -1,7 +1,9 @@
 # The scenario as an instrument (Q6)
 
-Status: **prepared, not built.** This is the brief for the next phase, written before it starts and
-verified against the code rather than remembered. It exists for the reason `timeline-read-path.md`
+Status: **started 2026-12-03** -- the wrap (§4's second step, and §7's recommended first slice) is
+built; see the section at the end. The brief below is kept as written, because the decisions it
+puts to the user are still what the rest of the phase waits on. It is the brief for this phase,
+written before it started and verified against the code rather than remembered. It exists for the reason `timeline-read-path.md`
 did: the last time a plan lived only in conversation, the survey was committed truncated at Q13 and
 three planned passes cited a page nobody could read.
 
@@ -168,3 +170,69 @@ historical") and which Pass 3 half-built -- the rail renders a fork's `branch` c
 ancestry read out of `parent`, the two situations a fork diverges between, and a way to walk a
 throughline across characters. It is independent of everything in §7, and it is the only remaining
 piece of the timeline with a settled model and no surface.
+
+---
+
+## Built 2026-12-03: the wrap (the commit)
+
+The first slice of §4's order, and the one §7 recommended, because it is the piece that makes a
+*wrapped* situation mean anything at all: until now the status existed and nothing ever set it.
+
+**`services/wrap_service.py`** -- `wrap_situation(situation, *, actor, request=None, outcomes=(), summary="", occurred_on=None)`:
+
+* **reuses the two write paths instead of inventing any.** Each stated outcome goes through
+  `condition_service.set_condition`, which already owns the durable-state block, the revision and
+  its own anchor; the scene's meaning becomes `DossierTimelineEvent` rows, one per participant who
+  has a dossier. "One write path for sheets, one meaning layer for anchors" is the model's rule, and
+  the module is small because it obeys it rather than re-implementing it.
+* **validation first, then one transaction.** Every outcome is checked -- the participant really is
+  in this situation, they have a sheet, the condition is active and durable -- before anything is
+  applied, so a wrap with one bad row writes nothing at all. The same discipline the roller uses.
+* **a participant who came through unscathed is not written to**: no condition, no revision and no
+  "Condition:" anchor (which is `set_condition`'s own rule, and why it leaves no notice for a
+  re-stated condition). They *do* get the scene's line, because the scene happened and being in it
+  is a fact about the character.
+* **the scene's line is a `KIND_DEBRIEF` anchor**, titled with the situation's title and carrying
+  the summary plus the cast **as written** -- `SituationParticipant.label` is stored, so a scene
+  keeps the words it was written with. Written with no revision marker: it is the scene's meaning,
+  not a save; the save's own line is what carries the commit.
+* **refusals, each writing nothing**: not a storyteller (`WrapNotPermitted`); already wrapped; a
+  participant from another situation; an extra given a durable outcome (a name has no sheet to
+  commit to); an unknown condition; a situational condition.
+* the authored `since` on a committed condition defaults to **the situation's own clock label**,
+  because a durable state that came out of a scene began at the scene's time.
+
+**The join the condition anchor was missing.** `condition_service` already wrote an anchor for a
+condition change but never named the state it produced, so the rail listed the save and the anchor
+as unrelated rows. It now carries `revision` -- the same join a note written in the console gets,
+checked against the rail in `test_wrap.py` (the state's line reads "Condition: Hobbled" as its
+note). This was the one write path that produced a revision and an anchor without linking them.
+
+**The surface**: a "Close the situation" panel on `/spacemarches/situation/<pk>/`, storyteller-only,
+offering a durable condition per participant (blanks mean unscathed), the scene's summary and an
+optional in-fiction date; once wrapped the panel is replaced by the fact, so the commit cannot be
+posted twice by accident. `views._wrap_outcomes_from_form`, `_wrap_date_from_form` (junk is refused,
+not read as blank) and `_wrap_message`.
+
+**Two defects found by writing its tests, both in this pass's own new code**, and both worth the
+record:
+
+1. **A refused wrap fell through into rolling.** The wrap branch set its error and then the roller
+   ran on the same POST: the table saw the roller's complaint instead of the wrap's, and the same
+   body was read as a roll -- so a bad date in a wrap form could have written a test nobody asked
+   for. The roll is now the `else` of the wrap, and a test posts a valid roll *and* an invalid wrap
+   in one body to pin it.
+2. **`@login_required` landed on a helper.** Adding the three helpers immediately above
+   `situation_detail` put that view's decorator on `_wrap_outcomes_from_form` and left the page
+   itself unguarded, which `test_roll_ui` caught as "a stranger is sent to sign in" failing with a
+   404. A decorator belongs to the `def` beneath it, and inserting before a decorated function is
+   how it stops belonging to it.
+
+Tests: `test_wrap.py` (24) -- the commit, the join, the rail, the refusals, the surface and the
+matrix (storyteller and admin may; a player in the scene is not offered it and posting it is 404;
+nobody else sees the page at all).
+
+**Still to decide, before the rest of the phase**: §7's six questions, and §7.3 in particular now
+has one implementation to argue with -- the wrap writes *the scene's summary* plus per-participant
+durable conditions. If the table would rather state outcomes from an explicit list per participant,
+that is a change to this surface and not to the model.

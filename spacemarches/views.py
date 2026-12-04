@@ -14,6 +14,7 @@ from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.utils.safestring import mark_safe
 from django.utils.text import slugify
 from django.views.decorators.http import require_http_methods, require_POST
@@ -37,7 +38,9 @@ from .models import (
     TestRecord,
 )
 
-from .services import roles, roll_service, situation_service, success_test
+from .services import roles, roll_service, situation_service, success_test, wrap_service
+from .services.condition_service import durable_conditions
+from .services.wrap_service import ParticipantOutcome
 from .census import (
     get_all_census_questions,
     get_census_attribution,
@@ -3584,6 +3587,49 @@ def _roll_from_form(request, situation):
     )
 
 
+def _wrap_outcomes_from_form(request, situation):
+    """One durable outcome per participant, read out of the wrap form's per-participant selects.
+
+    A participant left on "nothing" is simply absent from the list, which is how "came through
+    unscathed" is said: their sheet is not touched, and the wrap does not pretend otherwise. The
+    scene's own clock label is handed over as the authored `since`, because a durable state that
+    came out of a scene began at the scene's time rather than at the table's.
+    """
+    outcomes = []
+    for who in situation.participants.all():
+        slug = (request.POST.get(f"outcome-{who.pk}") or "").strip()
+        if slug:
+            outcomes.append(
+                ParticipantOutcome(who, condition=slug, since=situation.clock_label or "")
+            )
+    return outcomes
+
+
+def _wrap_date_from_form(request):
+    """The authored in-fiction date a wrap's anchors sit at, or a refusal for a date that is not one.
+
+    Blank is legal and means undated -- the rail has a place for a line nobody has dated. Junk is
+    not silently read as blank: a wrap that wrote an anchor at no date because the form said
+    "sometime" would be the surface deciding what the fiction meant.
+    """
+    raw = (request.POST.get("occurred_on") or "").strip()
+    if not raw:
+        return None
+    parsed = parse_date(raw)
+    if parsed is None:
+        raise wrap_service.WrapRefused(f"'{raw}' is not a date.")
+    return parsed
+
+
+def _wrap_message(report) -> str:
+    """What to tell the table about a wrap that happened."""
+    rows = report["conditions"]
+    if not rows:
+        return "The situation is wrapped. Nobody's sheet changed, which is a thing a wrap can say."
+    names = ", ".join(row["character"].character_name for row in rows)
+    return f"The situation is wrapped, and {names} moved on the sheet."
+
+
 @login_required
 def situation_detail(request, pk):
     """A situation: its cast, the rolls made in it, and the roller that makes more."""
@@ -3612,19 +3658,39 @@ def situation_detail(request, pk):
                 else f"{who.label} is hidden again.",
             )
             return redirect("spacemarches:situation_detail", pk=situation.pk)
-        try:
-            record = _roll_from_form(request, situation)
-        except roll_service.TestNotRecordable as exc:
-            error = str(exc)
+        if action == "wrap":
+            try:
+                report = wrap_service.wrap_situation(
+                    situation,
+                    actor=request.user,
+                    request=request,
+                    outcomes=_wrap_outcomes_from_form(request, situation),
+                    summary=request.POST.get("summary") or "",
+                    occurred_on=_wrap_date_from_form(request),
+                )
+            except wrap_service.WrapRefused as exc:
+                error = str(exc)
+            else:
+                messages.success(request, _wrap_message(report))
+                return redirect("spacemarches:situation_detail", pk=situation.pk)
         else:
-            messages.success(
-                request,
-                f"{record.character or record.actor_label} rolled {record.roll} against "
-                f"{record.target}: {success_test.RESULT_LABELS.get(record.result, record.result)}.",
-            )
-            # Redirect after writing, so a refresh re-reads the situation instead of rolling
-            # the same test a second time.
-            return redirect("spacemarches:situation_detail", pk=situation.pk)
+            # The roll is the *other* act this page posts, and it is deliberately in an `else`: a
+            # refused wrap must not fall through into rolling. It did, once -- a bad date in a
+            # wrap form was answered with the roller's complaint and then read the same body as a
+            # roll, so a refusal could have written something.
+            try:
+                record = _roll_from_form(request, situation)
+            except roll_service.TestNotRecordable as exc:
+                error = str(exc)
+            else:
+                messages.success(
+                    request,
+                    f"{record.character or record.actor_label} rolled {record.roll} against "
+                    f"{record.target}: {success_test.RESULT_LABELS.get(record.result, record.result)}.",
+                )
+                # Redirect after writing, so a refresh re-reads the situation instead of rolling
+                # the same test a second time.
+                return redirect("spacemarches:situation_detail", pk=situation.pk)
 
     # Who is shown what lives in the service, beside the rule the page itself is read by, so a
     # surface that forgets to filter cannot happen quietly. A player sees their own part and the
@@ -3652,6 +3718,9 @@ def situation_detail(request, pk):
             "children": list(situation.children.all()) if is_storyteller else [],
             "test_types": TestRecord.TEST_TYPE_CHOICES,
             "visibilities": TestRecord.VISIBILITY_CHOICES,
+            # What a wrap may commit: the durable vocabulary only, since the service refuses a
+            # situational condition and a surface must not offer what the service will not take.
+            "durable_conditions": durable_conditions(),
             "is_storyteller_view": is_storyteller,
             # Handed back what was typed, so a refused roll does not make the table retype it.
             "submitted": request.POST if error else {},

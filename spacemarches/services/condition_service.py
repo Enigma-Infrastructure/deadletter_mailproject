@@ -214,6 +214,10 @@ def set_condition(
                 note=note,
                 reason=reason,
                 occurred_on=occurred_on,
+                # The state this change produced, so the rail reads the anchor against the change
+                # report that came with it rather than listing the two as unrelated events. The
+                # same join a note written in the console gets -- the two rows are one act.
+                revision=stored.get("revision"),
             )
 
     return character_state(character), changes
@@ -227,6 +231,7 @@ def _record_anchor(
     note: str,
     reason: str,
     occurred_on: date | None,
+    revision: int | None = None,
 ) -> DossierTimelineEvent:
     """Leave the change on the timeline rail, in the vocabulary's own words."""
     was = resolve_condition(previous_slug)
@@ -241,4 +246,5 @@ def _record_anchor(
         title=f"Condition: {condition.name}",
         body="\n\n".join(body_parts),
         occurred_on=occurred_on,
+        revision=revision,
     )

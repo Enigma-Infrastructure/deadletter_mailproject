@@ -89,8 +89,8 @@
     <div class="sm-panel" style="border-color: var(--sm-tertiary); margin-bottom: 1rem;">
       <p style="margin: 0;"><strong>Not recorded.</strong> {{ error }}</p>
       <p class="text-muted" style="margin: 0.35rem 0 0; font-size: 0.84rem;">
-        A roll that cannot be resolved honestly is refused rather than written down with a number
-        nobody chose.
+        A roll, or a commit, that cannot be made honestly is refused rather than written down with
+        a number nobody chose &mdash; and a refusal writes nothing at all.
       </p>
     </div>
   {% endif %}
@@ -177,6 +177,76 @@
       </div>
     </form>
   </section>
+  {% endif %}
+
+  {% if is_storyteller_view %}
+    {% comment %}
+    Closing the scene. A wrap is a commit, not a special write: what is stated here goes to each
+    character's sheet through the sheet's own path (a save, with its own change report), and the
+    scene becomes a line on every participant's rail. A participant left on "came through
+    unscathed" is not touched at all, and the wrap does not pretend something happened to them.
+    {% endcomment %}
+    <section class="sm-card" style="margin-bottom: 1.2rem;">
+      <h2 style="margin-top: 0;">Close the situation</h2>
+      {% if situation.is_wrapped %}
+        <p class="text-muted" style="margin: 0;">
+          This situation is wrapped. A wrap is a commit and it happened once: nothing here can move
+          a sheet again, and everything that was in the scene is still readable above and below.
+        </p>
+      {% else %}
+        <p class="text-muted" style="margin-top: 0;">
+          Wrapping commits what the scene left behind. Each participant's outcome goes to their
+          sheet the way any other change does &mdash; a save with its own change report &mdash; and
+          the scene becomes a line on their rail. A participant left unscathed is not written to,
+          and an outcome that cannot be committed honestly refuses the whole wrap rather than half
+          of it.
+        </p>
+        <form method="post" style="display: flex; flex-direction: column; gap: 0.8rem;">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="wrap">
+
+          {% for who in participants %}
+            <label style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;">
+              <span class="sm-meta-key" style="flex: 1 1 12rem;">{{ who.label }}</span>
+              {% if who.character_id %}
+                <select name="outcome-{{ who.pk }}" style="flex: 1 1 16rem;">
+                  <option value="">&mdash; came through unscathed &mdash;</option>
+                  {% for condition in durable_conditions %}
+                    <option value="{{ condition.slug }}">{{ condition.name }}</option>
+                  {% endfor %}
+                </select>
+              {% else %}
+                <span class="text-muted" style="flex: 1 1 16rem; font-size: 0.82rem;">
+                  a name only &mdash; no sheet to commit to
+                </span>
+              {% endif %}
+            </label>
+          {% empty %}
+            <p class="text-muted" style="margin: 0;">Nobody is in this situation yet.</p>
+          {% endfor %}
+
+          <label style="display: flex; flex-direction: column; gap: 0.2rem;">
+            <span class="sm-meta-key">What the scene was</span>
+            <textarea name="summary" rows="3" placeholder="The ward came apart, and the cat watched.">{{ submitted.summary }}</textarea>
+            <span class="text-muted" style="font-size: 0.78rem;">
+              Written onto each participant's rail as the scene's line, with the cast named beside it.
+            </span>
+          </label>
+
+          <label style="display: flex; flex-direction: column; gap: 0.2rem; flex: 0 1 14rem;">
+            <span class="sm-meta-key">In-fiction date (optional)</span>
+            <input type="date" name="occurred_on" value="{{ submitted.occurred_on }}">
+            <span class="text-muted" style="font-size: 0.78rem;">
+              Orders the commit on the rail. Leave it blank and the line is undated like any other.
+            </span>
+          </label>
+
+          <div>
+            <button class="btn btn-sm" type="submit">Wrap the situation</button>
+          </div>
+        </form>
+      {% endif %}
+    </section>
   {% endif %}
 
   <h2>{% if is_storyteller_view %}Rolls in this situation{% else %}Your rolls, and what was announced{% endif %}</h2>
