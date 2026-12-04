@@ -11,7 +11,7 @@
         saved {{ line.saved_at|date:"Y-m-d H:i" }}{% if line.saved_by %} by {{ line.saved_by }}{% endif %}
       </span>
     {% else %}
-      <span class="sm-code-tag">{{ line.node_kind|default:"entry" }}</span>
+      <span class="sm-code-tag">{{ line.node_kind_label|default:"entry" }}</span>
       {% if line.when %}<span class="sm-code-tag">{{ line.when }}</span>{% endif %}
       {% if line.fork_of %}<span class="sm-code-tag">branch</span>{% endif %}
     {% endif %}

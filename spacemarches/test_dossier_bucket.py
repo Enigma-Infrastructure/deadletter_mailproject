@@ -329,6 +329,9 @@ class TimelineTests(BucketTestCase):
         self.assertEqual(stub["redaction_label"], "REDACTED")
         self.assertNotIn("THE REAL EVENTS", json.dumps(stub))
         self.assertEqual(stub["event_kind"], DossierTimelineEvent.KIND_MISSION_LOG)
+        # A sealed line still says what kind of line it is, and says it in words: the token is for
+        # code, and the rail that prints the stub must not put `mission_log` in front of a reader.
+        self.assertEqual(stub["event_kind_label"], "Mission log")
 
     def test_a_locked_stub_keeps_the_metadata_a_reader_needs_to_place_it(self):
         """Sealing hides the words, not the fact that a line exists or where it belongs.

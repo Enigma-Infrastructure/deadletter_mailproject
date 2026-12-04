@@ -3605,6 +3605,30 @@ def _wrap_outcomes_from_form(request, situation):
     return outcomes
 
 
+def _wrap_rows(situation, submitted):
+    """The wrap form's rows, with what was chosen still chosen after a refusal.
+
+    A refusal has to hand back what was typed, the same courtesy the roller gets: the likeliest
+    refusal here is a date that is not a date, and making the table re-pick every participant
+    because of it would be the surface punishing them for its own refusal. The template cannot look
+    up ``outcome-<pk>`` by name, so the choice is read here, where the pk is a variable, and each
+    option is told whether it is the one that was picked.
+    """
+    rows = []
+    for who in situation.participants.all():
+        chosen = ((submitted or {}).get(f"outcome-{who.pk}") or "").strip()
+        rows.append(
+            {
+                "participant": who,
+                "conditions": [
+                    {"condition": condition, "chosen": condition.slug == chosen}
+                    for condition in durable_conditions()
+                ],
+            }
+        )
+    return rows
+
+
 def _wrap_date_from_form(request):
     """The authored in-fiction date a wrap's anchors sit at, or a refusal for a date that is not one.
 
@@ -3720,7 +3744,7 @@ def situation_detail(request, pk):
             "visibilities": TestRecord.VISIBILITY_CHOICES,
             # What a wrap may commit: the durable vocabulary only, since the service refuses a
             # situational condition and a surface must not offer what the service will not take.
-            "durable_conditions": durable_conditions(),
+            "wrap_rows": _wrap_rows(situation, request.POST if error else {}),
             "is_storyteller_view": is_storyteller,
             # Handed back what was typed, so a refused roll does not make the table retype it.
             "submitted": request.POST if error else {},

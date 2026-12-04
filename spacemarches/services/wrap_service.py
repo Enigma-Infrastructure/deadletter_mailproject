@@ -95,12 +95,21 @@ def wrap_situation(
         raise WrapRefused("This situation is already wrapped.")
 
     prepared: list[tuple[SituationParticipant, str, ParticipantOutcome]] = []
+    stated: set[int] = set()
     for outcome in list(outcomes or []):
         if not outcome.condition:
             continue
         participant = _participant_in(situation, outcome.participant)
         if participant is None:
             raise WrapRefused("That participant is not in this situation.")
+        if participant.pk in stated:
+            # A wrap commits once per participant. Applied twice it would leave a second state
+            # whose only content is a moved timestamp -- a save that says nothing happened,
+            # written because the caller said the same thing twice.
+            raise WrapRefused(
+                f"{participant.label} has two outcomes; a wrap commits once per participant."
+            )
+        stated.add(participant.pk)
         if participant.character_id is None:
             # An extra is a name, not a record. There is no sheet for a condition to land on, so
             # saying one happened would be inventing a write.
@@ -119,6 +128,13 @@ def wrap_situation(
 
     conditions: list[dict[str, Any]] = []
     with transaction.atomic():
+        # Re-read under a lock, so two storytellers closing the same scene at once cannot both
+        # commit it: the second waits, sees the status and refuses. The earlier check above is the
+        # cheap refusal; this one is the authoritative one. SQLite ignores the lock and the
+        # production database does not, which is where it matters.
+        if Situation.objects.select_for_update().get(pk=situation.pk).is_wrapped:
+            raise WrapRefused("This situation is already wrapped.")
+
         for participant, slug, outcome in prepared:
             state, changes = set_condition(
                 participant.character,

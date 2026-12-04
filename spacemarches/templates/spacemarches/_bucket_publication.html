@@ -69,7 +69,7 @@
           </form>
         {% else %}
           <strong>{{ event.title }}</strong>
-          <span class="sm-code-tag">{{ event.event_kind }}</span>
+          <span class="sm-code-tag">{{ event.event_kind_label }}</span>
           {% if event.occurred_on %}<span class="sm-code-tag">{{ event.occurred_on }}</span>{% endif %}
           {% if event.fork_of %}<span class="sm-code-tag">branch</span>{% endif %}
           <div class="sm-primer" style="font-size: 0.85rem;">{{ event.body_html }}</div>

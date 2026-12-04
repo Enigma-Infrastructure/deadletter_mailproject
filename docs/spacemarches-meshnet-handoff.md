@@ -966,3 +966,35 @@ python manage.py test accounts.test_oauth_idp
   not have caught. Tests: `test_wrap.py` (24): the commit, the join, the rail, the refusals, the
   surface, and the matrix (storyteller and admin may wrap; a player in the scene is not offered it
   and posting it is 404; everyone else never sees the page).
+
+- **Bug pass on the wrap (2026-12-03).** Five defects, found by reading the new code and probing it
+  rather than by watching the suite -- the suite says the code does what it was written to do, and a
+  bug pass asks whether that was the right thing. (1) **A refused wrap handed back the summary but
+  not the selections**: fixing a typo in the date meant re-picking every participant's outcome and
+  retyping the scene summary, which is the surface punishing the table for its own refusal -- the
+  roller had already been taught better. The template cannot look up `outcome-<pk>` by name, so
+  `views._wrap_rows` reads the choice where the pk is a variable and tells each option whether it
+  was picked. (2) **The durable-state block reached readers as a schema path**: `condition_service`
+  is the one write path that is not the builder, so its paths were never in `_describe_path`'s
+  vocabulary and a condition save read `state.condition: unscathed → hobbled`, with an unlisted key
+  inside the block printing itself. `_STATE_PATHS` names the block's own keys, and a key this module
+  has not been told about is named as the block rather than spelled out. This was the commonest
+  non-builder save on a sheet, and the wrap's own commit writes it. (3) **Two tokens reached
+  readers raw**: a rail node's kind printed `mission_log`, underscore included, on the hub rail and
+  on the publication review, and the wrap was about to add `debrief` to that set -- the token stays
+  on the serialized event for code, and `event_kind_label` (the model's `get_kind_display`) is what
+  a template prints now. Same class as the uid leak in the previous bug pass. (4) **Two outcomes for
+  one participant wrote two states**, the second being a revision whose only content is a moved
+  `state.updatedAt`; now refused by re-read row, so a caller cannot evade it by passing a pk.
+  (5) **Nothing stopped two storytellers closing one scene at once**: the situation is re-read under
+  `select_for_update` inside the transaction and the status re-checked there (SQLite ignores the
+  lock, production does not). Three findings are recorded in `docs/scenario-instrument.md` as
+  decisions rather than fixed as defects: a re-stated condition still writes a `state.updatedAt`
+  revision (defensible under "every accepted save is retained", but a wrap can leave a rail line
+  that says nothing); a wrapped situation still accepts rolls and reveals (true to the model, since
+  a roll is not a sheet write -- a question for the table); and the classifier has no MEANING rule
+  for the state block, because naming a condition needs the `NarrativeCondition` vocabulary passed
+  into a function that is deliberately pure over a stored report. Tests: `test_wrap.py` (27),
+  `test_hub_rail.py` (+2), `test_sheet_events.py` (+3); full suite **1088 OK, 1 skipped** (from
+  1080). One line of `_bucket_publication.html` was staged alone (`git apply --cached`, my hunk
+  only) because that file carries a peer's unstaged comment edit.

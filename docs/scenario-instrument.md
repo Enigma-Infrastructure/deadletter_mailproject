@@ -236,3 +236,58 @@ nobody else sees the page at all).
 has one implementation to argue with -- the wrap writes *the scene's summary* plus per-participant
 durable conditions. If the table would rather state outcomes from an explicit list per participant,
 that is a change to this surface and not to the model.
+
+---
+
+## Bug pass 2026-12-03, after the wrap
+
+Five defects, found by reading the new code and probing it rather than by watching the suite --
+which is the point of a bug pass: the suite says the code does what it was written to do, and a
+bug pass asks whether that was the right thing.
+
+1. **A refused wrap handed back the summary but not the selections.** The likeliest refusal here is
+   a date that is not a date, and fixing it meant re-picking every participant's outcome and
+   retyping the scene summary -- the surface punishing the table for its own refusal, when the
+   roller had already been taught better (`submitted`). The template cannot look up
+   `outcome-<pk>` by name, so `views._wrap_rows` reads the choice where the pk is a variable and
+   tells each option whether it was the one picked. Pinned by posting a bad date and asserting
+   exactly one option still carries `selected`.
+2. **The durable-state block reached readers as a schema path.** `condition_service` is the one
+   write path that is not the builder, so its paths were never in `_describe_path`'s vocabulary:
+   a condition save read `state.condition: unscathed → hobbled`, and an unlisted key inside the
+   block would have printed itself. `_STATE_PATHS` names the block's own keys in words, and a key
+   this module has not been told about is named as the block -- a key it cannot describe is not a
+   key it should spell out. This was the commonest non-builder save on a sheet.
+3. **Two tokens reached readers raw.** A rail node's kind printed `mission_log`, underscore and
+   all, on the hub rail and on the publication review; my wrap was about to add `debrief` to that
+   set. The token stays on the serialized event for code, and `event_kind_label` (the model's own
+   `get_kind_display`) is what a template prints now. The same class as the uid leak fixed in the
+   previous bug pass: a stored value is not a name.
+4. **Two outcomes for one participant wrote two states.** The second would be a revision whose only
+   content is a moved `state.updatedAt` -- a save saying nothing happened, written because the
+   caller said the same thing twice. Refused, with the message naming the participant, and the
+   check is by re-read row so passing a pk cannot evade it.
+5. **Nothing stopped two storytellers closing one scene at the same time.** Validation ran, then the
+   transaction applied it, and both callers could have read `is_wrapped=False`. The situation is now
+   re-read under `select_for_update` inside the transaction and the status re-checked there; the
+   earlier check stays as the cheap refusal. SQLite ignores the lock; the production database does
+   not, which is where it matters.
+
+### Found, and deliberately *not* fixed -- these are decisions, not defects
+
+* **A re-stated condition still writes a revision.** `set_condition`'s docstring promises a
+  condition that is already current "is left alone"; what it leaves alone is the *anchor*, and a
+  revision is still written whose only change is `state.updatedAt`. That is arguably what
+  `sheet-lifecycle-model.md` asks for ("every accepted save is retained as a state"), so it is
+  recorded rather than changed -- but a table that wraps a scene restating a condition it already
+  had gets a line on the rail that says nothing. Refusing to write it would be a change to the
+  sheet's own write path.
+* **A wrapped situation still accepts rolls and reveals.** The panel says the situation is closed
+  and nothing can move a sheet again -- which is true, since a roll is not a sheet write. Whether a
+  closed scene should still take rolls (a forgotten roll, a table that kept playing) is a question
+  for the table, not for the code.
+* **The classifier has no MEANING rule for the state block**, so a condition save's rail line reads
+  "1 change to the sheet." with the paths in words behind the disclosure, while the anchor above it
+  says "Condition: Hobbled". A rule would have to name the condition, and the condition's name is a
+  row in `NarrativeCondition` -- the classifier is deliberately a pure function over a stored report
+  and the state it reached, so giving it a vocabulary is a design decision rather than a patch.

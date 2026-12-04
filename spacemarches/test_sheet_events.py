@@ -209,6 +209,17 @@ class CollectionTests(SimpleTestCase):
         lost = events_for([removed(f"pointBuy.sleights.{ALTER_EFFECT}", ALTER_EFFECT)])[0]
         self.assertEqual(lost.label, "lost")
 
+    def test_a_condition_save_is_two_facts_and_no_schema_path(self):
+        events = events_for(
+            [
+                changed("state.condition", "unscathed", "hobbled"),
+                changed("state.updatedAt", "a", "b"),
+            ]
+        )
+        details = [event.detail for event in events]
+        self.assertEqual(details[0], "the character's condition: unscathed → hobbled")
+        self.assertNotIn("state.", " ".join(details))
+
     def test_a_reputation_entry_changed_shows_both_sides(self):
         events = events_for([changed("pointBuy.reputations.ep-crb:SomeRepKey00000000", {"score": 30}, {"score": 40})])
         self.assertEqual(events[0].detail, "a reputation (reputation): score 30 → score 40.")
@@ -224,6 +235,35 @@ class DescribeChangeTests(SimpleTestCase):
 
     def test_a_whole_document_change_is_named_for_what_it_is(self):
         self.assertEqual(describe_change(changed("", None, {"a": 1})), "the whole document: — → a 1")
+
+    def test_the_durable_state_block_reads_in_words(self):
+        """The block a wrap commits through, which no builder writes and every sheet can gain.
+
+        It reached the reader as `state.condition: unscathed → hobbled` -- a schema path, in a
+        report read by people. A condition is a meaning the table says out loud, so its paths are
+        named; and a key this module has not been told about is named as the block rather than
+        printed as whatever the key happens to be.
+        """
+        self.assertEqual(
+            describe_change(changed("state.condition", "unscathed", "hobbled")),
+            "the character's condition: unscathed → hobbled",
+        )
+        self.assertEqual(describe_change(changed("state.updatedAt", "a", "b")), "the condition's last change: a → b")
+        self.assertEqual(describe_change(changed("state.aKeyFromLater", "a", "b")), "the character's state: a → b")
+
+    def test_no_path_reaches_a_reader_as_a_path(self):
+        # The promise, over the block that was breaking it.
+        for path in (
+            "state.condition",
+            "state.since",
+            "state.instance",
+            "state.note",
+            "state.reason",
+            "state.updatedAt",
+            "state.aKeyFromLater",
+            "state.nested.key",
+        ):
+            self.assertNotIn("state.", describe_change(changed(path, "a", "b")), path)
 
 
 class OrderingAndSummaryTests(SimpleTestCase):

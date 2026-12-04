@@ -68,6 +68,19 @@ _SIMPLE_PATHS: dict[str, str] = {
     "lifePath": "the source record",
 }
 
+#: The durable-state block, which `condition_service` owns rather than the builder. It is the
+#: commonest non-builder change a sheet gets -- a scenario's wrap commits through it -- and none of
+#: its paths may reach a reader as a path. An unrecognised key inside the block is named as the
+#: block, not by its key: a key this module has not been told about is a key it cannot describe.
+_STATE_PATHS: dict[str, str] = {
+    "condition": "the character's condition",
+    "since": "when the condition began",
+    "instance": "the condition's instance",
+    "note": "the condition's note",
+    "reason": "why the condition changed",
+    "updatedAt": "the condition's last change",
+}
+
 #: The aptitudes, in the short keys this server stores, said the way a reader says them.
 _APTITUDES: dict[str, str] = {
     "cog": "Cognition",
@@ -130,6 +143,8 @@ def _describe_path(path: str) -> str:
     """A path in the schema's own words, for a change no rule read."""
     if path in _SIMPLE_PATHS:
         return _SIMPLE_PATHS[path]
+    if path.startswith("state."):
+        return _STATE_PATHS.get(path.split(".", 1)[1], "the character's state")
     match = _COLLECTION_PATH.match(path)
     if match:
         collection = match.group("collection")

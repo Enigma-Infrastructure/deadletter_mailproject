@@ -346,6 +346,27 @@ class WrapSurfaceTests(WrapTestCase):
         self.assertEqual(self.condition_of(self.sheet), None)
         self.assertEqual(DossierTimelineEvent.objects.count(), 0)
 
+    def test_a_refused_wrap_hands_back_what_was_chosen(self):
+        """A refusal must not make the table re-pick the whole form to fix a typo in the date."""
+        self.client.force_login(self.storyteller)
+        response = self.client.post(
+            self.url,
+            {
+                "action": "wrap",
+                f"outcome-{self.ryker.pk}": "hobbled",
+                "summary": "The ward came apart.",
+                "occurred_on": "sometime",
+            },
+        )
+        html = response.content.decode()
+        self.assertContains(response, "is not a date")
+        self.assertIn('value="hobbled" selected', html)
+        self.assertIn("The ward came apart.", html)
+        self.assertIn('value="sometime"', html)
+        # Exactly one participant is still holding that choice: the other rows offer the same
+        # condition and must not be shown as picked.
+        self.assertEqual(html.count('value="hobbled" selected'), 1)
+
     def test_a_refused_wrap_never_falls_through_into_rolling(self):
         """The two acts this page posts are exclusive, and a refusal is not a roll.
 
@@ -382,3 +403,31 @@ class WrapSurfaceTests(WrapTestCase):
         self.client.force_login(self.storyteller)
         self.client.post(self.url, {"action": "wrap", "summary": "Done."})
         self.assertIn("the station's cat", self.debrief_anchors(self.sheet).get().body)
+
+
+class DuplicateOutcomeTests(WrapTestCase):
+    """A wrap commits once per participant, and says so rather than writing a second state."""
+
+    def test_two_outcomes_for_one_participant_are_refused(self):
+        with self.assertRaises(WrapRefused) as caught:
+            self.wrap(
+                outcomes=[
+                    ParticipantOutcome(self.ryker, condition="hobbled"),
+                    ParticipantOutcome(self.ryker, condition="hobbled"),
+                ]
+            )
+        # The refusal is about the duplicate, not about failing to find the participant: a test
+        # that would pass either way would be pinning the wrong thing.
+        self.assertIn("once per participant", str(caught.exception))
+        self.assertEqual(self.sheet.sheet_revisions.count(), 0)
+        self.situation.refresh_from_db()
+        self.assertFalse(self.situation.is_wrapped)
+
+    def test_the_same_participant_by_pk_is_the_same_participant(self):
+        # The service re-reads the row, so a caller cannot evade the check by passing the number.
+        sand = ParticipantOutcome(self.ryker, condition="hobbled", note="first")
+        again = ParticipantOutcome(self.ryker.pk, condition="dead", note="second")
+        with self.assertRaises(WrapRefused) as caught:
+            self.wrap(outcomes=[sand, again])
+        self.assertIn("once per participant", str(caught.exception))
+        self.assertEqual(self.sheet.sheet_revisions.count(), 0)

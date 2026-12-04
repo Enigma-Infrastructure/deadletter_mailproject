@@ -59,6 +59,9 @@ class RailLine:
     note: dict[str, Any] | None = None
     #: A node, or the note above. `locked` nodes arrive as stubs: no title, no body.
     node_kind: str = ""
+    #: The same thing said to a reader ("Mission log"). The token above is for code: a rail that
+    #: printed it showed people a database value, `mission_log` and its underscore included.
+    node_kind_label: str = ""
     title: str = ""
     body_html: str = ""
     occurred_on: Any = None
@@ -118,6 +121,7 @@ def _node_line(node: dict) -> RailLine:
         kind=NODE,
         key=(NODE, int(node.get("id") or 0)),
         node_kind=str(node.get("event_kind") or ""),
+        node_kind_label=str(node.get("event_kind_label") or ""),
         title=str(node.get("title") or ""),
         body_html=str(node.get("body_html") or ""),
         occurred_on=node.get("occurred_on"),

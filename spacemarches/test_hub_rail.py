@@ -207,6 +207,28 @@ class NoteDisplayTests(HubRailTestCase):
         self.assertIn("branch", html)
 
 
+class NodeKindTests(HubRailTestCase):
+    """A node's kind is said to the reader, not printed as the database's word for it."""
+
+    def test_a_node_says_its_kind_the_way_the_model_labels_it(self):
+        event = self.note(title="What happened at Arecibo")
+        event.kind = DossierTimelineEvent.KIND_MISSION_LOG
+        event.save(update_fields=["kind"])
+        html = self.page()
+        self.assertIn("Mission log", html)
+        # `mission_log` is a stored value. Nobody reads a rail to see an underscore.
+        self.assertNotIn("mission_log", html)
+
+    def test_a_debrief_reads_as_a_debrief(self):
+        # The kind the wrap writes: the newest token on a rail, and the one most likely to be
+        # printed raw because it has no precedent in the template.
+        event = self.note(title="The ward came apart")
+        event.kind = DossierTimelineEvent.KIND_DEBRIEF
+        event.save(update_fields=["kind"])
+        html = self.page()
+        self.assertIn("Debrief", html)
+
+
 class LoudnessTests(HubRailTestCase):
     def test_a_long_run_of_saves_says_how_many_it_is_not_showing(self):
         for revision in range(1, 20):

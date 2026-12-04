@@ -309,6 +309,7 @@ def serialize_timeline_event(event: DossierTimelineEvent, request, viewer, *, re
         stub["occurred_on"] = event.occurred_on.isoformat() if event.occurred_on else None
         stub["fork_of"] = event.parent_id
         stub["event_kind"] = event.kind
+        stub["event_kind_label"] = event.get_kind_display()
         # A sealed note still has to say *which* save it is about, and whose: the timestamp, the
         # sheet and the marker are metadata, not content, and a reader who may see the save is
         # entitled to know that somebody wrote about it. Without these the note is not "sealed"
@@ -322,6 +323,9 @@ def serialize_timeline_event(event: DossierTimelineEvent, request, viewer, *, re
         "id": event.pk,
         "kind": "timeline",
         "event_kind": event.kind,
+        # The token is for code and the label is for people: a rail that printed `mission_log`
+        # was showing a reader a database value, which is the same fault as printing a uid.
+        "event_kind_label": event.get_kind_display(),
         "title": event.title,
         "body_markdown": event.body or "",
         "body_html": render(event.body or "") if render else (event.body or ""),
