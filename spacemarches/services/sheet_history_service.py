@@ -57,7 +57,14 @@ class RailLine:
     summary: str = ""
     url: str = ""
     note: dict[str, Any] | None = None
-    #: A node, or the note above. `locked` nodes arrive as stubs: no title, no body.
+    #: The node this one forked from, on its own page: the edge, walked in the direction that says
+    #: where a branch came from. Empty when the node forks from nothing, or when the caller did not
+    #: offer `sheet_history` a `node_url`.
+    fork_url: str = ""
+    #: The same, for the note attached to a save rather than for the save itself.
+    note_url: str = ""
+    #: A node, or the note above. `locked` nodes arrive as stubs: no title, no body. A node uses the
+    #: `url` above for its own page, exactly as a state does.
     node_kind: str = ""
     #: The same thing said to a reader ("Mission log"). The token above is for code: a rail that
     #: printed it showed people a database value, `mission_log` and its underscore included.
@@ -97,7 +104,7 @@ class RailLine:
         return self.occurred_on
 
 
-def _state_line(state, *, note: dict | None, url: str) -> RailLine:
+def _state_line(state, *, note: dict | None, url: str, note_url: str = "") -> RailLine:
     events = events_for(state.changes, document=state.document)
     saved_by = getattr(state.saved_by, "username", "") or ""
     return RailLine(
@@ -110,16 +117,19 @@ def _state_line(state, *, note: dict | None, url: str) -> RailLine:
         summary=summarise(events),
         url=url,
         note=note,
+        note_url=note_url,
         # The line's tie-breaker in the fiction's order is the note's, because the note is the only
         # part of a save the fiction knows about. A save with no note never reaches the dated group.
         sort_order=int(note.get("sort_order") or 0) if note else 0,
     )
 
 
-def _node_line(node: dict) -> RailLine:
+def _node_line(node: dict, *, url: str = "", fork_url: str = "") -> RailLine:
     return RailLine(
         kind=NODE,
         key=(NODE, int(node.get("id") or 0)),
+        url=url,
+        fork_url=fork_url,
         node_kind=str(node.get("event_kind") or ""),
         node_kind_label=str(node.get("event_kind_label") or ""),
         title=str(node.get("title") or ""),
@@ -175,6 +185,7 @@ def sheet_history(
     *,
     nodes: Iterable[dict[str, Any]] = (),
     state_url: Callable[[int], str] | None = None,
+    node_url: Callable[[int], str] | None = None,
 ) -> dict[str, Any]:
     """One character's rail: the dated fiction, then the saves nobody has dated yet.
 
@@ -183,7 +194,8 @@ def sheet_history(
     attach is a **slot**, not a filter: exactly one note becomes a save's own line (the dated one
     first, then by the author's tie-breaker), and every other node -- a second note on that save, a
     note naming a save that is not on this rail -- stands on its own. `state_url` builds the link to
-    a state's own page; without it the lines simply carry no link.
+    a state's own page and `node_url` the link to a node's, so a line can be opened rather than only
+    looked at; without them the lines simply carry no link.
     """
     node_list = [dict(node) for node in (nodes or []) if isinstance(node, dict)]
 
@@ -227,11 +239,23 @@ def sheet_history(
             state,
             note=notes.get(state.revision),
             url=state_url(state.revision) if state_url else "",
+            note_url=(
+                node_url(int(notes[state.revision]["id"]))
+                if node_url and state.revision in notes and notes[state.revision].get("id")
+                else ""
+            ),
         )
         for state in states
     ]
 
-    standalone = [_node_line(node) for node in detached]
+    standalone = [
+        _node_line(
+            node,
+            url=node_url(int(node["id"])) if node_url and node.get("id") else "",
+            fork_url=node_url(int(node["fork_of"])) if node_url and node.get("fork_of") else "",
+        )
+        for node in detached
+    ]
 
     dated = sorted(
         [line for line in state_lines + standalone if line.dated],

@@ -143,6 +143,17 @@ is historical), and the model's "wrap is a commit, not a special write".
 6. **Q19 -- does a narrative reference a data source?** Adjacent rather than blocking, but if a
    narrative's content is where a skill is chosen by search (Q9's correction), the narrative is where
    a data source would be declared.
+7. **Does an anchor name the situation it belongs to?** Surfaced by building anchor/fork browsing
+   ("Built 2026-12-03b", below): no anchor points at a `Situation` in either direction, so "which
+   scene did this branch happen in" is not a question the rows answer -- and the **wrap already has
+   this hole**, since its `KIND_DEBRIEF` anchor carries the situation's title and cannot link to it.
+   A nullable `situation` FK on `DossierTimelineEvent` (`SET_NULL`) closes both, and it is a model
+   change: it belongs here rather than in a read-only pass. It also raises the real question -- is a
+   node *about* a situation, or *in* one?
+8. **What is a throughline?** `KIND_THROUGHLINE` is a label with no identity: no slug, no row to
+   hang nodes off, and no link between the nodes that belong to one. Walking a thread across
+   characters (the other half of the anchor/fork brief) needs that identity decided first; a
+   traversal over shared titles would be inventing a name from data that does not say it.
 
 ## 8. Not in this pass
 
@@ -291,3 +302,29 @@ bug pass asks whether that was the right thing.
   says "Condition: Hobbled". A rule would have to name the condition, and the condition's name is a
   row in `NarrativeCondition` -- the classifier is deliberately a pure function over a stored report
   and the state it reached, so giving it a vocabulary is a design decision rather than a patch.
+
+---
+
+## §10's alternative, built 2026-12-03b: anchor/fork browsing
+
+The unblocked alternative was built first, because the user asked the right question about it --
+"only if the infrastructure is there to support it" -- and checking the markers before designing
+anything is what split §10's wish list in two. **A fork's ancestry had its data and now has a
+surface**: `services/timeline_graph_service.py`, one anchor's own page
+(`dossier/<slug>/anchor/<pk>/`), and rail lines that open and whose `branch` chip walks to the node
+it diverged from. The record is in `timeline-read-path.md` ("Built 2026-12-03b"), which is where the
+graph belongs, since it is a read path.
+
+**Two of §10's three wishes have no data behind them, and were not faked:**
+
+* **"The two situations a fork diverges between"** -- no anchor names a situation. Nothing on
+  `DossierTimelineEvent` points at a `Situation` in either direction, so "which scene did this
+  branch in" is not a question the rows can answer. **The wrap has the same hole**: its `KIND_DEBRIEF`
+  anchor carries the situation's title and cannot link to the situation, so a reader finds the line
+  and not the scene. A nullable `situation` FK on the anchor (`SET_NULL`) closes both -- and it is a
+  model change, so it belongs to this phase's decisions, not to a read-only pass.
+* **Walking a throughline across characters** -- `KIND_THROUGHLINE` is a label with no identity: no
+  slug, no row to hang nodes off, no link table. What a throughline *is* is a model question, and a
+  traversal built on shared titles would be inventing a name out of data that does not say it.
+
+Both are added to §7 below as decisions, so they arrive as questions rather than as surprises.

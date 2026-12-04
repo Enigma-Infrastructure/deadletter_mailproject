@@ -998,3 +998,33 @@ python manage.py test accounts.test_oauth_idp
   `test_hub_rail.py` (+2), `test_sheet_events.py` (+3); full suite **1088 OK, 1 skipped** (from
   1080). One line of `_bucket_publication.html` was staged alone (`git apply --cached`, my hunk
   only) because that file carries a peer's unstaged comment edit.
+
+- **Anchor/fork browsing built (2026-12-03b), and the honest half of it.** The user's condition for
+  taking this pass -- "only if the infrastructure is there to support it" -- was the right question,
+  and checking the markers before designing anything split `scenario-instrument.md` §10's wish list
+  into one piece the data supports and two it does not. **Built:** a node's own page
+  (`dossier/<slug>/anchor/<pk>/`, through the hub's door, 404 not 403, narrower than the embed in the
+  way `character_sheet_revision` is), the fork graph around it
+  (`services/timeline_graph_service.py` -- `ancestors` nearest-first out of `parent`, `branches` one
+  level down), and the rail walking into it (`sheet_history` takes a `node_url` beside its
+  `state_url`, a node's title and the note attached to a save open, and the `branch` chip links to
+  *what it branched from*). No model field, no migration, no write path: `parent`, `branches`,
+  `KIND_FORK`, the console's parent picker and `fork_of` on the serialized event were all already
+  there. Three decisions are the pass's own: **a node the viewer may not know about is absent, not a
+  stub, and the walk passes through it** (a draft must not govern what an owner sees);
+  **`clearance_service.timeline_event_readable` words that rule once** and `character_rail_nodes` now
+  calls it, so the rail and the graph cannot drift into two authorization answers; and **the walk is
+  bounded twice** -- `MAX_ANCESTRY` (32, counting *steps*, so a hostile chain costs 32 queries and no
+  more) and a `cycle` stop for a ring the console cannot make and the database does not refuse -- with
+  `truncated`/`cycle` reported rather than passed off. **Not built, recorded instead:** "the two
+  situations a fork diverges between" has no data (nothing links an anchor to a `Situation` in either
+  direction -- and the wrap has the same hole, since its `KIND_DEBRIEF` anchor names its situation
+  only in prose), and a throughline traversal has no identity to walk (`KIND_THROUGHLINE` is a label;
+  no slug, no link, no row). Both are now questions 7 and 8 in `scenario-instrument.md` §7 with what
+  each would need, rather than surprises for whoever builds them. Tests: `test_timeline_graph.py`
+  (14 -- walk direction, both bounds, absence vs stub, the owner's own sealed node, and a
+  `ThroughlineTests` that pins the omission as a decision), `test_anchor_ui.py` (17 -- the matrix,
+  a draft 404s even for an ST, another dossier's node 404s, the page's content, sanitised markdown,
+  both clocks, and a sealed ancestor that is a lock with no title), and `test_hub_rail.py` (+3 for
+  the links). Neighbourhood run: 177 tests OK (rail, history, bucket, anchor, graph, hub, sheet
+  render). Full suite **1122 OK, 1 skipped** (from 1088).

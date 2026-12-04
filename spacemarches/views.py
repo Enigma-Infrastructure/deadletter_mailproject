@@ -26,6 +26,7 @@ from .models import (
     CharacterDossier,
     DesignPack,
     DiscordLink,
+    DossierTimelineEvent,
     EclipsePhaseCensus,
     Ep2Entry,
     ForumPost,
@@ -84,9 +85,11 @@ from .services.clearance_service import (
     character_overlays_payload,
     character_rail_nodes,
     submit_cipher,
+    timeline_event_readable,
 )
 from .services.dossier_hub_service import build_dossier_hub
 from .services.sheet_history_service import rail_counts, sheet_history
+from .services.timeline_graph_service import anchor_family
 from .services.sheet_embed_service import (
     SheetNotEditable,
     SheetNotVisible,
@@ -1487,7 +1490,7 @@ def _render_dossier_hub(request, dossier: CharacterDossier, *, by_id: bool = Fal
             "stats": stats,
             "hub": hub,
             "situation_appearances": _character_situations(request, dossier),
-            "rail": _character_rail(request, console["primary_sheet"]),
+            "rail": _character_rail(request, console["primary_sheet"], dossier=dossier),
             "primary_sheet_embed_url": (
                 console["urls"]["sheet"](console["primary_sheet"])
                 if console["primary_sheet"] is not None
@@ -1506,7 +1509,7 @@ def _render_dossier_hub(request, dossier: CharacterDossier, *, by_id: bool = Fal
     )
 
 
-def _character_rail(request, character) -> dict[str, Any] | None:
+def _character_rail(request, character, *, dossier: CharacterDossier | None = None) -> dict[str, Any] | None:
     """This character's history as a rail: its retained saves and the nodes written about them.
 
     Owner and table only, the same rule a stored state gets everywhere (`character_sheet_revision`):
@@ -1534,6 +1537,15 @@ def _character_rail(request, character) -> dict[str, Any] | None:
         state_url=lambda revision: reverse(
             "spacemarches:character_sheet_revision",
             kwargs={"pk": character.pk, "revision": revision},
+        ),
+        # A node's own page, so a rail line can be opened -- and so the fork it points at can be
+        # walked to from the line, which is the only thing a graph has to do.
+        node_url=(
+            (lambda anchor_pk: reverse(
+                "spacemarches:dossier_anchor", kwargs={"slug": dossier.slug, "pk": anchor_pk}
+            ))
+            if dossier is not None
+            else None
         ),
     )
     return {"lines": history, "counts": rail_counts(history), "character": character}
@@ -1642,6 +1654,69 @@ def dossier_hub(request, slug: str):
     """The holding cell: one character, its governance, and the explorations of it."""
     dossier = _get_accessible_dossier(request.user, slug=slug)
     return _render_dossier_hub(request, dossier, by_id=False)
+
+
+@login_required
+def dossier_anchor(request, slug: str, pk: int):
+    """One node on a dossier's narrative rail, on its own page, with the paths it links to.
+
+    The rail is a set of lines; a line that cannot be opened is a line a reader can only look at.
+    This is the page a line opens onto: what was written, when the fiction says it happened, the
+    state a note is about, the node this one branched from and the nodes that branch off it.
+
+    Reached through the hub's door, so clearance is asked where it is always asked
+    (`_get_accessible_dossier`), and then the node's own two questions are asked: whether its
+    existence is this viewer's to know (`timeline_event_readable` -- an unpublished node that is
+    not theirs is *absent*, so the URL 404s rather than confessing that a draft exists), and
+    whether its words are readable (`clearance_state` through `serialize_timeline_event`, which
+    stubs a sealed node and keeps its date and its marker). 404 rather than 403 throughout, for the
+    reason the rest of these doors give: a 403 tells a stranger that the record is there.
+    """
+    dossier = _get_accessible_dossier(request.user, slug=slug)
+    viewer = request.user
+    event = get_object_or_404(
+        DossierTimelineEvent.objects.select_related("character", "dossier", "parent"),
+        pk=pk,
+        dossier=dossier,
+    )
+    if not timeline_event_readable(event, request, viewer):
+        raise Http404("That entry is its author's alone.")
+
+    family = anchor_family(event, request, viewer, render=render_markdown_safe)
+
+    # A note is what one save *meant*, so the page has to be able to open the save -- but only for
+    # a viewer who may read that character's history at all, which is the rule every state link
+    # keeps (`character_sheet_revision`): owner and table, never the wider audience the current
+    # sheet may have.
+    state = None
+    if event.is_note_on_a_state:
+        try:
+            clearance = sheet_visibility(event.character, request, viewer)
+        except SheetNotVisible:
+            clearance = None
+        if clearance is not None and (
+            clearance["is_owner"] or roles.runs_the_play_layer(viewer)
+        ):
+            state = {
+                "character": event.character,
+                "revision": event.revision,
+                "url": reverse(
+                    "spacemarches:character_sheet_revision",
+                    kwargs={"pk": event.character_id, "revision": event.revision},
+                ),
+            }
+
+    return render(
+        request,
+        "spacemarches/anchor_detail.html",
+        {
+            "dossier": dossier,
+            **family,
+            "event": event,
+            "state": state,
+            "hub_url": reverse("spacemarches:dossier_hub", kwargs={"slug": dossier.slug}),
+        },
+    )
 
 
 @login_required

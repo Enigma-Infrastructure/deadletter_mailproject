@@ -431,6 +431,23 @@ def bucket_payload(dossier, request, viewer=None, *, render=None) -> dict[str, A
     }
 
 
+def timeline_event_readable(event: DossierTimelineEvent, request, viewer=None) -> bool:
+    """Whether a node's *existence* is this viewer's to know at all.
+
+    The rule is short -- an unpublished node is the owner's alone, and everything else the clearance
+    gate decides -- but it has two callers now: `character_rail_nodes` for one sheet's rail, and
+    `timeline_graph_service` for the fork graph beside it. A node that fails this is not a stub; it
+    is absent, and no surface may hint that it is there.
+
+    Note the difference from clearance itself: a node this returns True for may still arrive as a
+    stub, with no title and no body. Whether a line is *there* and whether its words are readable are
+    two questions, and only the second one is `clearance_state`'s.
+    """
+    if event.is_published:
+        return True
+    return bool(clearance_state(event, request, viewer)["is_owner"])
+
+
 def character_rail_nodes(character, request, viewer=None, *, render=None) -> list[dict[str, Any]]:
     """One character's timeline entries, cleared for one viewer.
 
@@ -441,8 +458,7 @@ def character_rail_nodes(character, request, viewer=None, *, render=None) -> lis
     """
     nodes: list[dict[str, Any]] = []
     for event in character.timeline_events.select_related("character", "parent"):
-        state = clearance_state(event, request, viewer)
-        if not event.is_published and not state["is_owner"]:
+        if not timeline_event_readable(event, request, viewer):
             continue
         nodes.append(serialize_timeline_event(event, request, viewer, render=render))
     return nodes

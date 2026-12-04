@@ -1,0 +1,128 @@
+{% extends "spacemarches/base_spacemarches.html" %}
+{% block title %}{{ anchor.title|default:"A sealed entry" }} | {{ dossier.character_name }}{% endblock %}
+
+{% comment %} One node of the rail, on its own page: what was written, and the edges it sits on.
+
+   Every list here arrives from the server already cleared -- a node the viewer may not know about
+   is absent, and a node whose words are sealed arrives as a stub with no title and no body, which
+   is why the page never asks a clearance question itself. See `views.dossier_anchor` and
+   `services/timeline_graph_service.py`. {% endcomment %}
+
+{% block spacemarches_content %}
+<p>
+  <a href="{{ hub_url }}">&larr; {{ dossier.character_name }} hub</a>
+</p>
+
+<article class="sm-panel">
+  <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: baseline;">
+    <span class="sm-code-tag">{{ anchor.event_kind_label|default:"entry" }}</span>
+    {% if anchor.occurred_on %}<span class="sm-code-tag">{{ anchor.occurred_on }}</span>{% endif %}
+    {% if event.revision %}<span class="sm-code-tag">revision {{ event.revision }}</span>{% endif %}
+    {% if not anchor.locked and not event.is_published %}
+      <span class="sm-status-flag is-warn">your draft &mdash; nobody else can see this</span>
+    {% endif %}
+  </div>
+
+  {% if anchor.locked %}
+    <p style="margin: 0.5rem 0 0;">
+      <span class="sm-code-tag">{{ anchor.redaction_label|default:"sealed" }}</span>
+      <span class="text-muted" style="font-size: 0.85rem;">{{ anchor.clearance.reason }}</span>
+    </p>
+    <p class="text-muted" style="font-size: 0.85rem; margin: 0.5rem 0 0;">
+      The entry is here, and what it says is not: the words never left the server. Its date and the
+      save it belongs to stay, because that is what lets a sealed line sit in its proper place on a
+      rail rather than vanish from it.
+    </p>
+  {% else %}
+    <h1 style="margin: 0.5rem 0 0.2rem;">{{ anchor.title }}</h1>
+    {% if anchor.character_id %}
+      <p class="text-muted" style="margin: 0 0 0.4rem; font-size: 0.85rem;">
+        About {{ event.character.character_name }}
+        {% if state %}
+          &middot; <a href="{{ state.url }}">the save it is about, revision {{ state.revision }}</a>
+        {% endif %}
+      </p>
+    {% endif %}
+    {% if anchor.body_html %}<div class="sm-primer">{{ anchor.body_html|safe }}</div>{% endif %}
+  {% endif %}
+
+  <p class="text-muted" style="margin: 0.6rem 0 0; font-size: 0.78rem;">
+    Written {{ event.created_at|date:"Y-m-d H:i" }}{% if event.updated_at and event.updated_at != event.created_at %}
+      &middot; last changed {{ event.updated_at|date:"Y-m-d H:i" }}{% endif %}
+    {% if anchor.occurred_on %}
+      &middot; the fiction says {{ anchor.occurred_on }}
+    {% else %}
+      &middot; nobody has dated it in the fiction
+    {% endif %}
+  </p>
+</article>
+
+<section class="sm-panel" style="margin-top: 0.85rem;">
+  <h2 style="margin: 0 0 0.4rem; font-size: 1rem;">The path it branched from</h2>
+  {% if ancestors %}
+    <p class="text-muted" style="margin: 0 0 0.5rem; font-size: 0.82rem;">
+      Nearest first: each of these is what the one before it diverged from.
+    </p>
+    <ol style="margin: 0; padding-left: 1.2rem;">
+      {% for ancestor in ancestors %}
+        <li style="margin-bottom: 0.35rem;">
+          {% if ancestor.locked %}
+            <span class="sm-code-tag">{{ ancestor.redaction_label|default:"sealed" }}</span>
+            {% if ancestor.occurred_on %}<span class="text-muted">{{ ancestor.occurred_on }}</span>{% endif %}
+            <span class="text-muted" style="font-size: 0.82rem;">&mdash; a node you have not cleared</span>
+          {% else %}
+            <a href="{% url 'spacemarches:dossier_anchor' slug=dossier.slug pk=ancestor.id %}">{{ ancestor.title }}</a>
+            <span class="text-muted" style="font-size: 0.8rem;">
+              &middot; {{ ancestor.event_kind_label|default:"entry" }}
+              {% if ancestor.occurred_on %}&middot; {{ ancestor.occurred_on }}{% endif %}
+            </span>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+    {% if truncated %}
+      <p class="text-muted" style="margin: 0.4rem 0 0; font-size: 0.82rem;">
+        There is more path above this than the page walks; it stops after
+        {{ ancestors|length }} of them rather than pretend this is the whole line.
+      </p>
+    {% endif %}
+  {% else %}
+    <p class="text-muted" style="margin: 0;">
+      Nothing: this node stands on its own. A fork points at the node it diverges from, and this one
+      does not point anywhere.
+    </p>
+  {% endif %}
+  {% if cycle %}
+    <p class="sm-status-flag is-warn" style="margin: 0.5rem 0 0;">
+      These entries point at each other in a ring, so the walk stopped rather than going round it.
+    </p>
+  {% endif %}
+</section>
+
+<section class="sm-panel" style="margin-top: 0.85rem;">
+  <h2 style="margin: 0 0 0.4rem; font-size: 1rem;">
+    What branches off it
+    {% if branches %}<span class="text-muted" style="font-weight: normal; font-size: 0.85rem;">({{ branches|length }})</span>{% endif %}
+  </h2>
+  {% if branches %}
+    <ul style="margin: 0; padding-left: 1.1rem;">
+      {% for branch in branches %}
+        <li style="margin-bottom: 0.35rem;">
+          {% if branch.locked %}
+            <span class="sm-code-tag">{{ branch.redaction_label|default:"sealed" }}</span>
+            <span class="text-muted" style="font-size: 0.82rem;">&mdash; a node you have not cleared</span>
+          {% else %}
+            <a href="{% url 'spacemarches:dossier_anchor' slug=dossier.slug pk=branch.id %}">{{ branch.title }}</a>
+            <span class="text-muted" style="font-size: 0.8rem;">
+              &middot; {{ branch.event_kind_label|default:"entry" }}
+              {% if branch.occurred_on %}&middot; {{ branch.occurred_on }}{% endif %}
+            </span>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="text-muted" style="margin: 0;">Nothing branches off this node.</p>
+  {% endif %}
+</section>
+{% endblock %}

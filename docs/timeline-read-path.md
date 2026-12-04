@@ -237,3 +237,73 @@ two on the hub page, two in `test_sheet_events.py`, and the dead `field`/`Sequen
 new modules had left behind. Dead imports elsewhere (`views.py`, `bucket_views.py`,
 `clearance_service.py`, and most test modules) were found by the same sweep and deliberately left:
 they predate this pass and touching them is somebody else's diff.
+
+---
+
+## Built 2026-12-03b: the graph beside the rail
+
+§7 of this brief put fork / throughline / ancestry visualisation out of *that* pass, with the note
+that "markers exist and the graph is its own pass". This is that pass, scoped by
+`scenario-instrument.md` §10, and its first act was to check the markers before designing anything --
+which is also what the user asked for ("only if the infrastructure is there to support it"). The
+answer split the brief's three wishes into one that the data supports and two that it does not.
+
+### What the data supports, and what was built
+
+**A node, the path above it, and the paths off it.** `DossierTimelineEvent.parent` is a self-FK with
+`related_name="branches"`, the console already accepts a `parent` (scoped to the same dossier, and
+excluding self-parenting), the clearance read path already emits `fork_of`, and the rail already
+draws a `branch` chip. Nothing new was needed on the model: no field, no migration, no write path.
+
+* `services/timeline_graph_service.py` -- `anchor_family(event, request, viewer, *, render=None)`
+  returns the node, its `ancestors` (nearest first, walking `parent`), its `branches` (one level
+  down), and the two facts that keep a walk honest: `truncated` and `cycle`. It is a read model in
+  the style of `sheet_history_service`, not a page.
+* `views.dossier_anchor` + `dossier/<slug>/anchor/<pk>/` + `templates/.../anchor_detail.html` -- the
+  page a line opens onto: what was written, both clocks, the save a note is about (the
+  anchor-names-its-state join, now walkable in both directions), the path it branched from and the
+  branches off it. Reached through the hub's door, 404 rather than 403 throughout, and **narrower
+  than the embed** in the same way `character_sheet_revision` is.
+* The rail walks into it: `sheet_history` takes a `node_url` beside its `state_url`, so a node's
+  title (and the note attached to a save) opens, and the `branch` chip links to *what it branched
+  from*. A line that cannot be opened is a line a reader can only look at.
+
+### The decisions this pass made, and why
+
+1. **A node the viewer may not know about is absent, not a stub -- and the walk passes through it.**
+   Two different questions live here and `timeline-read-path.md` §4 says so: whether a line is
+   *there* is publication (`is_published`, owner's alone), and whether its words are readable is
+   clearance (a stub). The new `clearance_service.timeline_event_readable` words the first one once,
+   and **`character_rail_nodes` now calls it too** -- it was that rule written inline, and two
+   answers to one authorization question is how a rail and a graph start to disagree. The walk goes
+   *through* an unreadable ancestor rather than stopping at it: the nodes above it are still the
+   viewer's to read, and letting somebody else's draft decide what an owner sees would be the draft
+   governing, which is the fault this whole layer exists to avoid.
+2. **The walk is bounded twice, and says when it stopped.** `MAX_ANCESTRY` (32, the same bound
+   `Situation.chain` keeps) counts *steps*, not listed lines, so a hostile chain of unreadable nodes
+   costs 32 queries and not one more. A ring stops the walk with `cycle` set: the console excludes
+   self-parenting and nothing excludes a ring of three, and a page must not be able to walk a loop.
+   A reader is owed the difference between "this is the whole path" and "this is as far as I went",
+   which is the same promise the rail keeps when it counts the saves it is not showing.
+3. **Throughlines get a page and no traversal.** `KIND_THROUGHLINE` is a kind, not a link: nothing
+   on the model says which nodes share one, so nothing here invents a thread out of a shared title --
+   two entries can honestly be called the same thing and be about different lives. This is pinned by
+   a test (`ThroughlineTests`) so that the omission is a decision on the record rather than a thing
+   nobody got to.
+4. **No canvas.** One level down and one chain up: the graph is a page, and drawing a whole ancestry
+   is the separate spatial work `scenario-instrument.md` §8 excludes.
+
+### What the data does not support, recorded rather than faked
+
+* **"The two situations a fork diverges between"** (§10). No anchor names a situation: there is no FK
+  from `DossierTimelineEvent` to `Situation` in either direction. That is also a gap the **wrap**
+  exposed -- a `KIND_DEBRIEF` anchor is titled with its situation but cannot point at it, so a reader
+  can find the scene's line on a rail and not the scene. A `situation` FK on the anchor (nullable,
+  `SET_NULL`) would close both; it is a model change plus a migration and belongs with the scenario
+  phase that is still deciding its own shape, not with a read-only pass.
+* **Walking a throughline across characters** (§10). Needs an identity for a thread (a slug, a row to
+  hang nodes off, or a link table). `KIND_THROUGHLINE` alone is a label. Deciding what a throughline
+  *is* is a model question, and inventing one here would be inventing a name from a title.
+
+Both are recorded in `scenario-instrument.md` §7's list of open decisions rather than left as
+surprises.

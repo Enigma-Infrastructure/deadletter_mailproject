@@ -207,6 +207,48 @@ class NoteDisplayTests(HubRailTestCase):
         self.assertIn("branch", html)
 
 
+class RailLinkTests(HubRailTestCase):
+    """A line that cannot be opened is a line a reader can only look at."""
+
+    def anchor_url(self, node):
+        return reverse(
+            "spacemarches:dossier_anchor", kwargs={"slug": self.dossier.slug, "pk": node.pk}
+        )
+
+    def test_a_node_on_the_rail_opens_its_own_page(self):
+        event = self.note(title="What happened at Arecibo")
+        html = self.page()
+        self.assertIn(f'href="{self.anchor_url(event)}"', html)
+
+    def test_the_branch_chip_walks_up_to_the_node_it_diverged_from(self):
+        root = self.note(title="Arecibo")
+        fork = DossierTimelineEvent.objects.create(
+            dossier=self.dossier,
+            character=self.sheet,
+            parent=root,
+            kind=DossierTimelineEvent.KIND_FORK,
+            title="The ward",
+        )
+        html = self.page()
+        # The chip is the edge, and the edge is walkable: `branch` links to what it branched from.
+        self.assertIn(f'href="{self.anchor_url(root)}"', html)
+        self.assertIn(f'href="{self.anchor_url(fork)}"', html)
+
+    def test_a_note_attached_to_a_save_opens_its_own_page(self):
+        self.add_state(1)
+        note = self.note(revision=1, title="skyworm ate my leg")
+        html = self.page()
+        self.assertIn(f'href="{self.anchor_url(note)}"', html)
+        # And the save it is about still links to the state, which is a different page.
+        self.assertIn(
+            reverse(
+                "spacemarches:character_sheet_revision",
+                kwargs={"pk": self.sheet.pk, "revision": 1},
+            ),
+            html,
+        )
+
+
 class NodeKindTests(HubRailTestCase):
     """A node's kind is said to the reader, not printed as the database's word for it."""
 

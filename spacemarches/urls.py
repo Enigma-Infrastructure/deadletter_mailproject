@@ -94,6 +94,8 @@ urlpatterns = [
     path("dossier/<slug:slug>/export/", views.dossier_export, name="dossier_export"),
     path("dossier/<slug:slug>/toggle-sensitive/", views.dossier_toggle_sensitive, name="dossier_toggle_sensitive"),
     path("dossier/<slug:slug>/protection/", views.dossier_protection, name="dossier_protection"),
+    # One node on a dossier's narrative rail, on its own page, with the fork paths it links to.
+    path("dossier/<slug:slug>/anchor/<int:pk>/", views.dossier_anchor, name="dossier_anchor"),
     path("dossier/<slug:slug>/review/", views.dossier_review, name="dossier_review"),
     path("dossier/id/<int:pk>/review/", views.dossier_review_by_id, name="dossier_review_by_id"),
     # SCP dossier bucket — owner authoring console (sections, timeline, secret overlays)
