@@ -1,0 +1,170 @@
+# The scenario as an instrument (Q6)
+
+Status: **prepared, not built.** This is the brief for the next phase, written before it starts and
+verified against the code rather than remembered. It exists for the reason `timeline-read-path.md`
+did: the last time a plan lived only in conversation, the survey was committed truncated at Q13 and
+three planned passes cited a page nobody could read.
+
+Read these first, in this order:
+
+1. `sheet-lifecycle-model.md` §"The simulspace question: neither a build block nor a play block" --
+   the model this pass must obey. It already settles what a scenario *is*;
+2. `play-layer.md` Q5 and Q6 (both corrected in "Decisions, second round"), plus Q11, Q7, Q18;
+3. `timeline-read-path.md` -- what the wrap's *meaning* now lands on (built: a note names the state
+   it produced);
+4. `hub-page-plan.md` for where a scenario would sit in a character's record.
+
+**Nothing below is a decision that is still open elsewhere.** Everything marked "verified" was read
+out of the code on 2026-12-03.
+
+---
+
+## 1. What a scenario is, in the settled model
+
+From `sheet-lifecycle-model.md`, and these are the constraints rather than suggestions:
+
+* A scenario is a **third kind of record**: a situation, not a character, and not a block on one.
+* It has **participants, not contents** -- it references characters (and NPCs, which may be
+  characters with no dossier of their own) rather than owning them. "A character in a scenario
+  remains its own record on its own sheet, which is what lets the same character appear in two
+  scenarios, or in none for a year."
+* It carries **its own in-fiction clock** -- "the one place a shared clock is right" -- along with
+  its simulspace/location, its transient state per participant, and its status (active / wrapped).
+* Its wrap is **"a commit, not a special write"**: each participant's durable outcome goes to that
+  character's sheet through the normal accepted save (so it becomes a revision with its change
+  report), and the meaning of the scenario becomes anchors (`DossierTimelineEvent` rows, which may
+  name several participants). **One write path for sheets, one meaning layer for anchors.**
+* Situational `NarrativeCondition`s (a chase, a fight, planning, off-screen) **end with the
+  scenario**; durable ones reach the sheet. A wrap *collapses* the fine-grained state into the
+  coarse one the campaign remembers (unscathed / hobbled / captured / dead), which is why
+  `NarrativeCondition.severity` exists: it "decides which one a scenario collapse lands on when a
+  character ends up in several."
+* A spatial canvas (tokens, maps, ranges) is a **separate question**; the record and the clock come
+  first.
+
+Q5's correction adds the shape of the thing being sequenced: a situation is a kind of **Simulspace
+narrative** -- "like Ren'Py on a Foundry table" -- with **content** (stories, prompts, self-guided
+questions, enemies, actors, a cast, or any combination) and a **driver** (a self-guided engine, or a
+logged-in storyteller prompting by hand). Q6 then follows: **a scenario is a sequence of Simulspace
+narratives**, so it is built *after* a narrative can be loaded and driven.
+
+## 2. What exists today (verified)
+
+| Piece | State | Where |
+| --- | --- | --- |
+| `Situation` | built | `models.py:1296`, migration `0017`. `kind` (simulspace / scene / encounter, "more kinds are expected"), `parent` self-FK (`children`) — **containment**, `status` (active / wrapped), `clock_label` (authored in-fiction time), `created_by`, `chain()` (outermost first, guarded at 32 deep), `is_wrapped` |
+| `SituationParticipant` | built + admin | `models.py:1385`. `situation`, optional `character`, `label` (stored, not read through the character), `role`, `revealed`, `order`; unique per `(situation, character)` where the character is set — extras are exempt |
+| `TestRecord` | built + admin | `models.py:1457`. `situation` (nullable: a demo roll from a character's own sheet), `character` or `actor_label`, `test_type`, `sheet_revision` (the revision the roll read), the roll with its target and every modifier part, `result`/`succeeded`, `superior_effects`, three `visibility` modes |
+| The play surface | built | `/spacemarches/situations/` (list, with roll counts) and `/spacemarches/situation/<pk>/` (parent chain, cast, recorded rolls, nested situations, and the **roller**). Storyteller-or-admin only; **404** for everyone else. `views.situation_list` / `situation_detail` |
+| The roller | built | The roller takes **sources, never a target**: `roll_service.parse_modifier_lines` reads "name: value" or a bare number; the server sums, clamps, rolls the die itself, resolves through `success_test`, and stores the target with every modifier part. A refusal writes nothing and hands back what was typed |
+| Situational conditions | built, unused | `NarrativeCondition` with `SCOPE_SITUATIONAL` ("ends with the scenario"), and `condition_service` **refuses** a situational condition on a sheet. A narrative-condition change is one of the two call sites that records a `SheetRevision` (`condition_service.py:208`) |
+| The meaning layer | built (Pass 3) | `DossierTimelineEvent.revision` + `KIND_NOTE` (migration `0022`): an anchor names the state it produced, so a wrap's meaning has somewhere to land that a reader can follow |
+| Revealed cast | built | Q7 / migration `0021`: a player sees only revealed cast plus their own row; only a storyteller changes the flag |
+
+## 3. What is missing, precisely
+
+* **Nothing ever wraps.** `Situation.STATUS_WRAPPED` is set by **tests and nothing else** --
+  `grep -rn "STATUS_WRAPPED"` over the app finds the model, two tests, and no view or service. There
+  is no act behind the status, and therefore no commit: no write path from a closed situation to the
+  sheets of its participants, and no anchor written from it.
+* **A scenario has no record and no order.** `parent` is *containment* (a simulspace holds scenes);
+  there is no **sequence** -- no "this narrative follows that one" -- and no row that is the scenario
+  itself. Q6's "a path through situations" does not exist in any form.
+* **A narrative has no content.** There is no place to put a story, a prompt, a self-guided question,
+  an enemy, or a set of actors. A `Situation` today is a title, a kind, a clock label and a cast; the
+  material being played is not in the database at all.
+* **There is no driver.** Play is driven by a person typing, which is the storyteller's driver and
+  the only one. Q5's self-guided engine is not begun, and its abstraction (content, two drivers) is
+  what a scenario sequences.
+* **Q8's play document is not stored.** The whole situation as a `SoloSimulspaceExportedModel`-shaped
+  document with a revision marker does not exist server-side; only the row, its cast and its tests do.
+  Its shape *is* documented here rather than known only upstream: the survey read it off the bundle
+  -- `SoloSimulspaceExportedModel { dependencyPacks, simulspace { pointBuyCharacters … } }`, a
+  sub-scope per embedded character, with the packs travelling inside the document so it stands on
+  its own (`sheet-engine-survey.md`, quoting
+  `packages/solo-simulspace/src/models/solo-simulspace-model.ts:28-36`). That is the shape a stored
+  play document would have to match, and it is already verified.
+* **Nothing is surfaced.** There are exactly two play-layer routes (`urls.py:160-161`) and no
+  scenario, no path, no wrap button.
+
+## 4. The order the documents settle (do not re-derive it)
+
+Q6's own correction: a scenario is a sequence of narratives, so it is built **after** the simulspace
+can load an actor instance and drive a narrative (Q11). Q5: the narrative's **content model** is a
+simulspace concern, and the **wrap** is what a narrative does when it closes. So the order is:
+
+1. the narrative's content, and the driver that plays it (content + driver);
+2. the wrap -- the commit, which is the bridge to the timeline and needs nothing from (3);
+3. the scenario, which sequences (1) and (2).
+
+The wrap is worth separating out because it is the piece with a settled model, an existing write path
+to reuse (`condition_service`, and the normal accepted save), and a reader already built for its
+output (Pass 3's rail). It is also the piece that makes a *wrapped* situation mean anything at all,
+which today it does not.
+
+## 5. Access
+
+The play layer's rule as built: storyteller-or-admin for the situation surface, **404** rather than
+403 for anyone else, and a player sees the revealed cast plus their own row (Q7). A scenario surface
+inherits that rule; a player-facing narrative is what Q4 (below) decides, not this brief.
+
+## 6. Decided already -- do not re-open
+
+Q1 (a roll the table has seen is never rewritten in place: a correction entry points at the
+original), Q5 (a situation is a kind of narrative; the wrap is what it does when it closes), Q7
+(revealed cast), Q11 (a snapshot is an actor instance, picked for a Simulspace), Q12 (a snapshot is
+editable and editing is history), Q14 (pools are on the sheet), Q16 (clearance is per snapshot), Q17
+(the rules are the authority for what a number means), Q18 (relationships are edges and the network
+is historical), and the model's "wrap is a commit, not a special write".
+
+## 7. To decide, before any of this is written
+
+1. **Is a scenario a new record, or the existing `Situation`?** Options: **(a)** a `Scenario` model
+   that sequences situations (a path with an order), leaving `Situation` as "where play happens";
+   **(b)** `Situation.KIND_SCENARIO` plus an ordering field on the situations themselves; **(c)** no
+   record -- a scenario is `parent`-containment read as a whole. (b) is the cheapest and fits "more
+   kinds are expected"; (a) is the only one where a scenario can hold a path across simulspaces.
+2. **What is the first slice, given §4's order?** The candidates, smallest first: the **wrap**
+   (settled model, reuses two existing write paths, feeds the rail that was just built); the
+   **narrative content model** (nothing exists, and it is the larger half); or **Q8's play document**
+   (define the whole-situation shape, which content and driver would then fill).
+3. **What does a wrap write, exactly?** One durable condition per participant through
+   `condition_service` (which already collapses situational conditions by severity), a snapshot per
+   participant through the normal accepted save, and one anchor naming the scenario and its
+   participants? Or an explicit outcome list the storyteller fills in per participant?
+4. **Q4 -- may a player roll their own numbers?** Unanswered, and it gates the player-facing half: if
+   players roll, the fourth visibility mode ("only the roller") comes back, `rolled_by` stops being
+   the storyteller, and a self-guided driver becomes possible at all.
+5. **Q8 -- where does the whole-situation document live?** On the `Situation` row (one document per
+   situation, revision marker on it), or in its own table shaped like `SheetRevision` so it can be
+   read as a sequence the way a sheet's states are?
+6. **Q19 -- does a narrative reference a data source?** Adjacent rather than blocking, but if a
+   narrative's content is where a skill is chosen by search (Q9's correction), the narrative is where
+   a data source would be declared.
+
+## 8. Not in this pass
+
+* The spatial canvas (tokens, maps, ranges) -- explicitly separate.
+* Fork / throughline / ancestry visualisation of *sheets* (the graph beside the rail -- see §10).
+* Retention or pruning, and any change to the sheet write path.
+* Multi-user live play: no websockets, no presence. A scenario is a record, not a session.
+
+## 9. What will pin it
+
+Whatever is chosen from §7: a service test for the commit (the wrap writes each participant's durable
+condition and records a revision **through the existing path**, not a second one, and writes nothing
+for a participant who came through unscathed); a route test for the authorization matrix in the style
+of `test_roll_ui.RollRouteTests` (storyteller yes, admin yes, player 404, anonymous 404); and one
+test for the property that a wrap is not a special write -- the states it produces are indistinguishable
+from the ones an ordinary save produces.
+
+## 10. The smaller, decided, unblocked alternative
+
+If §7's first answer is "not yet", the other candidate for the next phase needs no decision at all:
+**anchor/fork browsing**, which Q18 already settled ("relationships are edges, and the network is
+historical") and which Pass 3 half-built -- the rail renders a fork's `branch` chip and carries
+`fork_of`, `DossierTimelineEvent.parent` exists, `KIND_FORK` and `KIND_THROUGHLINE` exist, and
+`timeline-read-path.md` §7 puts the graph itself out of *that* pass's scope. It would add: a fork's
+ancestry read out of `parent`, the two situations a fork diverges between, and a way to walk a
+throughline across characters. It is independent of everything in §7, and it is the only remaining
+piece of the timeline with a settled model and no surface.

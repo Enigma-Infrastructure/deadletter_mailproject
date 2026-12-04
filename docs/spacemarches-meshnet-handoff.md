@@ -904,3 +904,28 @@ python manage.py test accounts.test_oauth_idp
   broke -- **every node and every state appears on the rail exactly once** -- with two more tests on
   the hub page and two in `test_sheet_events.py`. Dead imports in the two new services removed;
   dead imports elsewhere found by the same sweep and left alone, because they predate the pass.
+
+- **The next phase prepared, not started: the scenario as an instrument (2026-12-03).**
+  `docs/scenario-instrument.md` (indexed in `docs/README.md`) is the brief for Q6, verified against
+  the code rather than remembered, in the shape Pass 3's brief took. What it establishes: a scenario
+  is a **third kind of record** whose shape is already settled in `sheet-lifecycle-model.md` (a
+  situation, not a character; participants, not contents; its own in-fiction clock, the one place a
+  shared clock is right; and a wrap that is **a commit, not a special write**). What is built: the
+  `Situation` record with its nesting, clock label and status, `SituationParticipant` with its
+  revealed flag, `TestRecord` with its three visibility modes and the `sheet_revision` it read, the
+  two storyteller-only routes and the roller, situational `NarrativeCondition`s that a sheet refuses,
+  the revealed cast (Q7/`0021`), and -- since Pass 3 -- a meaning layer where a wrap's anchor can
+  land against the state it produced. What is missing, and the first of these is the one to start
+  from: **nothing ever wraps** (`grep -rn "STATUS_WRAPPED"` finds the model, two tests, and no view
+  or service: the status has no act behind it and therefore no commit); a scenario has **no record
+  and no order** (the `parent` FK is containment, not a path); a narrative has **no content** and
+  play has **no driver** but a person typing; Q8's play document is not stored, though its shape *is*
+  already documented here (`sheet-lifecycle-model.md`'s sibling `sheet-engine-survey.md` read it off
+  the bundle: `SoloSimulspaceExportedModel { dependencyPacks, simulspace { pointBuyCharacters … } }`).
+  The brief also records the order the docs settle -- content and driver, then the wrap, then the
+  scenario that sequences them -- six decisions for the user (a scenario record or a new situation
+  kind; which slice is first; what a wrap writes; Q4's player's seat; Q8's document; Q19's data
+  source), the non-goals, the tests that will pin it, and the one candidate that needs **no**
+  decision at all: **anchor/fork browsing** (settled by Q18, half-built by Pass 3's rail, and the
+  only remaining timeline piece with a settled model and no surface). Documentation only -- no code,
+  no migrations, no tests changed.

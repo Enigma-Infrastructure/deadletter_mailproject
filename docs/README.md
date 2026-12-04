@@ -15,7 +15,8 @@ Start here when anchoring on system design. Two rules make this navigable:
 | `spacemarches-meshnet-handoff.md` | **The authority.** Status matrix, then a dated log of every batch (newest last). Read Section 1 first, then the last few checkpoints. |
 | `sheet-lifecycle-model.md` | The core model: **source → sheet → narration**; store a whole document with a revision marker; timeline, forks and throughline hang off versioned documents; scenarios are their own records; anchors are rows. |
 | `play-layer.md` | Situations, the cast, who reads a roll, and the access ladder. **Numbered open design questions live at the end.** |
-| `timeline-read-path.md` | The next pass, prepared: reading a character's retained sheet states and its anchors back out as lines — what exists, what is missing, and the decisions to settle first. |
+| `timeline-read-path.md` | Reading a character's retained sheet states and its anchors back out as lines — what existed, what was missing, and what the pass built (states + notes on one rail). |
+| `scenario-instrument.md` | **The next phase, prepared:** Q6 — the scenario as an instrument. What a scenario is in the settled model, what exists (a situation, its cast, its rolls, the roller), what is missing (a wrap nothing ever performs, no order, no narrative content, no driver), and the decisions to settle first. |
 | `roll-model.md` | The rules, and the source study of `Bubz43/ep2e`: the percentile die, criticals, pools, the modifier vocabulary, the flow we agreed on, and what is ported. |
 | `hub-page-plan.md` | One authoritative surface per character: the hub's flow, the instruments, and the doors between pages. |
 | `spacemarches-dossier-bucket-spec.md` | The bucket console: dossiers, entitlements, the clearance ladder. |
