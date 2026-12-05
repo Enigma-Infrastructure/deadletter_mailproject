@@ -79,12 +79,14 @@ That the spend is recorded nowhere else is a problem for a server-authoritative 
 
 ## What upstream does not have (so it is ours to decide)
 
-- ***Corrected 2026-12-03: the survey in `docs/sheet-engine-survey.md` found that opposed rolls **are** in
-the prose (`.../src/03/02-types-of-tests.md` §Opposed Tests: both sides roll, the higher roll under
-target wins, criticals trump). Upstream's gap is the implementation, not the rule, so what follows
-should read "that is the prose's rule to port" rather than "our rule to write".* Opposed rolls are not resolved.** `SkillTest.opposing {testName, messageId}` only relabels
-  a card and links it to another message (`skill-test.ts:296-315`); no two rolls are ever
-  compared numerically. If scenarios need opposed tests, that is our rule to write.
+- **Opposed rolls are not resolved *by the Foundry system*.** `SkillTest.opposing {testName,
+  messageId}` only relabels a card and links it to another message (`skill-test.ts:296-315`); no two
+  rolls are ever compared numerically. **Corrected 2026-12-03:** this bullet used to end "if scenarios
+  need opposed tests, that is our rule to write", and that was wrong twice over. The **prose resolves
+  them** — `.../src/03/02-types-of-tests.md` §Opposed Tests: both sides roll, the higher roll under
+  target wins, criticals trump — so what is missing is the *implementation*, not the rule. The work is
+  therefore to **port the prose's rule**, not to invent one. Recorded as disagreement 6 in
+  `sheet-engine-survey.md`, which is where the source for it lives.
 - **No seeding and no custom PRNG** -- `Percentile` uses Foundry's `DiceTerm`, everything else
   the global `Roll`; `game.dice3d` is cosmetic and throws an animation built from a number
   that is already decided (`create-message.ts:95-135`). Nothing deterministic to inherit.
@@ -135,8 +137,13 @@ should read "that is the prose's rule to port" rather than "our rule to write".*
 
 - Whether an encounter is a child of a scene, a child of the simulspace, or a sibling of both.
   The model permits all three (`Situation.parent`) and nothing is recorded as one yet.
-- Whether an *interactive scene* is where the Ren'Py-shaped scenario script will live, or
-  whether a script is a further kind of instrument that sits on top of one.
+- ~~Whether an *interactive scene* is where the Ren'Py-shaped scenario script will live, or whether a
+  script is a further kind of instrument that sits on top of one.~~ **Settled 2026-12-02 by
+  `play-layer.md` Q5's correction:** a situation *is* a kind of Simulspace narrative — "like Ren'Py on
+  a Foundry table" — so the script is the narrative's **content**, and the self-guided engine is one
+  of its two **drivers** rather than a further instrument stacked on top. Q6 sequences narratives into
+  a scenario. Nothing is open here; this bullet was this document holding a question that had already
+  been answered.
 - ~~How a participant is modelled.~~ **Settled and built, 2026-12-02.** `SituationParticipant`
   is the cast list: a character (a sheet) or an extra (a name), because play needs both and
   making the table invent a record before an NPC can be in a room would make the common case the

@@ -1,8 +1,8 @@
 # Spacemarches & MeshNet — Cross-Agent Status Tracker & Engineering Handoff
 
-**Last updated:** 2026-12-03  
+**Last updated:** 2026-12-05  
 **Repository:** `Enigma-Infrastructure/deadletter_mailproject`  
-**Active branch:** `production-readiness` (synced after `c37d1d1`; `main` remains at `3cd4abc`, 63 commits behind)  
+**Active branch:** `main` — **fast-forwarded to `production-readiness` on 2026-12-05** (`origin/main`'s tip `bfb2baa` was already an ancestor of the branch, so the merge had nothing to reconcile and rewrote nothing). `production-readiness` stays the working branch; both are pushed, and production tracks `main` from here.  
 **Primary local environment:** Windows, Conda env `DeadletterMail` (`Python 3.13`), SQLite dev DB
 
 This document is the single cross-agent tracking and handoff source for **Spacemarches**, **MeshNet**, **EP2E content migration**, and related paused tracks in `deadletter_mailproject`. Keep it updated with actual commit SHAs, file paths, and local test results after each batch.
@@ -14,7 +14,7 @@ This document is the single cross-agent tracking and handoff source for **Spacem
 | Track | Status | Scope / Blocker | Next Action |
 | --- | --- | --- | --- |
 | **MeshNet (Point-Buy v2 + EP2E Content Migration)** | **IN PROGRESS (Chunk 3 Complete)** | **Chunks 1–3 landed on `production-readiness`:** `DesignPack` CRUD/JSON import/export (`/spacemarches/packs/`), refactored Compendium directory/detail + `ep-crb-storyteller` pack, Django→MeshNet adapter (`GET /spacemarches/api/meshnet/packs/` converting 962 TypeBox-validated CRB/Storyteller/custom entries), and rebuilt MeshNet Point-Buy v2 bundle hydrating live Django packs + Cloud Roster/Dossier/Sheet exports while linking Browse Compendium to `/spacemarches/compendium/`. Remaining: **Chunk 4** — import `TheGam1ngWizard/ep2e-virtual` Character Options into `ep-copt` + confirm binary PDF/DOCX cleanup. | Run local `migrate` + `seed_ep2_data` + `test` + browser QA on `/spacemarches/meshnet/`, then execute Chunk 4 (`ep2e-virtual` `ep-copt` import + binary cleanup). |
-| **Sheet lifecycle & timeline (dossier play layer)** | **IN PROGRESS (hub-centred record + play layer + rail landed)** | Landed: markers (`revision`/`revisedAt`/frozen `createdAt`) + `SheetRevision` (migration `0015`), `NarrativeCondition` vocabulary (migration `0016`), character provisioning (a character is born with its dossier hub; `provision_dossier_hubs` backfills), the Eclipse-Phase success-test port, the play layer (`Situation` + `TestRecord`, migration `0017`), the vendored MeshNet embed **and** the read-only stats embed on the hub, and hub-centring (archives lead into hubs; the row of links leads with the character, with sheets and censuses reached through it). Landed in this batch: the **play document** (the cast list behind a tracked situation -- `SituationParticipant`), plus admin for the whole play layer; and **one character = one sheet** -- a browser's anonymous draft is adopted by identity rather than twinned, every sheet carries a stable `external_id` (migration `0019` backfills the ones that had none), and every MeshNet door in the UI hands that identity over. The character page also carries its own sheets now, so the record says what has been built in it instead of sending the reader to a separate list. The play layer now has a surface of its own (`/spacemarches/situations/`): a situation's cast, the rolls recorded in it, and a **roller** -- the server rolls, the row keeps the target and every modifier part, and a roll that cannot be resolved honestly is refused rather than stored with a made-up target. Storyteller-only, 404 for everyone else. Also landed: **the sheet renders from its own document** (a server-side read of the stored document, in fragments an embed can swap, and one past state reachable by number and rendered *from itself*), the **cleared-value bug** that drew a string one character at a time on three viewer-facing pages, and the **timeline read path** -- a character's retained saves and its anchors read back as one ordered rail on the hub, fed by a **classifier** that reads a change report as events (`deltas -> events -> narration`, read-time only) and joined by a `revision` on `DossierTimelineEvent`, so a note like "1 rez" names the state it produced (migration `0022`, `KIND_NOTE`). Two clocks, never substituted: the fiction's authored dates order the rail, and the table's timestamp is shown beside them. **And the phase after it is started**: a situation can now be **wrapped**, which is the commit `sheet-lifecycle-model.md` settled but nothing performed -- each participant's outcome goes through the sheet's own path (a revision with its change report), the scene becomes a `KIND_DEBRIEF` anchor on every participant's rail with its cast named, truthfully refused if any row cannot be committed, and the status stops being a label nobody set. Not built yet: the rest of the scenario instrument (a sequel order, the narrative content model, the driver), anchor/fork browsing, and the play document proper (the whole `SoloSimulspaceExportedModel`-shaped document with a revision marker -- the turn-tracker summary mounts read-only, and the solo-simulspace Stats tab still needs a `./view` export). | Next: the six decisions in `scenario-instrument.md` -- a scenario record or a new situation kind, which slice follows the wrap, Q4's player's seat, Q8's document, Q19's data source -- or anchor/fork browsing, which needs no decision at all. |
+| **Sheet lifecycle & timeline (dossier play layer)** | **IN PROGRESS (hub-centred record + play layer + rail landed)** | Landed: markers (`revision`/`revisedAt`/frozen `createdAt`) + `SheetRevision` (migration `0015`), `NarrativeCondition` vocabulary (migration `0016`), character provisioning (a character is born with its dossier hub; `provision_dossier_hubs` backfills), the Eclipse-Phase success-test port, the play layer (`Situation` + `TestRecord`, migration `0017`), the vendored MeshNet embed **and** the read-only stats embed on the hub, and hub-centring (archives lead into hubs; the row of links leads with the character, with sheets and censuses reached through it). Landed in this batch: the **play document** (the cast list behind a tracked situation -- `SituationParticipant`), plus admin for the whole play layer; and **one character = one sheet** -- a browser's anonymous draft is adopted by identity rather than twinned, every sheet carries a stable `external_id` (migration `0019` backfills the ones that had none), and every MeshNet door in the UI hands that identity over. The character page also carries its own sheets now, so the record says what has been built in it instead of sending the reader to a separate list. The play layer now has a surface of its own (`/spacemarches/situations/`): a situation's cast, the rolls recorded in it, and a **roller** -- the server rolls, the row keeps the target and every modifier part, and a roll that cannot be resolved honestly is refused rather than stored with a made-up target. Storyteller-only, 404 for everyone else. Also landed: **the sheet renders from its own document** (a server-side read of the stored document, in fragments an embed can swap, and one past state reachable by number and rendered *from itself*), the **cleared-value bug** that drew a string one character at a time on three viewer-facing pages, and the **timeline read path** -- a character's retained saves and its anchors read back as one ordered rail on the hub, fed by a **classifier** that reads a change report as events (`deltas -> events -> narration`, read-time only) and joined by a `revision` on `DossierTimelineEvent`, so a note like "1 rez" names the state it produced (migration `0022`, `KIND_NOTE`). Two clocks, never substituted: the fiction's authored dates order the rail, and the table's timestamp is shown beside them. **And the phase after it is started**: a situation can now be **wrapped**, which is the commit `sheet-lifecycle-model.md` settled but nothing performed -- each participant's outcome goes through the sheet's own path (a revision with its change report), the scene becomes a `KIND_DEBRIEF` anchor on every participant's rail with its cast named, truthfully refused if any row cannot be committed, and the status stops being a label nobody set. Not built yet: the rest of the scenario instrument (a sequel order, the narrative content model, the driver), anchor/fork browsing, and the play document proper (the whole `SoloSimulspaceExportedModel`-shaped document with a revision marker -- the turn-tracker summary mounts read-only, and the solo-simulspace Stats tab still needs a `./view` export). | Next: the six decisions in `scenario-instrument.md` -- a scenario record or a new situation kind, which slice follows the wrap, Q4's player's seat, Q8's document, Q19's data source -- or anchor/fork browsing, which needs no decision at all. **This batch is reviewed and merged** (2026-12-05): `main` fast-forwarded to it, the review's four real defects fixed, and the questions that review opened are Q20–Q23 in `play-layer.md`. |
 | **Life-Path Character Creator** | **QUEUED (After EP2E Core + MeshNet)** | `GeneratedCharacter.SOURCE_LIFE_PATH` enum/scaffolding already exists in `spacemarches/models.py` and `character_sync_service.py`; full 15-step Life-Path UI & 14 tables live in `TheGam1ngWizard/ep2e-virtual` (`packages/life-path`, `packages/character-options`). | Port Life-Path tables and 15-step wizard after EP2E core content & Point-Buy v2 creator are complete. |
 | **Spacemarches Discord Bot (`run_discord_bot.py`)** | **PAUSED** | Persistent views, `/link`, `/dossier`, `/intake`, `/debrief`, and `start_discord.cmd` are implemented. Paused until character creator & EP2E content stabilize. | Later: add read/sheet commands (`/dossier sheet` / stats lookup) pulling linked `GeneratedCharacter` summaries. |
 | **Misago Forum SSO (OAuth2 IdP)** | **PAUSED** | Phase 1 (Django `django-oauth-toolkit` IdP + `/accounts/oauth/userinfo/` + `docs/misago-oauth-setup.md`) is complete on `production-readiness`. Paused while user sets up Docker for Misago. | Later: register Misago OAuth2 app in `/admin/oauth2_provider/application/` and test end-to-end SSO login. |
@@ -1028,3 +1028,84 @@ python manage.py test accounts.test_oauth_idp
   both clocks, and a sealed ancestor that is a lock with no title), and `test_hub_rail.py` (+3 for
   the links). Neighbourhood run: 177 tests OK (rail, history, bucket, anchor, graph, hub, sheet
   render). Full suite **1122 OK, 1 skipped** (from 1088).
+
+- **The batch reviewed, its defects fixed, its decisions de-duplicated, and `main` fast-forwarded to
+  it (2026-12-05).** All 27 commits from `fd22ff6` to `969dcd6` were read against their own claims
+  before anything was changed, and that reading is where the fixes come from -- four were real.
+  **(1) A node that names a save is a note on it, and two write paths disagreed** (now Q20).
+  `bucket_timeline_save` coerced the kind to `note` only from `event`, so an operator who chose
+  **Fork** beside a state got a fork carrying a `revision` -- and the rail reads a node with a
+  revision as that save's own note, so the entry stopped being a fork on its own page. The condition
+  path was the same contradiction the other way round: `condition_service` wrote the anchor a change
+  leaves as a plain `event` while handing it a revision. Both agree now, and
+  `spacemarches_event_revision_is_a_note` (migration `0023`) makes it a property of the table rather
+  than a habit of its callers -- the rail's own fixture, `test_hub_rail`, already assumed exactly
+  this. The constraint cannot refuse stored data: `revision` arrived in `0022`, which is not on
+  `main`, so every row that exists has `revision IS NULL`. **(2) The nav's role predicate was a
+  second copy of `services/roles.py`**, spelled `user.is_st or user.is_staff or user.is_superuser` in
+  `_spacemarches_header.html`; it asks the module now, through a builtin filter
+  (`templatetags/sm_roles.py`). Writing the test for it found what the copy had been hiding: the link
+  is the storyteller's while the index opens for any reader with a scene. Three existing tests pin
+  that asymmetry (`test_roll_ui`, `test_hub_surface`, `test_play_visibility`), so it is recorded as
+  Q21 for the user rather than changed by a template edit. **(3) `character_sheet_revision` had no
+  `@login_required`** -- only `@require_http_methods(["GET"])` -- and was safe only because
+  `sheet_visibility` refuses an anonymous viewer by construction, not by intent. It carries the
+  decorator the rest of its family carries now: a signed-in stranger still gets 404, a reader who is
+  not signed in gets the sign-in redirect, which discloses nothing because the answer is the same for
+  every pk. **(4) `views._merged_rows` was a second implementation of `sm_display.cleared_value`'s
+  type decision** -- in the same batch whose own docstring says the decision is made once -- so it
+  delegates and keeps only what the template needs: a list, so `{% empty %}` can say a sheet has no
+  summarized fields, and the one key drawn below the loop. The two unused imports the batch
+  introduced are gone (`wrap_service.Sequence`, `test_wrap.SheetRevision`), and
+  `_character_situations` counts the whole panel's rolls in one query instead of one per scene.
+
+  **What was refused, with the measurement.** The review's own recommendation to gate the
+  server-rendered sheet fragment on `_sheet_embed_assets_available()` is wrong, and acting on it
+  would delete the thing the fragment is for: it *is* the no-script fallback, and the helper's own
+  docstring says a deployment that never built the bundle is still a working deployment. Measured on
+  the dev DB's eight sheets: `render_sheet` is 1.2–63 ms for documents of 1.1–12 KB, ~12 ms typical,
+  and `cProfile` shows no hotspot (60% Django template render, 20% markdown/nh3). It is Q23, and what
+  the code grew was a comment rather than a gate.
+
+  **The rail's read, named rather than hidden.** `sheet_history` loads every retained state *whole*,
+  because `events_for`'s rules read the state to tell an emptied collection from an edited one, and
+  every save is retained on purpose. A throwaway probe (12 saves, a note on each) measured the hub at
+  50 queries with exactly **one** of them touching `sheetrevision` -- all states with their documents
+  in a single query, 2.4 KB in that fixture against real documents of 1.1–12 KB -- so the cost is
+  linear in saves × document size and *constant in queries*. Named at the read, and Q22 carries the
+  options.
+
+  **De-duplicated, recorded, and one mistake kept on the record.** The topical documents no longer
+  keep two copies of a decision: `play-layer.md`'s "Decisions, second round" section is folded back
+  into the numbered entries it claimed to supersede, restatements that belong to another document are
+  pointers to it, and the register gained Q20–Q23. The templates that still printed a stored token
+  where a name exists -- the roster and dossier cards printing `point_buy_v2`, and the sealed-sheet
+  card printing `st_only`/`secret` directly above the words for them -- now render the name, and
+  `test_display_filters.py` scans every shipped template for that class of fault, so the next one
+  fails a test instead of reaching a page. **The record for `969dcd6`:** "Local Agentic Pass" is the
+  only commit in the batch with a placeholder title and the only one that updated no document, and it
+  fixed a real user-visible bug -- four partials opened a `{# ... #}` on one line and closed it on
+  another, and Django's `{# #}` cannot span lines, so the comment's own text printed onto the page.
+  `test_templates.py` (+107) now scans every shipped template for that and for an unterminated
+  `{% comment %}`. **Not fixed, recorded instead:** the unused imports that predate the batch (the
+  six in `views.py`, `settings.get_random_string`, `bucket_views.Http404` and `ReputationGrant`,
+  `clearance_service.ProtectionAccessLog`). No linter here enforces it, and `views.py`'s import block
+  is doing double duty as a re-export surface -- a blind tidy is how an import someone relies on
+  disappears.
+
+  **Also in this batch, and not about Spacemarches:** the working method is written down where the
+  next agent will find it. `AGENTS.md` gained "Working method — process & architecture rules" (31
+  rules in six groups, each drawn from something one of these 27 commits got right or wrong),
+  `docs/agent-prompt.md` is the same rule set as a standalone prompt for an instance that starts
+  outside this checkout, and `docs/README.md` points at both. The ruleset exists twice on purpose:
+  both files say so on their face, and both say `AGENTS.md` wins if they ever disagree.
+
+  **Merged.** `origin/main` (`bfb2baa`) was already an ancestor of `production-readiness`, so this is a
+  fast-forward: no conflicts, no history rewritten, nothing lost. Both branches are pushed, and
+  production tracks `main` from here. Verification, quoted: `manage.py check` -- "System check
+  identified no issues (0 silenced)"; `makemigrations --check --dry-run` -- "No changes detected";
+  full suite `manage.py test --parallel 4` (each worker its own test DB) -- **Ran 1132 tests in
+  312.1s, OK (skipped=1)**, from the 1122 this batch left at `969dcd6`. The touched modules were run
+  serially as well -- 258 tests OK in 336.5s (condition, sheet render, bucket console, wrap,
+  play visibility, hub rail, anchor, dossier bucket, sheet events), 72 OK for the nav and roller pair
+  with `test_hub_surface`, and 22 OK for `test_display_filters`.

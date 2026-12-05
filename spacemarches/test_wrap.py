@@ -20,7 +20,6 @@ from spacemarches.models import (
     DossierTimelineEvent,
     GeneratedCharacter,
     NarrativeCondition,
-    SheetRevision,
     Situation,
     SituationParticipant,
     TestRecord,
@@ -96,9 +95,13 @@ class WrapTestCase(TestCase):
         return (character.raw_data.get("state") or {}).get("condition")
 
     def state_anchors(self, character):
-        return DossierTimelineEvent.objects.filter(
-            character=character, kind=DossierTimelineEvent.KIND_EVENT
-        )
+        """The anchors that name a state, asked for by the invariant rather than by a kind.
+
+        Filtering on ``kind=KIND_EVENT`` was this helper agreeing with the bug: a node that names
+        a save is a note on it, so a ``KIND_EVENT`` filter found the anchor only while the write
+        path was writing the wrong kind. Whether the kind is right as well is asserted below.
+        """
+        return DossierTimelineEvent.objects.filter(character=character, revision__isnull=False)
 
     def debrief_anchors(self, character):
         return DossierTimelineEvent.objects.filter(
@@ -158,6 +161,7 @@ class CommitTests(WrapTestCase):
         anchor = self.state_anchors(self.sheet).get()
         self.assertEqual(anchor.revision, self.sheet.raw_data["revision"])
         self.assertTrue(anchor.is_note_on_a_state)
+        self.assertEqual(anchor.kind, DossierTimelineEvent.KIND_NOTE)
 
         request = RequestFactory().get("/")
         request.user = self.storyteller

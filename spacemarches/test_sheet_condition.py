@@ -241,7 +241,12 @@ class ConditionAnchorTests(ConditionVocabularyTestCase):
         )
         anchor = self.anchors().get()
         self.assertEqual(anchor.dossier, self.dossier)
-        self.assertEqual(anchor.kind, DossierTimelineEvent.KIND_EVENT)
+        # The anchor was written with the revision this change produced, so it is what that save
+        # *meant*: the vocabulary has one kind for a node that names a save, and the table itself
+        # refuses a revision on any other (see the constraint tests in test_bucket_console).
+        self.assertEqual(anchor.kind, DossierTimelineEvent.KIND_NOTE)
+        self.assertEqual(anchor.revision, self.sheet.raw_data["revision"])
+        self.assertTrue(anchor.is_note_on_a_state)
         self.assertEqual(anchor.title, "Condition: Hobbled")
         self.assertIn("Unscathed -> Hobbled", anchor.body)
         self.assertIn("A week in a clinic", anchor.body)

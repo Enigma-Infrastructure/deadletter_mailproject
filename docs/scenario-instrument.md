@@ -11,7 +11,8 @@ Read these first, in this order:
 
 1. `sheet-lifecycle-model.md` §"The simulspace question: neither a build block nor a play block" --
    the model this pass must obey. It already settles what a scenario *is*;
-2. `play-layer.md` Q5 and Q6 (both corrected in "Decisions, second round"), plus Q11, Q7, Q18;
+2. `play-layer.md` Q5, Q6, Q7, Q11 and Q18 -- the decisions this brief obeys. Each is now stated
+   **once**, in its own numbered entry, with the evidence pointed at from there;
 3. `timeline-read-path.md` -- what the wrap's *meaning* now lands on (built: a note names the state
    it produced);
 4. `hub-page-plan.md` for where a scenario would sit in a character's record.
@@ -65,10 +66,12 @@ narratives**, so it is built *after* a narrative can be loaded and driven.
 
 ## 3. What is missing, precisely
 
-* **Nothing ever wraps.** `Situation.STATUS_WRAPPED` is set by **tests and nothing else** --
-  `grep -rn "STATUS_WRAPPED"` over the app finds the model, two tests, and no view or service. There
-  is no act behind the status, and therefore no commit: no write path from a closed situation to the
-  sheets of its participants, and no anchor written from it.
+* ~~**Nothing ever wraps.**~~ **Built 2026-12-03** -- see "Built 2026-12-03: the wrap (the commit)" at
+  the end of this document. Kept as written because it is what the brief found, and the finding was
+  exact: `Situation.STATUS_WRAPPED` *was* set by tests and nothing else (`grep -rn "STATUS_WRAPPED"`
+  found the model, two tests, and no view or service), so there was no act behind the status and no
+  commit from a closed situation to its participants' sheets. `services/wrap_service.py` is that act,
+  and it writes the anchor too.
 * **A scenario has no record and no order.** `parent` is *containment* (a simulspace holds scenes);
   there is no **sequence** -- no "this narrative follows that one" -- and no row that is the scenario
   itself. Q6's "a path through situations" does not exist in any form.
@@ -86,8 +89,9 @@ narratives**, so it is built *after* a narrative can be loaded and driven.
   its own (`sheet-engine-survey.md`, quoting
   `packages/solo-simulspace/src/models/solo-simulspace-model.ts:28-36`). That is the shape a stored
   play document would have to match, and it is already verified.
-* **Nothing is surfaced.** There are exactly two play-layer routes (`urls.py:160-161`) and no
-  scenario, no path, no wrap button.
+* ~~**Nothing is surfaced.**~~ **Partly built 2026-12-03 and 2026-12-03b:** the wrap panel on
+  `/spacemarches/situation/<pk>/` and the anchor page (`dossier/<slug>/anchor/<pk>/`) now exist on top
+  of the two play-layer routes. Still true, and still this phase's work: no scenario record, no path.
 
 ## 4. The order the documents settle (do not re-derive it)
 
@@ -120,6 +124,10 @@ editable and editing is history), Q14 (pools are on the sheet), Q16 (clearance i
 is historical), and the model's "wrap is a commit, not a special write".
 
 ## 7. To decide, before any of this is written
+
+Item 3 is now answered in code -- the wrap writes the scene's summary plus per-participant durable
+conditions; see the end of this document. The rest still gate the phase, and items 7 and 8 were added
+by the 2026-12-03b work rather than by this brief.
 
 1. **Is a scenario a new record, or the existing `Situation`?** Options: **(a)** a `Scenario` model
    that sequences situations (a path with an order), leaving `Situation` as "where play happens";
@@ -172,6 +180,10 @@ test for the property that a wrap is not a special write -- the states it produc
 from the ones an ordinary save produces.
 
 ## 10. The smaller, decided, unblocked alternative
+
+**Built 2026-12-03b** -- see "§10's alternative, built 2026-12-03b" at the end of this document, which
+is also where its two wishes that the data does not support are recorded. The paragraph below is kept
+as the reasoning for why this was the unblocked one.
 
 If §7's first answer is "not yet", the other candidate for the next phase needs no decision at all:
 **anchor/fork browsing**, which Q18 already settled ("relationships are edges, and the network is
@@ -243,7 +255,8 @@ Tests: `test_wrap.py` (24) -- the commit, the join, the rail, the refusals, the 
 matrix (storyteller and admin may; a player in the scene is not offered it and posting it is 404;
 nobody else sees the page at all).
 
-**Still to decide, before the rest of the phase**: §7's six questions, and §7.3 in particular now
+**Still to decide, before the rest of the phase**: §7's questions -- eight of them, since the 2026-12-03b
+work added two -- and §7.3 in particular now
 has one implementation to argue with -- the wrap writes *the scene's summary* plus per-participant
 durable conditions. If the table would rather state outcomes from an explicit list per participant,
 that is a change to this surface and not to the model.
@@ -327,4 +340,6 @@ graph belongs, since it is a read path.
   slug, no row to hang nodes off, no link table. What a throughline *is* is a model question, and a
   traversal built on shared titles would be inventing a name out of data that does not say it.
 
-Both are added to §7 below as decisions, so they arrive as questions rather than as surprises.
+Both are added to §7 **above** as decisions, so they arrive as questions rather than as surprises --
+and they are stated there rather than here: this section records that the data does not support them,
+and §7 is the register of what is still open.

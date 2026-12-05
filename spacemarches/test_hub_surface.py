@@ -488,12 +488,31 @@ class TheDoorsBetweenPagesTests(HubSurfaceTestCase):
             situation=situation, character=character, label="i_Curi", role="security contractor"
         )
 
+        # The count beside a scene is the scene's rolls, counted once for the whole panel.
+        TestRecord.objects.create(
+            situation=situation,
+            character=character,
+            actor_label="i_Curi",
+            roll=7,
+            base_points=60,
+            target=60,
+            label="force the airlock",
+        )
+
         self.client.force_login(self.storyteller())
         response = self.client.get(self.hub(character))
         self.assertContains(response, "Where this character has been")
+        self.assertContains(response, "1 roll")
         self.assertContains(
             response, reverse("spacemarches:situation_detail", kwargs={"pk": situation.pk})
         )
+
+        TestRecord.objects.create(
+            situation=situation, character=character, actor_label="i_Curi",
+            roll=88, base_points=60, target=60, label="force it again",
+        )
+        response = self.client.get(self.hub(character))
+        self.assertContains(response, "2 rolls")
 
         # The owner is in the scene, so it is theirs to read.
         self.client.force_login(self.owner)
@@ -509,7 +528,14 @@ class TheDoorsBetweenPagesTests(HubSurfaceTestCase):
         self.assertNotContains(response, "Where this character has been")
         self.assertNotContains(response, "The airlock")
 
-    def test_the_play_layer_is_in_the_nav_for_the_people_who_can_open_it(self):
+    def test_the_play_layer_is_in_the_nav_for_the_people_who_run_play(self):
+        """The link is the storyteller's row, and it follows the role module rather than a copy.
+
+        It is narrower than the page it points at, which is "every situation this viewer may
+        read" -- a player reaches their own scenes from their character's hub. `TheFrontDoorTests`
+        in test_play_visibility holds the link against `services/roles.py` and records that
+        asymmetry; `test_roll_ui` holds the portal's copy of it.
+        """
         play_layer = reverse("spacemarches:situation_list")
 
         self.client.force_login(self.storyteller())

@@ -239,10 +239,18 @@ def _record_anchor(
     body_parts = [part for part in (reason, note) if part]
     if was_name != condition.name:
         body_parts.insert(0, f"{was_name} -> {condition.name}")
+    # A node that names the state this change produced is what that save *meant*, and the
+    # vocabulary has one kind for it. Written as a plain event, the rail attached an "event" to
+    # the save as its note -- two kinds for one act, and the one row a reader can follow no
+    # longer matched the words beside it.
     return DossierTimelineEvent.objects.create(
         dossier=character.dossier,
         character=character,
-        kind=DossierTimelineEvent.KIND_EVENT,
+        kind=(
+            DossierTimelineEvent.KIND_NOTE
+            if revision is not None
+            else DossierTimelineEvent.KIND_EVENT
+        ),
         title=f"Condition: {condition.name}",
         body="\n\n".join(body_parts),
         occurred_on=occurred_on,

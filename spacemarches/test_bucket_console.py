@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 
 from spacemarches.models import (
@@ -275,10 +275,39 @@ class TimelineStateNoteTests(BucketConsoleTestCase):
         self.assertIn(f'value="{self.state.pk}" selected', html)
         self.assertEqual(note.revision, 1)
 
+    def test_a_fork_with_a_state_chosen_does_not_stay_a_fork(self):
+        # The state control sits beside the kind control, so an operator can pick both. A node
+        # that names a save is a note on it, and the rail reads it back as that note -- leaving
+        # the kind alone made a fork vanish from the rail as a fork and arrive as a save's meaning.
+        self.client.post(
+            self.create_url,
+            {"title": "Branched", "kind": "fork", "state": str(self.state.pk), "is_published": "1"},
+        )
+        fork = DossierTimelineEvent.objects.get(title="Branched")
+        self.assertEqual(fork.kind, DossierTimelineEvent.KIND_NOTE)
+        self.assertEqual(fork.revision, 1)
+
     def test_the_database_refuses_a_revision_with_no_sheet(self):
         # A marker is a marker *on a sheet*; the constraint says so, so no write path can forget.
         with self.assertRaises(IntegrityError):
             DossierTimelineEvent.objects.create(dossier=self.dossier, title="Nowhere", revision=3)
+
+    def test_the_database_refuses_a_revision_on_anything_but_a_note(self):
+        # The other half of the same decision, and the half that has no form in front of it: a
+        # fork, a debrief or a log cannot name a save, or the rail would file it as that save's
+        # note and the entry would stop reading as what it says it is.
+        for kind in (
+            DossierTimelineEvent.KIND_FORK,
+            DossierTimelineEvent.KIND_DEBRIEF,
+            DossierTimelineEvent.KIND_MISSION_LOG,
+            DossierTimelineEvent.KIND_EVENT,
+        ):
+            # Each attempt gets its own atomic block: a refused insert leaves the connection's
+            # transaction unusable, and a TestCase is already inside one.
+            with self.assertRaises(IntegrityError, msg=kind), transaction.atomic():
+                DossierTimelineEvent.objects.create(
+                    dossier=self.dossier, character=self.character, kind=kind, title="Wrong", revision=1
+                )
 
     def test_the_state_is_offered_again_when_the_entry_is_edited(self):
         self.client.post(

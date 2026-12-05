@@ -365,15 +365,22 @@ class RevisionRouteTests(TestCase):
         self.assertEqual(self.client.get(self.url(99)).status_code, 404)
 
     def test_a_stranger_never_leaks_that_history_exists(self):
-        for client_user in (None, self.stranger):
-            if client_user is None:
-                self.client.logout()
-            else:
-                self.client.force_login(client_user)
-            response = self.client.get(self.url(1))
-            self.assertEqual(response.status_code, 404, client_user)
-            # 404, not 403: a 403 would tell a stranger the record is there.
-            self.assertNotEqual(response.status_code, 403)
+        # A reader who is signed in and has no part in the record: 404, not 403 -- a 403 would
+        # tell a stranger the record is there.
+        self.client.force_login(self.stranger)
+        response = self.client.get(self.url(1))
+        self.assertEqual(response.status_code, 404)
+        self.assertNotEqual(response.status_code, 403)
+
+    def test_a_reader_who_is_not_signed_in_is_sent_to_sign_in(self):
+        # The route carries `@login_required`, like the rest of this family, so a reader who is
+        # not signed in at all is sent to the door rather than told anything about the record.
+        # The answer is the same for every pk, so it discloses nothing a 404 did not; what it
+        # buys is that this page stays shut even if the check below it were ever loosened.
+        self.client.logout()
+        response = self.client.get(self.url(1))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/accounts/login/", response["Location"])
 
     def test_history_is_narrower_than_the_sheet_even_for_a_public_one(self):
         # This sheet is published and a stranger may read it. Their sheet is the *current* one;

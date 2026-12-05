@@ -199,6 +199,13 @@ def sheet_history(
     """
     node_list = [dict(node) for node in (nodes or []) if isinstance(node, dict)]
 
+    # The rail reads **every retained state, whole** -- this is the one unbounded read on the page,
+    # and it is named rather than hidden. It cannot be narrowed to the fields the lines end up
+    # showing: `_state_line` classifies each save through `events_for(state.changes,
+    # document=state.document)`, and the deltas alone cannot tell an emptied collection from an
+    # edited one, so the state itself is what the rules read. Every save is retained on purpose
+    # (`SheetRevisionRetentionTests`), so this grows with the number of times a sheet was saved;
+    # see play-layer.md's entry on the rail's cost for the options and who decides.
     states = list(
         character.sheet_revisions.select_related("saved_by").order_by("revision")
     )

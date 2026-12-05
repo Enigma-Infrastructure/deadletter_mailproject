@@ -10,7 +10,8 @@ planned passes cited a page nobody could read.
 Program status, the dated log and the rules for agents are in
 `spacemarches-meshnet-handoff.md`. The model decisions this pass must *obey* are in
 `sheet-lifecycle-model.md`; do not re-open them. The hub's shape, including where a rail is meant
-to sit, is in `hub-page-plan.md` (built, except that rail).
+to sit, is in `hub-page-plan.md` (**built**, rail included -- the one exception this line used to
+carry closed on 2026-12-03).
 
 **Read those three before starting.** Everything below is either a verified fact about the code as
 it stands, or a thing to decide. Nothing below is a decision that is still open elsewhere.
@@ -107,8 +108,9 @@ A line is a *join* of two records, so it must not become a way around either one
 
 ## 7. Not in this pass
 
-* Fork / throughline / ancestry visualisation. Markers exist (`SheetRevision.revision`,
-  `DossierTimelineEvent.parent`) and the graph is its own pass.
+* ~~Fork / throughline / ancestry visualisation. Markers exist (`SheetRevision.revision`,
+  `DossierTimelineEvent.parent`) and the graph is its own pass.~~ **That pass happened** -- "Built
+  2026-12-03b: the graph beside the rail", at the end of this document.
 * The scenario instrument, and auto-anchoring on a wrap.
 * Retention or pruning of states.
 * Any write path. This pass reads.
@@ -165,7 +167,9 @@ answered:
    `CheckConstraint`). No join table and no FK to the snapshot: the marker matches the one the
    document already carries, and a state that is ever pruned leaves a line that still says what it
    said. The event is `KIND_NOTE` ("Note on a save") when it names a state, because a revision marker
-   with no sheet beside it means nothing -- which is what the constraint enforces.
+   with no sheet beside it means nothing -- which is what the constraint enforces
+   (`spacemarches_event_revision_is_a_note`, migration `0023`: a revision implies the note kind, and
+   `bucket_timeline_save` forces the kind rather than trusting the console's own control).
 2. **What an unclassified change reads as** -- a **fact in the schema's own words**: "Raised
    Athletics 30 → 40". Nothing is dropped: every delta becomes an event, and the ones no rule claims
    are emitted as facts rather than silently discarded. The rules that *do* claim a delta (sleeved

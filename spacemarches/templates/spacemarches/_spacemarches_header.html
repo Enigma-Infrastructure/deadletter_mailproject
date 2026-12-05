@@ -26,10 +26,14 @@
         a reader they stand on their own, which is the reading this reframe exists to remove.
         {% endcomment %}
         <a class="sm-nav-link {% if 'dossier' in request.resolver_match.url_name %}is-active{% endif %}" href="{% url 'spacemarches:dossier_list' %}" rel="external">Characters</a>
-        {% if user.is_st or user.is_staff or user.is_superuser %}
+        {% if user|runs_the_play_layer %}
           {% comment %}
-          The play layer answers 404 to everyone else, so the link follows the same predicate the
-          views use -- Storyteller or admin -- rather than being offered and then refused.
+          This row is the storyteller's reading of the table, and it is asked of the module that
+          decides roles (`templatetags/sm_roles.py` -> `services/roles.py`). Spelled out here as
+          `user.is_st or user.is_staff or user.is_superuser` it was a second copy of that answer,
+          and would have gone on offering a link the day the roles moved. The index behind it
+          opens wider than this link -- it is "every situation this viewer may read", so a player
+          reaches their own scenes through it, and their route to them is the character's hub.
           {% endcomment %}
           <a class="sm-nav-link {% if 'situation' in request.resolver_match.url_name %}is-active{% endif %}" href="{% url 'spacemarches:situation_list' %}" rel="external">Play Layer</a>
         {% endif %}

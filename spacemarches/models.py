@@ -1247,7 +1247,19 @@ class DossierTimelineEvent(ClearanceGated):
             models.CheckConstraint(
                 condition=models.Q(revision__isnull=True) | models.Q(character__isnull=False),
                 name="spacemarches_event_revision_needs_character",
-            )
+            ),
+            # A node that names the state a save produced is what that save *meant*, and the
+            # vocabulary has exactly one kind for that. Left to the write paths, two of them
+            # disagreed: the console coerced an ``event`` to a note only when the operator had
+            # happened to leave the kind alone, so a fork with a state chosen became the save's
+            # note and stopped reading as a fork anywhere on the rail. Same table, same reason as
+            # the constraint above: the console, the admin and every future write path reach it.
+            # ("note" is KIND_NOTE written out: a nested ``Meta`` cannot see the enclosing
+            # class body's names, and the constant is not yet bound while that body runs.)
+            models.CheckConstraint(
+                condition=models.Q(revision__isnull=True) | models.Q(kind="note"),
+                name="spacemarches_event_revision_is_a_note",
+            ),
         ]
 
     def __str__(self) -> str:

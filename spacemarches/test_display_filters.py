@@ -38,6 +38,13 @@ TEMPLATE_ROOT = Path(settings.BASE_DIR) / "spacemarches" / "templates"
 #: `{% comment %}`/`{% endcomment %}` spans, and the single-line `{# #}` form.
 COMMENT_SPAN = re.compile(r"\{%\s*comment\s*%\}.*?\{%\s*endcomment\s*%\}|\{#.*?#\}", re.DOTALL)
 
+#: An output expression that ends on a field holding a stored machine value rather than a name.
+#: `source_system` is `point_buy_v2` and `protection` is `st_only`; each has a name the same page
+#: already knows -- `get_source_system_display`, or the words in the branch beneath. Only `{{ }}`
+#: output is looked at: a comparison inside `{% if %}` prints nothing, and a form
+#: `<option value="st_only">` is a value the form submits, which a reader never reads as text.
+STORED_TOKEN_OUTPUT = re.compile(r"\{\{[^}]*\.(?:source_system|protection)\s*\}\}")
+
 
 def _code_only(text: str) -> str:
     """A template with its comments taken out, so a comment *about* an idiom is not one."""
@@ -54,6 +61,16 @@ def _offending_lines(needle: str) -> list[str]:
     for path in _templates():
         for number, line in enumerate(_code_only(path.read_text(encoding="utf-8")).splitlines(), 1):
             if needle in line:
+                found.append(f"{path.relative_to(TEMPLATE_ROOT)}:{number}")
+    return found
+
+
+def _matching_lines(pattern: re.Pattern[str]) -> list[str]:
+    """Every template line matching ``pattern`` outside a comment, as ``file:line``."""
+    found = []
+    for path in _templates():
+        for number, line in enumerate(_code_only(path.read_text(encoding="utf-8")).splitlines(), 1):
+            if pattern.search(line):
                 found.append(f"{path.relative_to(TEMPLATE_ROOT)}:{number}")
     return found
 
@@ -107,11 +124,12 @@ class BuiltinRegistrationTests(SimpleTestCase):
 
 
 class TemplateDisplayRulesTests(SimpleTestCase):
-    """Two rules, checked across every template at once.
+    """Rules checked across every template at once.
 
     The first is the invariant, not just the bug: joining lives in one place. The second names the
     original fault, because `value|length` is true for a string -- that was the test that chose the
-    join, and a template could choose it again without ever writing the word `join` next to it.
+    join, and a template could choose it again without ever writing the word `join` next to it. The
+    third is the same class of fault as the uid leak: a stored value is not a name.
     """
 
     def test_no_template_joins_a_value_by_hand(self):
@@ -131,6 +149,24 @@ class TemplateDisplayRulesTests(SimpleTestCase):
         )
         self.assertEqual(_code_only(text).count("|join"), 0)
         self.assertEqual(_code_only("{{ value|join:', ' }}").count("|join"), 1)
+
+    def test_no_template_prints_a_stored_token_where_a_name_exists(self):
+        # Both live faults were on pages with no test of their own -- the roster's card, and the
+        # sealed sheet card on the dossier -- which is why the scan, not a page test, is the guard.
+        offenders = _matching_lines(STORED_TOKEN_OUTPUT)
+        self.assertEqual(offenders, [], "Print the display name, not the stored value.")
+
+    def test_the_token_rule_is_about_output_and_not_about_conditions(self):
+        # A comparison prints nothing, and a form option is a submitted value, so neither is this
+        # rule's business. Pinning that here is what keeps the rule from being relaxed later to
+        # whatever was convenient for the next page.
+        text = (
+            '{% if item.protection.protection == "st_only" %}x{% endif %}\n'
+            '<option value="st_only">ST-Only</option>\n'
+            "{{ sheet.get_source_system_display }}\n"
+            "{{ item.protection.secret_puzzle_prompt }}"
+        )
+        self.assertEqual(STORED_TOKEN_OUTPUT.findall(text), [])
 
 
 class ClearedFieldPageTests(TestCase):
@@ -204,3 +240,57 @@ class ClearedFieldPageTests(TestCase):
             reverse("spacemarches:character_review_by_id", kwargs={"pk": self.sheet.pk})
         ).content.decode()
         self.assertIn("Fury, Ghost", html)
+
+
+class StoredTokenPageTests(TestCase):
+    """The pages that printed a stored token -- the same class of fault as the uid leak.
+
+    `point_buy_v2` is what the column holds; `Point-Buy (v2)` is what the reader was owed, and the
+    other three pages that show a sheet's source already said so. The sealed sheet card was the
+    worse of the two: it printed `st_only` directly above a line that had already said "ST-Only",
+    so the token was the only thing the chip added.
+    """
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="token-owner", password="pw-token-12345")
+        self.dossier = CharacterDossier.objects.create(user=self.owner, character_name="Face")
+        self.sheet = GeneratedCharacter.objects.create(
+            user=self.owner,
+            dossier=self.dossier,
+            character_name="Face",
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+            status=GeneratedCharacter.STATUS_COMPLETED,
+        )
+
+    def _dossier_detail_html(self) -> str:
+        return self.client.get(
+            reverse("spacemarches:dossier_detail", kwargs={"slug": self.dossier.slug})
+        ).content.decode()
+
+    def test_the_roster_card_names_the_source_system_rather_than_the_token(self):
+        self.client.force_login(self.owner)
+        html = self.client.get(reverse("spacemarches:character_roster")).content.decode()
+        self.assertIn("Point-Buy (v2)", html)
+        self.assertNotIn("point_buy_v2", html)
+
+    def test_the_sheet_card_on_the_dossier_names_the_source_system_too(self):
+        self.client.force_login(self.owner)
+        html = self._dossier_detail_html()
+        self.assertIn("Point-Buy (v2)", html)
+        self.assertNotIn("point_buy_v2", html)
+
+    def test_the_sealed_sheet_card_says_its_state_in_words(self):
+        # A non-owner admin is shown the card sealed. `st_only` stays on the page as a `<select>`
+        # option value -- what the owner's protection form submits -- so the assertion is on the
+        # chip that used to print it, not on the string anywhere in the document.
+        admin = User.objects.create_superuser(
+            username="token-admin", password="pw-token-12345", email="token@example.com"
+        )
+        self.sheet.protection = GeneratedCharacter.PROTECTION_ST_ONLY
+        self.sheet.save(update_fields=["protection"])
+
+        self.client.force_login(admin)
+        html = self._dossier_detail_html()
+        self.assertIn("Sealed Sheet", html)
+        self.assertIn("ST-Only", html)
+        self.assertNotIn('class="sm-code-tag">st_only', html)

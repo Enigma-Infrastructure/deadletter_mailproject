@@ -53,8 +53,9 @@
         <article class="sm-card" style="padding: 0.75rem 0.9rem;">
           {% if not item.visible %}
             <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; margin-bottom: 0.3rem;">
+              {% comment %} The stored token (`st_only`, `secret`) is a machine value, not a name:
+                 the line below says the same thing in words a reader can read. {% endcomment %}
               <strong>Sealed Sheet</strong>
-              <span class="sm-code-tag">{{ item.protection.protection }}</span>
             </div>
             <p class="text-muted" style="font-size: 0.82rem; margin-bottom: 0.3rem;">
               {% if item.protection.protection == "secret" %}
@@ -66,7 +67,7 @@
           {% else %}
           <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; margin-bottom: 0.3rem;">
             <strong>{{ ch.character_name }}</strong>
-            <span class="sm-code-tag">{{ ch.source_system }}</span>
+            <span class="sm-code-tag">{{ ch.get_source_system_display }}</span>
           </div>
           {% if ch.summary.concept %}
             <p class="text-muted" style="font-size: 0.82rem; margin-bottom: 0.35rem;">{{ ch.summary.concept }}</p>

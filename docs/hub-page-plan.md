@@ -1,10 +1,10 @@
 # The hub page: one authoritative surface per character
 
 Status: **built.** The hub and the pages it links to exist -- see the 2026-12-02 update at the end,
-which supersedes this header. Of the two decisions that section still lists, the registry stays open
-by design and provisioning is built. The last exception, the rail, landed 2026-12-03: the hub now
-carries a rail of the character's own **sheet states** and its anchors in one ordered sequence, built
-to the brief in `timeline-read-path.md` (which is where the reasoning lives; read it, not this line).
+which supersedes this header, and "## Decisions" below for the two decisions that are still this
+document's own to hold. The last exception, the rail, landed 2026-12-03: the hub now carries a rail
+of the character's own **sheet states** and its anchors in one ordered sequence, built to the brief in
+`timeline-read-path.md` (which is where the reasoning lives; read it, not this line).
 
 ## What the user asked for
 

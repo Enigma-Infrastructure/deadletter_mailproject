@@ -93,7 +93,7 @@ the numbered answers. As there, "ours" means the Django side, and the standing r
 
 | Take | From | Into |
 |---|---|---|
-| The renderer takes **a document**, and re-derives from it every render | Foundry sheet contract; `roll-model.md` Q17 | the sheet renderer (Q13), the snapshot renderer |
+| The renderer takes **a document**, and re-derives from it every render | Foundry sheet contract; `play-layer.md` Q17 | the sheet renderer (Q13), the snapshot renderer |
 | Identity first: `type:pack:designKey`, hash-stable, name kept out of the key | MeshNet `DesignIdentifier` + `design-pack-builder` | `pointBuy.skills` keyed shape (already stored) |
 | A data source is declared content with scope, visibility and dependencies | Foundry packs (`system.json` `packs`, ownership) + MeshNet `DesignPack.dependencyIds` | Q19 |
 | Sourced modifiers are named parts (`Effect[Source]` → `{name, value}`) | ep2e `modifiersAsParts` (`success-test-base.ts:156-163`) | `TestRecord.modifier_parts` (already built) |
@@ -137,6 +137,9 @@ the numbered answers. As there, "ours" means the Django side, and the standing r
    effect-derived modifiers drop out (`activeModifiersFromEffects`, `:141-147`) and only
    *temporary* hand-set modifiers survive (`activeSimpleModifiers`, `:149-155`). The effects
    themselves (on ware/traits/drugs) carry no toggle.
+
+   **Landed 2026-12-05:** the false premise is corrected in place in `play-layer.md` Q3, where the error
+   is kept on the record beside the decision it had been wrongly attached to.
 3. **`sheet_stat_service.py:15-17` says pack design data "is not in the document at all."** That is
    true of the row it read (dev DB character 7 stores the keyed skills with an **empty** `packs`
    map) and false as a rule: the export path writes `dependencyPacks` into every document
@@ -153,13 +156,14 @@ the numbered answers. As there, "ours" means the Django side, and the standing r
    (`SkillType` + `template.json` + catalogue strings); MeshNet makes them pack designs with hashed
    identities. Q9's correction ("not prescriptive") follows MeshNet deliberately, and ep2e is the
    counter-example — its sheet *cannot* show a skill the enum does not know.
-6. **Opposed tests exist in the prose and not in the code.** `roll-model.md` says "Opposed rolls are
-   not resolved … if scenarios need opposed tests, that is our rule to write" — the prose **does**
-   resolve them: both sides roll, the higher roll under target wins, criticals trump
+6. **Opposed tests exist in the prose and not in the code.** `roll-model.md` used to say "Opposed rolls
+   are not resolved … if scenarios need opposed tests, that is our rule to write" — and the prose
+   **does** resolve them: both sides roll, the higher roll under target wins, criticals trump
    (`https://raw.githubusercontent.com/luizbgomide/EclipsePhase2e-ptbr/main/src/03/02-types-of-tests.md`,
-   §Opposed Tests). What is upstream's gap is the implementation, not the rule. When
-   `roll-model.md` is next touched, "that is our rule to write" should say "that is the prose's
-   rule to port."
+   §Opposed Tests). What is upstream's gap is the implementation, not the rule.
+
+   **Landed 2026-12-05:** `roll-model.md` now says the work is to port the prose's rule, and keeps the
+   old wording as the error it was, in the bullet that made it.
 
 ## The numbered answers
 
@@ -167,6 +171,14 @@ the numbered answers. As there, "ours" means the Django side, and the standing r
 > `git show HEAD`); the tail below is restored from the decisions recorded in `docs/play-layer.md`
 > and the handoff's checkpoints, argued from evidence already in this document's body. No citation is
 > invented here — a claim that would need one is marked *not verified* at the end.
+
+**Who owns what, and why the answers below are restatements on purpose.** The **decisions** Q13–Q19
+belong to `docs/play-layer.md`, which keeps the numbered register; this document keeps the
+**evidence** they were argued from. So each answer below names its decision again *and* says where the
+register is — deliberately, so that a reader arriving here knows which of the two copies is
+authoritative when they diverge. Since 2026-12-05 `play-layer.md` states each question once, in its own
+entry, with the evidence pointed at here. If you want what was decided rather than why, read
+`play-layer.md`.
 
 ### Q13 — who renders a sheet?
 
@@ -248,6 +260,11 @@ record with real rows, and therefore queryable — is the half-built one, and it
 skill resolvable to a name at read time with no upstream cooperation (Q9(b)). **Still open:** (b)
 whether a data source is per character, per narrative, per site or ambient, and (c) what "adjacent
 data sources" means for search — a declared ordering, or a tag/kind match. *Decides: user.*
+
+**The register is `play-layer.md` Q19**, and it now carries the user's ask, the same three
+sub-questions, and the one fact established here — that (a) is the half-built option. This section is
+where the shape of (a) was read off Foundry's packs and MeshNet's `DesignPack`/`DesignScope`; it is not
+a second place the question is asked.
 
 ### Not verified (the three narrow points)
 

@@ -72,13 +72,33 @@ So the pipeline is `deltas → events → narration`, and the narrator only ever
 last step. Nothing has to be typed in to make a timeline exist; the entries arrive from
 changes that were going to be saved anyway.
 
+**Built 2026-12-03:** the rule layer is `services/sheet_event_service.py`. It classifies at read time
+over the stored change report, so a better rule re-reads old history instead of paying a migration, and
+a delta no rule claims is emitted as a fact in the schema's own words rather than dropped — the rule
+this document's "nothing has to be typed in" paragraph implies but does not state.
+`timeline-read-path.md` holds the read path.
+
 One open question with real consequences: **deltas can be computed because both documents
 are compared, which needs either the previous document or a retained revision.** Keeping
 each accepted save as a revision gives the timeline something to point at (a state with a
 marker, which is exactly what anchors need); diffing against the live record alone is
-cheaper but forgets what a state looked like. The tables for this already exist and are
-empty — `DossierSection`, `DossierTimelineEvent` and `ReputationGrant` are produced only by
-`bucket_views.py` and nothing else writes them.
+cheaper but forgets what a state looked like. **Settled in "Decisions" below** — the answer was both:
+the documents are compared *and* every accepted save is kept.
+
+**A claim here was wrong, corrected 2026-12-05, and the error is worth the lines it costs.** It said
+`DossierSection`, `DossierTimelineEvent` and `ReputationGrant` were "produced only by `bucket_views.py`
+and nothing else writes them". `DossierTimelineEvent` was *already* written by `condition_service.py`
+when this was written (`_record_anchor`, on a narrative-condition change), so the sentence was false on
+the day it was committed — and it is a false of the misleading kind, because it tells a reader where a
+row cannot come from. The writers, verified 2026-12-05:
+
+* `DossierTimelineEvent` — `bucket_views.bucket_timeline_save` (the console),
+  `condition_service._record_anchor`, and `wrap_service.wrap_situation` (one `KIND_DEBRIEF` anchor per
+  participant and each committed condition's own anchor, added 2026-12-03);
+* `SheetRevision` — **one** function, `sheet_embed_service.record_sheet_revision`, called by
+  `save_sheet_document` and by `set_condition`; a revision therefore cannot disagree with the change
+  report that reached it;
+* `DossierSection` and `ReputationGrant` — `bucket_views.py`, which the sentence got right.
 
 ## Reference pass: the Foundry Eclipse Phase 2e system
 

@@ -83,7 +83,7 @@
             {% elif ch.protection == "st_only" %}
               <span class="sm-status-flag is-warn">ST-Only</span>
             {% endif %}
-            <span class="sm-code-tag">{{ ch.source_system }}</span>
+            <span class="sm-code-tag">{{ ch.get_source_system_display }}</span>
           </div>
         </div>
 

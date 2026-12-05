@@ -42,6 +42,7 @@ from .models import (
 from .services import roles, roll_service, situation_service, success_test, wrap_service
 from .services.condition_service import durable_conditions
 from .services.wrap_service import ParticipantOutcome
+from .templatetags.sm_display import cleared_value
 from .census import (
     get_all_census_questions,
     get_census_attribution,
@@ -1575,13 +1576,19 @@ def _character_situations(request, dossier: CharacterDossier) -> list[dict[str, 
         if situation.pk in seen:
             continue  # one character is one row per situation; the newest is what is shown
         seen.add(situation.pk)
-        appearances.append(
-            {
-                "situation": situation,
-                "role": participant.role,
-                "rolls": situation.tests.count(),
-            }
-        )
+        appearances.append({"situation": situation, "role": participant.role, "rolls": 0})
+
+    # The counts in one query rather than one per scene: this panel is on every character hub, so
+    # a ``.count()`` inside the loop above is a query per appearance. ``order_by()`` clears the
+    # model's ordering, which would otherwise drag every ordered column into the grouping.
+    counts = dict(
+        TestRecord.objects.filter(situation_id__in=seen)
+        .order_by()
+        .values_list("situation_id")
+        .annotate(rolls=Count("id"))
+    )
+    for row in appearances:
+        row["rolls"] = counts.get(row["situation"].pk, 0)
     return appearances
 
 
@@ -1819,27 +1826,20 @@ def _stats_embed_payload(request, character) -> dict | None:
 
 
 def _merged_rows(merged) -> list[dict]:
-    """The cleared summary as rows the template can draw without guessing at a type.
+    """The cleared summary as rows the template can draw, and as a list so it can say it is empty.
 
-    A scalar, a list and a mapping are three different things on a page, and Django's ``join``
-    filter cannot tell any of them from a *string* -- handed one it joins its characters, so
-    ``"Ryker"`` renders as ``R \u00b7 y \u00b7 k \u00b7 e \u00b7 r``. Deciding that here rather than in the
-    template also keeps the template free of a type test Django templates cannot express.
+    What a value *looks like* on a page is not decided here: ``templatetags.sm_display
+    .cleared_value`` owns that, because half a dozen templates ask the same question and two
+    answers to "is this a mapping or a string" is how two surfaces start to disagree. This keeps
+    only what the loop needs -- a list, so ``{% empty %}`` can tell a sheet with no summarized
+    fields from a sheet that did not render, and the one key drawn separately below the loop
+    rather than as a row.
     """
-    rows: list[dict] = []
-    for key, value in (merged or {}).items():
-        if key == "secret_overlays_applied":
-            continue
-        if isinstance(value, dict):
-            display = " ".join(f"{name} {number}" for name, number in value.items())
-        elif isinstance(value, (list, tuple)):
-            display = " \u00b7 ".join(str(item) for item in value)
-        elif value is None or value == "":
-            display = "\u2014"
-        else:
-            display = str(value)
-        rows.append({"key": key, "display": display})
-    return rows
+    return [
+        {"key": key, "display": cleared_value(value)}
+        for key, value in (merged or {}).items()
+        if key != "secret_overlays_applied"
+    ]
 
 
 def _render_sheet_embed(request, character: GeneratedCharacter):
@@ -1917,6 +1917,7 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
     )
 
 
+@login_required
 @require_http_methods(["GET"])
 def character_sheet_revision(request, pk: int, revision: int):
     """One sheet as it was at one revision: the authoritative read, of a past state.
@@ -1931,8 +1932,11 @@ def character_sheet_revision(request, pk: int, revision: int):
     history to everyone who may read the *current* sheet would hand out the state the owner
     chose to hide. History is not a publication surface; the current sheet is.
 
-    404 rather than 403 throughout, for the reason the rest of these doors give: a 403 tells a
-    stranger that the record is there.
+    A reader with no part in the record gets 404 rather than 403, for the reason the rest of
+    these doors give: a 403 tells a stranger that the record is there. A reader who is not
+    signed in at all gets the sign-in redirect the rest of this family gives -- the answer is
+    the same for every pk, so it discloses nothing, and the decorator is what keeps this page
+    shut if the check below is ever loosened.
     """
     character = get_object_or_404(
         GeneratedCharacter.objects.select_related("dossier", "user"),

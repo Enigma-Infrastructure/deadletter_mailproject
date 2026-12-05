@@ -2,11 +2,13 @@
 
 Status: **built and in use** (situations, cast list, roller, visibility, player view, revealed
 cast). The **roller's stat-driven flow** — `docs/roll-model.md` §"The flow we agreed on" — is the
-slice in progress. Open design questions are numbered at the end; they are the reason this
-document exists.
+slice in progress. The numbered questions are at the end — **one entry per number, each carrying its
+own status** — and this document owns them; they are the reason it exists.
 
 Related: `roll-model.md` (the rules, and the Bubz source study), `sheet-lifecycle-model.md`
-(source → sheet → narration, and the revision marker), `hub-page-plan.md` (one authoritative
+(source → sheet → narration, and the revision marker), `scenario-instrument.md` (Q6's brief, and the
+wrap it produced), `timeline-read-path.md` (the rail, and the graph beside it),
+`sheet-engine-survey.md` (the evidence behind Q10–Q19), `hub-page-plan.md` (one authoritative
 surface per character), `spacemarches-dossier-bucket-spec.md` (the bucket console).
 
 ## Vocabulary (read this first — one word here is overloaded)
@@ -25,6 +27,12 @@ surface per character), `spacemarches-dossier-bucket-spec.md` (the bucket consol
 and `docs/participant-roadmap.md` are about the **Deadletter Mail** letters app (a mail
 participant: a recipient, an approved writer). This document's participant is a **tabletop cast
 member**. Neither doc applies to the other's code.
+
+⚠️ **"Source" means three different things, and this document uses all three.** A source *system*
+is **how a sheet was made** (`GeneratedCharacter.source_system`: point-buy, life-path). A data
+*source* (Q19) is **which rules data a sheet's names resolve against**. And the `Source` model in
+`sheet-lifecycle-model.md` is **the origin a sheet came from**. Whatever Q19 decides, the three need
+distinct names in code.
 
 ## What exists
 
@@ -85,17 +93,25 @@ member**. Neither doc applies to the other's code.
 **And the cast itself:** a player is shown their own part plus whichever parts have been revealed;
 a storyteller is shown all of them. See **Q7**.
 
-## Open design questions
+## The numbered questions
 
-Numbered so they can be cited and closed. Each wants a decision before the slice that needs it.
+Numbered so they can be cited and closed, and **kept** when closed. One entry per number, each
+carrying its own status: a decision is written into its entry, never into a later section that
+supersedes it (see "How to add to this document" below for why that rule is spelled out). Each
+question wants a decision before the slice that needs it.
 
 **Q1 — May a recorded roll be amended after it is seen?** Bubz's post-test pool actions
 (`flip_flop`, `improve`) are spent *after* the roll is visible and change it. Our model can
 represent that (`pools` already stores `{from, to}`), but amending a stored row is a second write
-path onto a table whose premise is "everything needed to disagree with it later". Options:
-**(a)** a correction entry — a second `TestRecord` pointing at the first, leaving the original
-intact; **(b)** an in-place amend with the previous value kept in `pools` and an audit trail;
-**(c)** refuse post-test pools entirely until the timeline exists. *Decides: user.*
+path onto a table whose premise is "everything needed to disagree with it later".
+
+✅ **Decided (2026-12-02): (a), a correction entry.** A roll the table has seen is never rewritten in
+place: a pool spent after the fact (a flip-flop) writes a **correction entry pointing at the
+original**. This is the same act as editing a sheet under **Q12** — a commit, rollback-able and
+fork-able — so the play layer owns one history semantic rather than two, and a roll stays evidence:
+the disagreement is kept, not hidden, and can be attributed to whoever spent the pool. The options
+refused: **(b)** an in-place amend with the previous value kept in `pools`; **(c)** refusing
+post-test pools until the timeline exists.
 
 **Q2 — Where does a base number come from when the sheet has none?** ✅ **Answered in part by
 reading the rows (2026-12-02)** — the documents are not one shape, and what is actually stored is
@@ -117,11 +133,23 @@ life-path stat tables remains open, and **(c)** is what the roller already does 
 fact worth keeping: the aptitudes and the checks agree (x3) in every life-path row inspected, so the
 computation is a fallback and not the common path.
 
-**Q3 — Automatic modifiers.** Bubz splits modifiers into **effects** (from ware, traits, drugs —
-with an "automate" toggle) and **simple** toggles. Do we model effects as data on the sheet, as a
-per-situation list, or not at all in this slice? Options: **(a)** not yet — simple modifiers only;
-**(b)** a per-character list of standing modifiers the sheet declares; **(c)** read them from the
-sheet document where it already carries them. *Decides: user.*
+**Q3 — Automatic modifiers.** Bubz splits modifiers into **effects** (from ware, traits, drugs) and
+**simple** toggles. Do we model effects as data on the sheet, as a per-situation list, or not at all
+in this slice? Options: **(a)** not yet — simple modifiers only; **(b)** a per-character list of
+standing modifiers the sheet declares; **(c)** read them from the sheet document where it already
+carries them.
+
+⚠️ **A claim in this question was wrong, corrected 2026-12-03 — the decision below is not affected.**
+It said the effects carry an "automate" toggle. They do not: `sheet-engine-survey.md` disagreement 2
+read the source, and `automate` lives on the **test's** modifier state, default on and flipped per
+roll (`SuccessTestModifiers`, `success-test-base.ts:98-113`) — with it off, effect-derived modifiers
+drop out (`activeModifiersFromEffects`, `:141-147`) and only temporary hand-set modifiers survive.
+So the toggle is a per-roll control, not a property to store on a sheet's ware.
+
+✅ **Decided (2026-12-02): (b) plus (c).** Standing modifiers are declared **as data on the sheet**
+(b), and effects are **read from the document** (c). The user's note: (c) "seems accurate and in line
+with our software. Although seems to come into play with developing for the simulspace" — i.e. (b)
+can serve the roller now, and effect resolution lands **with the Simulspace**, not before it.
 
 **Q4 — A player rolling their own numbers.** Today the roller is the storyteller's seat, and a
 player rolling is a 404. If players roll, the visibility mode "only the roller" (Foundry's fourth)
@@ -130,12 +158,28 @@ storyteller. *Decides: user.*
 
 **Q5 — What does wrapping a situation commit?** `status=wrapped` exists and is described as
 committing outcomes while keeping the situation readable, but nothing yet *writes* those outcomes
-anywhere (a condition change, a resource spend). *Decides: user, and it is the bridge to the
-timeline.*
+anywhere (a condition change, a resource spend). It is the bridge to the timeline.
+
+✅ **Decided (2026-12-02), and it corrected the question: a situation is a kind of Simulspace
+narrative.** Not a container of outcomes but a **narrative form**, and the user's frame is exact:
+*like Ren'Py on a Foundry table*. A situation therefore has **content** — a set of stories, prompts,
+self-guided questions, enemies, actors, a cast, or any combination of those — and a **driver**, which
+is either a **self-guided** engine (a decision tree, a Ren'Py-style story engine, an AI storyteller)
+or a **logged-in storyteller prompting and guiding the same material by hand**. Same content,
+different driver; the human storyteller is one driver rather than a special case, which is *why* the
+roller is the storyteller's seat today. This reframes the ordering: the narrative's content model is
+a **simulspace** concern, and the wrap (writing pool spends, conditions, a snapshot commit and edges)
+is what a narrative does when it closes. The brief — and the wrap built from it — is
+`scenario-instrument.md`.
 
 **Q6 — The scenario as an instrument.** A scenario is expected to be its own record (a path through
-situations), currently unbuilt. Bubz's `Action`/`ActionType` vocabulary may be the model. *Decides:
-user.*
+situations), currently unbuilt. Bubz's `Action`/`ActionType` vocabulary may be the model.
+
+✅ **Reframed by Q5 (2026-12-02).** A scenario is **a sequence of Simulspace narratives**, so it is
+built *after* the simulspace can load an actor instance and drive a narrative (Q11). Bubz's
+`Action`/`ActionType` vocabulary is where to read for the driver's vocabulary; the
+self-guided/storyteller split in Q5 is what the driver has to abstract over. The brief is
+`scenario-instrument.md`.
 
 **Q7 — Revealed cast.** ✅ **Decided (2026-12-02), and built** (migration `0021`): a player sees
 only **revealed** cast, plus their own row, and only a storyteller may change that. The narrower
@@ -152,11 +196,14 @@ fundamentals to get sheets — embedded in pages, trackable as individual design
 taking from ep2e and MeshNet*, with **Foundry VTT** as the likely source for most of what goes into
 an embed.
 
-The engineering half is clear and is a **survey next**, in the shape `roll-model.md` already uses for
-the roll rules: read `/tmp/ep2e-foundry` (the EP2e system: sheet data prep, the item/actor model, the
-`SuccessTest` dialog, and the templates that render a sheet) and the MeshNet bundle (what its
-embedded components already do, per `meshnet-source-survey.md`), then write down what we take, what
-we leave, and where the two disagree. Foundry's own sheet/model conventions are the third source.
+The engineering half is clear and was a **survey, completed 2026-12-03** — `sheet-engine-survey.md` — in
+the shape `roll-model.md` already uses for the roll rules: read `/tmp/ep2e-foundry` (the EP2e system:
+sheet data prep, the item/actor model, the `SuccessTest` dialog, and the templates that render a
+sheet) and the MeshNet bundle (what its embedded components already do, per
+`meshnet-source-survey.md`), then write down what we take, what we leave, and where the two disagree.
+Foundry's own sheet/model conventions are the third source. **This document holds the decision; the
+survey holds the evidence** — Q13–Q19 below are the register, and the survey's answering sections are
+deliberate restatements that say so.
 
 ✅ **Decided (2026-12-02), and more specific than the options:** reading **(a)**. The hub of a
 character holds **many timeline snapshots** of that character — in Foundry's terms, *duplicating a
@@ -199,8 +246,17 @@ record can be rolled back and/or forked from a previous commit*. So a snapshot i
 add revisions, a fork branches, a rollback re-points. This is what makes the timeline meaningful
 rather than decorative.
 
-**Q13 — Who renders the sheet.** ⏳ *Open, and handed to this session for a recommendation* -- see
-"Rendering, and why the answer is neither" below.
+**Q13 — Who renders the sheet.** ✅ **Decided (2026-12-03): server-rendered fragments, swapped by the
+bundle.** The argument is "Rendering, and why the answer is neither" below; the evidence read off the
+three sources is `sheet-engine-survey.md` §Q13, whose verdict is "(A) stands" with one addition the
+sources force; and it is built as `sheet_render_service.py`.
+
+The short form: the **authoritative read** — a pasted link, a crawler, a printed sheet, an export, the
+timeline — must be server-rendered HTML, because it is the only renderer guaranteed to exist later and
+the only one that cannot leak what it never emits. The **live instrument** — the roller, pool spends,
+edit mode — stays client-side, because it is interactive and stateful. So the bundle posts to the
+server and swaps in the returned fragment, owning only what the server cannot own. What we do *not*
+do: let a bundle become the only way to see a character.
 
 **Q14 — Pools are on the sheet, because they are part of the character.** Decided, with the rules
 cited: `github.com/luizbgomide/EclipsePhase2e-ptbr/tree/main/src/03`. There is no separate mutable
@@ -266,11 +322,91 @@ the sheet never looks like it lost them); **(b)** resolve the identity against t
 content at read time, which needs the pack data available server-side; **(c)** resolve and cache the
 name onto the sheet when the document is written, which is really a question about the **exporter**
 (`docs/meshnet-source-survey.md`) rather than about the roller. **(c)** is the one that makes the
-document self-describing, and it lands upstream. *Decides: user.*
+document self-describing, and it lands upstream.
+
+✅ **Corrected (2026-12-02), and the correction is architectural: the system must not be
+prescriptive.** A keyed skill gets a **template name** — nothing is blocked, and nothing invents a
+name for the user either. The real model, which the user asked Bubz for and which Bubz's rewrite
+implements: a narrative's rules data comes from **custom configurable data sources**, so the Eclipse
+Phase ruleset can drive other settings (fantasy, OSR, ...), and the rewrite's UI treats a skill as a
+**searchable "select skill" field that pulls from the compendium of the active skills and any
+adjacent data sources**. So the fix is *not* option **(b)**, "resolve the identity against our
+hardcoded list" — it is "give it a template name, and let the search field answer from whichever data
+sources are active", which is **Q19**. Option **(a)** — counted and unofferable, with the roller
+saying so (`sheet_stat_service.keyed_skill_count` and `no_options_reason`) — is what ships until Q19
+lands. Option **(c)** is the exporter's answer, `docs/meshnet-source-survey.md`.
+
+**Q19 — What is a "data source", in our model?** Named and asked for by the user: custom configurable
+**data sources** for driving the ruleset in other settings (fantasy, OSR, and so on), surfaced as a
+searchable select pulled from "the compendium of active skills and adjacent data sources". In our terms
+this is *not* `GeneratedCharacter.source_system` (that says **how a sheet was made**: point-buy,
+life-path). A data source says **which rules data a sheet's names resolve against**, and it is
+plausibly its own record: a named bundle of skills/aptitudes/effects/pool definitions that a character
+or a narrative declares as active. See the vocabulary warning at the top of this document: the word
+"source" already carries three meanings here, and Q19's is the third.
+
+What is already true of option **(a)**, verified in `sheet-engine-survey.md` §Q19: Django holds the
+content as rows (`DesignPack`, `Ep2Entry`), so a data source *as a Django record with real rows* is the
+half-built option, and it is what would let a keyed skill resolve to a name at read time with no
+upstream cooperation (Q9). What has to be decided next: **(a)** whether a data source is that Django
+record with real rows, or a declaration that points at vendored pack content; **(b)** whether it is per
+character, per narrative, per site, or ambient; **(c)** what "adjacent data sources" means for search —
+a declared ordering, or a tag/kind match. *Decides: user.*
 
 **Q8 — The play document.** The whole situation (a `SoloSimulspaceExportedModel`-shaped document
 with a revision marker) is not stored; only the situation row, its cast and its tests are. This is
 the join between this layer and `sheet-lifecycle-model.md`. *Decides: user.*
+
+**Q20 — A node that names a save is a note on it.** ✅ **Decided (2026-12-05), and enforced by the
+table.** `KIND_NOTE` is documented as "the one kind that belongs to a save", and two write paths
+disagreed. The console coerced an `event` to a note only when the operator had left the kind control
+alone, so choosing **Fork** beside a state produced a fork carrying a `revision` — which the rail then
+read as that save's own note, so the entry stopped being a fork anywhere on the rail. And
+`condition_service` wrote the anchor a condition change leaves as a plain `event` while handing it a
+revision: two kinds for one act. Both are settled: the console takes the kind from the state, the
+condition path writes `KIND_NOTE` whenever it names a revision, and the constraint
+`spacemarches_event_revision_is_a_note` (migration `0023`) makes it a property of the table rather
+than a habit of its callers — the same argument as the constraint beside it, because the console, the
+admin and every future write path all reach one table. The migration cannot refuse existing data:
+`revision` arrived in `0022`, which is not on `main`, so every stored row has `revision IS NULL`.
+**One-way on purpose:** a `note` with *no* revision stays representable, because the kind control
+offers it and a two-way constraint would turn a half-finished admin edit into an `IntegrityError` it
+cannot explain. Such a node stands on its own, which is what every other node on the rail does.
+
+**Q21 — The nav offers the play layer's index to the storyteller; the index opens for any reader with
+a scene.** Two tests pin the narrow link (`test_roll_ui`, "...to storytellers only"; `test_hub_surface`)
+and one pins the wider page (`test_play_visibility`, "the list shows a player the scenes they are in"),
+so the asymmetry is deliberate as far as the suite knows: the row is the storyteller's reading of the
+table, and a player's route to their scenes is their character's hub ("Where this character has
+been"). The link now asks `services/roles.py` through `templatetags/sm_roles.py` rather than spelling the
+predicate in the header — the second copy was the defect; the narrowness may be a choice. If it is
+not: **(a)** leave it as it is, since each surface gives one answer and the hub panel is the player's
+door; **(b)** widen the row to "this viewer has something to read"
+(`readable_situations(...).exists()` — a query on every page, and the index then needs to say out loud
+that it is empty); **(c)** make the index storyteller-only, which deletes the player's list view.
+*Decides: user.*
+
+**Q22 — What does reading the rail cost, and who pays for it?** The rail reads **every retained state
+whole**, and that read is named in `sheet_history_service.py` rather than left implicit. It cannot be
+narrowed to the fields the lines end up showing: `_state_line` classifies each save through
+`events_for(state.changes, document=state.document)`, and a change report alone cannot tell an emptied
+collection from an edited one — and every save is retained on purpose (`SheetRevisionRetentionTests`,
+Q12). Measured (2026-12-05, a throwaway probe on 12 saves with a note on each): the hub page issues 50
+queries, exactly **one** of them touching `sheetrevision` — all states with their documents in a single
+query, 2.4 KB in that fixture, against real documents of 1.1–12 KB (the dev DB's eight sheets). The cost
+is therefore linear in *saves × document size* and **constant in queries**. Options: **(a)** accept it and
+say so (today); **(b)** cap retention, which contradicts Q12; **(c)** store the classification beside the
+save at write time — a derived record, and so another write to keep in step; **(d)** cache the rail per
+character, keyed on the newest revision. *Decides: user.*
+
+**Q23 — Is the server-rendered sheet fragment worth drawing when the bundle is about to replace it?**
+✅ **Decided (2026-12-05): yes, unconditionally** — a review of this batch proposed gating it on
+`_sheet_embed_assets_available()`, and that is the one change that must not be made. The fragment *is*
+the no-script fallback; it sits inside the mount so hydration replaces it rather than drawing the sheet
+twice; and the helper's own docstring says a deployment that never built the bundle is still a working
+deployment. Measured (2026-12-05, `render_sheet` over the dev DB's eight sheets, warm): 1.2–63 ms for
+documents of 1.1–12 KB, ~12 ms typical, with no hotspot under `cProfile` (60% Django template render,
+20% markdown/nh3) — linear in the document, which is the reader's own sheet.
 
 ## How to add to this document
 
@@ -278,6 +414,15 @@ Add a numbered question with its options and who decides; when it is decided, re
 with the decision and a date rather than deleting the entry, and keep the number (numbers are
 citable from commits and the handoff). What *landed* goes in the handoff's checkpoint log; the
 rules and the porting state go in `roll-model.md`.
+
+**One entry per number, in the list above -- a decision is written *into* its entry, not into a later
+section that supersedes it.** That sentence is here because the rule was broken once: on 2026-12-02,
+Q1, Q3, Q5, Q6 and Q9 were decided in a "Decisions, second round" section at the end of this file
+instead, so for three days the register itself said those five were open while
+`scenario-instrument.md` §6 cited Q1 and Q5 among its "decided already -- do not re-open" list, two
+questions the register showed as unanswered. A superseding section is a second copy, and
+a second copy is how two documents come to disagree. The mistake is kept here rather than tidied away:
+if an entry needs rewriting, rewrite the entry.
 
 
 ## Flow step 1 is built: the numbers a sheet can roll against
@@ -292,68 +437,20 @@ playable. Tested by `test_sheet_stats.py` (14, pure functions over documents —
 
 ## What is already settled (do not reopen these)
 
-Listed because a question that has been answered and then asked again costs a session: the bucket is
-the character; a snapshot is a whole document plus a revision marker (copy, do not diff); every
-snapshot renders a real sheet; the timeline is built from stored markers, not timestamps; the base
-number is read out of the document with a stated check winning over a computed one (Q2); rolls carry
-three visibility modes; cast is revealed rather than listed. What the survey settles without a
-decision: how Foundry models and duplicates an actor, what the MeshNet bundle can already be handed,
-the embed's exact boot contract, and whether the bundle may be extended in place or only consumed.
+Listed because a question that has been answered and then asked again costs a session. Each line names
+the document that **owns** it, so it is read there rather than re-argued here.
 
-## Decisions, second round (2026-12-02)
+| Settled | Owned by |
+|---|---|
+| The bucket is the character | `sheet-lifecycle-model.md` §"Snapshots: a bucket holds many actors" |
+| A snapshot is a whole document plus a revision marker -- copy, do not diff | `sheet-lifecycle-model.md` |
+| Every snapshot renders a real sheet, from **a document** and not from "the character" | `sheet-lifecycle-model.md`, and **Q13** here |
+| The timeline is built from stored markers, not from timestamps | `sheet-lifecycle-model.md` |
+| The base number is read out of the document, a stated check winning over a computed one | **Q2** here |
+| Rolls carry three visibility modes | `roll-model.md` §"The visibility ladder" (the fourth is **Q4** here) |
+| The cast is revealed rather than listed | **Q7** here |
 
-These **supersede** the matching entries above; the numbers are kept so commits can cite them.
-
-**Q1 — (a), a correction entry.** ✅ A roll the table has seen is never rewritten in place: a pool
-spent after the fact (a flip-flop) writes a **correction entry pointing at the original**. This is the
-same act as editing a sheet under **Q12** — a commit, rollback-able and fork-able — so the play layer
-owns one history semantic rather than two, and a roll stays evidence: the disagreement is kept, not
-hidden, and can be attributed to whoever spent the pool.
-
-**Q3 — (b) plus (c).** ✅ Standing modifiers are declared **as data on the sheet** (b), and effects are
-**read from the document** (c). The user's note: (c) "seems accurate and in line with our software.
-Although seems to come into play with developing for the simulspace" — i.e. (b) can serve the roller
-now, and effect resolution lands **with the Simulspace**, not before it. It shares its root cause with
-Q9's original framing, corrected below.
-
-**Q9 — corrected, and the correction is architectural.** ✅ **The system must not be prescriptive.** A
-skill with no name gets a **template name** — nothing is blocked, and nothing invents a name for the
-user either. The real model, which the user asked Bubz for and which Bubz's rewrite implements: a
-narrative's rules data comes from **custom configurable data sources**, so the Eclipse Phase ruleset
-can drive other settings (fantasy, OSR, ...), and the rewrite's UI treats a skill as a **searchable
-"select skill" field that pulls from the compendium of the active skills and any adjacent data
-sources**. So the fix for a keyed skill is *not* "resolve the identity against our hardcoded list" —
-it is "give it a template name, and let the search field answer from whichever data sources are
-active". Carried forward as **Q19**.
-
-**Q5 — corrected: a situation is a kind of Simulspace narrative.** ✅ Not a container of outcomes but a
-**narrative form**, and the user's frame is exact: *like Ren'Py on a Foundry table*. A situation
-therefore has **content** — a set of stories, prompts, self-guided questions, enemies, actors, a cast,
-or any combination of those — and a **driver**, which is either a **self-guided** engine (a decision
-tree, a Ren'Py-style story engine, an AI storyteller) or a **logged-in storyteller prompting and
-guiding the same material by hand**. Same content, different driver; the human storyteller is one
-driver rather than a special case, which is *why* the roller is the storyteller's seat today. This
-reframes the ordering: the narrative's content model is a **simulspace** concern, and the wrap (writing
-pool spends, conditions, a snapshot commit and edges) is what a narrative does when it closes.
-
-**Q6 — reframed by Q5.** A scenario is **a sequence of Simulspace narratives**, so it is built *after*
-the simulspace can load an actor instance and drive a narrative (Q11). Bubz's `Action`/`ActionType`
-vocabulary is where to read for the driver's vocabulary; the self-guided/storyteller split above is
-what the driver has to abstract over.
-
-**Q19 — What is a "data source", in our model?** Named and asked for by the user: custom configurable
-**data sources** for driving the ruleset in other settings (fantasy, OSR, and so on), surfaced as a
-searchable select pulled from "the compendium of active skills and adjacent data sources". In our terms
-this is *not* `GeneratedCharacter.source_system` (that says **how a sheet was made**: point-buy,
-life-path). A data source says **which rules data a sheet's names resolve against**, and it is
-plausibly its own record: a named bundle of skills/aptitudes/effects/pool definitions that a character
-or a narrative declares as active. What has to be decided next: **(a)** whether a data source is a
-Django record with real rows (so a skill's name and effect are queryable) or a declaration that points
-at vendored pack content; **(b)** whether it is per character, per narrative, per site, or ambient;
-**(c)** what "adjacent data sources" means for search — a declared ordering, or a tag/kind match.
-*Decides: user.*
-
-⚠️ Vocabulary: **"source"** now means three different things in this repository — a source *system*
-(how a sheet was made), a data *source* (which rules data names resolve against), and the `Source`
-model in `sheet-lifecycle-model.md` (the origin a sheet came from). Whatever Q19 decides, the three
-need distinct names in code.
+What the survey settles **without** a user decision, and so is not a question at all: how Foundry
+models and duplicates an actor, what the MeshNet bundle can already be handed, the embed's exact boot
+contract, and whether the bundle may be extended in place or only consumed. All four are evidence in
+`sheet-engine-survey.md`.

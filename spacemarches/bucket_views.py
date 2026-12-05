@@ -293,10 +293,13 @@ def bucket_timeline_save(request, pk: int, event_pk: int | None = None):
 
     # A state, when one is chosen, decides the sheet as well as the revision: they are one fact,
     # and letting the two controls disagree would produce an entry pointing at revision 4 of a
-    # sheet that has never been saved.
+    # sheet that has never been saved. It decides the kind too, and for every kind rather than
+    # only for an ``event``: a node that names a save is a note on it, so whatever the operator
+    # had selected in the kind control is not what this entry is. Keeping the selected kind is
+    # what let a fork become a save's note and vanish from the rail as a fork.
     state = _state_from_post(request, dossier)
     if state is not None:
-        kind = DossierTimelineEvent.KIND_NOTE if kind == DossierTimelineEvent.KIND_EVENT else kind
+        kind = DossierTimelineEvent.KIND_NOTE
 
     event.kind = kind
     event.title = title[:200]

@@ -147,8 +147,13 @@ TEMPLATES = [
         "OPTIONS": {
             # Filters every template may use without a `{% load %}`. A forgotten load fails as a
             # silently empty value, which is how a string came to be rendered one character at a
-            # time; see spacemarches/templatetags/sm_display.py.
-            "builtins": ["spacemarches.templatetags.sm_display"],
+            # time; see spacemarches/templatetags/sm_display.py. `sm_roles` is here for the same
+            # reason and a sharper one: a role test that fails silently is a link that disappears
+            # for everyone, including the people it was for.
+            "builtins": [
+                "spacemarches.templatetags.sm_display",
+                "spacemarches.templatetags.sm_roles",
+            ],
             "context_processors": [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",

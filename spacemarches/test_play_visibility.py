@@ -16,7 +16,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from spacemarches.models import GeneratedCharacter, Situation, TestRecord
-from spacemarches.services import roll_service, situation_service
+from spacemarches.services import roles, roll_service, situation_service
 from spacemarches.services.character_sync_service import save_generated_character
 
 User = get_user_model()
@@ -75,6 +75,53 @@ class PlayVisibilityTestCase(TestCase):
 
     def shows_the_number(self, response):
         return f'sm-meta-val">{DIE}<' in response.content.decode()
+
+
+class TheFrontDoorTests(PlayVisibilityTestCase):
+    """The play layer's nav entry is the storyteller's, and it is asked of the role module.
+
+    The header spelled the predicate out itself, as `user.is_st or user.is_staff or
+    user.is_superuser` -- a second copy of `services/roles.py` that would have gone on offering a
+    link the day the table's roles moved. It asks the module now, through a template filter.
+
+    It is a narrower door than the page behind it, and that is deliberate rather than an
+    oversight: the index is "every situation this viewer may read", so a player may open it and
+    see the scenes they were in -- their route to those is their character's hub. Two existing
+    tests already pin the narrow link (`test_roll_ui`, `test_hub_surface`), so this file pins the
+    *wider page* beside it and the asymmetry is recorded as a question in `docs/play-layer.md`
+    instead of being settled by a template edit.
+    """
+
+    def offers_the_play_layer(self, user) -> bool:
+        if user is None:
+            self.client.logout()
+        else:
+            self.client.force_login(user)
+        html = self.client.get(reverse("spacemarches:dossier_list")).content.decode()
+        return reverse("spacemarches:situation_list") in html
+
+    def test_the_link_follows_the_module_that_decides_the_role(self):
+        admin = User.objects.create_user(
+            username="vis-admin", password="pw-vis-12345", is_staff=True
+        )
+        for user in (None, self.player, self.other, self.st, admin):
+            self.assertEqual(self.offers_the_play_layer(user), roles.runs_the_play_layer(user), user)
+
+    def test_the_index_opens_wider_than_the_link_that_leads_to_it(self):
+        # Recorded, not hidden: not offered the row, and able to open it anyway. If either half of
+        # that changes, the question in play-layer.md is the place it was decided.
+        self.assertFalse(self.offers_the_play_layer(self.player))
+
+        elsewhere = Situation.objects.create(kind=Situation.KIND_SCENE, title="Elsewhere")
+        situation_service.add_participant(elsewhere, character=self.theirs, label="Second Cousin")
+
+        self.client.force_login(self.player)
+        response = self.client.get(reverse("spacemarches:situation_list"))
+        self.assertEqual(response.status_code, 200)
+        # Wider than the link, and no wider than the rule: the scenes they were in, and not the
+        # scenes somebody else was.
+        self.assertContains(response, "The airlock")
+        self.assertNotContains(response, "Elsewhere")
 
 
 class TheThreeModesTests(PlayVisibilityTestCase):
