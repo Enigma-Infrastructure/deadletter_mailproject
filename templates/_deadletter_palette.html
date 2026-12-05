@@ -1,0 +1,41 @@
+<section id="sm-palette-panel" class="sm-palette-drawer" aria-label="Palette and accessibility settings" hidden>
+  <div class="sm-palette-inner">
+    <div class="sm-palette-group">
+      <span class="sm-palette-label">Palette presets</span>
+      <div id="sm-preset-swatches" class="sm-swatch-grid"></div>
+    </div>
+    <div class="sm-palette-group">
+      <label class="sm-palette-label" for="sm-custom-primary">Custom tint and scheme</label>
+      <div class="palette-custom">
+        <input id="sm-custom-primary" type="color" value="#8a623c" aria-label="Custom palette primary color">
+        <select id="sm-variant-select" aria-label="Color scheme variant">
+          <option value="tonalSpot">Tonal Spot</option><option value="content">Content</option>
+          <option value="fidelity">Fidelity</option><option value="rainbow">Rainbow</option>
+          <option value="vibrant">Vibrant</option><option value="expressive">Expressive</option>
+          <option value="neutral">Neutral</option><option value="monochrome">Monochrome</option>
+          <option value="fruitSalad">Fruit Salad</option>
+        </select>
+      </div>
+    </div>
+    <div class="sm-palette-group">
+      <span class="sm-palette-label">Surface mode and contrast</span>
+      <div class="sm-segmented" role="group" aria-label="Color mode">
+        <button type="button" class="sm-seg-btn" data-sm-set-mode="auto">Auto</button>
+        <button type="button" class="sm-seg-btn" data-sm-set-mode="light">Light</button>
+        <button type="button" class="sm-seg-btn" data-sm-set-mode="dark">Dark</button>
+      </div>
+      <div class="sm-segmented" role="group" aria-label="Contrast level">
+        <button type="button" class="sm-seg-btn" data-sm-set-contrast="0">Standard</button>
+        <button type="button" class="sm-seg-btn" data-sm-set-contrast="0.5">Medium</button>
+        <button type="button" class="sm-seg-btn" data-sm-set-contrast="1">High contrast</button>
+      </div>
+    </div>
+    <div class="sm-palette-group">
+      <label class="sm-palette-label" for="sm-text-scale">Readability and motion</label>
+      <select id="sm-text-scale">
+        <option value="100">Text: Standard (100%)</option><option value="112">Text: Large (112%)</option>
+      </select>
+      <label class="palette-motion"><input id="sm-reduced-motion" type="checkbox"> Reduced motion</label>
+    </div>
+  </div>
+</section>

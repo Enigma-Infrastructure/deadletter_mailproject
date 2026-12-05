@@ -3,9 +3,7 @@
 <div class="card">
   <h2>Carry ({{ letters|length }})</h2>
   <p class="text-muted">
-    Stamped letters ready to be picked up or in transit. Pick one up, carry it
-    toward its pirate mail address, then scan its stamp (or visit
-    <a href="/scan/">/scan/</a>) to log the handoff.
+    These stamped letters are ready for a carrier or already in transit. If you can help, carry one toward its recipient's social place or pass it to someone who can. You do not need to take it all the way. <a href="{% url 'scan_home' %}">Scan or enter the stamp number</a> to record an update; journey details may be visible to anyone online.
   </p>
   <form method="get" style="margin: 0.8rem 0;">
     <input name="city" placeholder="Filter by city" value="{{ request.GET.city }}">

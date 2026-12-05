@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Received a letter — Deadletter Mail{% endblock %}
+{% block content %}
+<div class="card" style="max-width: 680px; margin: 0 auto;">
+  <h1>I received a letter</h1>
+  <p>If a Deadletter reached you, you can record its arrival using the stamp on the envelope. An update is optional; no account is needed.</p>
+  <ol>
+    <li>Scan the stamp's QR code or enter its number below.</li>
+    <li>Choose <strong>Delivered it</strong> to record that it reached its recipient. In the optional note, tell us about the letter and how many hands you think it passed through, then post the update. Location, photo, and handle are also optional.</li>
+  </ol>
+  <p><strong>Before posting:</strong> this is a public journey update, not a private survey. The update and any details you add may be visible to anyone online. Do not include your home address, private details, or photos of someone without their permission.</p>
+  <p><a href="{% url 'scan_home' %}" class="btn">Enter a stamp number</a></p>
+  <p>If there is no readable stamp number, there is currently no online way to match an arrival to that letter. You can still keep and enjoy it.</p>
+  <p>Found a letter intended for someone else? <a href="{% url 'letter_found' %}">See how to help it travel.</a></p>
+</div>
+{% endblock %}

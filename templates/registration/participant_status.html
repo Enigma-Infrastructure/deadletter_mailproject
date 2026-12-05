@@ -18,13 +18,13 @@
           <strong>Request #{{ req.pk }}</strong> for {{ req.recipient_alias|default:"A Stranger" }}
           {% if req.destination_label %}({{ req.destination_label }}){% endif %} —
           {% if req.automatically_restricted %}
-            <span style="color: #c53030;">Restricted</span>
+            <span style="color: var(--sm-error);">Restricted</span>
           {% elif not req.is_published %}
-            <span style="color: #d97706;">Pending Review</span>
+            <span style="color: var(--sm-primary);">Pending Review</span>
           {% elif req.is_open %}
-            <span style="color: #059669;">Open (Awaiting Writer)</span>
+            <span style="color: var(--sm-positive);">Open (Awaiting Writer)</span>
           {% else %}
-            <span style="color: #4b5563;">Claimed &amp; Written</span>
+            <span style="color: var(--sm-on-surface-variant);">Claimed &amp; Written</span>
           {% endif %}
           <br><small class="text-muted">{{ req.prompt|truncatewords:15 }}</small>
         </li>
@@ -39,18 +39,18 @@
         <li style="margin-bottom: 0.5rem;">
           <strong>Letter #{{ let.pk }}</strong> for {{ let.recipient_alias|default:"A Stranger" }} —
           {% if let.automatically_restricted %}
-            <span style="color: #c53030;">Restricted</span>
+            <span style="color: var(--sm-error);">Restricted</span>
           {% elif not let.is_published %}
-            <span style="color: #d97706;">Pending Review</span>
+            <span style="color: var(--sm-primary);">Pending Review</span>
           {% else %}
             {% with inst=let.instances.first %}
               {% if inst %}
-                <span style="color: #059669;">{{ inst.get_status_display }}</span>
+                <span style="color: var(--sm-positive);">{{ inst.get_status_display }}</span>
                 {% if inst.stamps.first %}
                   (Stamp №{{ inst.stamps.first.number }})
                 {% endif %}
               {% else %}
-                <span style="color: #059669;">Published</span>
+                <span style="color: var(--sm-positive);">Published</span>
               {% endif %}
             {% endwith %}
           {% endif %}

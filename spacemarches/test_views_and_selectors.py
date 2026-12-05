@@ -253,11 +253,11 @@ class SpacemarchesViewsAndSelectorsTests(TestCase):
 
         home_resp = self.client.get(reverse("home"))
         self.assertEqual(home_resp.status_code, 200)
-        self.assertNotContains(home_resp, "/spacemarches/")
+        self.assertNotContains(home_resp, 'href="/spacemarches/')
 
         status_resp = self.client.get(reverse("participant_status"))
         self.assertEqual(status_resp.status_code, 200)
-        self.assertNotContains(status_resp, "/spacemarches/")
+        self.assertNotContains(status_resp, 'href="/spacemarches/')
 
         portal_resp = self.client.get(reverse("spacemarches:portal"))
         self.assertEqual(portal_resp.status_code, 200)

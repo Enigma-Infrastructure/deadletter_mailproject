@@ -379,6 +379,16 @@ def _rate_limit_check(request):
     return True
 
 
+def letter_found(request):
+    """Guide someone who encountered a letter to its existing scan flow."""
+    return render(request, "letters/found.html")
+
+
+def letter_received(request):
+    """Explain how a recipient can record an arrival through the stamp flow."""
+    return render(request, "letters/received.html")
+
+
 def scan_home(request):
     """
     General QR landing site. Anyone scanning the stamp QR ends up here
@@ -425,8 +435,6 @@ def scan_stamp(request, number: str):
             )
 
         kind = form.cleaned_data["kind"]
-        if kind not in dict(StampUpdate.KIND_CHOICES):
-            kind = "spotted"
         note = form.cleaned_data.get("note", "").strip()
         if note:
             from .content_screening import screen_content
@@ -517,6 +525,7 @@ def scan_stamp(request, number: str):
             "stamp": stamp,
             "letter": letter,
             "updates": updates,
+            "form": ScanUpdateForm(initial={"kind": "spotted"}),
         },
     )
 

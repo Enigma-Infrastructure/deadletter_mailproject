@@ -3,11 +3,10 @@
 <div class="card" style="max-width: 560px; margin: 0 auto; text-align: center;">
   <h1>You found a letter! 📮</h1>
   <p>
-    This letter is part of <strong>Deadletter Mail</strong> — an experiment in
-    analog connection. Letters travel hand-to-hand until
-    they reach their person.
+    Deadletter letters travel hand to hand toward their recipient. Enter the stamp number to open its journey and, if you choose, post an update.
   </p>
 
+  {% for message in messages %}<p role="alert">{{ message }}</p>{% endfor %}
   <form method="post" style="margin: 1.5rem 0;">
     {% csrf_token %}
     <label for="number" style="display:block; margin-bottom: 0.5rem;">
@@ -27,8 +26,7 @@
   </form>
 
   <p class="text-muted" style="font-size: 0.85rem;">
-    No account needed. Tell us where it is, add a photo, tag your find —
-    then pass it on.
+    No account needed. Updates, notes, places, photos, and handles may be visible to anyone online. Share only what you are comfortable making public.
   </p>
 </div>
 {% endblock %}
