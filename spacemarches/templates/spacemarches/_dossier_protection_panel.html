@@ -1,5 +1,5 @@
-{# Whole-dossier protection: the owner's lock and its review shortcuts.
-   Shared by the hub (governance) and the questionnaire console. #}
+{% comment %} Whole-dossier protection: the owner's lock and its review shortcuts.
+   Shared by the hub (governance) and the questionnaire console. {% endcomment %}
 {% if dossier.user_id == user.pk %}
 <section class="sm-panel" style="margin: 0.85rem 0;" aria-label="Protection & Review">
   <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">

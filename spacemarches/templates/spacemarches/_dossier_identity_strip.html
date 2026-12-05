@@ -1,5 +1,5 @@
-{# Who controls this dossier and where it came from. Shared by the hub and the
-   questionnaire console so both agree on the provenance line. #}
+{% comment %} Who controls this dossier and where it came from. Shared by the hub and the
+   questionnaire console so both agree on the provenance line. {% endcomment %}
 <div class="sm-meta-strip" style="margin-bottom: 0.3rem;">
   <span>Control: <strong>{% if dossier.is_claimed %}{{ dossier.user }}{% else %}Unclaimed (Discord {{ dossier.discord_owner_id|default:"pending" }} &middot; awaiting /link){% endif %}</strong></span>
   {% if dossier.invited_by %}<span>Intake initiated by <strong>{{ dossier.invited_by }}</strong></span>{% endif %}
