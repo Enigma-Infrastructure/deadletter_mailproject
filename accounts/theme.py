@@ -15,6 +15,12 @@ that app is wired to the MeshNet palette implementation, only this file changes.
 
 Resolution order for the surface: ``?src=`` / ``?surface=`` -> session memory ->
 referer -> ``next`` target -> default.
+
+A surface also declares the head of the page it wears (``html_attrs``, ``stylesheet``,
+``palette_script``, ``prepaint_template``), which is how the shared auth pages load the
+same palette implementation the product's own layout does -- one registry, so a surface
+cannot wear two different versions of its own theme depending on which door a visitor
+came through.
 """
 from __future__ import annotations
 
@@ -40,8 +46,14 @@ SURFACES: dict[str, dict[str, Any]] = {
         "home_url_name": "home",
         "home_label": "Back to Deadletter Mail",
         "html_class": "",
-        "stylesheet": "",
-        "prepaint_template": "",
+        "html_attrs": "data-deadletter-theme",
+        "stylesheet": "css/deadletter-theme.css",
+        # Deadletter Mail was wired to the shared MeshNet palette engine on 2026-12-05: the
+        # auth pages were the last surface still claiming a palette they did not load (see
+        # `_auth_shell.html`). The prepaint and the engine are what `base.html` runs, so an
+        # auth page and a letters page now apply the same cached prefs the same way.
+        "palette_script": "spacemarches/spacemarches-palette.js",
+        "prepaint_template": "_deadletter_palette_prepaint.html",
         "tokens": {
             "--ei-bg": "#f5f5f7",
             "--ei-surface": "#ffffff",
@@ -65,7 +77,13 @@ SURFACES: dict[str, dict[str, Any]] = {
         "home_url_name": "spacemarches:portal",
         "home_label": "Back to Spacemarches",
         "html_class": "ep",
+        # Spacemarches wears the same engine, but its head theme template already applies
+        # the cached MeshNet preset pre-paint and its stylesheet carries the --sm-* layer,
+        # so it declares no extra attribute or script. Stated rather than omitted: an
+        # absent key and an empty one are not the same thing to the next reader.
+        "html_attrs": "",
         "stylesheet": "spacemarches/spacemarches-theme.css",
+        "palette_script": "",
         "prepaint_template": "spacemarches/_spacemarches_head_theme.html",
         "tokens": {
             "--ei-bg": _sm("--sm-background", "#111318"),

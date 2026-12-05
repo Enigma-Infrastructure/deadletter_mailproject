@@ -5,22 +5,12 @@
   <meta charset="utf-8">
   <title>{% block title %}deadletter{% endblock %}</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <script>
-    (function () {
-      try {
-        var cached = JSON.parse(localStorage.getItem('deadletter-style-cache-v1') || 'null');
-        if (!cached || !cached.styleVars || typeof cached.styleVars !== 'object') return;
-        var root = document.documentElement;
-        Object.keys(cached.styleVars).forEach(function (key) {
-          var value = cached.styleVars[key];
-          if (/^--sm-[a-z-]+$/.test(key) && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) root.style.setProperty(key, value);
-        });
-        if (cached.mode === 'dark' || cached.mode === 'light') root.style.colorScheme = cached.mode;
-        if (cached.scale === '112') root.setAttribute('data-sm-scale', '112');
-        if (cached.reducedMotion === true) root.setAttribute('data-sm-reduced-motion', 'true');
-      } catch (error) { /* Storage can be disabled or contain stale data. */ }
-    }());
-  </script>
+  {% comment %}
+  The prepaint is shared with the auth pages, which is why it is an include and not inline
+  here: `accounts/theme.py` declares it for the Deadletter surface, so the letters pages
+  and the shared door apply the same cached palette the same way.
+  {% endcomment %}
+  {% include '_deadletter_palette_prepaint.html' %}
   <link rel="stylesheet" href="{% static 'css/base.css' %}">
   <link rel="stylesheet" href="{% static 'css/deadletter-theme.css' %}">
   <script defer src="{% static 'spacemarches/spacemarches-palette.js' %}"></script>

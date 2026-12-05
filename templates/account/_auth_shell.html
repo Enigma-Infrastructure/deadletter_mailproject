@@ -1,5 +1,12 @@
 {% load static %}<!doctype html>
-<html lang="en"{% if auth_theme.html_class %} class="{{ auth_theme.html_class }}"{% endif %}>
+{% comment %}
+The surface declares its own head (`accounts/theme.py`): the attribute, the prepaint, the
+stylesheet and the palette engine. The card below says "this page is wearing the X
+palette", so the page loads that palette rather than describing it -- before 2026-12-05 the
+Deadletter surface declared none of these, and the login page claimed a palette it never
+loaded. The engine is the same file `templates/base.html` runs.
+{% endcomment %}
+<html lang="en"{% if auth_theme.html_class %} class="{{ auth_theme.html_class }}"{% endif %}{% if auth_theme.html_attrs %} {{ auth_theme.html_attrs }}{% endif %}>
 <head>
   <meta charset="utf-8">
   <title>{% block title %}Sign In — Enigma Infrastructure{% endblock %}</title>
@@ -7,6 +14,7 @@
   <meta name="color-scheme" content="light dark">
   {% if auth_theme.prepaint_template %}{% include auth_theme.prepaint_template %}{% endif %}
   {% if auth_theme.stylesheet %}<link rel="stylesheet" href="{% static auth_theme.stylesheet %}">{% endif %}
+  {% if auth_theme.palette_script %}<script defer src="{% static auth_theme.palette_script %}"></script>{% endif %}
   <style>
     :root {
       {% for name, value in auth_theme.tokens.items %}{{ name }}: {{ value }};

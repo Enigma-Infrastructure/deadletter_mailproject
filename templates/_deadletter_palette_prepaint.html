@@ -1,0 +1,16 @@
+<script>
+  (function () {
+    try {
+      var cached = JSON.parse(localStorage.getItem('deadletter-style-cache-v1') || 'null');
+      if (!cached || !cached.styleVars || typeof cached.styleVars !== 'object') return;
+      var root = document.documentElement;
+      Object.keys(cached.styleVars).forEach(function (key) {
+        var value = cached.styleVars[key];
+        if (/^--sm-[a-z-]+$/.test(key) && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) root.style.setProperty(key, value);
+      });
+      if (cached.mode === 'dark' || cached.mode === 'light') root.style.colorScheme = cached.mode;
+      if (cached.scale === '112') root.setAttribute('data-sm-scale', '112');
+      if (cached.reducedMotion === true) root.setAttribute('data-sm-reduced-motion', 'true');
+    } catch (error) { /* Storage can be disabled or contain stale data. */ }
+  }());
+</script>

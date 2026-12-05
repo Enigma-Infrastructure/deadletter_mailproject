@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-05  
 **Repository:** `Enigma-Infrastructure/deadletter_mailproject`  
-**Active branch:** `main` — **fast-forwarded to `production-readiness` on 2026-12-05** (`origin/main`'s tip `bfb2baa` was already an ancestor of the branch, so the merge had nothing to reconcile and rewrote nothing). `production-readiness` stays the working branch; both are pushed, and production tracks `main` from here.  
+**Active branch:** `main` — **merged from `production-readiness` on 2026-12-05** (a real merge, not the fast-forward it was planned as: `origin/main` moved to `d3f4e40` while the batch was in flight, and its one commit met ours inside `spacemarches-palette.js`). `production-readiness` stays the working branch; both are pushed, and production tracks `main` from here.  
 **Primary local environment:** Windows, Conda env `DeadletterMail` (`Python 3.13`), SQLite dev DB
 
 This document is the single cross-agent tracking and handoff source for **Spacemarches**, **MeshNet**, **EP2E content migration**, and related paused tracks in `deadletter_mailproject`. Keep it updated with actual commit SHAs, file paths, and local test results after each batch.
@@ -1100,12 +1100,58 @@ python manage.py test accounts.test_oauth_idp
   outside this checkout, and `docs/README.md` points at both. The ruleset exists twice on purpose:
   both files say so on their face, and both say `AGENTS.md` wins if they ever disagree.
 
-  **Merged.** `origin/main` (`bfb2baa`) was already an ancestor of `production-readiness`, so this is a
-  fast-forward: no conflicts, no history rewritten, nothing lost. Both branches are pushed, and
-  production tracks `main` from here. Verification, quoted: `manage.py check` -- "System check
-  identified no issues (0 silenced)"; `makemigrations --check --dry-run` -- "No changes detected";
-  full suite `manage.py test --parallel 4` (each worker its own test DB) -- **Ran 1132 tests in
-  312.1s, OK (skipped=1)**, from the 1122 this batch left at `969dcd6`. The touched modules were run
-  serially as well -- 258 tests OK in 336.5s (condition, sheet render, bucket console, wrap,
-  play visibility, hub rail, anchor, dossier bucket, sheet events), 72 OK for the nav and roller pair
-  with `test_hub_surface`, and 22 OK for `test_display_filters`.
+  **Merged, and not as planned.** The plan was a fast-forward: `origin/main` was at `bfb2baa`, an
+  ancestor of this branch. It moved while the batch was in flight -- `d3f4e40` "Integrate Deadletter
+  palette and letter journeys" landed on `main` at 03:35 that morning -- so the merge was real: one
+  commit on their side, 163 on ours, two files overlapping. `letters/views.py` auto-merged;
+  `spacemarches/spacemarches-palette.js` conflicted in the only way a one-line bundle can -- both
+  sides had changed the same 94 KB minified line, so no line-oriented merge can see that the two
+  changes are independent (ours: `gt?.(r)` and `C(newR)` refreshing from the prefs it is handed;
+  theirs: the `deadletterPalette` flag, its storage keys and the Industrial Mail preset). Resolved
+  with a word-level three-way merge -- `git merge-file` over one token per line, from base `bfb2baa`
+  -- which came out clean and carries both sides. CRLF preserved and no history rewritten; `main` is
+  the branch production tracks from here.
+
+  **What the merge exposed, and how it was settled.** It turned the suite red on
+  `accounts/test_deadletter_palette.py`, which is theirs and green on `origin/main`: it asserted the
+  whole site chrome -- the palette panel, its contrast controls, the header navigation, the gold
+  letters CTA -- on `login` and `register`. On `main` those pages extend `base.html`, so it held;
+  here the eleven auth pages are served by `templates/account/_auth_shell.html`, one card by contract
+  (`test_account_layout.py`). Neither side was wrong about its own branch, and the auth page was
+  wearing a lie: `account/login.html` says *"This page is wearing the Deadletter Mail palette"*
+  while `accounts/theme.py` declared `stylesheet: ""` and `prepaint_template: ""` for that surface,
+  so the page described a palette it never loaded. Settled with the product owner: **the palette
+  engine reaches every Deadletter page; the site chrome reaches only the pages that have chrome.**
+  The Deadletter surface now declares `html_attrs: "data-deadletter-theme"`,
+  `stylesheet: "css/deadletter-theme.css"`, `palette_script: "spacemarches/spacemarches-palette.js"`
+  and a prepaint template, and the shell reads all four -- which is what its `stylesheet` and
+  `prepaint_template` hooks were built for, and what that registry's own docstring predicted
+  ("when that app is wired to the MeshNet palette implementation, only this file changes").
+  `base.html`'s inline prepaint became `templates/_deadletter_palette_prepaint.html`, included by
+  both, so the letters pages and the shared door apply one cached palette one way. Their test was
+  split to match: palette assertions on all four doors (`home`, `login`, `register`,
+  `request_a_letter`), chrome assertions on the two pages that render a header, and one assertion
+  that a page whose copy names a palette loads it. **Verified three ways rather than asserted:** the
+  Django suite below; the engine's own node harness, `node accounts/test_palette_engine.cjs` --
+  "Palette isolation, controls, persistence, contrast and unavailable storage passed", and that
+  harness stubs `getElementById()` to null, i.e. it exercises exactly the panel-less page the auth
+  pages are; and a browser check of `/accounts/login/` on the dev server -- zero console messages,
+  `data-deadletter-theme` on `<html>`, `window.SpacemarchesTheme` an object, the engine having
+  written `deadletter-theme-prefs`, the Deadletter Material tokens live on `:root`, and the auth
+  card's computed styles unchanged (white card, 10px radius, `#4a6fa5` button) rather than re-themed
+  by the stylesheet it now loads.
+
+  **A mistake of this pass, kept on the record.** The two comments written into `_auth_shell.html`
+  and `base.html` were multi-line `{# #}` -- and `test_templates.SingleLineCommentTests`, added by
+  `969dcd6` for exactly that bug, failed the suite and named both files and line ranges. They are
+  `{% comment %}` blocks now. The guard earned its place on its second day, catching the hand that
+  wrote it.
+
+  Verification, quoted: `manage.py check` -- "System check identified no issues (0 silenced)";
+  `makemigrations --check --dry-run` -- "No changes detected"; full suite `manage.py test --parallel
+  4` (each worker its own test DB) -- **Ran 1142 tests in 312.1s, OK (skipped=1)**, from the 1122 this
+  batch left at `969dcd6` and the 1132 before the palette test was split into three. The touched
+  modules were run serially as well -- 258 tests OK in 336.5s (condition, sheet render, bucket
+  console, wrap, play visibility, hub rail, anchor, dossier bucket, sheet events), 72 OK for the nav
+  and roller pair with `test_hub_surface`, 22 OK for `test_display_filters`, and 85 OK for
+  `accounts` on its own.
