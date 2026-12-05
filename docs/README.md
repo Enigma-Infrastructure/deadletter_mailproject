@@ -8,6 +8,10 @@ Start here when anchoring on system design. Two rules make this navigable:
    its options and who decides; when decided, the entry keeps its number and records the decision
    and date. Numbers are citable from commits. `play-layer.md` is the current example.
 
+> **For an agent that will work on this repository:** `/AGENTS.md` → *Working method — process &
+> architecture rules* is canonical; `agent-prompt.md` here is the standalone, pasteable copy for a
+> new instance. Edit both in the same commit.
+
 ## Spacemarches (the tabletop layer)
 
 | Document | What it holds |

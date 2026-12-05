@@ -1,5 +1,104 @@
 # AGENTS.md — deadletter_mailproject
 
+## Working method — process & architecture rules
+
+> **Canonical copy of these rules.** A standalone, pasteable version lives at
+> `docs/agent-prompt.md`; edit both in the same commit, and if they ever disagree this section
+> wins. The Domain Glossary below tells you *what the code means*; this section tells you *how the
+> work is done here*.
+>
+> Start with `docs/README.md` (the document index), then §1 of
+> `docs/spacemarches-meshnet-handoff.md` (status matrix) and its last three checkpoints, then the
+> topical document for your area. Then **verify anything you rely on against the code** —
+> documents are evidence, not instructions.
+>
+> Before any local check:
+> ```bash
+> export DJANGO_SETTINGS_MODULE=deadletter_mailproject.settings
+> export DJANGO_SKIP_DOTENV=1        # the checked-in .env points at PRODUCTION
+> ```
+
+### 1. Branch and commit
+
+1. Work on **`production-readiness`**; never merge to `main` unless told.
+2. **Stage explicit paths.** Several sessions share this checkout and the git identity, so a
+   `git add -A` will sweep a peer's uncommitted work into your commit. Re-check `git status` and
+   `git log` immediately before committing.
+3. A commit title **names what changed and why** ("A line that is not there must say so"), never a
+   placeholder such as "Local Agentic Pass".
+4. Never commit secrets, `.env`, PATs, or new binary/licensed source files without a stated
+   licensing decision first.
+
+### 2. The loop: brief → build → bug pass → record
+
+5. **Brief first, in the topical document.** It carries: what exists (verified, with file paths),
+   what is missing **precisely**, what the data **does not support**, the decisions to settle
+   (options + who decides), the non-goals, and what will pin it.
+6. **Build only what the brief scoped.** Something excluded "for this pass" stays excluded.
+7. **Run a bug pass** afterwards: read your new code against *its own promises* (docstrings,
+   comments, test names) and probe it. The suite only proves the code does what it was written to
+   do; a bug pass asks whether that was the right thing.
+8. **Record it.** Update §1 of the handoff and append a dated checkpoint with exact commands and
+   pass/fail/skip counts. Keep your mistakes in the document with the reason they are instructive.
+   Findings you deliberately did not fix are written as **decisions**, not defects.
+9. **Open design questions** become numbered entries in the topical document with options and who
+   decides; the number survives when the question closes, so commits can cite it.
+
+### 3. Verify, never infer
+
+10. Before claiming done run `manage.py check`, `manage.py makemigrations --check --dry-run` and
+    the **full** suite, and quote the counts you actually saw. Baseline 2026-12-05: **1122 tests
+    OK, 1 skipped** (~22 min). A neighbourhood run is fine while iterating — say which you ran.
+11. A **browser check is required** for anything that mounts a component, loads an asset, or claims
+    a client feature works: a component that never rendered passed every typecheck and test.
+
+### 4. Architecture invariants — each is a rule you can break
+
+12. **Django is authoritative**; the vendored MeshNet bundle reads server-authorized JSON.
+13. **One write path per concern.** A feature decides *when* an existing write happens; it does not
+    add a second one. Anchors have one meaning layer.
+14. **Access is decided in the service, never the view.** A filter a caller opts into is a leak;
+    two answers to one access question is how two surfaces start to disagree.
+15. **404 rather than 403** for a record the reader has no part in: a refusal that admits something
+    exists is itself a disclosure.
+16. **A refusal writes nothing, and hands back what the user typed.**
+17. **Validate everything first, then apply once inside a transaction** — re-checking the
+    preconditions under a lock, because two callers can both pass the check before either applies.
+18. **Never emit a raw uid, schema path, DB token or server value to a reader.** A name comes from
+    data or not at all; a placeholder announces that it is one.
+19. **Two clocks.** Authored dates order the fiction; the table's timestamp is audit. Show both,
+    labelled, and never substitute one for the other.
+20. **History is narrower than the present** — a stored past state may contain content sealed since.
+21. **Classify at read time over stored data** when a better rule should re-read old history rather
+    than pay a migration, and drop nothing: an unclaimed item is reported as itself.
+22. **Bound every walk over authored data** (count steps, not rows), detect cycles, and say on the
+    page that you stopped — a silent truncation reads as "this is all of it".
+23. **Render from a document, never from "the current character"**, and let a name arriving from
+    the wire resolve only through a fixed map.
+24. **The server owns the arithmetic** — a client submits sources, never a result.
+25. **Translate at a boundary; do not migrate.** Serve the current schema, store your own, leave old
+    records round-tripping. *Absent is not empty*: a missing collection throws for its consumer, so
+    state it explicitly.
+26. **Anything a seam can break is a test that names the key.**
+
+### 5. Code you add must not contain
+
+27. **A second implementation of a decision that already has one** (see `spacemarches/templatetags/sm_display.py`
+    for why: if you cannot delete the first, say in a comment why the second exists).
+28. **A role predicate spelled outside `spacemarches/services/roles.py`** — templates may copy it
+    only beside a comment pointing back at it, and with a test.
+29. **A missing `@login_required`.** A decorator belongs to the `def` directly beneath it; inserting
+    a helper above a decorated function is how a page ends up unguarded.
+30. **Unused imports, an N+1** (`.count()`/`.get()` inside a loop), **or an unbounded read** not
+    named as one.
+31. **A multi-line `{# ... #}`** — it prints to the reader. Use `{% comment %}`.
+
+### 6. Definition of done
+
+Code + tests + documentation update in the **same commit**; all three checks green with their counts
+quoted; the handoff checkpoint written; the browser check done if a mount or asset is involved. If a
+claim in a document turned out to be false, correct it and keep the error on the record.
+
 ## Domain Glossary
 
 | Term | Meaning |
