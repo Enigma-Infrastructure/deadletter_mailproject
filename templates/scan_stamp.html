@@ -4,7 +4,7 @@
   <h1>Letter {{ letter.code }}</h1>
   <p class="text-muted">Stamp №{{ stamp.number }}</p>
 
-  <div class="card" style="background:#f6f4ef; padding: 1rem; margin: 1rem 0;">
+  <div class="card" style="background:var(--sm-surface-container-low); color:var(--sm-on-surface); padding: 1rem; margin: 1rem 0;">
     {% if letter.recipient %}
       <p><strong>To:</strong> {{ letter.recipient.nickname }}
         {% if letter.recipient.pirate_address_display %}
@@ -23,74 +23,25 @@
 
   {% if messages %}
     {% for message in messages %}
-      <p class="card" style="padding: 0.6rem; border-left: 4px solid #4a4;">{{ message }}</p>
+      <p class="card" style="padding: 0.6rem; border-left: 4px solid var(--sm-positive);">{{ message }}</p>
     {% endfor %}
   {% endif %}
 
   <h2>Update this letter</h2>
-  <p class="text-muted" style="font-size: 0.85rem;">
-    Tell the network what happened. No account needed — but if you
-    <a href="/accounts/login/">log in</a>, your reputation counts toward the
-    <a href="/leaderboard/">courier leaderboard</a>.
-  </p>
-
+  <p>No account needed. If you <a href="{% url 'login' %}">log in</a>, eligible updates count toward the <a href="{% url 'leaderboard' %}">courier leaderboard</a>.</p>
+  <p><strong>Public update:</strong> what you post, including optional notes, places, photos, and handles, may be visible to anyone online. Do not include private information or photos of someone without their permission.</p>
   <form method="post" enctype="multipart/form-data" style="margin: 1rem 0;">
     {% csrf_token %}
-
-    {% if form %}
-      {% for field in form %}
-        <div class="form-group" style="margin-bottom: 0.8rem;">
-          <label for="{{ field.id }}">{{ field.label }}</label>
-          {{ field }}
-          {% for error in field.errors %}
-            <p style="color:#e05c5c; font-size:0.8rem;">{{ error }}</p>
-          {% endfor %}
-        </div>
-      {% endfor %}
-    {% else %}
+    {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+    {% for field in form %}
       <div class="form-group" style="margin-bottom: 0.8rem;">
-        <label for="kind">What happened?</label>
-        <select id="kind" name="kind">
-          <option value="spotted">I spotted it</option>
-          <option value="picked_up">I'm picking it up to carry it</option>
-          <option value="left_at_place">I left it somewhere</option>
-          <option value="delivered">I delivered it! 🎉</option>
-          <option value="photo_only">Just adding a photo / tag</option>
-        </select>
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        {% for error in field.errors %}
+          <p style="color:var(--sm-error); font-size:0.8rem;">{{ error }}</p>
+        {% endfor %}
       </div>
-
-      <div class="form-group" style="margin-bottom: 0.8rem;">
-        <label for="note">Note (optional)</label>
-        <textarea id="note" name="note" rows="3" style="width: 100%;"
-          placeholder="Where did you find it? How did it feel?"></textarea>
-      </div>
-
-      <div class="form-group" style="margin-bottom: 0.8rem;">
-        <label for="place_name">Where is it now? (a pirate mail place — bar, cafe, venue…)</label>
-        <input id="place_name" name="place_name" style="width: 100%;" placeholder="e.g. The Know Bar">
-      </div>
-
-      <div class="form-group" style="margin-bottom: 0.8rem;">
-        <label for="place_kind">Kind of place</label>
-        <input id="place_kind" name="place_kind" style="width: 100%;" placeholder="e.g. Bar, Cafe, Bookstore">
-      </div>
-
-      <div class="form-group" style="margin-bottom: 0.8rem;">
-        <label for="city">City</label>
-        <input id="city" name="city" style="width: 100%;" value="Portland" placeholder="Portland">
-      </div>
-
-      <div class="form-group" style="margin-bottom: 0.8rem;">
-        <label for="photo">Photo (optional)</label>
-        <input id="photo" name="photo" type="file" accept="image/*">
-      </div>
-
-      <div class="form-group" style="margin-bottom: 0.8rem;">
-        <label for="instagram_handle">Instagram handle (optional)</label>
-        <input id="instagram_handle" name="instagram_handle" placeholder="@yourhandle">
-      </div>
-    {% endif %}
-
+    {% endfor %}
     <button type="submit" class="btn">Post update</button>
   </form>
 
@@ -98,17 +49,11 @@
   {% for update in updates %}
     <div class="card" style="padding: 0.8rem; margin-bottom: 0.6rem;">
       <strong>{{ update.get_kind_display }}</strong>
-      {% if update.place %}
-        at {{ update.place.name }}{% if update.place.city %}, {{ update.place.city }}{% endif %}
-      {% endif %}
+      {% if update.place %}at {{ update.place.name }}{% if update.place.city %}, {{ update.place.city }}{% endif %}{% endif %}
       <span class="text-muted" style="font-size: 0.8rem;">· {{ update.created_at|date:"M j, Y g:i a" }}</span>
       {% if update.note %}<p style="margin: 0.4rem 0 0;">{{ update.note }}</p>{% endif %}
-      {% if update.media %}
-        <p style="margin: 0.4rem 0 0;"><img src="{{ update.media.file.url }}" alt="Letter photo" style="max-width: 240px; border-radius: 6px;"></p>
-      {% endif %}
-      {% if update.instagram_handle %}
-        <p class="text-muted" style="margin: 0.4rem 0 0; font-size: 0.8rem;">📸 tagged by {{ update.instagram_handle }}</p>
-      {% endif %}
+      {% if update.media %}<p style="margin: 0.4rem 0 0;"><img src="{{ update.media.file.url }}" alt="Letter photo" style="max-width: 240px; border-radius: 6px;"></p>{% endif %}
+      {% if update.instagram_handle %}<p class="text-muted" style="margin: 0.4rem 0 0;">📸 tagged by {{ update.instagram_handle }}</p>{% endif %}
     </div>
   {% empty %}
     <p class="text-muted">No updates yet — this letter's story starts with you.</p>

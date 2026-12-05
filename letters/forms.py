@@ -1,5 +1,7 @@
 from django import forms
 
+from .models import StampUpdate
+
 class LetterBodyForm(forms.Form):
     body_text = forms.CharField(
         widget=forms.Textarea(attrs={"id": "id_body_text", "rows": 20}),
@@ -11,14 +13,15 @@ class LetterBodyForm(forms.Form):
 class ScanUpdateForm(forms.Form):
     """Validated form for the public scan/update endpoint."""
 
-    kind = forms.CharField(
-        max_length=20,
+    kind = forms.ChoiceField(
+        choices=StampUpdate.KIND_CHOICES,
         label="What happened?",
     )
     note = forms.CharField(
         max_length=2000,
         required=False,
         label="Note (optional)",
+        widget=forms.Textarea(attrs={"rows": 3}),
     )
     place_name = forms.CharField(
         max_length=255,

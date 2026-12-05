@@ -4,20 +4,21 @@
 <div class="card" style="max-width: 640px; margin: 0 auto;">
   <h2>Request a Letter</h2>
   <p class="text-muted" style="margin-bottom: 1.5rem;">
-    No postal address needed. Tell us who you are and where letters might find you
-    — a bar, a camp, a neighborhood. Someone out there will write to you.
+    Share an alias, a social place where someone knows you, and a prompt for a writer.
+    Your place might be a cafe, camp, or community group, not your home or postal address.
+    A writer may choose your request; delivery is not guaranteed.
   </p>
-  <p class="text-muted">No account or email is required to submit a request. Optional contact email is managed separately through an account.</p>
+  <p class="text-muted">No account or email is required to submit a request. Optional contact email is managed separately through an account. Privacy protections are being introduced in stages; do not submit details you need to keep private.</p>
   <form method="post">
     {% csrf_token %}
     {% if form.errors %}
-    <div style="background:#fde8e8; border:1px solid #e05c5c; border-radius:6px; padding:0.75rem 1rem; margin-bottom:1rem;">
-      <strong style="color:#e05c5c;">Please fix the following:</strong>
+    <div style="background:var(--sm-error-container); color:var(--sm-on-error-container); border:1px solid var(--sm-error); border-radius:6px; padding:0.75rem 1rem; margin-bottom:1rem;">
+      <strong style="color:inherit;">Please fix the following:</strong>
       <ul style="margin:0.5rem 0 0 1.2rem; padding:0;">
         {% for field in form %}
           {% if field.errors %}
             {% for error in field.errors %}
-            <li style="color:#e05c5c;"><strong>{{ field.label }}:</strong> {{ error|safe }}</li>
+            <li style="color:inherit;"><strong>{{ field.label }}:</strong> {{ error|safe }}</li>
             {% endfor %}
           {% endif %}
         {% endfor %}
@@ -25,22 +26,22 @@
     </div>
     {% endif %}
     <div class="form-group">
-      <label for="id_nickname">Name or Alias <span style="color:#e05c5c;">*</span></label>
+      <label for="id_nickname">Name or Alias <span style="color:var(--sm-error);">*</span></label>
       {{ form.nickname }}
     </div>
     <div class="form-group">
-      <label for="id_pirate_address">Pirate Mail Address <span style="color:#e05c5c;">*</span></label>
+      <label for="id_pirate_address">Pirate Mail Address <span style="color:var(--sm-error);">*</span></label>
       {{ form.pirate_address }}
       {% if form.pirate_address.errors or form.override_comment.errors %}
-      <div style="background:#fde8e8; border:1px solid #e05c5c; border-radius:6px; padding:0.75rem 1rem; margin-top:0.5rem;">
+      <div style="background:var(--sm-error-container); color:var(--sm-on-error-container); border:1px solid var(--sm-error); border-radius:6px; padding:0.75rem 1rem; margin-top:0.5rem;">
         {% for error in form.pirate_address.errors %}
-        <p style="color:#e05c5c; margin:0 0 0.5rem;">{{ error|safe }}</p>
+        <p style="color:inherit; margin:0 0 0.5rem;">{{ error|safe }}</p>
         {% endfor %}
         {% for error in form.override_comment.errors %}
-        <p style="color:#e05c5c; margin:0;">{{ error }}</p>
+        <p style="color:inherit; margin:0;">{{ error }}</p>
         {% endfor %}
       </div>
-      <div style="background:#f5f5f5; border-radius:6px; padding:1rem; margin-top:0.75rem;">
+      <div style="background:var(--sm-surface-container-low); color:var(--sm-on-surface); border-radius:6px; padding:1rem; margin-top:0.75rem;">
         <label for="id_override" style="display:flex; align-items:flex-start; gap:0.5rem;">
           {{ form.override }}
           <span>I confirm this is a Pirate Mail address (not a postal address)</span>
@@ -53,9 +54,9 @@
           <label for="id_override_comment">Explain why this is a Pirate Mail address</label>
           {{ form.override_comment }}
           {% if form.override_comment.errors %}
-          <div style="background:#fde8e8; border:1px solid #e05c5c; border-radius:6px; padding:0.5rem 0.75rem; margin-top:0.5rem;">
+          <div style="background:var(--sm-error-container); color:var(--sm-on-error-container); border:1px solid var(--sm-error); border-radius:6px; padding:0.5rem 0.75rem; margin-top:0.5rem;">
             {% for error in form.override_comment.errors %}
-            <p style="color:#e05c5c; margin:0;">{{ error }}</p>
+            <p style="color:inherit; margin:0;">{{ error }}</p>
             {% endfor %}
           </div>
           {% endif %}
@@ -65,13 +66,12 @@
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-top:0.5rem;">
         <div style="position:relative;">
           {{ form.pirate_place_kind }}
-          <span id="kind_placeholder" style="position:absolute; left:11.2px; top:50%; transform:translateY(-50%); color:#999; pointer-events:none; transition:opacity 0.5s;">Bar</span>
+          <span id="kind_placeholder" style="position:absolute; left:11.2px; top:50%; transform:translateY(-50%); color:var(--sm-on-surface-variant); pointer-events:none; transition:opacity 0.5s;">Bar</span>
         </div>
         {{ form.city }}
       </div>
       <p class="text-muted" style="font-size:0.8rem; margin-top:0.3rem;">
-        A public-ish facing thing where you can be found — a bar, a band, a bistro, a camp, a club, a discoteque, an entorage, a family, a harem, an institution, a karayoke night.
-        Mail reaches you by finding someone there who knows you. No postal addresses.
+        Choose a social place or community where someone knows you, such as a cafe, band, camp, or volunteer group. Mail can be passed through someone there. Do not enter a home or postal address.
       </p>
     </div>
     <div class="form-group">

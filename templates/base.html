@@ -1,38 +1,66 @@
 {% load static %}
 <!doctype html>
-<html lang="en">
+<html lang="en" data-deadletter-theme>
 <head>
   <meta charset="utf-8">
   <title>{% block title %}deadletter{% endblock %}</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script>
+    (function () {
+      try {
+        var cached = JSON.parse(localStorage.getItem('deadletter-style-cache-v1') || 'null');
+        if (!cached || !cached.styleVars || typeof cached.styleVars !== 'object') return;
+        var root = document.documentElement;
+        Object.keys(cached.styleVars).forEach(function (key) {
+          var value = cached.styleVars[key];
+          if (/^--sm-[a-z-]+$/.test(key) && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) root.style.setProperty(key, value);
+        });
+        if (cached.mode === 'dark' || cached.mode === 'light') root.style.colorScheme = cached.mode;
+        if (cached.scale === '112') root.setAttribute('data-sm-scale', '112');
+        if (cached.reducedMotion === true) root.setAttribute('data-sm-reduced-motion', 'true');
+      } catch (error) { /* Storage can be disabled or contain stale data. */ }
+    }());
+  </script>
   <link rel="stylesheet" href="{% static 'css/base.css' %}">
+  <link rel="stylesheet" href="{% static 'css/deadletter-theme.css' %}">
+  <script defer src="{% static 'spacemarches/spacemarches-palette.js' %}"></script>
 </head>
 <body>
 <div class="app-shell">
-  <header>
-    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5rem;">
-      <a href="{% url 'home' %}"><img src="{% static 'img/deadletter_logo.jpg' %}" alt="deadletter" style="height: 50px; width: auto;"></a>
-      <nav aria-label="Main navigation" style="display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end;">
-        <a class="btn" href="/write/request/">Request</a>
-        <a class="btn" href="/letters/read/">Read</a>
-        <a class="btn" href="/letters/desk/">Desk</a>
-        <a class="btn btn-secondary" href="/scan/">Scan</a>
-        {% if user.is_authenticated %}
-          <a class="btn btn-secondary" href="{% url 'leaderboard' %}">Leaderboard</a>
-          <a class="btn btn-auth" href="{% url 'participant_status' %}">Account status</a>
-          <a class="btn btn-auth" href="{% url 'account_preferences' %}">Preferences</a>
-          {% if user.is_staff %}
-            <a class="btn btn-admin" href="/letters/print/queue/">Print</a>
-            <a class="btn btn-admin" href="{% url 'admin_hub' %}">Admin hub</a>
-            <a class="btn btn-admin" href="{% url 'admin:index' %}">Admin</a>
-          {% endif %}
-          <form method="post" action="{% url 'logout' %}" style="margin: 0;">{% csrf_token %}<button class="btn btn-auth" type="submit">Log out</button></form>
-        {% else %}
-          <a class="btn btn-auth" href="{% url 'register' %}">Register</a>
-          <a class="btn btn-auth" href="{% url 'login' %}">Log in</a>
-        {% endif %}
-      </nav>
+  <header class="site-header">
+    <div class="site-header-top">
+      <a class="site-brand" href="{% url 'home' %}"><img src="{% static 'img/deadletter_logo.jpg' %}" alt="Deadletter home"></a>
+      <div class="site-tools">
+        <button type="button" id="sm-palette-toggle" class="btn site-tool" aria-expanded="false" aria-controls="sm-palette-panel">Palette &amp; Contrast</button>
+        <details class="account-menu">
+          <summary>Account{% if user.is_authenticated %} &amp; tools{% endif %}</summary>
+          <div class="account-menu-content">
+            {% if user.is_authenticated %}
+              <a href="{% url 'participant_status' %}">Account status</a>
+              <a href="{% url 'account_preferences' %}">Preferences</a>
+              <a href="{% url 'leaderboard' %}">Leaderboard</a>
+              {% if user.is_staff %}
+                <a href="/letters/print/queue/">Print queue</a>
+                <a href="{% url 'admin_hub' %}">Admin hub</a>
+                <a href="{% url 'admin:index' %}">Admin</a>
+              {% endif %}
+              <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Log out</button></form>
+            {% else %}
+              <a href="{% url 'register' %}">Register</a>
+              <a href="{% url 'login' %}">Log in</a>
+            {% endif %}
+          </div>
+        </details>
+      </div>
     </div>
+    <nav class="primary-nav" aria-label="Main navigation">
+      <a class="btn" href="/write/request/">Get a Letter</a>
+      <a class="btn" href="/letters/write/queue/">Write a Letter</a>
+      <a class="btn" href="/letters/carry/">Traveling? Take a Letter!</a>
+      <a class="btn" href="/letters/found/">I Found a Letter</a>
+      <a class="btn btn-gold" href="/letters/received/">I got a Letter!</a>
+    </nav>
+    {% include '_deadletter_palette.html' %}
   </header>
   <main>{% block content %}{% endblock %}</main>
 </div>

@@ -22,7 +22,7 @@
           {{ letter.concept.title }}
         </p>
       {% endif %}
-      <div style="text-align:left; line-height:1.6; color:#1a1a1a;">
+      <div style="text-align:left; line-height:1.6; color:var(--sm-on-surface);">
         {{ letter.body_text|render_markdown|safe }}
       </div>
       <p class="text-muted" style="margin-top:0.75rem; font-size:0.75rem; text-align:right;">

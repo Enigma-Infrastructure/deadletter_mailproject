@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Found a letter — Deadletter Mail{% endblock %}
+{% block content %}
+<div class="card" style="max-width: 680px; margin: 0 auto;">
+  <h1>I found a letter</h1>
+  <p>Deadletter letters move between people toward a recipient at a social place. If you found one, you can help it along, or leave it where you found it.</p>
+  <ol>
+    <li>Look for the stamp and scan its QR code, or enter the stamp number online.</li>
+    <li>Choose an update such as spotted, picked up, or left at a place. You can leave the optional details blank.</li>
+    <li>If you can help, carry it toward the place on the envelope or pass it to someone who can. There is no obligation to carry it all the way.</li>
+  </ol>
+  <p><strong>Before posting:</strong> updates and optional notes, places, photos, and handles may be visible to anyone online. Do not include private information or photos of someone without their permission.</p>
+  <p><a href="{% url 'scan_home' %}" class="btn">Enter a stamp number</a></p>
+  <p>If the letter is addressed to you and has already reached you, see <a href="{% url 'letter_received' %}">I received a letter</a>.</p>
+</div>
+{% endblock %}
