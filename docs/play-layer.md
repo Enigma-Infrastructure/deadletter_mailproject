@@ -2,7 +2,9 @@
 
 Status: **built and in use** (situations, cast list, roller, visibility, player view, revealed
 cast). The **roller's stat-driven flow** — `docs/roll-model.md` §"The flow we agreed on" — is the
-slice in progress. The numbered questions are at the end — **one entry per number, each carrying its
+slice in progress. The **visibility slice** landed 2026-12-05: the door is asked of every situation
+a page draws rolls from, and an announced roll no longer names a part the cast list is hiding — see
+"The visibility slice" below, and Q24–Q26 for what it refused to decide. The numbered questions are at the end — **one entry per number, each carrying its
 own status** — and this document owns them; they are the reason it exists.
 
 Related: `roll-model.md` (the rules, and the Bubz source study), `sheet-lifecycle-model.md`
@@ -92,6 +94,57 @@ distinct names in code.
 
 **And the cast itself:** a player is shown their own part plus whichever parts have been revealed;
 a storyteller is shown all of them. See **Q7**.
+
+## The visibility slice (2026-12-05)
+
+**Why this slice.** An adversarial read of the play layer, made after the 27-commit review, found
+three places where a reader is shown something the layer's own rule says they have no part in. Each
+was read against the code before anything changed, and each breaks the same sentence: `may_read` is
+the door and `cast_for` is the cast filter
+(`services/situation_service.py`), and a defect here is a surface answering that question without
+asking it.
+
+**What exists (verified).** `situation_service.cast_for` (a viewer's cast: their own part, plus the
+parts the storytellers have revealed), `may_read` (the door; `views._readable_situation_or_404`
+answers 404 rather than 403), `roll_service.visible_tests` (the roll filter, whose docstring says the
+filter is not something a caller opts into), `situation_service.set_revealed` (the sole write path for
+`revealed`), and `views.situation_detail`'s two writes -- a roll and a wrap.
+
+**What was wrong, precisely.** (1) `visible_tests` asked `may_read` **about the parent only** and
+then walked every situation nested inside it, appending any `public` record -- so a player's page
+listed rolls from rooms they are not in, while the same view withholds the list of children from them
+with the words "a player reading their own scene has no business walking down into the scene that
+holds it". The sentence that explains the walk lives inside `{% if children %}`, which is empty for a
+player: they got the disclosure and never the explanation. (2) `visible_tests` read
+`visibility == "public"` as "legible to everyone" without asking whether the **part the roll names**
+is one this viewer may see, so an announced roll by an unrevealed part printed a name `cast_for`
+suppresses two panels up. (3) The reveal branch of `situation_detail` filtered on
+`request.POST.get("participant") or ""`, so a non-numeric pk raised `ValueError` inside the ORM: a 500
+where the house standard is 404 (`bucket_views` uses `.isdigit()`, and this view's own neighbour
+refuses with `Http404`).
+
+**What the data does not support.** There is no per-reader clearance on a `TestRecord`: visibility is
+one of three modes on the row, and `revealed` is a property of a *participant*, not of a roll. So the
+filter cannot ask "may this viewer read this roll" -- the honest question is "may they read the
+situation it happened in, and see the part it names", which is what the data does say.
+
+**Decisions this slice did not take.** The wrap's debrief anchor names the whole cast including
+unrevealed parts and is unsealed (**Q24**); the index's roll count includes rolls the storytellers
+keep (**Q25**); and a roll by a part with no sheet has no reference to the participant row, so the
+reveal rule cannot reach it (**Q26**). All three are recorded in the register rather than settled
+here.
+
+**One thing the review of this batch got wrong, corrected in the writing.** The brief for this slice
+first said the house standard for a posted pk is `.isdigit()` (`bucket_views`). Reading it again while
+fixing the reveal 500: `isdigit` is true for characters `int()` refuses ("①", "²"), so that guard has
+the same 500 one step further in, and the word is now `isdecimal` in every guard of this shape —
+the reveal branch, the bucket console's six, and the block-answer endpoint. Not a second
+implementation: the same question, asked with the word that matches it.
+
+**What pins it.** `test_play_visibility.py` gains the nested case (a player's page does not list a
+roll made in a nested situation they are not in, and a storyteller's does) and the unrevealed-name
+case (the roll is legible, the name is not; the storyteller still reads it). The bad-pk reveal is a
+404 that writes nothing.
 
 ## The numbered questions
 
@@ -407,6 +460,49 @@ twice; and the helper's own docstring says a deployment that never built the bun
 deployment. Measured (2026-12-05, `render_sheet` over the dev DB's eight sheets, warm): 1.2–63 ms for
 documents of 1.1–12 KB, ~12 ms typical, with no hotspot under `cProfile` (60% Django template render,
 20% markdown/nh3) — linear in the document, which is the reader's own sheet.
+
+**Q24 — What does the wrap's line on the rail name?** The wrap leaves one `KIND_DEBRIEF` anchor on
+every participant's dossier (`wrap_service._record_scenario_anchors`), and its body names the **whole
+cast** — `situation.participants.all()`, ignoring `revealed` — while being written with no revision
+marker, no `clearance_kind` (so the model's `"none"`) and the default `is_published=True`. Read back
+through `clearance_service`, `kind in ("", none)` means *allowed, unlocked, via public* for any viewer
+past the dossier door, so an unrevealed extra's name is printed on every participant's rail to anyone
+who can open that dossier — the same name the situation page hides two panels up, and the opposite of
+the test fixture's own words for it ("unrevealed it is a name nobody has"). It is pinned as intended
+behaviour by `test_wrap.py::test_the_scene_leaves_a_line_on_every_rail`, which asserts the cat is in
+the body; the docstring says why it was written that way ("so a reader who was not at the table can
+see who was"). Options: **(a)** name the parts the *reader* may see, so the same scene is a different
+line for each dossier, which the docstring already accepts as the shape of an anchor; **(b)** keep the
+whole cast and seal the anchor, which costs every player their own debrief line unless the seal is
+per-dossier; **(c)** name the revealed parts and count the rest ("Cast: Ryker, and 1 other"), which
+announces the placeholder rather than the name; **(d)** leave it, and treat a wrap as the moment the
+cast is said out loud — the ST's own act, like announcing a roll. Note the neighbouring question this
+depends on: a fresh participant defaults to `revealed=False`, so (a) and (c) both change what a player
+reads in the common case where nobody has revealed anybody. *Decides: user.*
+
+**Q25 — What does the index's roll count count?** `views.situation_list` annotates `Count("tests")`
+and prints it, so the number includes rolls the storytellers keep (`VISIBILITY_GM`), which the detail
+page withholds from everyone but the roller: a player reads "Rolls 3" on the list and no rows on the
+page, and the count tells exactly the people the flag hides a roll from that there is one. It is the
+same shape at `_character_situations`' `"rolls"`. Options: **(a)** count what this viewer may see,
+which means annotating instead of counting and paying for it on every list row; **(b)** count rows and
+say so ("Rolls 3"), accepting that existence is disclosed; **(c)** drop the count from the index.
+*Decides: user.*
+
+**Q26 — Is a part without a sheet a name the reveal rule can reach?** `TestRecord` carries
+`character` (a reference) or `actor_label` (free text), and its docstring says so: "``actor_label``
+covers the participants that are not records -- an NPC, a drone, a crowd". So an announced roll by an
+extra carries the label the storytellers typed, and nothing on the row says which participant it was:
+`_roll_from_form` *copies* `participant.label` into it when a participant is picked, and the copy is
+the only trace. `visible_tests` therefore hides the name of a roll whose **character** is hidden, and
+leaves a sheetless roll's label alone — which is defensible (the label is the storytellers' own
+announcement, and an announced roll is announced to a table) and incomplete (an extra has a
+`SituationParticipant` row, `set_revealed` works on it, and the roll does not know that). Options:
+**(a)** leave it: announcing is an act, and the label is what was announced; **(b)** give `TestRecord`
+a `participant` foreign key so a roll names a part by reference and the reveal rule reaches it exactly
+— a migration, and the honest version of the question; **(c)** match the label against unrevealed
+participants by string, which is inventing an identity from data that does not say it (the same
+refusal as the throughline decision in `scenario-instrument.md` §7). *Decides: user.*
 
 ## How to add to this document
 

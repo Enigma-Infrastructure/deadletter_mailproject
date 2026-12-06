@@ -235,14 +235,38 @@ def visible_tests(viewer, situation: Situation | None, *, include_children: bool
     A viewer who may not read the situation at all gets nothing -- the caller is expected to have
     refused them already (``situation_service.may_read``), and this returns nothing rather than
     everything if it has not.
+
+    **Two things the door does not cover, and this does.** A nested situation is a door of its
+    own: ``include_children`` walks a subtree, so a player reads the rolls of the situations they
+    have a part in, not the parent's whole subtree -- asked of *each* situation, because asking it
+    once about the parent is a different question. And an announced roll is legible without its
+    subject being introduced: a roll is announced *to a table*, which says nothing about whether
+    the part it names has been brought on yet. Such a record is returned with ``name_hidden`` set,
+    the way a kept roll comes back with ``numbers_hidden``.
     """
     if situation is None or not situation_service.may_read(viewer, situation):
         return []
 
     storyteller = roles.runs_the_play_layer(viewer)
     viewer_pk = getattr(viewer, "pk", None)
+    walked = situation_ids(situation, include_children=include_children)
+    readable_ids = (
+        set(walked) if storyteller else situation_service.readable_situation_ids(viewer, walked)
+    )
+    if not readable_ids:
+        return []
+    # The parts whose names this viewer's cast list is hiding -- one query, and the same rule
+    # `cast_for` filters a cast by, asked the other way round. A storyteller hides nothing.
+    hidden_characters = situation_service.hidden_character_ids(viewer, readable_ids)
+
     readable = []
-    for record in tests_in(situation, include_children=include_children):
+    # ``select_related`` because the page prints both a record's character and who rolled it, and
+    # asking per row is how one query becomes twenty. Added with the filter, since this is the
+    # loop that reads them.
+    records = TestRecord.objects.filter(situation_id__in=sorted(readable_ids)).select_related(
+        "character", "rolled_by"
+    )
+    for record in records:
         if storyteller:
             readable.append(record)
             continue
@@ -252,6 +276,12 @@ def visible_tests(viewer, situation: Situation | None, *, include_children: bool
             or record.rolled_by_id == viewer_pk
         )
         if public or (mine and record.visibility != TestRecord.VISIBILITY_GM):
+            if record.character_id in hidden_characters:
+                # Announced to the table, and still nobody's name yet: the row stands, and the
+                # name the same page hides two panels up is not printed here either. A part with
+                # no sheet has only the label the narrators typed, which is theirs to announce --
+                # and it is the label the roll carries, not a participant this could look up.
+                record.name_hidden = True
             readable.append(record)
         elif mine:
             # A roll the storytellers keep. The roller is told it happened and is not shown the
@@ -263,17 +293,17 @@ def visible_tests(viewer, situation: Situation | None, *, include_children: bool
     return readable
 
 
-def situation_chain(situation: Situation) -> list[Situation]:
-    """The situations a test inside this one happened inside, outermost first."""
-    return situation.chain()
+def situation_ids(situation: Situation | None, *, include_children: bool = True) -> list[int]:
+    """A situation's pk, and the pks of every situation nested inside it.
 
-
-def tests_in(situation: Situation, *, include_children: bool = True):
-    """Every test recorded in a situation, optionally including the ones nested inside it."""
+    The walk is bounded the way ``Situation.chain`` bounds it -- 32 steps, counted in *steps* and
+    not in rows -- because the nesting is a tree a caller builds and nothing in the model forbids
+    a ring of them.
+    """
     if situation is None:
-        return TestRecord.objects.none()
+        return []
     if not include_children:
-        return TestRecord.objects.filter(situation=situation)
+        return [situation.pk]
     children = list(situation.children.all())
     ids = [situation.pk]
     guard = 0
@@ -281,4 +311,21 @@ def tests_in(situation: Situation, *, include_children: bool = True):
         ids.extend(child.pk for child in children)
         children = [grandchild for child in children for grandchild in child.children.all()]
         guard += 1
+    return ids
+
+
+def situation_chain(situation: Situation) -> list[Situation]:
+    """The situations a test inside this one happened inside, outermost first."""
+    return situation.chain()
+
+
+def tests_in(situation: Situation, *, include_children: bool = True):
+    """Every test recorded in a situation, optionally including the ones nested inside it.
+
+    A read, not a permission: this returns whatever was recorded, including rolls the
+    storytellers keep. Ask ``visible_tests`` what a viewer may be shown.
+    """
+    ids = situation_ids(situation, include_children=include_children)
+    if not ids:
+        return TestRecord.objects.none()
     return TestRecord.objects.filter(situation_id__in=ids)

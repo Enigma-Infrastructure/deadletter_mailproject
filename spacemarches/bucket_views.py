@@ -260,7 +260,7 @@ def _state_options(dossier: CharacterDossier):
 def _state_from_post(request, dossier: CharacterDossier):
     """The retained state this entry is about, resolved inside this dossier or not at all."""
     raw = (request.POST.get("state") or "").strip()
-    if not raw.isdigit():
+    if not raw.isdecimal():
         return None
     return (
         SheetRevision.objects.filter(pk=raw, character__dossier=dossier)
@@ -309,11 +309,11 @@ def bucket_timeline_save(request, pk: int, event_pk: int | None = None):
     event.cipher_hint = (request.POST.get("cipher_hint") or "").strip()[:200]
     event.is_published = request.POST.get("is_published") == "1"
     event.character = state.character if state is not None else (
-        dossier.generated_characters.filter(pk=character_id).first() if character_id.isdigit() else None
+        dossier.generated_characters.filter(pk=character_id).first() if character_id.isdecimal() else None
     )
     event.revision = state.revision if state is not None else None
     event.parent = (
-        dossier.timeline_events.filter(pk=parent_id).exclude(pk=event.pk).first() if parent_id.isdigit() else None
+        dossier.timeline_events.filter(pk=parent_id).exclude(pk=event.pk).first() if parent_id.isdecimal() else None
     )
     event.save()
     apply_clearance(event, request)
@@ -419,14 +419,14 @@ def handle_bucket_unlock_post(request, dossier: CharacterDossier, *, redirect_to
         # Overlays are targeted by pk and must belong to a sheet in this dossier.
         raw_pk = (request.POST.get("target_pk") or "").strip()
         target = (
-            dossier.secret_overlays.filter(pk=raw_pk).first() if raw_pk.isdigit() else None
+            dossier.secret_overlays.filter(pk=raw_pk).first() if raw_pk.isdecimal() else None
         )
     elif target_kind == ProtectionAccessLog.TARGET_TIMELINE_EVENT:
         raw_pk = (request.POST.get("target_pk") or "").strip()
-        target = dossier.timeline_events.filter(pk=raw_pk).first() if raw_pk.isdigit() else None
+        target = dossier.timeline_events.filter(pk=raw_pk).first() if raw_pk.isdecimal() else None
     else:
         raw_pk = (request.POST.get("target_pk") or "").strip()
-        target = dossier.sections.filter(pk=raw_pk).first() if raw_pk.isdigit() else None
+        target = dossier.sections.filter(pk=raw_pk).first() if raw_pk.isdecimal() else None
 
     if target is None:
         _messages.error(request, "That sealed block is not part of this dossier.")

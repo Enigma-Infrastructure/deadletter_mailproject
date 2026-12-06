@@ -70,14 +70,71 @@ def may_read(viewer, situation: Situation | None) -> bool:
     because that is who a player is at the table. Everyone else is refused -- the situation
     answers 404 rather than 403, since a section a reader has no part in is not a door being held
     shut, and a refusal that admits there is something here is itself a disclosure.
+
+    Asked of one situation here and of a whole subtree in ``readable_situation_ids``, which is
+    where the answer is spelled out -- one expression, because two answers to one access question
+    is how a page and the list beside it start to disagree.
     """
     if situation is None:
         return False
+    return situation.pk in readable_situation_ids(viewer, [situation.pk])
+
+
+def readable_situation_ids(viewer, situation_ids) -> set[int]:
+    """Which of these situations this viewer has a part in, in one query.
+
+    The bulk form of ``may_read``, and the reason it exists: the roll filter walks a situation's
+    subtree, and asking the question once about the parent is not the same question as asking it
+    about each situation it draws from. A caller that walks must ask per situation; doing that one
+    query at a time is how a bound turns into an N+1.
+    """
+    ids = {int(pk) for pk in situation_ids if pk is not None}
+    if not ids:
+        return set()
     if roles.runs_the_play_layer(viewer):
-        return True
+        return ids
     if not getattr(viewer, "is_authenticated", False):
-        return False
-    return situation.participants.filter(character__user=viewer).exists()
+        return set()
+    return set(
+        SituationParticipant.objects.filter(
+            situation_id__in=ids, character__user=viewer
+        ).values_list("situation_id", flat=True)
+    )
+
+
+def _visible_parts_q(viewer) -> Q:
+    """"A part this viewer may see", as one expression.
+
+    Two callers ask it about different things -- ``cast_for`` about one situation's cast,
+    ``visible_character_ids`` about every character in a subtree -- and a second copy of it is how
+    a page and the list beside it start to disagree about who is on it.
+    """
+    return Q(character__user=viewer) | Q(revealed=True)
+
+
+def hidden_character_ids(viewer, situation_ids) -> set[int]:
+    """The characters in these situations whose names this viewer's cast list is hiding.
+
+    The bulk form of ``cast_for``'s filter, asked the other way round, for a caller holding records
+    that name a character: a roll is legible because it was announced, which says nothing about
+    whether the part it names has been brought on yet. A storyteller hides nothing, so this is
+    empty for them.
+
+    **Only a part that is there and unrevealed counts.** A character whose participant row was
+    removed is in neither half of the answer, because the cast list is not a history: the tests
+    they rolled happened, and the row that said they were in the scene is what went
+    (``remove_participant``). Asking "may this viewer see the character" instead would have taken
+    the name off those rolls as well, which is the opposite of that promise.
+    """
+    ids = {int(pk) for pk in situation_ids if pk is not None}
+    if not ids or roles.runs_the_play_layer(viewer):
+        return set()
+    hidden = (
+        SituationParticipant.objects.filter(situation_id__in=ids, character__isnull=False)
+        .exclude(_visible_parts_q(viewer))
+        .values_list("character_id", flat=True)
+    )
+    return set(hidden)
 
 
 def readable_situations(viewer, queryset=None):
@@ -154,7 +211,7 @@ def cast_for(viewer, situation: Situation):
     if roles.runs_the_play_layer(viewer):
         return queryset
     # A row with no character can never be "mine": an extra is the narrators' to bring on.
-    return queryset.filter(Q(character__user=viewer) | Q(revealed=True))
+    return queryset.filter(_visible_parts_q(viewer))
 
 
 def set_revealed(participant: SituationParticipant, revealed: bool = True) -> SituationParticipant:

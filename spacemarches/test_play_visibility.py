@@ -76,6 +76,10 @@ class PlayVisibilityTestCase(TestCase):
     def shows_the_number(self, response):
         return f'sm-meta-val">{DIE}<' in response.content.decode()
 
+    def other_player_row(self):
+        """The other player's seat at this table: unrevealed until a storyteller says otherwise."""
+        return self.scene.participants.get(character=self.theirs)
+
 
 class TheFrontDoorTests(PlayVisibilityTestCase):
     """The play layer's nav entry is the storyteller's, and it is asked of the role module.
@@ -237,9 +241,6 @@ class RevealedCastTests(PlayVisibilityTestCase):
             reverse("spacemarches:situation_detail", kwargs={"pk": self.scene.pk})
         )
 
-    def other_player_row(self):
-        return self.scene.participants.get(character=self.theirs)
-
     def test_a_player_sees_their_own_part_and_not_an_unrevealed_one(self):
         response = self.cast(self.player)
         self.assertContains(response, "Lightbringer")
@@ -291,3 +292,122 @@ class RevealedCastTests(PlayVisibilityTestCase):
         row.refresh_from_db()
         self.assertTrue(row.revealed)
         self.assertContains(self.cast(self.player), "Second Cousin")
+
+class NestedRollTests(PlayVisibilityTestCase):
+    """A nested situation is a door of its own, and the parent's door is not a key to it.
+
+    The page withholds the list of nested scenes from a player with the words "a player reading
+    their own scene has no business walking down into the scene that holds it" -- so listing those
+    scenes' rolls would be the same walk, printed instead of linked.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.nested = Situation.objects.create(
+            kind=Situation.KIND_ENCOUNTER,
+            title="Below the airlock",
+            created_by=self.st,
+            parent=self.scene,
+        )
+        situation_service.add_participant(self.nested, label="A station cat", role="cat")
+
+    def roll_inside(self):
+        """An announced roll in the nested scene, made by a part the player cannot see."""
+        with mock.patch.object(roll_service, "roll_percentile", return_value=DIE):
+            return roll_service.roll_and_record(
+                situation=self.nested,
+                actor_label="A station cat",
+                base_points=60,
+                label="swipes at the hatch",
+                visibility=TestRecord.VISIBILITY_PUBLIC,
+                actor=self.st,
+            )
+
+    def test_a_player_does_not_read_a_nested_scene_through_their_own(self):
+        self.roll_inside()
+        response = self.page(self.player)
+        self.assertContains(response, "Lightbringer")
+        self.assertNotContains(response, "swipes at the hatch")
+        self.assertNotContains(response, "A station cat")
+
+    def test_the_storyteller_reads_the_whole_subtree(self):
+        self.roll_inside()
+        response = self.page(self.st)
+        self.assertContains(response, "Below the airlock")
+        self.assertContains(response, "swipes at the hatch")
+
+    def test_a_player_who_is_in_the_nested_situation_reads_its_rolls(self):
+        situation_service.add_participant(self.nested, character=self.mine, label="Lightbringer")
+        self.roll_inside()
+        self.assertContains(self.page(self.player), "swipes at the hatch")
+
+
+class AnnouncedNameTests(PlayVisibilityTestCase):
+    """An announced roll is legible; the part it names still has to be one the reader may see.
+
+    Announcing a roll says the table saw it. It does not introduce the part that rolled -- an
+    announced roll would otherwise be a second way to reveal a participant, and `set_revealed` is
+    the one act that does that (``services/situation_service.py``).
+    """
+
+    def announced_roll_for_the_hidden_character(self):
+        with mock.patch.object(roll_service, "roll_percentile", return_value=DIE):
+            return roll_service.roll_and_record(
+                character=self.theirs,
+                situation=self.scene,
+                actor_label="Second Cousin",
+                base_points=60,
+                label="cracks the seal",
+                visibility=TestRecord.VISIBILITY_PUBLIC,
+                actor=self.st,
+            )
+
+    def test_an_announced_roll_does_not_name_a_part_the_page_hides(self):
+        self.announced_roll_for_the_hidden_character()
+        response = self.page(self.player)
+        # The roll is legible, and so is its number: it was announced to the table.
+        self.assertContains(response, "cracks the seal")
+        self.assertTrue(self.shows_the_number(response))
+        # The name is not, because the cast list above is not showing it either.
+        self.assertNotContains(response, "Second Cousin")
+        self.assertContains(response, "A part not yet revealed")
+
+    def test_the_storyteller_still_reads_the_name(self):
+        self.announced_roll_for_the_hidden_character()
+        response = self.page(self.st)
+        self.assertContains(response, "Second Cousin")
+        self.assertNotContains(response, "A part not yet revealed")
+
+    def test_a_part_that_left_the_scene_still_names_its_rolls(self):
+        # A cast list is not a history: taking the row out of the cast takes the part out of the
+        # scene, and the tests they rolled happened. So the name stays on the roll -- the rule is
+        # "a part that is here and unrevealed", not "a character this viewer cannot look up".
+        row = self.other_player_row()
+        situation_service.set_revealed(row)
+        self.announced_roll_for_the_hidden_character()
+        situation_service.remove_participant(row)
+        response = self.page(self.player)
+        self.assertContains(response, "cracks the seal")
+        self.assertContains(response, "Second Cousin")
+        self.assertNotContains(response, "A part not yet revealed")
+
+    def test_revealing_the_part_is_what_puts_the_name_on_the_roll(self):
+        self.announced_roll_for_the_hidden_character()
+        situation_service.set_revealed(self.other_player_row())
+        response = self.page(self.player)
+        self.assertContains(response, "Second Cousin")
+        self.assertNotContains(response, "A part not yet revealed")
+
+
+class BadRevealPostTests(PlayVisibilityTestCase):
+    """The reveal control refuses with a 404, which is what its own neighbour promises."""
+
+    def test_a_participant_that_is_not_a_number_is_not_a_participant(self):
+        self.client.force_login(self.st)
+        url = reverse("spacemarches:situation_detail", kwargs={"pk": self.scene.pk})
+        for raw in ("not-a-number", "", "  "):
+            with self.subTest(posted=raw):
+                response = self.client.post(url, {"action": "reveal", "participant": raw})
+                self.assertEqual(response.status_code, 404)
+        self.assertFalse(self.other_player_row().revealed)
+

@@ -256,8 +256,18 @@
         <article class="sm-panel" style="padding: 0.7rem 0.85rem;">
           <div style="display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: baseline; justify-content: space-between;">
             <div>
-              <strong>{{ record.character|default:record.actor_label }}</strong>
-              {% if record.character and record.actor_label %}<span class="text-muted">({{ record.actor_label }})</span>{% endif %}
+              {% comment %}
+              The name slot. An announced roll is announced *to a table*, which says nothing about
+              whether the part it names has been brought on yet -- so when the roll's character is
+              one the cast list above is hiding, this says so instead of printing it. A part with
+              no sheet has only the label the narrators typed, and that is theirs to announce.
+              {% endcomment %}
+              {% if record.name_hidden %}
+                <strong class="text-muted">A part not yet revealed</strong>
+              {% else %}
+                <strong>{{ record.character|default:record.actor_label }}</strong>
+                {% if record.character and record.actor_label %}<span class="text-muted">({{ record.actor_label }})</span>{% endif %}
+              {% endif %}
               <span class="text-muted">{{ record.get_test_type_display }}{% if record.label %} &middot; {{ record.label }}{% endif %}</span>
             </div>
             <div style="display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: baseline;">

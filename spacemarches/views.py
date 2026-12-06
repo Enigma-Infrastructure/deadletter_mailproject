@@ -3430,7 +3430,9 @@ def api_dossier_bucket(request, pk: int):
         target_pk = (request.POST.get("target_pk") or "").strip()
         answer = (request.POST.get("answer") or "").strip()
         # target_kind is a slug such as "dossier_section"; only target_pk must be numeric.
-        if not target_pk.isdigit():
+        # ``isdecimal`` for the reason the situation page's reveal guard gives: ``isdigit`` accepts
+        # characters ``int`` refuses, and ``int`` is the next line.
+        if not target_pk.isdecimal():
             return JsonResponse({"error": "target_pk must be numeric."}, status=400)
         target = _bucket_target(dossier, target_kind, int(target_pk))
         if target is None:
@@ -3750,7 +3752,18 @@ def situation_detail(request, pk):
 
         action = (request.POST.get("action") or "").strip()
         if action in {"reveal", "hide"}:
-            who = situation.participants.filter(pk=request.POST.get("participant") or "").first()
+            # A pk that is not a number is not a participant either, and filtering on it raises
+            # inside the ORM: a 500 where this view promises a 404.
+            #
+            # ``isdecimal`` rather than ``isdigit``: ``isdigit`` is also true for characters
+            # ``int`` refuses ("①", "²"), which is the same 500 one step further in. Every guard of
+            # this shape in the app asks the same question, so the word is the same in all of them.
+            raw_participant = (request.POST.get("participant") or "").strip()
+            who = (
+                situation.participants.filter(pk=raw_participant).first()
+                if raw_participant.isdecimal()
+                else None
+            )
             if who is None:
                 raise Http404("No such participant in this situation.")
             situation_service.set_revealed(who, revealed=action == "reveal")
