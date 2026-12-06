@@ -617,6 +617,121 @@ class EclipsePhaseCensus(models.Model):
         return f"{self.character_name} Census ({self.user})"
 
 
+class CensusWalk(models.Model):
+    """Where a guided Census walk is: the position a reader comes back to.
+
+    The Census already holds *what* was answered (``responses``) and *who was speaking*
+    (``narrative_voice``). What it never held was **where the walk is**: the position lived in a
+    URL, so a walk could not be resumed, counted, or read back as something that happened. This
+    row is that cursor, advanced by the answer path and by nothing else.
+
+    Not a ``Situation`` (decision N11a): a Census is a questionnaire about a character, not a
+    scene at a table. It has no cast, no rolls and no wrap -- and if one of those is wanted, the
+    Census is what a situation *reads*, not what it is.
+    """
+
+    STATUS_ACTIVE = "active"
+    STATUS_COMPLETED = "completed"
+    STATUS_CHOICES = [
+        (STATUS_ACTIVE, "Active"),
+        (STATUS_COMPLETED, "Completed"),
+    ]
+
+    census = models.ForeignKey(
+        EclipsePhaseCensus,
+        on_delete=models.CASCADE,
+        related_name="walks",
+    )
+    controller = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="census_walks",
+        help_text=(
+            "Who is driving: the owner, or a narrator answering on the character's behalf. "
+            "Null for an anonymous walk, which the constraint below cannot deduplicate."
+        ),
+    )
+    chapter_id = models.CharField(max_length=32, blank=True)
+    question_id = models.CharField(max_length=32, blank=True)
+    tick = models.PositiveIntegerField(
+        default=0,
+        help_text="Answers taken on this walk: the walk's own clock, never the table's timestamp.",
+    )
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_ACTIVE)
+    anchored_chapters = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Chapter ids this walk has already left a rail line for: one chapter, one line.",
+    )
+    started_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+        constraints = [
+            # One active walk per controller. An anonymous controller (NULL) is not
+            # deduplicated, because both SQLite and MySQL treat NULLs as distinct -- stated in
+            # the field's help text rather than pretended away.
+            models.UniqueConstraint(
+                fields=["census", "controller"],
+                condition=models.Q(status="active"),
+                name="spacemarches_one_active_census_walk",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        where = self.question_id or "done"
+        return f"{self.census.character_name} walk at {where} (tick {self.tick})"
+
+
+class CensusAnswerState(models.Model):
+    """One accepted answer, kept as a state -- the sheet's rule, applied to a questionnaire.
+
+    ``save_census_answer`` rewrote ``responses[qid]`` in place, so a walk had a present and no
+    past: the first thing a reader asks of a questionnaire ("what did we say before?") had no
+    answer. ``revision`` is monotone per census and is **derived under the census row's lock**,
+    so two callers cannot both write the same number.
+
+    An empty ``answer`` is a *clear*, and a clear is a state too: nothing is dropped, and a
+    question that was answered and then emptied reads as exactly that.
+    """
+
+    census = models.ForeignKey(
+        EclipsePhaseCensus,
+        on_delete=models.CASCADE,
+        related_name="answer_states",
+    )
+    question_id = models.CharField(max_length=32)
+    revision = models.PositiveIntegerField(
+        help_text="Monotone per census, derived under the census row's lock."
+    )
+    answer = models.TextField(blank=True)
+    voice = models.CharField(max_length=20, blank=True)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="census_answer_states",
+    )
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["census", "revision"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["census", "revision"],
+                name="spacemarches_census_state_unique_revision",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"state {self.revision} of [{self.question_id}]"
+
+
 class ProtectionAccessLog(models.Model):
     """Append-only log of ST-only / secret view access (an Eclipse Phase-themed security log).
 
@@ -1183,6 +1298,9 @@ class DossierTimelineEvent(ClearanceGated):
     KIND_MISSION_LOG = "mission_log"
     KIND_DEBRIEF = "debrief"
     KIND_THROUGHLINE = "throughline"
+    #: A guided walk's own line: a Census chapter that was completed. Not a mission and not a
+    #: note on a save -- the questionnaire's own act, which the rail had no word for before.
+    KIND_CENSUS = "census"
     #: The one kind that belongs to a save rather than standing on its own: a note like "1 rez" or
     #: "skyworm ate my leg", attached to the state it happened at. Paired with ``revision``.
     KIND_NOTE = "note"
@@ -1193,6 +1311,7 @@ class DossierTimelineEvent(ClearanceGated):
         (KIND_MISSION_LOG, "Mission log"),
         (KIND_DEBRIEF, "Debrief"),
         (KIND_THROUGHLINE, "Throughline"),
+        (KIND_CENSUS, "Census chapter"),
     ]
 
     dossier = models.ForeignKey(

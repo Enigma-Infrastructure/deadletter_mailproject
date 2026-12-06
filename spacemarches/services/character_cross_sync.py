@@ -108,11 +108,14 @@ def sync_dossier_answer_to_censuses(
 
     synced_ids: list[int] = []
     for census in dossier.censuses.all():
+        # Not a walk step: a dossier answer reaching a census is a sync, not the reader
+        # answering. The walk's cursor and tick belong to the person at the keyboard.
         save_census_answer(
             census,
             census_qid,
             cleaned,
             propagate=False,
+            advance_walk=False,
         )
         synced_ids.append(census.pk)
     return synced_ids
@@ -144,7 +147,7 @@ def backfill_linked_census_and_dossier(
         d_ans = str(d_rec.get("answer", "")).strip() if isinstance(d_rec, dict) else ""
 
         if d_ans and not c_ans and d_qid not in private_keys:
-            save_census_answer(census, c_qid, d_ans, propagate=False)
+            save_census_answer(census, c_qid, d_ans, propagate=False, advance_walk=False)
             to_census += 1
         elif c_ans and not d_ans:
             save_dossier_answer(
@@ -507,7 +510,9 @@ def sync_sheet_updates_to_narratives(
             cur_ans = str(cur.get("answer", "")).strip() if isinstance(cur, dict) else ""
             if not cur_ans or cur_ans.startswith(prefix):
                 if cur_ans != text_note:
-                    save_census_answer(census, c_qid, text_note, propagate=False)
+                    save_census_answer(
+                        census, c_qid, text_note, propagate=False, advance_walk=False
+                    )
                     census_count += 1
 
     for dossier in dossiers:

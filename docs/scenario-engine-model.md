@@ -244,3 +244,70 @@ call (§7) does not belong in a background questionnaire; it belongs in a nano-o
 next thing after this and the reason the contract is written first. N11 decides whether the walk
 gains a cursor of its own or is a situation; N12 decides whether an answer becomes a retained
 state.
+
+## 13. Slice 1, as built (2026-12-06) — the cursor, retention and the rail over the Census
+
+**Scope taken:** N11a (the Census gains a cursor and stays itself) and N12a (every answer is
+retained as a state). Nothing else: no situation, no cast, no engine, no canvas, no authoring
+surface. The Census keeps its own door (`protection`, `secret_answer_hash`, `ProtectionAccessLog`),
+its review surface, its exports and its dossier propagation — all of them reused, none duplicated.
+
+**What the data does not support, and is therefore stated rather than faked:** a Census with no
+`dossier` has **no rail** (an anchor is a line on a dossier, and `DossierTimelineEvent.dossier` is
+not nullable) — such a walk still advances and still retains answers, and it writes nothing to a
+timeline. An **anonymous** controller is not deduplicated by the one-active-walk constraint
+(SQLite and MySQL both treat NULLs as distinct), so an anonymous walk is found by census alone.
+
+**The two rows:**
+
+* `CensusWalk` — position (`chapter_id`, `question_id`), `tick` (the walk's own clock, never the
+  table's timestamp), `status`, `controller` (the owner, or a narrator answering on the
+  character's behalf), and `anchored_chapters`, the list of chapters this walk has already
+  committed to the rail, so one chapter commits once however often it is revisited.
+* `CensusAnswerState` — one row per accepted answer: `question_id`, `revision` (monotone per
+  census, **derived under the census row's lock**), `answer` (empty is a *clear*, and a clear is a
+  state), `voice`, `recorded_by`, `recorded_at`.
+
+**One write path, unchanged:** `save_census_answer` is still the only way an answer becomes one.
+It now does three things inside one transaction — retain the state, update the materialised
+`responses`, advance the walk — plus the propagation it already did. `responses` stays the current
+view of the answers, so every existing page, export and test keeps working unchanged.
+
+**The rail:** one anchor per *completed chapter*, kind `census`, `occurred_on` left null (a
+questionnaire has no authored fiction date; the audit clock is the table's), `sort_order` = the
+walk's tick, and `clearance_kind` mirroring the census's own protection — **the line never says
+more than the census does** (the Q24(a) rule, asked again). No `revision`: a census line is not a
+sheet save, and migration `0023`'s constraint already says which kind may carry one.
+
+**Non-goals of this slice:** sequencing scenarios (N3), the ledger (N5/N6), the Muse (N7/N8), the
+canvas (N10), starting/completing a walk from a button, and any change to what a Census *is*.
+
+**What pins it:** `test_census.py::CensusWalkTests`, 11 tests — answering advances the walk and
+the walk stays one row; every accepted answer is retained with a revision that comes from the
+locked row rather than from the instance in memory; a clear is a state; a completed chapter
+leaves exactly one line and a second pass leaves none; clearing an answer does not take the line
+back; an unlinked census walks with no line and no error; a protected census leaves a protected
+line; two controllers walk separately; an anonymous walk is found again rather than recreated; a
+**sync is not a walk step**; and the view drives the same walk and the page shows where it is.
+
+**A defect the bug pass found in the first cut.** The three dossier↔census sync callers in
+`character_cross_sync.py` reach `save_census_answer` (one write path, correctly), which meant a
+backfill would have **advanced the reader's cursor** and could have committed a chapter the
+reader never finished. The fix is a parameter rather than a second path — `advance_walk=False`
+for those callers, pinned by a test. Two limits are stated instead of faked: a Census with **no
+dossier has no rail**, and an **anonymous** controller is not deduplicated by the table's
+one-active-walk constraint (SQLite and MySQL both treat NULLs as distinct).
+
+**Verified (2026-12-06):** `manage.py check` — "System check identified no issues (0
+silenced)"; `makemigrations --check --dry-run` — "No changes detected";
+`spacemarches.test_census` — **Ran 21 tests, OK** (10 existing + 11 new); full suite
+`manage.py test --parallel 4` — **Ran 1233 tests in 304.2s, OK (skipped=1)**, +11 over the 1222
+baseline. Browser check against a live server and a scratch census: the page's own AJAX save
+returned 200 for `POST /spacemarches/census/<pk>/answer/`, and the reloaded meta strip read
+`Walk 1–5 Fall, Origin, Morph, Home & Livelihood · How did you come into being? · tick 1`. The
+check's first load was a **500 — `no such table: spacemarches_censuswalk`** — because the shared
+local dev DB was three migrations behind (0022, 0023 and 0024); that is the finding a browser
+check exists for, and nothing in the suite could have said it.
+
+**One correction kept on the record:** this section first said `last_anchored_chapter`; the
+field as built is `anchored_chapters`, a list, so the once-only rule is visible without a scan.

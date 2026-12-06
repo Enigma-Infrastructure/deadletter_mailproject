@@ -17,6 +17,16 @@
     <div class="sm-meta-strip" style="margin-bottom: 0.3rem;">
       <span><span class="sm-meta-key">Voice</span> {{ census.get_narrative_voice_display }}</span>
       <span><span class="sm-meta-key">Answered</span> <strong id="census-stat-answered">{{ stats.answered_count }}</strong>/<strong id="census-stat-total">{{ stats.total_questions }}</strong> (<span id="census-stat-pct">{{ stats.completion_percent }}</span>%)</span>
+      {% if walk %}
+        <span><span class="sm-meta-key">Walk</span>
+          {% if walk.completed_at %}
+            complete — {{ walk.tick }} answer{{ walk.tick|pluralize }}
+          {% else %}
+            <a href="{% url 'spacemarches:census_detail' pk=census.pk %}?chapter={{ walk.chapter_id }}">{% if walk_chapter %}{{ walk_chapter.number }} {{ walk_chapter.title }}{% else %}{{ walk.chapter_id }}{% endif %}</a>
+            · {% if walk_question %}{{ walk_question.heading|truncatechars:60 }}{% else %}prompt {{ walk.question_id }}{% endif %} · tick {{ walk.tick }}
+          {% endif %}
+        </span>
+      {% endif %}
       {% if census.dossier %}
         <span><span class="sm-meta-key">Dossier</span> <a href="{% url 'spacemarches:dossier_hub' slug=census.dossier.slug %}">{{ census.dossier.character_name }}</a></span>
       {% endif %}

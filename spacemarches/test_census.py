@@ -13,7 +13,10 @@ from spacemarches.census import (
     load_census_schema,
 )
 from spacemarches.models import (
+    CensusAnswerState,
+    CensusWalk,
     CharacterDossier,
+    DossierTimelineEvent,
     EclipsePhaseCensus,
     GeneratedCharacter,
     ProtectionAccessLog,
@@ -21,6 +24,7 @@ from spacemarches.models import (
 from spacemarches.services.census_service import (
     compute_census_stats,
     create_census,
+    current_walk,
     export_census_html,
     export_census_json,
     export_census_markdown,
@@ -420,3 +424,217 @@ class CensusUxAndCrossSyncTests(TestCase):
         toggled_html = toggle_resp.content.decode("utf-8")
         self.assertIn("Show Sensitive Sexuality Questions", toggled_html)
         self.assertIn("Sensitive sexuality questions (13c, 13e) hidden.", toggled_html)
+
+
+class CensusWalkTests(TestCase):
+    """The walk: where a census left off, what it kept, and the line it leaves on the rail.
+
+    Slice 1 of the scenario engine (N11a: the census gains a cursor and stays itself; N12a: every
+    answer is retained as a state). These tests name the promises the brief made -- including the
+    two it refuses to fake: a census with no dossier has no rail, and a chapter commits once.
+    """
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="census_walker", password="pw12345!")
+        self.dossier = CharacterDossier.objects.create(
+            user=self.user,
+            character_name="Nova Kestrel",
+            slug="nova-kestrel",
+        )
+        self.census = create_census(self.user, character_name="Nova Kestrel", dossier=self.dossier)
+
+    def _order(self, census=None) -> list[str]:
+        """The walk's order for this census, asked of the document rather than assumed."""
+        census = census if census is not None else self.census
+        return [
+            q["id"]
+            for q in get_all_census_questions(
+                include_sexuality=bool(census.show_sexuality_sections),
+                include_appendix=bool(census.show_sensitive_appendix),
+                answerable_only=True,
+            )
+        ]
+
+    def _smallest_enabled_chapter(self) -> tuple[str, list[str]]:
+        """An enabled chapter with the fewest answerable prompts.
+
+        Derived from compute_census_stats -- the same judgement the code uses to decide a chapter is
+        complete -- so the test cannot pass by restating the rule some other way.
+        """
+        best: tuple[str, list[str]] | None = None
+        for chapter in compute_census_stats(self.census)["chapters"]:
+            if not chapter["is_enabled"] or not chapter["total_questions"]:
+                continue
+            ids = [
+                q["id"]
+                for q in get_chapter_questions(
+                    chapter["id"],
+                    include_sexuality=bool(self.census.show_sexuality_sections),
+                    include_appendix=True,
+                    answerable_only=True,
+                )
+            ]
+            if ids and (best is None or len(ids) < len(best[1])):
+                best = (chapter["id"], ids)
+        self.assertIsNotNone(best, "the census document has no enabled answerable chapter")
+        return best
+
+    def test_answering_advances_one_walk_row(self):
+        order = self._order()
+        self.assertGreater(len(order), 2)
+
+        saved = save_census_answer(self.census, order[0], "Amber light", controller=self.user)
+        walk = CensusWalk.objects.get(census=self.census, controller=self.user)
+        self.assertEqual(walk.tick, 1)
+        self.assertEqual(walk.question_id, order[1])
+        self.assertEqual(walk.status, CensusWalk.STATUS_ACTIVE)
+        self.assertEqual(saved["walk"]["id"], walk.pk)
+
+        save_census_answer(self.census, order[1], "Still amber", controller=self.user)
+        walk.refresh_from_db()
+        self.assertEqual(walk.tick, 2)
+        self.assertEqual(walk.question_id, order[2])
+        self.assertEqual(CensusWalk.objects.filter(census=self.census).count(), 1)
+
+    def test_every_answer_is_retained_and_the_revision_comes_from_the_stored_rows(self):
+        order = self._order()
+        save_census_answer(self.census, order[0], "first reading", controller=self.user)
+        save_census_answer(self.census, order[0], "second reading", controller=self.user)
+
+        states = list(CensusAnswerState.objects.filter(census=self.census).order_by("revision"))
+        self.assertEqual([state.revision for state in states], [1, 2])
+        self.assertEqual([state.answer for state in states], ["first reading", "second reading"])
+        self.assertEqual(self.census.responses[order[0]]["answer"], "second reading")
+
+        # A writer this call was never told about. The next revision has to come from the stored
+        # rows, not from anything the caller was holding -- the defect the sheet save had, not
+        # repeated here.
+        CensusAnswerState.objects.create(
+            census=self.census,
+            question_id=order[0],
+            revision=7,
+            answer="written by someone else",
+        )
+        saved = save_census_answer(self.census, order[0], "third reading", controller=self.user)
+        self.assertEqual(saved["revision"], 8)
+
+    def test_a_clear_is_a_state_too(self):
+        order = self._order()
+        save_census_answer(self.census, order[0], "an answer", controller=self.user)
+        cleared = save_census_answer(self.census, order[0], "", controller=self.user)
+
+        self.assertFalse(cleared["answered"])
+        self.assertEqual(cleared["updated_at"], "")
+        self.assertNotIn(order[0], self.census.responses)
+        states = list(CensusAnswerState.objects.filter(census=self.census).order_by("revision"))
+        self.assertEqual([state.answer for state in states], ["an answer", ""])
+
+    def test_a_completed_chapter_leaves_one_line_and_only_one(self):
+        chapter_id, ids = self._smallest_enabled_chapter()
+        self.assertTrue(ids)
+        for question_id in ids:
+            save_census_answer(self.census, question_id, "answered", controller=self.user)
+
+        lines = DossierTimelineEvent.objects.filter(
+            dossier=self.dossier, kind=DossierTimelineEvent.KIND_CENSUS
+        )
+        self.assertEqual(lines.count(), 1)
+        line = lines.get()
+        self.assertIn("Census", line.title)
+        self.assertEqual(line.clearance_kind, DossierTimelineEvent.CLEARANCE_NONE)
+        # No authored fiction date: a questionnaire has none, so the rail shows the audit clock.
+        self.assertIsNone(line.occurred_on)
+        self.assertIsNone(line.revision)
+        self.assertEqual(line.body.startswith("Census chapter completed for Nova Kestrel"), True)
+
+        save_census_answer(self.census, ids[0], "answered again", controller=self.user)
+        self.assertEqual(lines.count(), 1)
+
+    def test_an_unlinked_census_walks_without_a_line(self):
+        loose = create_census(self.user, character_name="Loose Ends")
+        order = self._order(loose)
+        saved = save_census_answer(loose, order[0], "an answer", controller=self.user)
+
+        self.assertTrue(saved["answered"])
+        self.assertEqual(CensusWalk.objects.filter(census=loose).count(), 1)
+        self.assertEqual(saved["anchored_chapters"], [])
+        self.assertEqual(DossierTimelineEvent.objects.count(), 0)
+
+    def test_a_protected_census_leaves_a_protected_line(self):
+        self.census.protection = GeneratedCharacter.PROTECTION_ST_ONLY
+        self.census.save(update_fields=["protection"])
+        _chapter_id, ids = self._smallest_enabled_chapter()
+        for question_id in ids:
+            save_census_answer(self.census, question_id, "answered", controller=self.user)
+
+        line = DossierTimelineEvent.objects.get(kind=DossierTimelineEvent.KIND_CENSUS)
+        self.assertEqual(line.clearance_kind, DossierTimelineEvent.CLEARANCE_ST_ONLY)
+
+    def test_the_walk_records_who_is_driving(self):
+        narrator = User.objects.create_user(username="census_narrator", password="pw12345!")
+        order = self._order()
+        save_census_answer(self.census, order[0], "the player's reading", controller=self.user)
+        save_census_answer(self.census, order[0], "the narrator's reading", controller=narrator)
+
+        self.assertEqual(CensusWalk.objects.filter(census=self.census).count(), 2)
+        self.assertEqual(current_walk(self.census, self.user).controller_id, self.user.pk)
+        self.assertEqual(current_walk(self.census, narrator).controller_id, narrator.pk)
+
+    def test_the_view_drives_the_same_walk_and_the_page_shows_it(self):
+        order = self._order()
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("spacemarches:census_answer", kwargs={"pk": self.census.pk}),
+            data=json.dumps({"question_id": order[0], "answer": "through the door"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["status"], "saved")
+        self.assertEqual(payload["walk"]["question_id"], order[1])
+        self.assertEqual(CensusWalk.objects.filter(census=self.census).count(), 1)
+
+        page = self.client.get(reverse("spacemarches:census_detail", kwargs={"pk": self.census.pk}))
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.context["walk"].tick, 1)
+        self.assertContains(page, "tick 1")
+
+    def test_a_sync_is_not_a_walk_step(self):
+        """The cross-sync backfill moves values; it does not drive the reader's cursor."""
+        order = self._order()
+        save_census_answer(
+            self.census,
+            order[0],
+            "backfilled from the dossier",
+            propagate=False,
+            advance_walk=False,
+        )
+        self.assertEqual(CensusWalk.objects.filter(census=self.census).count(), 0)
+        self.assertEqual(DossierTimelineEvent.objects.count(), 0)
+        # It is still a change of the record, so it is still a retained state.
+        states = CensusAnswerState.objects.filter(census=self.census)
+        self.assertEqual(states.count(), 1)
+        self.assertEqual(states.get().answer, "backfilled from the dossier")
+        self.assertEqual(self.census.responses[order[0]]["answer"], "backfilled from the dossier")
+
+    def test_clearing_an_answer_does_not_take_the_line_back(self):
+        """An anchor says what happened, not what is true now: history is not rewritten."""
+        _chapter_id, ids = self._smallest_enabled_chapter()
+        for question_id in ids:
+            save_census_answer(self.census, question_id, "answered", controller=self.user)
+        lines = DossierTimelineEvent.objects.filter(kind=DossierTimelineEvent.KIND_CENSUS)
+        self.assertEqual(lines.count(), 1)
+
+        save_census_answer(self.census, ids[0], "", controller=self.user)
+        self.assertEqual(lines.count(), 1)
+
+    def test_an_anonymous_walk_is_found_again_rather_than_recreated(self):
+        """The one-active-walk constraint cannot deduplicate NULL controllers; the code must."""
+        loose = create_census(None, character_name="Unclaimed Walk")
+        order = self._order(loose)
+        save_census_answer(loose, order[0], "first", controller=None)
+        save_census_answer(loose, order[1], "second", controller=None)
+        walks = CensusWalk.objects.filter(census=loose)
+        self.assertEqual(walks.count(), 1)
+        self.assertEqual(walks.get().tick, 2)
+        self.assertIsNone(walks.get().controller_id)

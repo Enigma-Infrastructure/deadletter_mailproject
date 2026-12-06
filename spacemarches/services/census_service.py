@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 from typing import Any
 
+from django.db import transaction
 from django.utils import timezone
 
 from spacemarches.markdown_utils import render_markdown_inline_safe
@@ -16,7 +17,14 @@ from spacemarches.census import (
     get_census_question,
     get_chapter_questions,
 )
-from spacemarches.models import CharacterDossier, EclipsePhaseCensus, GeneratedCharacter
+from spacemarches.models import (
+    CensusAnswerState,
+    CensusWalk,
+    CharacterDossier,
+    DossierTimelineEvent,
+    EclipsePhaseCensus,
+    GeneratedCharacter,
+)
 
 
 def _normalize_entry_voice(raw_voice: str, default_voice: str = "first_person") -> str:
@@ -106,6 +114,160 @@ def create_census(
     return census
 
 
+def _walk_order(census: EclipsePhaseCensus) -> list[dict[str, Any]]:
+    """The walk's order: the document's own, with this census's opt-ins applied.
+
+    The schema keeps one flat, authored ``questions`` list and every question names its chapter, so
+    the order is the document's rather than one kept here -- and a prompt the reader has not opted
+    into (an appendix, a sexuality section) is not on the walk at all.
+    """
+    return get_all_census_questions(
+        include_sexuality=bool(census.show_sexuality_sections),
+        include_appendix=bool(census.show_sensitive_appendix),
+        answerable_only=True,
+    )
+
+
+def _position_after(census: EclipsePhaseCensus, question_id: str) -> tuple[str, str]:
+    """``(chapter_id, question_id)`` of the next prompt in document order, or ``("", "")`` at the end."""
+    order = _walk_order(census)
+    ids = [str(item["id"]) for item in order]
+    if question_id not in ids:
+        return ("", "")
+    index = ids.index(question_id) + 1
+    if index >= len(order):
+        return ("", "")
+    nxt = order[index]
+    return (str(nxt.get("chapter_id") or ""), str(nxt["id"]))
+
+
+def current_walk(census: EclipsePhaseCensus, controller=None) -> CensusWalk | None:
+    """The active walk for this census and controller, if one is going.
+
+    An anonymous controller (``None``) finds the anonymous walk. Because SQLite and MySQL both treat
+    NULLs as distinct, the table's one-active-walk constraint cannot deduplicate that case; this
+    picks the most recently touched one, and the field's help text says so rather than pretending.
+    """
+    walks = CensusWalk.objects.filter(census=census, status=CensusWalk.STATUS_ACTIVE)
+    actor_pk = getattr(controller, "pk", None) if controller is not None else None
+    walks = walks.filter(controller_id=actor_pk) if actor_pk else walks.filter(controller__isnull=True)
+    return walks.order_by("-updated_at", "-id").first()
+
+
+def start_walk(census: EclipsePhaseCensus, controller=None) -> CensusWalk:
+    """The walk this controller is on, opened at the first prompt if it does not exist yet."""
+    walk = current_walk(census, controller)
+    if walk is not None:
+        return walk
+    order = _walk_order(census)
+    first = order[0] if order else {}
+    actor_pk = getattr(controller, "pk", None) if controller is not None else None
+    return CensusWalk.objects.create(
+        census=census,
+        controller=controller if actor_pk else None,
+        chapter_id=str(first.get("chapter_id") or ""),
+        question_id=str(first.get("id") or ""),
+    )
+
+
+def walk_payload(walk: CensusWalk | None) -> dict[str, Any] | None:
+    """What a caller may be told about a walk: the walk, and nothing that is not the walk."""
+    if walk is None:
+        return None
+    return {
+        "id": walk.pk,
+        "chapter_id": walk.chapter_id,
+        "question_id": walk.question_id,
+        "tick": walk.tick,
+        "status": walk.status,
+        "controller_id": walk.controller_id,
+        "started_at": walk.started_at.isoformat() if walk.started_at else "",
+        "completed_at": walk.completed_at.isoformat() if walk.completed_at else "",
+    }
+
+
+def _advance_walk(
+    census: EclipsePhaseCensus, question: dict[str, Any], *, controller=None
+) -> CensusWalk | None:
+    """Move the walk past the prompt just answered: answering *is* advancing.
+
+    A walk only ever moves forward. Answering a prompt *behind* the cursor is a look back at an
+    earlier answer rather than a step, so the position stays where it was -- the tick still counts
+    the answer, because the tick says "answers taken on this walk" and that is what happened.
+    """
+    order = _walk_order(census)
+    ids = [str(item["id"]) for item in order]
+    if not ids:
+        return None
+    walk = start_walk(census, controller)
+    answered = str(question["id"])
+    if answered not in ids:
+        return walk
+    cursor = ids.index(walk.question_id) if walk.question_id in ids else len(ids)
+    if ids.index(answered) >= cursor:
+        chapter_id, question_id = _position_after(census, answered)
+        walk.chapter_id = chapter_id
+        walk.question_id = question_id
+        if not question_id:
+            walk.status = CensusWalk.STATUS_COMPLETED
+            walk.completed_at = timezone.now()
+    walk.tick = walk.tick + 1
+    walk.save(
+        update_fields=["chapter_id", "question_id", "tick", "status", "completed_at", "updated_at"]
+    )
+    return walk
+
+
+def _completed_chapters(census: EclipsePhaseCensus) -> list[dict[str, Any]]:
+    """Chapters whose every answerable prompt is answered -- the existing judgement, reused.
+
+    ``compute_census_stats`` already decides what "complete" means for a chapter. Asking it again
+    here, rather than counting a second way, is what keeps one answer to one question.
+    """
+    return [
+        chapter
+        for chapter in compute_census_stats(census)["chapters"]
+        if chapter.get("is_enabled")
+        and chapter.get("total_questions")
+        and chapter.get("answered_count") == chapter.get("total_questions")
+    ]
+
+
+def _clearance_for(census: EclipsePhaseCensus) -> str:
+    """The line never says more than the census does -- the Q24(a) rule, asked again."""
+    if census.protection == GeneratedCharacter.PROTECTION_ST_ONLY:
+        return DossierTimelineEvent.CLEARANCE_ST_ONLY
+    if census.protection == GeneratedCharacter.PROTECTION_SECRET:
+        return DossierTimelineEvent.CLEARANCE_SECRET
+    return DossierTimelineEvent.CLEARANCE_NONE
+
+
+def _record_chapter_anchor(
+    census: EclipsePhaseCensus, walk: CensusWalk, chapter: dict[str, Any]
+) -> DossierTimelineEvent | None:
+    """One line per completed chapter. A census with no dossier has no rail, and writes nothing."""
+    if census.dossier_id is None:
+        return None
+    number = str(chapter.get("number") or "").strip()
+    title = str(chapter.get("title") or "").strip()
+    name = f"{number} {title}".strip() or str(chapter.get("id") or "")
+    return DossierTimelineEvent.objects.create(
+        dossier=census.dossier,
+        character=census.character if census.character_id else None,
+        kind=DossierTimelineEvent.KIND_CENSUS,
+        title=f"Census: {name}"[:200],
+        body=(
+            f"Census chapter completed for {census.character_name}: {name} "
+            f"({chapter.get('answered_count')} of {chapter.get('total_questions')} prompts answered)."
+        ),
+        # A questionnaire has no authored fiction date; the rail shows the audit clock instead.
+        occurred_on=None,
+        sort_order=walk.tick,
+        clearance_kind=_clearance_for(census),
+        is_published=True,
+    )
+
+
 def save_census_answer(
     census: EclipsePhaseCensus,
     question_id: str,
@@ -113,48 +275,99 @@ def save_census_answer(
     *,
     voice: str = "",
     propagate: bool = True,
+    controller=None,
+    advance_walk: bool = True,
 ) -> dict[str, Any]:
+    """Save or clear one answer -- and record that it happened. The only path that answers.
+
+    Three writes happen together, in one transaction: the answer *state* (the history), the
+    materialised ``responses`` block (what every page, export and test reads), and the walk's
+    position and tick. The census row is locked first, because the revision is derived from the
+    states already stored and two callers can both read the same maximum before either writes it.
+
+    A refusal writes nothing and hands back what the caller typed, as everywhere else here.
+    """
     q = get_census_question(question_id)
     if q is None:
         raise ValueError(f"Unknown Eclipse Phase Census question id '{question_id}'.")
     if not q.get("answerable", True):
-        raise ValueError(f"Census section '{question_id}' is informational only and does not accept an answer.")
+        raise ValueError(
+            f"Census section '{question_id}' is informational only and does not accept an answer."
+        )
 
-    responses = dict(census.responses or {}) if isinstance(census.responses, dict) else {}
     cleaned_answer = (answer or "").strip()
     default_voice = _default_entry_voice_for(census)
     norm_voice = _normalize_entry_voice(voice, default_voice=default_voice)
+    actor_pk = getattr(controller, "pk", None) if controller is not None else None
+    anchored: list[str] = []
+    walk: CensusWalk | None = None
 
-    if not cleaned_answer:
-        responses.pop(q["id"], None)
+    with transaction.atomic():
+        locked = EclipsePhaseCensus.objects.select_for_update().get(pk=census.pk)
+        responses = dict(locked.responses or {}) if isinstance(locked.responses, dict) else {}
+
+        last_revision = (
+            CensusAnswerState.objects.filter(census=locked)
+            .order_by("-revision")
+            .values_list("revision", flat=True)
+            .first()
+        )
+        state = CensusAnswerState.objects.create(
+            census=locked,
+            question_id=str(q["id"]),
+            revision=int(last_revision or 0) + 1,
+            answer=cleaned_answer,  # "" is a clear, and a clear is a state too
+            voice=norm_voice,
+            recorded_by=controller if actor_pk else None,
+        )
+        if cleaned_answer:
+            responses[str(q["id"])] = {
+                "answer": cleaned_answer,
+                "voice": norm_voice,
+                "updated_at": state.recorded_at.isoformat(),
+            }
+        else:
+            responses.pop(str(q["id"]), None)
+        locked.responses = responses
+        locked.save(update_fields=["responses", "updated_at"])
+
+        # A backfill is not a reader walking the questionnaire: the cross-sync callers pass
+        # advance_walk=False, so moving a value between a dossier and a census leaves the
+        # cursor and the rail alone. The state above is still written: the answer did change.
+        walk = _advance_walk(locked, q, controller=controller) if advance_walk else None
+        if walk is not None:
+            already = [str(item) for item in (walk.anchored_chapters or [])]
+            for chapter in _completed_chapters(locked):
+                chapter_id = str(chapter.get("id") or "")
+                if not chapter_id or chapter_id in already:
+                    continue
+                if _record_chapter_anchor(locked, walk, chapter) is not None:
+                    already.append(chapter_id)
+                    anchored.append(chapter_id)
+            if anchored:
+                walk.anchored_chapters = already
+                walk.save(update_fields=["anchored_chapters", "updated_at"])
+
+        # The caller's instance is kept honest without a second read: every page renders from it.
         census.responses = responses
-        census.save(update_fields=["responses", "updated_at"])
-        return {
-            "question_id": q["id"],
-            "answered": False,
-            "answer": "",
-            "voice": norm_voice,
-            "updated_at": "",
-        }
+        census.updated_at = locked.updated_at
 
-    record = {
-        "answer": cleaned_answer,
-        "voice": norm_voice,
-        "updated_at": timezone.now().isoformat(),
-    }
-    responses[q["id"]] = record
-    census.responses = responses
-    census.save(update_fields=["responses", "updated_at"])
     synced_dossier_qid = None
-    if propagate and census.dossier_id:
+    if cleaned_answer and propagate and census.dossier_id:
         from spacemarches.services.character_cross_sync import sync_census_answer_to_dossier
 
-        synced_dossier_qid = sync_census_answer_to_dossier(census, q["id"], cleaned_answer)
+        synced_dossier_qid = sync_census_answer_to_dossier(census, str(q["id"]), cleaned_answer)
+
     return {
-        "question_id": q["id"],
-        "answered": True,
+        "question_id": str(q["id"]),
+        "answered": bool(cleaned_answer),
+        "answer": cleaned_answer,
+        "voice": norm_voice,
+        "updated_at": state.recorded_at.isoformat() if cleaned_answer else "",
+        "revision": state.revision,
+        "walk": walk_payload(walk),
+        "anchored_chapters": anchored,
         "synced_dossier_qid": synced_dossier_qid,
-        **record,
     }
 
 

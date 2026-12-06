@@ -49,11 +49,13 @@ from .census import (
     get_census_chapter,
     get_census_chapters,
     get_census_meta,
+    get_census_question,
     get_chapter_questions,
 )
 from .services.census_service import (
     compute_census_stats,
     create_census,
+    current_walk,
     export_census_html,
     export_census_json,
     export_census_markdown,
@@ -2883,6 +2885,12 @@ def census_detail(request, pk: int):
     meta = get_census_meta()
     stats = compute_census_stats(census)
     chapters = stats["chapters"]
+    # The walk is the census's own cursor: where this reader left off. The controller is the
+    # person at the keyboard -- the owner, or a narrator answering on the character's behalf.
+    controller = request.user if request.user.is_authenticated else None
+    walk = current_walk(census, controller)
+    walk_chapter = get_census_chapter(walk.chapter_id) if (walk and walk.chapter_id) else None
+    walk_question = get_census_question(walk.question_id) if (walk and walk.question_id) else None
     include_sexuality = bool(census.show_sexuality_sections)
     include_appendix = bool(census.show_sensitive_appendix)
 
@@ -2982,6 +2990,9 @@ def census_detail(request, pk: int):
             "question_nodes": question_nodes,
             "grouped_chapters": grouped_chapters,
             "prev_chapter": prev_chapter,
+            "walk": walk,
+            "walk_chapter": walk_chapter,
+            "walk_question": walk_question,
             "next_chapter": next_chapter,
             "voice_choices": EclipsePhaseCensus.NARRATIVE_VOICE_CHOICES,
             "user_dossiers": user_dossiers,
@@ -3035,7 +3046,13 @@ def census_answer(request, pk: int):
     active_chapter = str(payload.get("chapter") or "").strip()
 
     try:
-        saved = save_census_answer(census, question_id, answer, voice=voice)
+        saved = save_census_answer(
+            census,
+            question_id,
+            answer,
+            voice=voice,
+            controller=request.user if request.user.is_authenticated else None,
+        )
     except ValueError as err:
         if wants_json:
             return JsonResponse({"error": str(err)}, status=400)
