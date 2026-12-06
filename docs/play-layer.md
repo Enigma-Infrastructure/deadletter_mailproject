@@ -478,7 +478,8 @@ per-dossier; **(c)** name the revealed parts and count the rest ("Cast: Ryker, a
 announces the placeholder rather than the name; **(d)** leave it, and treat a wrap as the moment the
 cast is said out loud — the ST's own act, like announcing a roll. Note the neighbouring question this
 depends on: a fresh participant defaults to `revealed=False`, so (a) and (c) both change what a player
-reads in the common case where nobody has revealed anybody. *Decides: user.*
+reads in the common case where nobody has revealed anybody.
+**✅ Decided (2026-12-06): option (a)** — the wrap's line uses the same rule the scene page already asks: the revealed parts **plus the reader's own row**. That closes the neighbour concern in the sentence above: a fresh participant defaults to `revealed=False`, and the reader's own row is what keeps their own debrief line visible without naming anyone else's. One access rule, asked a second time, so the anchor's `clearance_kind` and `is_published` stop promising something its body does not keep. **Not built**: `wrap_service._record_scenario_anchors` still reads `situation.participants.all()`, and `test_wrap.py::test_the_scene_leaves_a_line_on_every_rail` still asserts the whole cast — the test's name survives and its assertion flips with the build. Named as a pinning test in `scenario-engine-model.md` §11.
 
 **Q25 — What does the index's roll count count?** `views.situation_list` annotates `Count("tests")`
 and prints it, so the number includes rolls the storytellers keep (`VISIBILITY_GM`), which the detail
