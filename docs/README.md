@@ -17,6 +17,7 @@ Start here when anchoring on system design. Two rules make this navigable:
 | Document | What it holds |
 |---|---|
 | `spacemarches-meshnet-handoff.md` | **The authority.** Status matrix, then a dated log of every batch (newest last). Read Section 1 first, then the last few checkpoints. |
+| `discord-bot.md` | The Discord bot as a surface: how a command is added, the general `/roll` (its engine, its limits, its two divergences from Avrae), and where its open questions live. |
 | `sheet-lifecycle-model.md` | The core model: **source → sheet → narration**; store a whole document with a revision marker; timeline, forks and throughline hang off versioned documents; scenarios are their own records; anchors are rows. |
 | `play-layer.md` | Situations, the cast, who reads a roll, and the access ladder. **Numbered open design questions live at the end.** |
 | `timeline-read-path.md` | Reading a character's retained sheet states and its anchors back out as lines — what existed, what was missing, and what the pass built (states + notes on one rail). |

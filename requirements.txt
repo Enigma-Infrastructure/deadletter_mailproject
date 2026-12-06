@@ -11,5 +11,12 @@ markdown
 nh3
 Pillow
 discord.py>=2.3
+
+# Dice notation for the Discord `/roll` command. Licence decision, stated before it was added:
+# **MIT** (Andrew Zhu, 2020, github.com/avrae/formaldice), used as-is as a normal dependency, with
+# the attribution above and in spacemarches/services/dice_roller.py. It is the engine behind Avrae,
+# so the notation is the one players of a tabletop bot already know. It brings its own declared pins
+# (lark-parser, cachetools). See docs/discord-bot.md, D1.
+d20>=1.1.2
 django-oauth-toolkit>=3.4
 django-allauth[socialaccount]>=65.0

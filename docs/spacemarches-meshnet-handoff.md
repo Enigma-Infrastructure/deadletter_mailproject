@@ -16,7 +16,7 @@ This document is the single cross-agent tracking and handoff source for **Spacem
 | **MeshNet (Point-Buy v2 + EP2E Content Migration)** | **IN PROGRESS (Chunk 3 Complete)** | **Chunks 1–3 landed on `production-readiness`:** `DesignPack` CRUD/JSON import/export (`/spacemarches/packs/`), refactored Compendium directory/detail + `ep-crb-storyteller` pack, Django→MeshNet adapter (`GET /spacemarches/api/meshnet/packs/` converting 962 TypeBox-validated CRB/Storyteller/custom entries), and rebuilt MeshNet Point-Buy v2 bundle hydrating live Django packs + Cloud Roster/Dossier/Sheet exports while linking Browse Compendium to `/spacemarches/compendium/`. Remaining: **Chunk 4** — import `TheGam1ngWizard/ep2e-virtual` Character Options into `ep-copt` + confirm binary PDF/DOCX cleanup. | Run local `migrate` + `seed_ep2_data` + `test` + browser QA on `/spacemarches/meshnet/`, then execute Chunk 4 (`ep2e-virtual` `ep-copt` import + binary cleanup). |
 | **Sheet lifecycle & timeline (dossier play layer)** | **IN PROGRESS (hub-centred record + play layer + rail landed)** | Landed: markers (`revision`/`revisedAt`/frozen `createdAt`) + `SheetRevision` (migration `0015`), `NarrativeCondition` vocabulary (migration `0016`), character provisioning (a character is born with its dossier hub; `provision_dossier_hubs` backfills), the Eclipse-Phase success-test port, the play layer (`Situation` + `TestRecord`, migration `0017`), the vendored MeshNet embed **and** the read-only stats embed on the hub, and hub-centring (archives lead into hubs; the row of links leads with the character, with sheets and censuses reached through it). Landed in this batch: the **play document** (the cast list behind a tracked situation -- `SituationParticipant`), plus admin for the whole play layer; and **one character = one sheet** -- a browser's anonymous draft is adopted by identity rather than twinned, every sheet carries a stable `external_id` (migration `0019` backfills the ones that had none), and every MeshNet door in the UI hands that identity over. The character page also carries its own sheets now, so the record says what has been built in it instead of sending the reader to a separate list. The play layer now has a surface of its own (`/spacemarches/situations/`): a situation's cast, the rolls recorded in it, and a **roller** -- the server rolls, the row keeps the target and every modifier part, and a roll that cannot be resolved honestly is refused rather than stored with a made-up target. Storyteller-only, 404 for everyone else. Also landed: **the sheet renders from its own document** (a server-side read of the stored document, in fragments an embed can swap, and one past state reachable by number and rendered *from itself*), the **cleared-value bug** that drew a string one character at a time on three viewer-facing pages, and the **timeline read path** -- a character's retained saves and its anchors read back as one ordered rail on the hub, fed by a **classifier** that reads a change report as events (`deltas -> events -> narration`, read-time only) and joined by a `revision` on `DossierTimelineEvent`, so a note like "1 rez" names the state it produced (migration `0022`, `KIND_NOTE`). Two clocks, never substituted: the fiction's authored dates order the rail, and the table's timestamp is shown beside them. **And the phase after it is started**: a situation can now be **wrapped**, which is the commit `sheet-lifecycle-model.md` settled but nothing performed -- each participant's outcome goes through the sheet's own path (a revision with its change report), the scene becomes a `KIND_DEBRIEF` anchor on every participant's rail with its cast named, truthfully refused if any row cannot be committed, and the status stops being a label nobody set. Not built yet: the rest of the scenario instrument (a sequel order, the narrative content model, the driver), anchor/fork browsing, and the play document proper (the whole `SoloSimulspaceExportedModel`-shaped document with a revision marker -- the turn-tracker summary mounts read-only, and the solo-simulspace Stats tab still needs a `./view` export). | Next: the six decisions in `scenario-instrument.md` -- a scenario record or a new situation kind, which slice follows the wrap, Q4's player's seat, Q8's document, Q19's data source -- or anchor/fork browsing, which needs no decision at all. **This batch is reviewed and merged** (2026-12-05): `main` fast-forwarded to it, the review's four real defects fixed, and the questions that review opened are Q20–Q23 in `play-layer.md`. The **visibility slice** followed the same day (2026-12-05b): the door is asked of every situation a roll list draws from, an announced roll no longer names a part the cast list is hiding, and the reveal control 404s instead of 500ing -- with Q24–Q26 recorded for what it refused to decide. |
 | **Life-Path Character Creator** | **QUEUED (After EP2E Core + MeshNet)** | `GeneratedCharacter.SOURCE_LIFE_PATH` enum/scaffolding already exists in `spacemarches/models.py` and `character_sync_service.py`; full 15-step Life-Path UI & 14 tables live in `TheGam1ngWizard/ep2e-virtual` (`packages/life-path`, `packages/character-options`). | Port Life-Path tables and 15-step wizard after EP2E core content & Point-Buy v2 creator are complete. |
-| **Spacemarches Discord Bot (`run_discord_bot.py`)** | **PAUSED** | Persistent views, `/link`, `/dossier`, `/intake`, `/debrief`, and `start_discord.cmd` are implemented. Paused until character creator & EP2E content stabilize. | Later: add read/sheet commands (`/dossier sheet` / stats lookup) pulling linked `GeneratedCharacter` summaries. |
+| **Spacemarches Discord Bot (`run_discord_bot.py`)** | **PAUSED** | Persistent views, `/link`, `/dossier`, `/intake`, `/debrief`, and `start_discord.cmd` are implemented. Paused until character creator & EP2E content stabilize. One thing landed while it is paused: a general **`/roll`** (2026-12-06), public by default, reading the notation players already know (keep/drop, exploding, reroll, advantage) through the MIT `d20` engine, with our own limits and refusals around it -- deliberately not wired to anything: it writes no row, names no character and consults no rule, so `roll_service` stays the only write path for tests (`docs/discord-bot.md`). | Later: add read/sheet commands (`/dossier sheet` / stats lookup) pulling linked `GeneratedCharacter` summaries. |
 | **Misago Forum SSO (OAuth2 IdP)** | **PAUSED** | Phase 1 (Django `django-oauth-toolkit` IdP + `/accounts/oauth/userinfo/` + `docs/misago-oauth-setup.md`) is complete on `production-readiness`. Paused while user sets up Docker for Misago. | Later: register Misago OAuth2 app in `/admin/oauth2_provider/application/` and test end-to-end SSO login. |
 | **Deadletter Mail (Core Physical Mail App)** | **BACKBURNER** | Domain privacy, screening, rate limiting, and unwired `letters/staged_http.py` / `staged_urls.py` are implemented on `production-readiness` (see `deadletter_mail_engineering_handoff.md`). | Hold live route cutover and `docs/reputation-backlog.md` until Spacemarches focus shifts back. |
 | **Production Deployment (InMotion / EC2)** | **PAUSED** | `settings_production.py` (HSTS, secure cookies) and `docs/ec2-deployment-guide.md` are ready. Waiting for InMotion server migration to finish. | Provision server, run `migrate` + `seed_ep2_data` + `collectstatic`, move DB/media outside checkout, and switch cache from `LocMemCache` to Redis. |
@@ -1203,3 +1203,65 @@ python manage.py test accounts.test_oauth_idp
   puts the name on the roll, the name survives the part leaving the scene, and the bad-pk reveal that
   writes nothing), and the touched neighbourhood was run on its own: `test_play_visibility`,
   `test_roll_ui`, `test_bucket_console`, `test_dossier_bucket` -- 104 tests OK in 158.7s.
+
+- **A general `/roll`: the engine is borrowed, the limits and the sentence are ours (2026-12-06).**
+  `/roll 4d6kh3+2` posts the dice in the channel -- `**Name** rolls:` and then every die, every
+  modifier and the total, which is what the engine already draws (`4d6kh3 (4, 5, 4, ~~4~~) + 2 =
+  `15``). A new topical document carries it, `docs/discord-bot.md`: what the bot is as a surface, the
+  brief for this slice, and its open questions.
+
+  **What existed and was not this.** Three pieces of dice machinery are in the tree and none takes
+  notation: `success_test.roll_digit()` is the Eclipse Phase percentile die (two digits kept apart
+  because criticals and flip-flops read them), `lifepath_service._roll_d10` rolls a table's dice from
+  an *injected* seed, and `meshnet_adapter_service._normalize_dice` is a notation *filter* that never
+  rolls. So the thing that looked most like a dice engine here was a validator.
+
+  **The decision, made by the user from a written brief, with its licence stated first** (the house
+  rule): **depend on `d20`** -- MIT, `github.com/avrae/formaldice`, PyPI 1.1.2, the engine behind
+  Avrae and therefore the notation players already know. The licence was read off the wheel rather
+  than inferred: its PyPI metadata has an **empty** `License:` field (`UNKNOWN`) with an
+  `OSI Approved :: MIT License` classifier, so the packaged `LICENSE` was read -- MIT, "Copyright (c)
+  2020 Andrew Zhu". Recorded in `requirements.txt` beside the pin, in the module docstring, and as D1
+  in the topical document. Two costs were verified rather than waved away: it arrives with its own
+  declared pins (`lark-parser` 0.9.0, `cachetools`), which was installed and **rolled on this
+  project's Python 3.13.13** before the choice was offered; and its dice come from the module-level
+  `random`, so anything else in the process that seeds it can make a bot roll predictable (and a test
+  can, in exchange, name the exact sentence it expects). The alternatives -- vendoring the seven files
+  as the MeshNet bundle is vendored, or writing our own evaluator in the house style -- are written up
+  in D1 with what each would cost, so the choice can be revisited without redoing the study.
+
+  **What this repository owns, and the two places it diverges from the engine's defaults.** The
+  limits are ours and are enforced *before* a die is rolled: 500 characters, 5 `;`-separated
+  expressions, 20 repeats, 500 dice, and an answer that stops at 1800 characters at a whole roll,
+  saying how many it left out. The refusals are ours too -- they hand back what the reader typed
+  instead of the parser's own complaint (which names lark tokens) -- and they say "at least" where
+  they must, because `2d6e6` and `1d20rr1` ask for dice the syntax does not show. The engine's own
+  bound (200 dice per expression) is the net under that count, not a second answer to it. Then:
+  **(1) strict parsing.** The engine can read `1d20+5 to hit`, but with that switch on it reads
+  *anything it cannot parse* as a comment -- so `2d6!` quietly rolls `2d6` and says nothing about the
+  `!`, which is a silent loss of what the reader typed. We parse strictly: `1d20+5 [to hit]` works
+  (the bracket form is an annotation in this grammar, so it survives), and `2d6!` and a bare comment
+  are refused with a message that shows the bracket form. This is the one deliberate divergence from
+  Avrae, and two tests hold it. **(2) nothing is written down.** A roll typed into a channel has no
+  situation, no actor, no target and no sheet revision, so it is not a `TestRecord`: the command
+  posts a message, `roll_service` stays the only path that writes a test, and a test asserts the
+  whole roll runs with **zero queries** and leaves no row. `dice_roller` is also deliberately **not**
+  re-exported from `services/__init__.py`, so that a third-party parser is not a hard import for the
+  website and every management command to serve a command only the bot has.
+
+  Verification, quoted: `manage.py check` -- "System check identified no issues (0 silenced)";
+  `makemigrations --check --dry-run` -- "No changes detected" (nothing stored, so no model change);
+  full suite `manage.py test --parallel 4` -- **Ran 1191 tests in 249.3s, OK (skipped=1)**, from the
+  1150 above (+41: 33 in the new `spacemarches/test_dice_roller.py` and 8 in `RollCommandTests`).
+  Its own two modules were run alone first: 54 tests OK in 0.8s. And because the client here is
+  Discord and a live sync needs a token, the **payload Discord would actually receive** was dumped
+  from `build_bot()`'s tree and checked by hand: `dice` a string, required, 1-500 characters;
+  `repeat` an integer, optional, 1-20; `advantage` a string with three choices; `private` a boolean,
+  optional. No browser check is owed -- this batch touches no page, no template, no asset and no
+  client component.
+
+  Not done, and stated rather than implied: no wiring at all (no situation, no character, no page),
+  no saved macros, no batching "roll for the table", and no other command. Two open questions are
+  recorded in the topical document -- whether a general roll should show the engine's D&D-shaped
+  notion of a critical (**Q1**), and whether a roll should ever be written down (**Q2**), which would
+  be a new write-path decision rather than something the command may quietly start doing.

@@ -22,6 +22,7 @@ from spacemarches.questionnaire import (
     get_question,
     get_question_temporal_defaults,
 )
+from spacemarches.services import dice_roller
 from spacemarches.services.discord_lifepath import (
     _find_choose_autocomplete_async,
     handle_lifepath_choose_command,
@@ -1457,6 +1458,39 @@ async def handle_persistent_component_interaction(
 # --------------------------------------------------
 
 
+async def handle_roll_command(
+    interaction: discord.Interaction,
+    *,
+    dice: str,
+    repeat: int = 1,
+    advantage: str = dice_roller.ADVANTAGE_NONE,
+    private: bool = False,
+) -> None:
+    """Answer a `/roll` in the channel, or to the roller alone when they ask for that.
+
+    Public by default, because the point of a dice command at a table is that the dice land in
+    front of everyone. Nothing here is written down: a roll typed into a channel has no situation,
+    no actor and no target, so it is not a test and `roll_service` stays the only path that writes
+    one (see `services/dice_roller.py`).
+
+    The dice are rolled on the event loop. That is bounded by the module's own limits -- at most
+    `MAX_DICE` in one command -- and is a few milliseconds at the limit, which is why it is not
+    pushed to a thread the way the database work in this module is.
+    """
+    actor = getattr(interaction.user, "display_name", None) or "Someone"
+    try:
+        message = dice_roller.roll_message(
+            dice,
+            actor=actor,
+            advantage=advantage,
+            repeat=repeat,
+        )
+    except dice_roller.DiceError as err:
+        await interaction.response.send_message(str(err), ephemeral=True)
+        return
+    await interaction.response.send_message(message, ephemeral=private)
+
+
 async def handle_link_command(interaction: discord.Interaction, code: str) -> None:
     try:
         username, discord_id, claimed, claimed_chars = await _complete_link_async(code, str(interaction.user.id))
@@ -2346,6 +2380,38 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
     @app_commands.describe(code="One-time link code generated from /spacemarches/dossier/")
     async def link_cmd(interaction: discord.Interaction, code: str):
         await handle_link_command(interaction, code)
+
+    @tree.command(
+        name="roll",
+        description="Roll dice in the channel: 2d6+3, 4d6kh3+2, 1d20+5 [to hit].",
+    )
+    @app_commands.describe(
+        dice="What to roll: 4d6kh3+2, 2d20kh1, 1d20+5 [to hit]. Separate several rolls with ;",
+        repeat="Roll the same expression this many times",
+        advantage="Roll twice and keep the better, or the worse",
+        private="Answer only to you, instead of posting the dice in the channel",
+    )
+    @app_commands.choices(
+        advantage=[
+            app_commands.Choice(name="no advantage", value=dice_roller.ADVANTAGE_NONE),
+            app_commands.Choice(name="advantage", value=dice_roller.ADVANTAGE_ADVANTAGE),
+            app_commands.Choice(name="disadvantage", value=dice_roller.ADVANTAGE_DISADVANTAGE),
+        ]
+    )
+    async def roll_cmd(
+        interaction: discord.Interaction,
+        dice: app_commands.Range[str, 1, dice_roller.MAX_INPUT_CHARS],
+        repeat: app_commands.Range[int, 1, dice_roller.MAX_REPEAT] = 1,
+        advantage: app_commands.Choice[str] | None = None,
+        private: bool = False,
+    ):
+        await handle_roll_command(
+            interaction,
+            dice=dice,
+            repeat=repeat,
+            advantage=advantage.value if advantage else dice_roller.ADVANTAGE_NONE,
+            private=private,
+        )
 
     dossier_group = app_commands.Group(
         name="dossier",

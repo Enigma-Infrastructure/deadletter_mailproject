@@ -1,4 +1,5 @@
 from io import StringIO
+import random
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 from asgiref.sync import async_to_sync
@@ -29,9 +30,11 @@ from spacemarches.management.commands.run_discord_bot import (
     handle_intake_command,
     handle_link_command,
     handle_persistent_component_interaction,
+    handle_roll_command,
 )
-from spacemarches.models import CharacterDossier, DiscordIntakeInvite, DiscordLink
+from spacemarches.models import CharacterDossier, DiscordIntakeInvite, DiscordLink, TestRecord
 from spacemarches.questionnaire import get_question
+from spacemarches.services import dice_roller
 from spacemarches.services.dossier_service import generate_discord_link_code, save_dossier_answer
 
 User = get_user_model()
@@ -818,6 +821,80 @@ class DiscordBotTests(TestCase):
 
 
 
+
+
+class RollCommandTests(TestCase):
+    """`/roll`: the command's surface, and that it posts rather than stores.
+
+    The dice are the engine's shared `random`, so each test starts from a known seed and can name
+    the sentence it expects. The engine's own behaviour is `test_dice_roller.py`; what is pinned
+    here is the command -- the options, who sees the answer, and that nothing is written down.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self._random_state = random.getstate()
+        random.seed(11)
+
+    def tearDown(self):
+        random.setstate(self._random_state)
+        super().tearDown()
+
+    def rolled(self, **kwargs):
+        interaction = _mock_interaction("555000111")
+        async_to_sync(handle_roll_command)(interaction, **kwargs)
+        interaction.response.send_message.assert_awaited_once()
+        return interaction.response.send_message.call_args
+
+    def test_build_bot_registers_roll_with_its_options(self):
+        client = build_bot()
+        roll_cmd = next(cmd for cmd in client.tree.get_commands() if cmd.name == "roll")
+        params = {param.name: param for param in roll_cmd.parameters}
+        self.assertEqual(set(params), {"dice", "repeat", "advantage", "private"})
+        self.assertTrue(params["dice"].required)
+        self.assertFalse(params["repeat"].required)
+        self.assertFalse(params["private"].required)
+        self.assertEqual(
+            sorted(choice.value for choice in params["advantage"].choices),
+            sorted(dice_roller.ADVANTAGES),
+        )
+
+    def test_a_roll_is_posted_in_the_channel(self):
+        args, kwargs = self.rolled(dice="4d6kh3+2")
+        self.assertFalse(kwargs.get("ephemeral"))
+        self.assertIn("**TestAgent** rolls:", args[0])
+        self.assertIn("4d6kh3 (4, 5, 4, ~~4~~) + 2 = `15`", args[0])
+
+    def test_a_private_roll_answers_only_the_roller(self):
+        _args, kwargs = self.rolled(dice="1d20", private=True)
+        self.assertTrue(kwargs.get("ephemeral"))
+
+    def test_advantage_reaches_the_engine(self):
+        args, _kwargs = self.rolled(dice="1d20+3", advantage=dice_roller.ADVANTAGE_ADVANTAGE)
+        self.assertIn("at advantage", args[0])
+        self.assertIn("2d20kh1", args[0])
+
+    def test_repeat_reaches_the_engine(self):
+        args, _kwargs = self.rolled(dice="1d6", repeat=3)
+        self.assertEqual(args[0].count("[1/3]"), 1)
+        self.assertEqual(len(args[0].splitlines()), 4)
+
+    def test_a_refused_roll_is_answered_privately_and_says_why(self):
+        args, kwargs = self.rolled(dice="2d6!")
+        self.assertTrue(kwargs.get("ephemeral"))
+        self.assertIn("2d6e6", args[0])
+
+    def test_the_default_is_a_public_roll_of_a_single_expression(self):
+        # The whole point of the slice: `/roll 2d6` with nothing else shows the table the dice.
+        args, kwargs = self.rolled(dice="2d6")
+        self.assertFalse(kwargs.get("ephemeral"))
+        self.assertEqual(len(args[0].splitlines()), 2)
+
+    def test_rolling_stores_nothing(self):
+        interaction = _mock_interaction("555000111")
+        with self.assertNumQueries(0):
+            async_to_sync(handle_roll_command)(interaction, dice="8d6", repeat=3)
+        self.assertEqual(TestRecord.objects.count(), 0)
 
 
 class DiscordGuildSyncTests(TestCase):
