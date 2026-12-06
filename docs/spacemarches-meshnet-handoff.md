@@ -1411,3 +1411,40 @@ python manage.py test accounts.test_oauth_idp
   `manage.py check` — "System check identified no issues (0 silenced)"; `makemigrations --check
   --dry-run` — "No changes detected"; `spacemarches.test_census` — **Ran 23 tests, OK**; full suite
   `manage.py test --parallel 4` — **Ran 1235 tests in 197.177s, OK (skipped=1)**.
+
+- **The sheet and the roll: a brief before the consequence (2026-12-06f).** The owner deferred a
+  control-with-a-consequence until the *sheet* can be rolled from, so `docs/sheet-and-roll-flow.md`
+  measures the gap rather than assuming it. Five things it found that no document had said:
+  (1) **a reader for exactly this already exists and nothing calls it** —
+  `sheet_stat_service.base_options/base_for/named_skills/keyed_skill_count/no_options_reason` are
+  imported by `sheet_render_service.py:52` and used by **no view or service**, while
+  `sheet_render_service.py:465` counts unnamed skills from its own rows instead of asking
+  `keyed_skill_count` (a second implementation of a decision that already has one); (2) the sheet
+  document has **four writers** (`save_generated_character`, `update_sheet_profile_fields`,
+  `finalize_and_export_session`, plus the `state` block), against the one-write-path rule;
+  (3) **skills are keyed by design identity in 7 of 9 development characters**, so a skill picker is
+  empty for most of them today — stated, not faked, in `no_options_reason`'s own words;
+  (4) `roll_and_record` **already accepts** `character`, `sheet_revision`, `pools` and `modifiers`,
+  so no schema change is needed to roll from a sheet — the wire is what is missing; (5) **the
+  storyteller pack is served to anyone**: `views.py:2703` defaults
+  `include_storyteller=True` whenever the query param is absent, so an anonymous client
+  receives `ep-crb-storyteller` (22 designs, confirmed in the served payload) and the bundle hides GM
+  packs only client-side. Access decided by a caller's parameter is what the house rule forbids.
+
+  The pass also **triaged the MeshNet feedback a player sent** (A–G in §4) with evidence rather than
+  filing it: the duplicate traits are **pack data plus an adapter mis-read** (247 trait rows, 121
+  unique names, and `meshnet_adapter_service.py:782` reads `system.subtype` where it
+  should read `system.source`); the 29 individual Mental Disorders are marked
+  `traitType="positive"` **in the fixture itself**; the duplicate sub-strains are two source
+  files (a summary and a definition) merged into one design type; morph configuration and gear are
+  **data present, bundle UI unbuilt** (a literal `"TODO"` for Gear Points); and the
+  "Add: Trait lands on the tab to its right" bug is a **stale tab index in the vendored bundle**
+  (`assets/Tabs-CTXjKbwT.js:1`), which belongs upstream in `mesh-net` — this repository cannot
+  honestly patch a minified vendor bundle. Enabling `ep-copt` (91 real Character Options rows,
+  currently skipped by `seed_meshnet_data.py:86-87` and pinned empty by a test) is **a licensing
+  decision first**.
+
+  Decisions **S1–S9** are registered in the brief. Only `docs/` changed in this pass: the brief and
+  its index row. The first slice proposed is **"a roll names its source"** — the roller offers the
+  sheet's own bases, the server resolves the chosen one through `base_for`, and the recorded roll
+  carries the source and the sheet revision. Nothing is built yet.
