@@ -153,6 +153,8 @@ without a migration of this layer.
 | **N8b** | Where does any model run? | (a) server-side, over rows the doors already allowed; (b) client-side over a fetched corpus | user |
 | **N9** | Authoring — how does content enter? | (a) a file/folder import first (cheapest: no editor to build); (b) in-app authoring first; (c) both behind the same row model. **Not a product commitment to any editor** — the prior notes described a pattern, not an implementation | user |
 | **N10** | The canvas | (a) a fourth mount fed by a server-rendered document (recommended, after the ledger); (b) a new client app | user |
+| **N11** | Is a census walk a *scenario* (a situation of a kind) or a *census with a cursor*? | (a) the Census gains a cursor and stays itself — least new surface, reuses its own door, review and exports (recommended for candidate 1); (b) a `Situation` is created *from* a census (reuses the play layer's cast and rolls, but duplicates the door); (c) both, and the census is one way to feed a situation | user |
+| **N12** | Does an answer become history? | (a) retain every answer as a state, as a sheet does — it is what makes the rail possible (recommended); (b) keep overwriting in place and anchor only chapter completion; (c) keep overwriting entirely | user |
 
 **N6 decides whether the ledger exists. N5 decides whether it is safe.**
 
@@ -171,8 +173,10 @@ later is *more of a kind* (more node kinds, more call kinds, ordering, nesting, 
 ledger, the Muse) and never new plumbing. Slice 1 alone would be a corpus nobody can play, and
 it would leave the only risky seam unproven; so the minimum is 1 and 2, held thin:
 
-1. **the corpus → rows + publish** — §7.2's "narrative content model", built on a handful of
-   real notes rather than a schema exercise (the transport is N9);
+1. **the corpus → rows + publish** — §7.2's "narrative content model". **Candidate 1 settles the
+   transport in practice**: the first published definition is the document the repository already
+   ships (`spacemarches/fixtures/ep_census_schema.json` — see §12), not an invented fixture and
+   not markdown;
 2. **the cursor, one control, and the `mechanical_call` handoff** — one situation, prose, one
    choice, one check resolved through `roll_service`, the reading bound by name, and the tick
    written as an anchor so the scene lands on the rail.
@@ -197,3 +201,46 @@ test, and it is a **browser check**, not a test run.
 * **The core slice's own seam:** the cursor holds a `TestRecord` **reference**, never a
   number — asserted, because a narrative that can name an outcome it computed is the failure
   this whole layer exists to prevent.
+
+## 12. Candidate 1 — the Census, measured against this model
+
+Named by the user as the first *usable* scenario: "prompting a user/narrator, controlling a
+character, through the census questions for that character." Measured against §6, it is further
+along than any module we would invent — `EclipsePhaseCensus` (`models.py`:528) already carries
+six of the layers:
+
+| This model | What the Census already has |
+|---|---|
+| A published definition, **ordered** | `fixtures/ep_census_schema.json`: `schema_version`, `title`, `license`, `attribution_notice`, `legal_notice`, **10 chapters with `number` + `question_ids`** — the authored order §7.1 says `Situation` lacks |
+| Nodes, some informational | questions carry `answerable` (an informational section refuses an answer rather than storing one); `is_appendix` with the opt-in gates `show_sexuality_sections` / `show_sensitive_appendix` |
+| A bag | `responses` = `{question_id: {answer, voice, updated_at}}` |
+| **Who is speaking** | `narrative_voice`: `FIRST_PERSON` ("as character") / `OMNISCIENT` ("narrator") — per census, and recorded per answer |
+| The door | `protection` (none / secret / st_only) + `secret_puzzle_prompt` + `secret_answer_hash` + `ProtectionAccessLog` (`TARGET_CENSUS`), with `census_review` honouring them |
+| Sourceable output | `export_census_markdown` / `_html` / `_json` — a GM can already go and read the notes |
+
+Four things it does not have, and they *are* the slice:
+
+1. **No cursor.** Position is a URL; nothing on the server holds "where this walk is".
+2. **No retention.** `save_census_answer` (`census_service.py`:109) rewrites `responses[qid]` in
+   place — the sheet's "every save is retained" rule is not honoured here.
+3. **No rail.** Finishing a chapter writes no anchor, so none of it reaches the character's timeline.
+4. **No engine.** No prompt ever produces a `TestRecord`; the mechanical seam is absent.
+
+Two things it already does that the slice must **reuse rather than duplicate**: answers propagate
+into the dossier through `sync_census_answer_to_dossier` → `save_dossier_answer`
+(`character_cross_sync.py`:67, keyed by `CENSUS_TO_DOSSIER_MAP`), and its protection is enforced in
+service and view rather than in a template.
+
+**Licensing, stated before this becomes a shared scenario.** The fixture carries its own `license`
+field and attribution notice: this is community work by ShadowDragon8685 / GearheadLydia under
+**CC BY-NC-SA 3.0**. It is already in the repository, so nothing new is being added — but a
+scenario *published to other tables* (the ledger, the Muse) would be redistributing it, and NC/SA
+follows the content. Candidate 1 therefore proves the loop on licensed material; anything shipped
+beyond this table needs the author's permission or content we wrote ourselves.
+
+**What it changes:** nothing about N1, N2 or N4 — and it makes the first slice *smaller*, because
+the corpus already exists as a document with a version, a licence and an order. The mechanical
+call (§7) does not belong in a background questionnaire; it belongs in a nano-op, which is the
+next thing after this and the reason the contract is written first. N11 decides whether the walk
+gains a cursor of its own or is a situation; N12 decides whether an answer becomes a retained
+state.
