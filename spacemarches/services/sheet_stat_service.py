@@ -206,19 +206,30 @@ def base_options(source) -> list[BaseOption]:
     return sorted(options, key=lambda option: (option.kind != KIND_APTITUDE, option.label.casefold()))
 
 
-def base_for(source, label: str) -> int | None:
-    """The base for the thing a caller named, or None.
+def option_for(source, label: str) -> BaseOption | None:
+    """The option a caller named, or None -- the whole thing, not only its number.
 
-    None is not a failure: a base may always be typed in, which is how a sheet whose numbers are
-    stored by identity, or a character with no sheet at all, still rolls.
+    A roller needs the kind as well as the base (an aptitude check and a skill are different
+    tests), and every surface that offers a source has to name it the same way, so the naming is
+    decided here once instead of at each of them.
     """
     wanted = (label or "").strip().casefold()
     if not wanted:
         return None
     for option in base_options(source):
         if option.label.casefold() == wanted:
-            return option.base
+            return option
     return None
+
+
+def base_for(source, label: str) -> int | None:
+    """The base for the thing a caller named, or None.
+
+    None is not a failure: a base may always be typed in, which is how a sheet whose numbers are
+    stored by identity, or a character with no sheet at all, still rolls.
+    """
+    option = option_for(source, label)
+    return option.base if option is not None else None
 
 
 def no_options_reason(source) -> str:

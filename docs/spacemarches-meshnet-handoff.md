@@ -1448,3 +1448,39 @@ python manage.py test accounts.test_oauth_idp
   its index row. The first slice proposed is **"a roll names its source"** — the roller offers the
   sheet's own bases, the server resolves the chosen one through `base_for`, and the recorded roll
   carries the source and the sheet revision. Nothing is built yet.
+
+- **A roll names its source (sheet/roll slice 1, 2026-12-06g).** The roller at
+  `/spacemarches/situation/<pk>/` offers the cast's own sheets: `views.situation_detail` builds
+  `roll_sources` through `sheet_stat_service.base_options`, and `situation_detail.html` renders one
+  `<select name="base_source">` with an `<optgroup>` per participant and each option's value the
+  **name** `"<participant_pk>:<label>"` -- never a number. `views._roll_from_form` reads it, takes the
+  participant from the key, resolves the label with the new
+  `sheet_stat_service.option_for(character, label)` (the function `base_for` is now written in terms
+  of, so naming has one implementation), and records *that* base. A posted `base_points` is ignored
+  whenever a source was named; a posted `test_type="other"` is replaced by the source's own kind; and
+  the row keeps the sheet's number, the sheet's word for the thing as its `label`, and the cast list's
+  words as `actor_label`. No schema change: `roll_and_record` already took sources.
+
+  **A claim this brief made was wrong and is corrected there.** §7 first said a named source would be
+  recorded in `modifier_parts`. It cannot be: that field is *added to* the base to make the target, so
+  a source stored there would have **doubled it** -- the silent arithmetic error "the server owns the
+  arithmetic" exists to prevent. A source *is* a base and is recorded as one. Kept on the record
+  because "base or modifier?" is the whole design question.
+
+  Three refusals, each writing nothing and handing back what was typed: a key from another situation
+  (or with no character); a key naming a different participant than the cast select did (two people in
+  one roll is not something to answer by guessing); and a label the sheet does not offer, with
+  `no_options_reason` appended. A sheet that offers nothing is **listed with the reader's own words**
+  rather than omitted -- "no numbers on it yet", or "N skills stored by identity are not offered here"
+  beside the aptitude checks it *can* read.
+
+  Pins: `test_roll_ui.py::TheRollerReadsTheSheetTests`, **11 tests** (module 30, was 19). Verification,
+  quoted: `manage.py check` -- "System check identified no issues (0 silenced)";
+  `spacemarches.test_roll_ui` -- **Ran 30 tests, OK**; full suite `manage.py test --parallel 4` --
+  **Ran 1246 tests in 252.001s, OK (skipped=1)**. Browser check -- real page, real dev DB, and the dev
+  server had to be restarted because it runs `--noreload` (a stale `views` module serves the old page
+  with the `{% if roll_sources %}` block silently absent, which is exactly what "fails to load" looks
+  like): the page rendered `1:Infosec — base 62` and `2:COG check — base 60` with the note
+  "Keyed: 1 skill stored by identity is not offered here."; selecting Infosec and submitting wrote
+  `TestRecord` pk 1 = base_points **62** (the posted 60 was ignored), target 62, `label` "Infosec",
+  `test_type` "skill", and the page read "Marlowe (census_probe) rolled 59 against 62: Superior success."

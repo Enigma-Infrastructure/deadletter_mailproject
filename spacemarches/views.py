@@ -39,7 +39,14 @@ from .models import (
     TestRecord,
 )
 
-from .services import roles, roll_service, situation_service, success_test, wrap_service
+from .services import (
+    roles,
+    roll_service,
+    sheet_stat_service,
+    situation_service,
+    success_test,
+    wrap_service,
+)
 from .services.condition_service import durable_conditions
 from .services.wrap_service import ParticipantOutcome
 from .templatetags.sm_display import cleared_value
@@ -3656,6 +3663,36 @@ def _roll_from_form(request, situation):
             # recorded in this situation has to be somebody who was in it.
             raise roll_service.TestNotRecordable("That is not anyone in this situation.")
 
+    # A base named from a sheet. The key is "<participant_pk>:<label>" and the label is a *name*:
+    # the number is resolved below, by the sheet's own reader, so the form never states the base it
+    # wants recorded. Only the first colon separates, so a name that contains one survives.
+    source_option = None
+    raw_source = (data.get("base_source") or "").strip()
+    if raw_source:
+        source_pk, _, source_label = raw_source.partition(":")
+        if not source_pk.strip().isdecimal():
+            raise roll_service.TestNotRecordable("That is not a base from a sheet.")
+        source_who = (
+            situation.participants.filter(pk=int(source_pk.strip()))
+            .select_related("character")
+            .first()
+        )
+        if source_who is None or source_who.character is None:
+            raise roll_service.TestNotRecordable("That is not anyone in this situation.")
+        if participant is not None and participant.pk != source_who.pk:
+            # Two different people named in one roll is a question this form cannot answer, and
+            # guessing which one was meant is how the wrong sheet gets rolled.
+            raise roll_service.TestNotRecordable(
+                "That base belongs to someone else in the cast. Pick one of them and roll again."
+            )
+        participant = source_who
+        source_option = sheet_stat_service.option_for(participant.character, source_label)
+        if source_option is None:
+            reason = sheet_stat_service.no_options_reason(participant.character)
+            raise roll_service.TestNotRecordable(
+                f"This sheet does not offer {source_label.strip()!r} to roll against. {reason}".strip()
+            )
+
     character = participant.character if participant is not None else None
     actor_label = (data.get("actor_label") or "").strip()
     if not actor_label and participant is not None:
@@ -3665,23 +3702,41 @@ def _roll_from_form(request, situation):
             "Name who is rolling, or pick them from the cast list."
         )
 
-    raw_base = (data.get("base_points") or "").strip()
-    try:
-        base_points = int(raw_base) if raw_base else 0
-    except (TypeError, ValueError):
-        raise roll_service.TestNotRecordable(
-            f"The base number has to be a whole number, not {raw_base!r}."
+    if source_option is not None:
+        # The sheet's number, not the form's. A form that states its own base is a client
+        # computing a target, whatever the field is called.
+        base_points = source_option.base
+    else:
+        raw_base = (data.get("base_points") or "").strip()
+        try:
+            base_points = int(raw_base) if raw_base else 0
+        except (TypeError, ValueError):
+            raise roll_service.TestNotRecordable(
+                f"The base number has to be a whole number, not {raw_base!r}."
+            )
+
+    posted_type = (data.get("test_type") or "").strip()
+    if source_option is not None and posted_type in {"", TestRecord.TEST_TYPE_OTHER}:
+        # "Other" is the form's way of not saying. A source knows what it is, so it says; a posted
+        # type that says something else is the storyteller's word and is left alone.
+        posted_type = (
+            TestRecord.TEST_TYPE_APTITUDE
+            if source_option.kind == sheet_stat_service.KIND_APTITUDE
+            else TestRecord.TEST_TYPE_SKILL
         )
 
     return roll_service.roll_and_record(
         character=character,
         situation=situation,
         actor_label=actor_label,
-        test_type=(data.get("test_type") or TestRecord.TEST_TYPE_OTHER),
+        test_type=(posted_type or TestRecord.TEST_TYPE_OTHER),
         # Who may read the number. The service refuses a word it does not know rather than
         # storing the roll as public because the form said something undefined.
         visibility=(data.get("visibility") or TestRecord.VISIBILITY_GM_AND_ROLLER),
-        label=data.get("label") or "",
+        # A roll that named a source is named after it unless the storyteller said otherwise:
+        # the sheet's own word for the thing is a name from data, and the row keeps it.
+        label=(data.get("label") or "").strip()
+        or (source_option.label if source_option is not None else ""),
         base_points=base_points,
         modifiers=roll_service.parse_modifier_lines(data.get("modifiers") or ""),
         defaulting=bool(data.get("defaulting")),
@@ -3843,11 +3898,40 @@ def situation_detail(request, pk):
         # name is read from the rules rather than from the model.
         record.result_label = success_test.RESULT_LABELS.get(record.result, record.result)
 
+    # What the roller may be asked to roll *from*: each participant's sheet, read by the sheet's
+    # own reader, which knows both stored shapes. A sheet with nothing to offer is listed with the
+    # reader's own words for why, and a sheet whose skills are stored by identity is not handed a
+    # plausible-looking number in place of the ones it cannot state.
+    roll_sources = []
+    for who in participants:
+        if who.character is None:
+            continue
+        options = [
+            {"key": f"{who.pk}:{option.label}", "label": option.label, "base": option.base}
+            for option in sheet_stat_service.base_options(who.character)
+        ]
+        keyed = sheet_stat_service.keyed_skill_count(who.character)
+        if not sheet_stat_service.raw_document(who.character):
+            # A character with no sheet at all has nothing to say here; one whose sheet merely
+            # cannot state a number is listed below with the reader's own words for why.
+            continue
+        roll_sources.append(
+            {
+                "participant": who,
+                "options": options,
+                "keyed": keyed,
+                "reason": (
+                    sheet_stat_service.no_options_reason(who.character) if not options else ""
+                ),
+            }
+        )
+
     return render(
         request,
         "spacemarches/situation_detail.html",
         {
             "situation": situation,
+            "roll_sources": roll_sources,
             "chain": roll_service.situation_chain(situation),
             "participants": participants,
             "tests": tests,

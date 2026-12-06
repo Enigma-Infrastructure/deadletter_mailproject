@@ -247,3 +247,168 @@ class TheRollerRefusesWhatItCannotResolveTests(PlayLayerTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Name who is rolling")
         self.assertEqual(TestRecord.objects.count(), 0)
+
+
+NUMBERED = {
+    "lifePath": {
+        "name": "Marlowe",
+        "sheet": {
+            "aptitudes": {"cog": 15, "int": 10, "ref": 15, "sav": 10, "som": 20, "wil": 20},
+            "skills": {"Athletics": 40, "Infosec": 62},
+        },
+    }
+}
+
+BY_IDENTITY = {
+    "pointBuy": {
+        "aptitudes": {"cog": 20},
+        "skills": {"activeSkill:ep-crb:7O13": {"points": 40}},
+    }
+}
+
+
+class TheRollerReadsTheSheetTests(PlayLayerTestCase):
+    """A base can come from a character's own sheet, and the number stays the server's.
+
+    The form posts a *name* -- ``"<participant_pk>:<label>"`` -- and never a number, so a roll
+    made from a sheet records the sheet's own number even when the same form posted a base. A
+    sheet that cannot state a number says so in the reader's own words rather than being handed
+    a plausible one, and a source that does not belong to this situation is refused with nothing
+    written.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.numbered_character = sheet(self.player, "Marlowe", **NUMBERED)
+        self.numbered = situation_service.add_participant(
+            self.scene, character=self.numbered_character, role="infosec specialist"
+        )
+
+    def key(self, label, participant=None):
+        return f"{(participant or self.numbered).pk}:{label}"
+
+    def test_the_roller_offers_the_sheets_own_bases_and_needs_no_javascript(self):
+        self.client.force_login(self.st)
+        response = self.client.get(self.url())
+        # The value posted is the name, and the number is shown as what it is: the sheet's.
+        self.assertContains(response, f'value="{self.key("Infosec")}"')
+        self.assertContains(response, "Infosec &mdash; base 62")
+        self.assertContains(response, f'value="{self.key("COG check")}"')
+        self.assertContains(response, "COG check &mdash; base 45")
+        # A sheet with nothing to offer is listed with the reader's own words, not left out.
+        self.assertContains(response, "Lightbringer: This sheet has no numbers on it yet.")
+        # The roller itself needs no script: the whole block between the source list and the end
+        # of the form is markup a browser posts back unchanged. (The page around it carries the
+        # site chrome, which is why the claim is made about the form and not the response.)
+        body = response.content.decode()
+        form = body[body.index('name="base_source"'): body.index("</form>")]
+        self.assertNotIn("<script", form)
+
+    def test_a_sheet_whose_skills_are_stored_by_identity_says_so(self):
+        by_identity = sheet(self.player, "Keyed", **BY_IDENTITY)
+        situation_service.add_participant(self.scene, character=by_identity, role="corsair")
+        self.client.force_login(self.st)
+        response = self.client.get(self.url())
+        self.assertContains(response, "Keyed: 1 skill stored by identity is not offered here.")
+        # Its aptitudes are still offered: the reader states what it can read.
+        self.assertContains(response, "COG check &mdash; base 60")
+
+    def test_a_named_source_is_resolved_by_the_server_and_the_posted_base_is_ignored(self):
+        self.client.force_login(self.st)
+        response = self.roll(
+            participant=str(self.numbered.pk),
+            base_source=self.key("Infosec"),
+            base_points="99",
+            # "Other" is what the form posts when the storyteller does not say, and the source
+            # is what says instead. A number could not override either.
+            test_type=TestRecord.TEST_TYPE_OTHER,
+            label="",
+        )
+        self.assertEqual(response.status_code, 302)
+        record = TestRecord.objects.get()
+        self.assertEqual(record.base_points, 62)  # the sheet's, not the form's 99
+        self.assertEqual(record.target, 62)
+        self.assertEqual(record.character, self.numbered_character)
+        self.assertEqual(record.test_type, TestRecord.TEST_TYPE_SKILL)
+        self.assertEqual(record.label, "Infosec")
+        # The cast list's own words for them, which for a character is their name.
+        self.assertEqual(record.actor_label, "Marlowe")
+
+    def test_the_source_alone_names_the_roller(self):
+        self.client.force_login(self.st)
+        response = self.roll(base_source=self.key("Athletics"), participant="", label="")
+        self.assertEqual(response.status_code, 302)
+        record = TestRecord.objects.get()
+        self.assertEqual(record.character, self.numbered_character)
+        self.assertEqual(record.base_points, 40)
+        self.assertEqual(record.actor_label, "Marlowe")
+
+    def test_a_source_that_states_an_aptitude_is_recorded_as_an_aptitude_test(self):
+        self.client.force_login(self.st)
+        self.roll(
+            participant=str(self.numbered.pk),
+            base_source=self.key("COG check"),
+            test_type="",
+            label="",
+        )
+        record = TestRecord.objects.get()
+        self.assertEqual(record.base_points, 45)
+        self.assertEqual(record.test_type, TestRecord.TEST_TYPE_APTITUDE)
+
+    def test_a_source_does_not_overrule_a_test_type_the_storyteller_chose(self):
+        self.client.force_login(self.st)
+        self.roll(
+            participant=str(self.numbered.pk),
+            base_source=self.key("Infosec"),
+            test_type=TestRecord.TEST_TYPE_PSI,
+        )
+        record = TestRecord.objects.get()
+        self.assertEqual(record.test_type, TestRecord.TEST_TYPE_PSI)
+        self.assertEqual(record.label, "force the airlock")  # their own words, kept
+
+    def test_modifiers_still_apply_on_top_of_the_sheets_number(self):
+        self.client.force_login(self.st)
+        self.roll(
+            participant=str(self.numbered.pk),
+            base_source=self.key("Infosec"),
+            modifiers="trained: +10",
+        )
+        record = TestRecord.objects.get()
+        self.assertEqual(record.base_points, 62)
+        self.assertEqual(record.target, 72)
+        self.assertEqual(record.modifier_parts, [{"name": "trained", "value": 10}])
+
+    def test_a_source_the_sheet_does_not_offer_is_refused_and_writes_nothing(self):
+        self.client.force_login(self.st)
+        response = self.roll(
+            participant=str(self.numbered.pk), base_source=self.key("Underwater basket weaving")
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "does not offer")
+        self.assertFalse(TestRecord.objects.exists())
+
+    def test_a_source_belonging_to_someone_outside_this_situation_is_refused(self):
+        elsewhere = situation_service.add_participant(self.simulspace, character=self.character)
+        self.client.force_login(self.st)
+        response = self.roll(
+            participant=str(self.numbered.pk), base_source=f"{elsewhere.pk}:Athletics"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "not anyone in this situation")
+        self.assertFalse(TestRecord.objects.exists())
+
+    def test_two_different_people_in_one_roll_are_refused(self):
+        self.client.force_login(self.st)
+        response = self.roll(
+            participant=str(self.participant.pk), base_source=self.key("Athletics")
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "belongs to someone else in the cast")
+        self.assertFalse(TestRecord.objects.exists())
+
+    def test_a_base_typed_by_hand_still_rolls_for_a_sheet_that_offers_nothing(self):
+        self.client.force_login(self.st)
+        self.roll(participant=str(self.participant.pk), base_points="60")
+        record = TestRecord.objects.get()
+        self.assertEqual(record.base_points, 60)
+        self.assertEqual(record.character, self.character)

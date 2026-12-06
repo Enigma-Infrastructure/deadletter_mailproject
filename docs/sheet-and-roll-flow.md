@@ -127,6 +127,7 @@ should be the server's.
 resolves** the chosen one through `sheet_stat_service.base_for` (a source, never a target); (b) the
 form posts a number it computed (refused: the server owns the arithmetic); (c) keep typing
 `base_points` by hand. *Recommended: (a).* Decides: architecture, but the owner's intent settles it.
+**Decided (owner, 2026-12-06): (a). Built — see §7a.**
 
 **S2 -- what a sheet that cannot be read says.** (a) Refuse to offer anything and print
 `no_options_reason` verbatim ("by identity", "no numbers"), so the reader sees why; (b) fall back to
@@ -143,13 +144,19 @@ stored documents to names; (c) report only. *Recommended: (a).*
 **S5 -- the storyteller pack (G).** (a) The **service decides by the viewer's role** (the project's own
 permission predicate) and the query param stops being the switch; (b) keep the param but default it
 off; (c) leave it. *Recommended: (a)* -- (b) still lets any caller ask for what it should not have.
+**Decided (owner, 2026-12-06): (a) — fix it now, by role.**
 
 **S6 -- `ep-copt` (F).** **A licensing decision is required before any row is imported.** The content
 is Eclipse Phase 2e Character Options, CC BY-NC-SA 4.0, (c) Posthuman Studios, sourced from
 `TheGam1ngWizard/ep2e-virtual`; the repository already redistributes community EP2e content under the
 same terms (the census) and the CRB pack, so the precedent exists -- but the decision is the
 owner's. (a) Import the 91 rows, remove the skip, update the pinning test and the counts in
-`README.md`/the handoff; (b) keep it templated. *Decides: the owner.*
+`README.md`/the handoff; (b) keep it templated. *Decides: the owner.* **Decided (owner,
+2026-12-06): (a) — import and serve it.** The licensing decision, on the record: Eclipse Phase 2e
+Character Options, CC BY-NC-SA 4.0, (c) Posthuman Studios, sourced from
+`TheGam1ngWizard/ep2e-virtual`; the repository already redistributes EP2e community content under the
+same terms (the census, the CRB pack), and NonCommercial/ShareAlike follows the content rather than
+the host.
 
 **S7 -- duplicated compendium content (A, D).** (a) Dedup at the **adapter**, preferring the source
 that carries the definition, and fix the `subtype`/`source` mis-read; (b) fix the fixtures
@@ -173,14 +180,16 @@ edited without the bundle. *Recommended: (a) now; (b) is S1's own argument.*
 - Migrating any stored document (S4(a) is read-time by choice).
 - Wizards, portraits, or a new sheet page: the existing sheet page gains a *reader*, not a redesign.
 
-## 7. The first slice, proposed: a roll names its source
+## 7. The first slice: a roll names its source
 
 **What it is.** The situation roller stops asking for a number and starts offering the sheet's own
 bases. A participant with a sheet gets a select of what `base_options` returns; the chosen source
 is posted as an opaque key; the **server** resolves it with `base_for` and records the roll
 through `roll_and_record` as it does today. A roll that names a source records that source in
-`modifier_parts` and the sheet's `sheet_revision`, so the number on the rail can be
-reconstructed later.
+its own name (the label) and the sheet's `sheet_revision`, so the number on the rail can be
+reconstructed later. *(An earlier draft of this section said the source would be recorded in
+`modifier_parts`. It cannot be, and §7a says why: a part is added to the base, so a source stored
+there would double it.)*
 
 **Why this one first.** It is the seam the owner's sentence is about ("rolling flow ... stored on the
 character sheet"), it needs **no schema change** (the service already takes sources), and it opens a
@@ -196,8 +205,54 @@ plausible-looking wrong number.
   nothing**;
 - a document whose skills are keyed by identity offers aptitude checks only (the honest half);
 - the roller still cannot post a target, and a posted number is still only a *modifier* part;
-- the page renders and rolls with **zero script tags** (a browser check, per the house rules).
+- the roller's own form block carries **no script tag** — the claim is about the form, since the
+  page around it renders the site chrome (and a browser check, per the house rules).
 
 **Deliberately after it:** the single write path for the sheet document (f), the server-computed
 totals (d), pools as data on the character (S3), and a roll's line on the rail (g) -- each is its own
 slice, and each is easier once a roll can name a source.
+
+### 7a. As built (2026-12-06c)
+
+**What landed.** `views.situation_detail` builds the form's `roll_sources` from each participant's own
+character through `sheet_stat_service.base_options`, and `situation_detail.html` renders one
+`<select name="base_source">` with an `<optgroup>` per participant, each option's value being the
+**name**, `"<participant_pk>:<label>"` — never a number. `views._roll_from_form` reads it: the
+participant is taken from the key, the label is resolved by
+`sheet_stat_service.option_for(character, label)` — a new function that `base_for` is now written in
+terms of, so "the thing a caller named" has one implementation — and the resolved base is what is
+recorded. A posted `base_points` is **ignored** whenever a source was named, and a posted
+`test_type="other"` (the form's own way of not saying) is replaced by the source's kind. The stored
+`TestRecord` keeps `base_points` = the sheet's number, `label` = the sheet's word for the thing
+unless the storyteller typed one, `actor_label` = the cast list's words for that participant, and
+`sheet_revision` as before. No schema change: `roll_and_record` already took sources.
+
+**The wrong claim this brief made, corrected.** §7 first said a named source would be recorded "in
+`modifier_parts`". It cannot be: `modifier_parts` is *added to* `base_points` to make the target, so
+a source stored there would have **doubled the base** — a silent arithmetic error of exactly the kind
+"the server owns the arithmetic" exists to prevent. A source *is* a base and is recorded as one; the
+sheet revision and the label are what make the number reconstructable. The error is kept on the record
+because the classification ("is this a base or a modifier?") is the whole design question, and getting
+it wrong is easy and quiet.
+
+**Refusals** (each writes nothing, and the page hands back what was typed):
+
+- a key whose participant is not in this situation, or has no character — "That is not anyone in this
+  situation.";
+- a key naming a different participant than the cast select did: two people in one roll is not
+  something to answer by guessing;
+- a label the sheet does not offer, with `no_options_reason` appended in the same words the page
+  uses for that sheet.
+
+**A sheet that offers nothing is listed, not omitted.** The reader's reason ("This sheet has no numbers
+on it yet. Type a base instead.") is printed for it, and a document whose skills are keyed by identity
+is listed with "N skills stored by identity are not offered here" beside the aptitude checks it *can*
+read. Omitting it would read as "no such character".
+
+**Pins** — `test_roll_ui.py::TheRollerReadsTheSheetTests`, **11 tests** (module 30, was 19): the page
+offers the sheet's own bases and the form block contains no `<script`; a named source overrides a
+posted base (the sheet's 62 beats the posted 99) and takes skill/aptitude from its kind; a test type
+the storyteller chose survives; a modifier still adds on top of the sheet's number; the source key
+alone names the roller; a source the sheet does not offer, one belonging to another situation, and two
+different people in one roll are each refused with nothing written; a base typed by hand still rolls
+for a sheet that offers nothing.

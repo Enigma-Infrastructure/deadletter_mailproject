@@ -101,7 +101,9 @@
       The die is the server's, not the browser's. You submit the sources &mdash; the number the
       character is rolling against and what is modifying it &mdash; and the server adds them up,
       clamps the target, rolls, and writes down the result with the arithmetic that produced it.
-      Base numbers come from the sheet by hand for now; nothing here reads a sheet's fields yet.
+      A base can also come from a character's own sheet &mdash; pick one from the list below and
+      the server resolves the number when the roll is recorded, so what is stored is the sheet's
+      number and not the browser's.
     </p>
     <form method="post" style="display: flex; flex-direction: column; gap: 0.8rem;">
       {% csrf_token %}
@@ -148,6 +150,38 @@
           </span>
         </label>
       </div>
+
+      {% if roll_sources %}
+      {% comment %}
+      The sheets in this situation, as sources. The value posted is a *name* "<pk>:<label>"
+      and never a number, because the number is the server's to resolve; a sheet with nothing
+      to offer says why in the reader's own words rather than being given a made-up base.
+      {% endcomment %}
+      <label style="display: flex; flex-direction: column; gap: 0.2rem;">
+        <span class="sm-meta-key">Roll against a sheet</span>
+        <select name="base_source">
+          <option value="">&mdash; type the base by hand below &mdash;</option>
+          {% for group in roll_sources %}
+            <optgroup label="{{ group.participant.label }}">
+              {% for option in group.options %}
+                <option value="{{ option.key }}" {% if submitted.base_source == option.key %}selected{% endif %}>{{ option.label }} &mdash; base {{ option.base }}</option>
+              {% endfor %}
+            </optgroup>
+          {% endfor %}
+        </select>
+        <span class="text-muted" style="font-size: 0.78rem;">
+          From the character's own sheet. Choosing one also names them as the roller; the server
+          resolves the number when the roll is recorded.
+        </span>
+        {% for group in roll_sources %}
+          {% if group.reason %}
+            <span class="text-muted" style="font-size: 0.78rem;">{{ group.participant.label }}: {{ group.reason }}</span>
+          {% elif group.keyed %}
+            <span class="text-muted" style="font-size: 0.78rem;">{{ group.participant.label }}: {{ group.keyed }} skill{{ group.keyed|pluralize }} stored by identity {{ group.keyed|pluralize:"is,are" }} not offered here.</span>
+          {% endif %}
+        {% endfor %}
+      </label>
+      {% endif %}
 
       <div style="display: flex; flex-wrap: wrap; gap: 0.8rem;">
         <label style="display: flex; flex-direction: column; gap: 0.2rem; flex: 0 1 10rem;">
