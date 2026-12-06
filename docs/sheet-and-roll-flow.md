@@ -152,7 +152,7 @@ is Eclipse Phase 2e Character Options, CC BY-NC-SA 4.0, (c) Posthuman Studios, s
 same terms (the census) and the CRB pack, so the precedent exists -- but the decision is the
 owner's. (a) Import the 91 rows, remove the skip, update the pinning test and the counts in
 `README.md`/the handoff; (b) keep it templated. *Decides: the owner.* **Decided (owner,
-2026-12-06): (a) — import and serve it.** The licensing decision, stated as the repository requires
+2026-12-06): (a) — import and serve it. Built: see §9.** The licensing decision, stated as the repository requires
 before adding licensed source: the same terms as the content already redistributed here (the census,
 the CRB pack) — CC BY-NC-SA 4.0 following the content rather than the host — so the pack is imported
 under exactly the notice its source carries.
@@ -299,3 +299,44 @@ never sends the parameter (the word does not occur in it), so a role that had to
 **Kept on the record.** The finding is §4(G), the decision is S5, and the three rewritten tests say
 in their own comments what they used to assert: a leak pinned as a feature, which is what a test
 written from the code rather than from the rule looks like.
+
+## 9. `ep-copt`, imported (S6, 2026-12-06i)
+
+**The licensing decision, on the record before the rows.** Eclipse Phase 2e Character Options,
+**CC BY-NC-SA 4.0**, (c) Posthuman Studios LLC, sourced from `TheGam1ngWizard/ep2e-virtual` (via the
+mesh-net rewrite's export already in `spacemarches/fixtures/meshnet-pack-designs.json`). The
+repository already redistributes Eclipse Phase content under this term (the census, the CRB pack),
+and the licence follows the *content* rather than the repository that quotes it, so the pack is
+imported under exactly the notice its source carries. Written into
+`spacemarches/fixtures/ATTRIBUTION.md` (new section), the seeder's module docstring, the pack's own
+`metadata` (`license`, `copyright`, `status: imported`) and the README's entry count.
+
+**What changed.** `seed_meshnet_data` no longer skips `ep-copt`:
+`CANONICAL_DESIGN_PACK_SLUG` gained `ep-copt` → the `ep-copt` DesignPack, the fixture's pack slug now
+selects the pack it is filed under (it used to fall through to `ep-crb` for anything but `ep-crb-gm`),
+and a row from a pack this build does not know is **counted and left out** rather than filed under
+another pack's name -- a row under the wrong heading is worse than a missing row, because nothing
+about it looks wrong. `test_meshnet_native.py`'s pinning test asserted the opposite ("ep-copt must
+never be filled"); it now asserts 91 rows, all `trait`, all under the `ep-copt` pack, none
+Storyteller-only.
+
+**Numbers, measured rather than inferred.** The fixture holds **840** rows: `738` `ep-crb`, `11`
+`ep-crb-gm`, `91` `ep-copt` (all `design_type: "trait"`), and nothing else is unmapped -- the old
+summary line's "91 skipped (ep-copt + unknown types)" was 91 ep-copt rows and no unknown types at
+all. Before: `749` MeshNet rows and the served `ep-copt` pack carried **0** design groups. After
+seeding the development database: **840** rows (`ep-copt` 91), trait rows `114` → `205` with `204`
+unique names, and the served payload's `ep-copt` pack carries **91** trait designs while `ep-crb`'s
+247 are untouched. The one colliding name is `Memory Artifact`, so this import does not materially
+worsen the duplicate-traits finding (§4 A) -- measured, since that was the reason to hesitate.
+
+**Verification, quoted.** `spacemarches.test_meshnet_native spacemarches.test_ep2_data` --
+**Ran 36 tests, OK**; `manage.py seed_meshnet_data --dry-run` -- "would 91 created, 749 updated";
+`manage.py check` -- no issues. Live: anonymous `api/meshnet/packs/` reports the `ep-copt` pack with
+1 design group and 91 trait entries, and
+`/spacemarches/compendium/?design_pack=ep-copt` lists its designs by name.
+
+**Kept on the record.** `ensure_canonical_design_packs` deliberately does *not* clobber an existing
+pack (`get_or_create(defaults=spec)`), so an install that already had the templated `ep-copt` row
+keeps the old description; the development row was refreshed by hand, and the code is right for a
+fresh install. A pack whose metadata carries a `status` is a pack whose state a reader can check
+rather than infer -- which is why the status changed in the same commit as the rows.

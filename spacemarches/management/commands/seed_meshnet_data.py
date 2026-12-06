@@ -5,9 +5,15 @@ embedded design packs (ep-crb, ep-crb-gm / epsilon-sleights storyteller pack) fr
 mesh-net fork (TheGam1ngWizard/mesh-net, CC BY-NC-SA 4.0; Eclipse Phase content Copyright
 Posthuman Studios LLC, lineage from Bubz43/ep2e).
 
-Rows are created/updated keyed by entry_id (pack:design_type:key). ep-copt (Character
-Options) is deliberately NOT imported: it ships templated and must not be filled.
-Safe to re-run. No deletes.
+Rows are created/updated keyed by entry_id (pack:design_type:key). Safe to re-run. No deletes.
+
+ep-copt (Character Options, 91 trait designs) is imported as of 2026-12-06: Eclipse Phase 2e
+Character Options, CC BY-NC-SA 4.0, (c) Posthuman Studios, sourced from
+TheGam1ngWizard/ep2e-virtual -- the same terms (and the same attribution file) as the CRB and
+census content already redistributed here, so NonCommercial/ShareAlike follows the content rather
+than the host. The licensing decision is recorded in docs/sheet-and-roll-flow.md S6 and in the
+commit that made the change. A row from a pack this build does not know is counted and left out,
+never filed under another pack's name.
 """
 
 from __future__ import annotations
@@ -54,13 +60,18 @@ DESIGN_TYPE_TO_CATEGORY = {
 }
 
 STORYTELLER_DESIGN_PACK = "ep-crb-storyteller"
-CANONICAL_DESIGN_PACK_SLUG = {"ep-crb": "ep-crb", "ep-crb-gm": STORYTELLER_DESIGN_PACK}
+CANONICAL_DESIGN_PACK_SLUG = {
+    "ep-crb": "ep-crb",
+    "ep-crb-gm": STORYTELLER_DESIGN_PACK,
+    "ep-copt": "ep-copt",
+}
 
 
 class Command(BaseCommand):
     help = (
         "Seed Ep2Entry with the MeshNet-native design pack data (idempotent). "
-        "Skips ep-copt (Character Options) — intentionally unfilled."
+        "Imports ep-crb, ep-crb-gm (Storyteller) and ep-copt; skips a pack this build "
+        "does not know."
     )
 
     def add_arguments(self, parser):
@@ -83,8 +94,12 @@ class Command(BaseCommand):
         created = updated = skipped = 0
         for row in data:
             pack_slug = (row.get("pack") or "").strip()
-            if pack_slug == "ep-copt":
-                skipped += 1  # ep-copt stays templated, never filled
+            design_pack_slug = CANONICAL_DESIGN_PACK_SLUG.get(pack_slug)
+            if design_pack_slug is None:
+                # A row from a pack this build does not serve is counted and left out rather
+                # than filed under another pack's name: a row under the wrong heading is worse
+                # than a missing row, because nothing about it looks wrong.
+                skipped += 1
                 continue
             entry_id = (row.get("entry_id") or "").strip()
             if not entry_id:
@@ -96,7 +111,7 @@ class Command(BaseCommand):
                 skipped += 1
                 continue
 
-            is_st = pack_slug == "ep-crb-gm"
+            is_st = design_pack_slug == STORYTELLER_DESIGN_PACK
             system = row.get("system") if isinstance(row.get("system"), dict) else {}
             refs = row.get("references") if isinstance(row.get("references"), list) else []
             pages = sorted({str(p) for r in refs if isinstance(r, dict) for p in (r.get("pages") or [])})
@@ -112,7 +127,7 @@ class Command(BaseCommand):
                 "reference": ", ".join(pages),
                 "is_storyteller_only": is_st,
                 "is_custom": False,
-                "design_pack": canonical.get(STORYTELLER_DESIGN_PACK if is_st else "ep-crb"),
+                "design_pack": canonical.get(design_pack_slug),
                 "system": system,
             }
             if dry:
@@ -129,7 +144,7 @@ class Command(BaseCommand):
 
         msg = f"{created} created, {updated} updated"
         if skipped:
-            msg += f", {skipped} skipped (ep-copt + unknown types)"
+            msg += f", {skipped} skipped (no entry_id, an unmapped design type, or a pack this build does not serve)"
         if dry:
             self.stdout.write(f"[dry-run] would {msg} (no rows written)")
             return

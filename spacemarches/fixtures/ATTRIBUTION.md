@@ -25,3 +25,22 @@ This is the 1.0 baseline — the ep2e Foundry system is the earlier Bubz system;
 MeshNet (the website rewrite) carries additional niche character options.
 Newer sources (gear sheets, later packs, MeshNet data) should be added with
 their own `source` attribution, never overwriting bubz-ep2e rows.
+
+## MeshNet-native design packs (`meshnet-pack-designs.json`)
+
+`meshnet-pack-designs.json` is a plain-English export of the design packs embedded in the
+**mesh-net** rewrite (TheGam1ngWizard/mesh-net), seeded by `manage.py seed_meshnet_data` into
+`Ep2Entry` rows with `source="meshnet"`: `738` `ep-crb`, `11` `ep-crb-gm` (Storyteller-only; served
+as the `ep-crb-storyteller` DesignPack) and, since 2026-12-06, `91` `ep-copt` trait designs.
+
+- MeshNet rewrite: https://github.com/TheGam1ngWizard/mesh-net
+- Character Options: https://github.com/TheGam1ngWizard/ep2e-virtual
+- Licence: **CC BY-NC-SA 4.0**, (c) Posthuman Studios LLC -- the same term as the Bubz43 content
+  above, because the licence follows the Eclipse Phase content rather than the repository that
+  quotes it. NonCommercial and ShareAlike apply to anything redistributed from here.
+
+> Decision (2026-12-06): `ep-copt` (Eclipse Phase 2e Character Options) was previously left
+> unimported while its DesignPack shipped templated. It is now imported and served, on the same
+> terms as the CRB pack and the census content already redistributed here. The licensing decision,
+> the row count and the verification are recorded in `docs/sheet-and-roll-flow.md` S6 / §9 and in
+> the commit that made the change.

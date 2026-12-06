@@ -51,8 +51,8 @@ CANONICAL_PACK_DEFS: list[dict[str, Any]] = [
         "slug": "ep-copt",
         "name": "EP2e Character Options",
         "description": (
-            "Expanded morphs, traits, augmentations, and Life-Path options from Eclipse Phase "
-            "2e Character Options (staged for Compendium import)."
+            "Trait designs from Eclipse Phase 2e Character Options (91 rows, imported "
+            "2026-12-06; the pack's other design types are not in the fixture yet)."
         ),
         "tier": DesignPack.TIER_COPT,
         "is_storyteller_only": False,
@@ -60,7 +60,14 @@ CANONICAL_PACK_DEFS: list[dict[str, Any]] = [
         "is_public": True,
         "is_active": True,
         "source_url": "https://github.com/TheGam1ngWizard/ep2e-virtual",
-        "metadata": {"dependency_ids": ["ep-crb"], "status": "queued_import"},
+        # The licence travels in the metadata rather than as a new spec key: `defaults=` hands
+        # this whole dict to the model, so a key the model does not have is a TypeError.
+        "metadata": {
+            "dependency_ids": ["ep-crb"],
+            "status": "imported",
+            "license": "CC BY-NC-SA 4.0",
+            "copyright": "Posthuman Studios",
+        },
     },
     {
         "slug": "spacemarches",

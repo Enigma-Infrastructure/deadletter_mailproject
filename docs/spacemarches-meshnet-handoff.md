@@ -1510,3 +1510,37 @@ python manage.py test accounts.test_oauth_idp
   `api/packs/ep-crb-storyteller/` are 404; and the same API fetched from the signed-in Storyteller's
   browser session returns **4**, including `ep-crb-storyteller` -- the check that mattered, because
   the vendored bundle never sends the parameter (the word does not appear in it).
+
+- **`ep-copt` is imported and served (S6, 2026-12-06i).** The pack shipped *templated*: its
+  `DesignPack` row was served and its content deliberately unimported, so the compendium offered a
+  pack that was always empty. The licensing decision is stated before the rows, as the repository
+  requires: **Eclipse Phase 2e Character Options, CC BY-NC-SA 4.0, © Posthuman Studios LLC, sourced
+  from `TheGam1ngWizard/ep2e-virtual`** — the same term as the census and CRB content already
+  redistributed here, and the licence follows the content rather than the repository that quotes it.
+  Recorded in `spacemarches/fixtures/ATTRIBUTION.md` (new section), the seeder docstring, the pack's
+  `metadata` (`license`, `copyright`, `status: imported`) and the README count.
+
+  `CANONICAL_DESIGN_PACK_SLUG` gained `ep-copt`, and the fixture's pack slug now selects the pack a
+  row is filed under — before, anything but `ep-crb-gm` fell through to `ep-crb`. A row from a pack
+  this build does not know is **counted and left out**, never filed under another pack's name: a row
+  under the wrong heading is worse than a missing row, because nothing about it looks wrong. The
+  test that pinned the old behaviour ("ep-copt must never be filled (templated only)") now asserts 91
+  rows, all `trait`, all under `ep-copt`, none Storyteller-only.
+
+  Measured, not inferred: the fixture holds **840** rows (`738` `ep-crb`, `11` `ep-crb-gm`, `91`
+  `ep-copt`, all `design_type: "trait"`) and *no* row has an unmapped design type — the old summary
+  line's "91 skipped (ep-copt + unknown types)" was 91 ep-copt rows and nothing else. After seeding
+  the dev database: `749` → **840** MeshNet rows, trait rows `114` → `205` with `204` unique names,
+  and the served `ep-copt` pack went from **0** design groups to **91** trait designs while `ep-crb`'s
+  247 are untouched. The single colliding name is `Memory Artifact`, so this import does not
+  materially worsen the duplicate-traits finding (§4 A) — which was the reason to measure before
+  importing rather than after.
+
+  Verification, quoted: `spacemarches.test_meshnet_native spacemarches.test_ep2_data` — **Ran 36
+  tests, OK**; the full suite, `manage.py test --parallel 4` — **Ran 1248 tests in 276.566s, OK
+  (skipped=1)** (it also carries the Storyteller-role fix above, whose two new pins are in
+  `test_ep2_data`); `manage.py seed_meshnet_data --dry-run` — "would 91 created, 749 updated";
+  `manage.py check` — no issues. Live: anonymous `api/meshnet/packs/` reports `ep-copt` with 1 design
+  group and 91 trait entries, and `compendium/?design_pack=ep-copt` lists its designs by name.
+  `ensure_canonical_design_packs` deliberately does not clobber an existing pack, so the development
+  row's stale description was refreshed by hand; the code is right for a fresh install.

@@ -81,13 +81,17 @@ class MeshNetNativeSeedTests(TestCase):
     def setUp(self):
         ensure_canonical_design_packs()
 
-    def test_seed_creates_rows_and_skips_ep_copt(self):
+    def test_seed_creates_rows_and_files_ep_copt_under_its_pack(self):
         call_command("seed_meshnet_data", verbosity=0)
         self.assertGreater(Ep2Entry.objects.filter(source="meshnet").count(), 0)
-        self.assertFalse(
-            Ep2Entry.objects.filter(source="meshnet", pack="ep-copt").exists(),
-            "ep-copt must never be filled (templated only)",
-        )
+        # ep-copt used to be skipped as "templated only" -- a pack that is served but always
+        # empty is a promise the compendium does not keep. It is imported now, under the pack
+        # whose slug it carries, and never into the player-facing CRB pack.
+        copt = Ep2Entry.objects.filter(source="meshnet", pack="ep-copt")
+        self.assertEqual(copt.count(), 91)
+        self.assertEqual(copt.filter(category=Ep2Entry.CATEGORY_TRAIT).count(), 91)
+        self.assertEqual(copt.exclude(design_pack__slug="ep-copt").count(), 0)
+        self.assertFalse(copt.filter(is_storyteller_only=True).exists())
         self.assertFalse(
             Ep2Entry.objects.filter(source="meshnet", is_storyteller_only=True, pack="ep-crb").exists(),
         )
