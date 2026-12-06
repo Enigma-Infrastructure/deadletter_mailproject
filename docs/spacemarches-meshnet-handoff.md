@@ -16,7 +16,7 @@ This document is the single cross-agent tracking and handoff source for **Spacem
 | **MeshNet (Point-Buy v2 + EP2E Content Migration)** | **IN PROGRESS (Chunk 3 Complete)** | **Chunks 1–3 landed on `production-readiness`:** `DesignPack` CRUD/JSON import/export (`/spacemarches/packs/`), refactored Compendium directory/detail + `ep-crb-storyteller` pack, Django→MeshNet adapter (`GET /spacemarches/api/meshnet/packs/` converting 962 TypeBox-validated CRB/Storyteller/custom entries), and rebuilt MeshNet Point-Buy v2 bundle hydrating live Django packs + Cloud Roster/Dossier/Sheet exports while linking Browse Compendium to `/spacemarches/compendium/`. Remaining: **Chunk 4** — import `TheGam1ngWizard/ep2e-virtual` Character Options into `ep-copt` + confirm binary PDF/DOCX cleanup. | Run local `migrate` + `seed_ep2_data` + `test` + browser QA on `/spacemarches/meshnet/`, then execute Chunk 4 (`ep2e-virtual` `ep-copt` import + binary cleanup). |
 | **Sheet lifecycle & timeline (dossier play layer)** | **IN PROGRESS (hub-centred record + play layer + rail landed)** | Landed: markers (`revision`/`revisedAt`/frozen `createdAt`) + `SheetRevision` (migration `0015`), `NarrativeCondition` vocabulary (migration `0016`), character provisioning (a character is born with its dossier hub; `provision_dossier_hubs` backfills), the Eclipse-Phase success-test port, the play layer (`Situation` + `TestRecord`, migration `0017`), the vendored MeshNet embed **and** the read-only stats embed on the hub, and hub-centring (archives lead into hubs; the row of links leads with the character, with sheets and censuses reached through it). Landed in this batch: the **play document** (the cast list behind a tracked situation -- `SituationParticipant`), plus admin for the whole play layer; and **one character = one sheet** -- a browser's anonymous draft is adopted by identity rather than twinned, every sheet carries a stable `external_id` (migration `0019` backfills the ones that had none), and every MeshNet door in the UI hands that identity over. The character page also carries its own sheets now, so the record says what has been built in it instead of sending the reader to a separate list. The play layer now has a surface of its own (`/spacemarches/situations/`): a situation's cast, the rolls recorded in it, and a **roller** -- the server rolls, the row keeps the target and every modifier part, and a roll that cannot be resolved honestly is refused rather than stored with a made-up target. Storyteller-only, 404 for everyone else. Also landed: **the sheet renders from its own document** (a server-side read of the stored document, in fragments an embed can swap, and one past state reachable by number and rendered *from itself*), the **cleared-value bug** that drew a string one character at a time on three viewer-facing pages, and the **timeline read path** -- a character's retained saves and its anchors read back as one ordered rail on the hub, fed by a **classifier** that reads a change report as events (`deltas -> events -> narration`, read-time only) and joined by a `revision` on `DossierTimelineEvent`, so a note like "1 rez" names the state it produced (migration `0022`, `KIND_NOTE`). Two clocks, never substituted: the fiction's authored dates order the rail, and the table's timestamp is shown beside them. **And the phase after it is started**: a situation can now be **wrapped**, which is the commit `sheet-lifecycle-model.md` settled but nothing performed -- each participant's outcome goes through the sheet's own path (a revision with its change report), the scene becomes a `KIND_DEBRIEF` anchor on every participant's rail with its cast named, truthfully refused if any row cannot be committed, and the status stops being a label nobody set. Not built yet: the rest of the scenario instrument (a sequel order, the narrative content model, the driver), anchor/fork browsing, and the play document proper (the whole `SoloSimulspaceExportedModel`-shaped document with a revision marker -- the turn-tracker summary mounts read-only, and the solo-simulspace Stats tab still needs a `./view` export). | Next: the six decisions in `scenario-instrument.md` -- a scenario record or a new situation kind, which slice follows the wrap, Q4's player's seat, Q8's document, Q19's data source -- or anchor/fork browsing, which needs no decision at all. **This batch is reviewed and merged** (2026-12-05): `main` fast-forwarded to it, the review's four real defects fixed, and the questions that review opened are Q20–Q23 in `play-layer.md`. The **visibility slice** followed the same day (2026-12-05b): the door is asked of every situation a roll list draws from, an announced roll no longer names a part the cast list is hiding, and the reveal control 404s instead of 500ing -- with Q24–Q26 recorded for what it refused to decide. |
 | **Life-Path Character Creator** | **QUEUED (After EP2E Core + MeshNet)** | `GeneratedCharacter.SOURCE_LIFE_PATH` enum/scaffolding already exists in `spacemarches/models.py` and `character_sync_service.py`; full 15-step Life-Path UI & 14 tables live in `TheGam1ngWizard/ep2e-virtual` (`packages/life-path`, `packages/character-options`). | Port Life-Path tables and 15-step wizard after EP2E core content & Point-Buy v2 creator are complete. |
-| **Spacemarches Discord Bot (`run_discord_bot.py`)** | **PAUSED** | Persistent views, `/link`, `/dossier`, `/intake`, `/debrief`, and `start_discord.cmd` are implemented. Paused until character creator & EP2E content stabilize. One thing landed while it is paused: a general **`/roll`** (2026-12-06), public by default, reading the notation players already know (keep/drop, exploding, reroll, advantage) through the MIT `d20` engine, with our own limits and refusals around it -- deliberately not wired to anything: it writes no row, names no character and consults no rule, so `roll_service` stays the only write path for tests (`docs/discord-bot.md`). | Later: add read/sheet commands (`/dossier sheet` / stats lookup) pulling linked `GeneratedCharacter` summaries. |
+| **Spacemarches Discord Bot (`run_discord_bot.py`)** | **PAUSED** | Persistent views, `/link`, `/dossier`, `/intake`, `/debrief`, and `start_discord.cmd` are implemented. Paused until character creator & EP2E content stabilize. One thing landed while it is paused: a general **`/dice`** (2026-12-06; renamed from `/roll` the same day), public by default, reading the notation players already know (keep/drop, exploding, reroll, advantage) through the MIT `d20` engine, with our own limits and refusals around it, plus optional **crit modes** (`crit:dnd|exploding|ep`, with `target:` for Eclipse Phase's ladder) that only *read* the dice. It is deliberately not wired to anything: it writes no row and names no character, so `roll_service` stays the only write path for tests. The one rule it consults is `success_test`, for the EP reading -- and the readings say so when they cannot read a roll, rather than staying quiet. Advantage is refused (not ignored) where it could not change the roll (`docs/discord-bot.md`, D1-D3). | Later: add read/sheet commands (`/dossier sheet` / stats lookup) pulling linked `GeneratedCharacter` summaries. |
 | **Misago Forum SSO (OAuth2 IdP)** | **PAUSED** | Phase 1 (Django `django-oauth-toolkit` IdP + `/accounts/oauth/userinfo/` + `docs/misago-oauth-setup.md`) is complete on `production-readiness`. Paused while user sets up Docker for Misago. | Later: register Misago OAuth2 app in `/admin/oauth2_provider/application/` and test end-to-end SSO login. |
 | **Deadletter Mail (Core Physical Mail App)** | **BACKBURNER** | Domain privacy, screening, rate limiting, and unwired `letters/staged_http.py` / `staged_urls.py` are implemented on `production-readiness` (see `deadletter_mail_engineering_handoff.md`). | Hold live route cutover and `docs/reputation-backlog.md` until Spacemarches focus shifts back. |
 | **Production Deployment (InMotion / EC2)** | **PAUSED** | `settings_production.py` (HSTS, secure cookies) and `docs/ec2-deployment-guide.md` are ready. Waiting for InMotion server migration to finish. | Provision server, run `migrate` + `seed_ep2_data` + `collectstatic`, move DB/media outside checkout, and switch cache from `LocMemCache` to Redis. |
@@ -1265,3 +1265,69 @@ python manage.py test accounts.test_oauth_idp
   recorded in the topical document -- whether a general roll should show the engine's D&D-shaped
   notion of a critical (**Q1**), and whether a roll should ever be written down (**Q2**), which would
   be a new write-path decision rather than something the command may quietly start doing.
+
+- **`/dice`, and crit modes that read the dice instead of changing them (2026-12-06b).** The
+  command is called **`/dice`**: the user's instruction was that it *replaces* `/roll` rather than
+  sitting beside it, so one act has one name -- the registration, the handler
+  (`handle_dice_command`), the tests (`DiceCommandTests`) and the documents all moved with it.
+  Added: **crit modes** and the Eclipse Phase target. The user's framing was *"Perhaps 'crit mode'
+  is a type of additional (optional) command? D&D vs Exploding vs Eclipse Phase (d100,
+  doubles/superiors + 00 crit success + 99 crit fail)"*, so `crit:` is one optional choice on the
+  same command -- `none` (default, prints nothing), `dnd`, `exploding`, `ep` -- and `target:<0-99>`
+  supplies the number EP's ladder needs. This closes **Q1** as option (b) generalized: the engine's
+  D&D verdict is available, but *opt-in*, so no table has D&D's language imposed on it (**D3**).
+
+  **A crit mode is a reading, never an action.** It annotates the answer; it changes no die and
+  writes no row. Three modes, each judged by the rules that already own it: `dnd` by the engine's
+  own `RollResult.crit` (a single kept d20, 20/1 -- the shape is asked about separately, because
+  `crit` answers `NONE` both for "not a d20 roll" and for "a d20 that was neither 1 nor 20");
+  `exploding` by the engine's own mark on the literal that exploded; `ep` by `success_test` --
+  `get_success_test_result` and its `RESULT_LABELS`, the same function the play layer's roller
+  calls, with `MIN_TARGET`/`MAX_TARGET` imported rather than restated so the slash command cannot
+  offer a target the rules would refuse. **A mode that cannot read a roll says so** -- *"no d&d
+  reading (needs a single kept d20)"* -- because silence would read as "the rules looked and found
+  no crit"; `crit:none` prints nothing, and that quiet is honest because nobody asked. Two facts
+  the readings rest on were probed rather than assumed: **`d%` is a tens die** (0, 10 ... 90, never
+  99), so `crit:ep` refuses one and names `1d100` instead of inventing a critical that cannot
+  happen; and a **`1d100` that lands on 100 is EP's 00**, read as `face % 100`, which is the only
+  mapping under which 00 is reachable at all.
+
+  **An option that could not apply is now refused before a die is rolled.** Advantage silently did
+  nothing on any expression whose leftmost node is not a single `1d20` -- `/dice 4d6kh3
+  advantage:advantage` printed dice identical to an unadvantaged roll and said nothing about it.
+  That is the same lie as a quiet non-reading, so it is refused with the reason, and the check *is*
+  the engine's own applicability function (`d20.utils.ast_adv_copy`, the one `Roller.roll` calls)
+  consulted on a parsed tree -- which is why the refusal costs no dice. `target` without `crit:ep`
+  is refused the same way. Both refusals are answered ephemerally.
+
+  **A bug the bug pass found, kept on the record.** The exploding reading was first written as "a
+  die showing its maximum face", comparing `Die.number` to the die's size, and it passed the suite
+  it came with. Two things were wrong. `Die.number` is `values[-1].total` and an explosion
+  **appends** a literal, so on an exploded die it reads the *explosion's* face (the 1 that stopped
+  it) rather than the 6 that caused it; and a maximum face is not the rule, because `e5` is a legal
+  threshold -- `2d6e5 (2, 5!, **1**) = \`8\`` explodes on a 5. Reading the engine's own
+  `Literal.exploded` mark fixes both, and it is not a rule of ours at all. The same read of the
+  engine's source caught a second defect the same hour: the EP check "the roll must be just the
+  die" was written with `result.expr is not die`, and `result.expr` is *always* an `Expression`
+  wrapper -- so every EP reading refused itself. It is now asked by identity of the wrapper's own
+  `roll` node, `1d100kh1` included. Both cases are pinned by tests (`2d6e5` -> *exploded 5*;
+  `4d6kh3` with a 6 and no `e` -> nothing to say; `1d20rr1` -> not an explosion; `1d100+5` -> a
+  note, because EP reads the die's digits and not a total).
+
+  Verification, quoted: `manage.py check` -- "System check identified no issues (0 silenced)";
+  `makemigrations --check --dry-run` -- "No changes detected"; full suite `manage.py test --parallel
+  4` -- **Ran 1222 tests in 213.7s, OK (skipped=1)**, from the 1191 above (+31: `test_dice_roller.py`
+  33 -> **59** and `test_discord_bot.py`'s command tests 8 -> **13**), the two modules run alone
+  reading **59 OK** and **26 OK**. The payload Discord would receive was dumped again from
+  `build_bot()`'s tree: tree names `['debrief', 'dice', 'dossier', 'intake', 'lifepath', 'link']` --
+  `/roll` is gone -- and `/dice` carries `dice` (required string 1-500), `repeat` (int 1-20),
+  `advantage` (3 choices), `crit` (4 choices), `target` (int 0-99, the rules' own range) and
+  `private`. No browser check is owed: no page, template, asset or client component is touched.
+
+  **A claim in `docs/discord-bot.md` turned out to be false and was corrected in place, with the
+  correction kept on the record.** It said the command "consults no rules", which was true of
+  `/roll` and stopped being true the moment `crit:ep` landed: the readings do consult `success_test`.
+  What survives is the narrower claim the tradeoff needs -- the *dice* are still the engine's
+  `random`, and this repository's rules die (the percentile digit, whose two digits are kept apart
+  for crits and flip-flops) is still untouched. Q2 stays open: nothing here is written down, so
+  `roll_service` is still the only path that writes a `TestRecord`.

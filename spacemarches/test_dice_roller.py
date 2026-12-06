@@ -249,6 +249,196 @@ class RenderingTests(DiceRollerTestCase):
                 self.assertLessEqual(len(message), dr.MAX_MESSAGE_CHARS)
 
 
+class CritModeTests(DiceRollerTestCase):
+    """A crit mode reads a roll. It never changes a die, and it says when it cannot read one."""
+
+    def reading(self, text, *, seed=TABLE_SEED, crit, **kwargs):
+        return self.one(text, seed=seed, crit=crit, **kwargs).reading
+
+    def test_dnd_reads_a_twenty_as_a_critical(self):
+        roll = self.one("1d20", seed=5, crit=dr.CRIT_DND)
+        self.assertEqual(roll.detail, "1d20 (**20**) = `20`")
+        self.assertEqual(roll.reading, "critical! (20)")
+
+    def test_dnd_reads_a_one_as_a_critical_failure(self):
+        self.assertEqual(
+            self.reading("1d20", seed=31, crit=dr.CRIT_DND),
+            "critical failure! (1)",
+        )
+
+    def test_dnd_says_nothing_when_a_d20_is_just_a_number(self):
+        # The verdict is the engine's own `crit`, and NONE for a roll that was neither 1 nor 20.
+        self.assertIsNone(self.reading("1d20", seed=1, crit=dr.CRIT_DND))
+
+    def test_dnd_says_it_cannot_read_another_shape(self):
+        # Quiet would read as "the rules looked and found no crit", so it speaks instead.
+        for text in ("4d6kh3", "2d6", "2+3", "1d6"):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    self.reading(text, seed=1, crit=dr.CRIT_DND),
+                    "no d&d reading (needs a single kept d20)",
+                )
+
+    def test_exploding_reads_the_dice_that_exploded(self):
+        roll = self.one("1d6e6", seed=19, crit=dr.CRIT_EXPLODING)
+        # The engine's own mark on the literal (`Literal.exploded`), which the renderer draws as
+        # `!`, is what makes a die the crit here.
+        self.assertEqual(roll.detail, "1d6e6 (**6!**, **1**) = `7`")
+        self.assertEqual(roll.reading, "critical (exploded 6)")
+
+    def test_exploding_follows_the_engines_threshold_rather_than_the_maximum_face(self):
+        # `e5` explodes on a 5, which is no die's maximum: reading the mark rather than comparing
+        # faces to die sizes is what keeps the engine's threshold the engine's business.
+        roll = self.one("2d6e5", seed=1, crit=dr.CRIT_EXPLODING)
+        self.assertEqual(roll.detail, "2d6e5 (2, 5!, **1**) = `8`")
+        self.assertEqual(roll.reading, "critical (exploded 5)")
+
+    def test_exploding_says_nothing_when_a_maximum_did_not_explode(self):
+        # A 6 with no `e` is a 6. The mode's crit is the explosion, not the face that would
+        # trigger one -- `2d6e5` above is the difference, and this is the pair that pins it.
+        roll = self.one("4d6kh3", seed=4, crit=dr.CRIT_EXPLODING)
+        self.assertEqual(roll.detail, "4d6kh3 (2, 3, ~~**1**~~, **6**) = `11`")
+        self.assertIsNone(roll.reading)
+
+    def test_a_reroll_is_not_an_explosion(self):
+        self.assertIsNone(self.reading("1d20rr1", seed=1, crit=dr.CRIT_EXPLODING))
+
+    def test_exploding_says_nothing_when_nothing_exploded(self):
+        self.assertIsNone(self.reading("2d6e6", seed=1, crit=dr.CRIT_EXPLODING))
+
+    def test_exploding_says_it_cannot_read_a_diceless_expression(self):
+        self.assertEqual(
+            self.reading("2+3", crit=dr.CRIT_EXPLODING),
+            "no exploding reading (this expression rolls no dice)",
+        )
+
+    def test_ep_reads_00_as_a_critical_success(self):
+        roll = self.one("1d100", seed=23, crit=dr.CRIT_EP)
+        # A d100 that lands on 100 is EP's 00 -- the range is 00-99, and 00 reads as zero.
+        self.assertEqual(roll.detail, "1d100 (**100**) = `100`")
+        self.assertEqual(roll.reading, "eclipse phase: critical success (00)")
+
+    def test_ep_reads_99_as_a_critical_failure(self):
+        self.assertEqual(
+            self.reading("1d100", seed=140, crit=dr.CRIT_EP),
+            "eclipse phase: critical failure (99)",
+        )
+
+    def test_ep_reads_doubles_but_wants_a_target_for_the_way(self):
+        # A double is only a critical in EP once the target says which way it went.
+        self.assertEqual(
+            self.reading("1d100", seed=21, crit=dr.CRIT_EP),
+            "eclipse phase: doubles (22) -- a target says which way",
+        )
+
+    def test_ep_with_a_target_uses_the_play_layers_ladder(self):
+        # The labels come from `success_test`, the same function the roller calls: one rules
+        # implementation, and a second opinion here would be a second implementation.
+        self.assertEqual(
+            self.reading("1d100", seed=7, crit=dr.CRIT_EP, target=50),
+            "eclipse phase: Superior success vs 50 (42)",
+        )
+        self.assertEqual(
+            self.reading("1d100", seed=37, crit=dr.CRIT_EP, target=50),
+            "eclipse phase: Critical failure vs 50 (88)",
+        )
+
+    def test_ep_with_a_target_answers_even_when_the_roll_is_ordinary(self):
+        # Without a target a plain number gets no line at all; with one the ladder always answers.
+        roll = self.one("1d100", seed=1, crit=dr.CRIT_EP, target=50)
+        self.assertEqual(roll.total, 18)
+        self.assertEqual(roll.reading, "eclipse phase: Success vs 50 (18)")
+        self.assertIsNone(self.reading("1d100", seed=1, crit=dr.CRIT_EP))
+
+    def test_ep_says_it_cannot_read_a_shape_it_cannot(self):
+        self.assertEqual(
+            self.reading("4d6kh3", seed=1, crit=dr.CRIT_EP),
+            "no eclipse phase reading (needs a single 1d100 roll)",
+        )
+
+    def test_ep_will_not_read_a_total(self):
+        # EP's rules read the die's two digits, so a modifier is not an EP reading -- and dropping
+        # it quietly would answer a question the roller did not ask.
+        self.assertEqual(
+            self.reading("1d100+5", seed=1, crit=dr.CRIT_EP),
+            "no eclipse phase reading -- eclipse phase reads the die's own digits, not a total: "
+            "roll `1d100` on its own",
+        )
+
+    def test_ep_reads_a_percentile_die_that_is_kept_by_a_keep_modifier(self):
+        # `1d100kh1` is still just the die, so there is nothing between EP and its two digits.
+        self.assertEqual(
+            self.reading("1d100kh1", seed=23, crit=dr.CRIT_EP),
+            "eclipse phase: critical success (00)",
+        )
+
+    def test_ep_will_not_read_a_tens_die(self):
+        # `d%` here rolls 0, 10 ... 90, so it can never show 99. The mode says so rather than
+        # quietly grading a tens die against EP's rules.
+        reading = self.reading("d%", seed=11, crit=dr.CRIT_EP)
+        self.assertIn("tens die", reading)
+        self.assertIn("`1d100`", reading)
+
+    def test_each_repeat_is_read_for_itself(self):
+        # One `crit` reads every roll the command makes, not the command once.
+        rolls = self.roll("1d20", seed=5, repeat=4, crit=dr.CRIT_DND)
+        self.assertEqual([roll.total for roll in rolls], [20, 9, 12, 17])
+        self.assertEqual(
+            [roll.reading for roll in rolls],
+            ["critical! (20)", None, None, None],
+        )
+
+    def test_the_reading_rides_on_its_own_line(self):
+        random.seed(5)
+        message = dr.roll_message("1d20", actor="TestAgent", crit=dr.CRIT_DND)
+        self.assertEqual(
+            message.splitlines(),
+            ["**TestAgent** rolls:", "1d20 (**20**) = `20` — critical! (20)"],
+        )
+
+
+class CritModeRefusalTests(DiceRollerTestCase):
+    """Options that cannot apply are refused before any die is rolled, not silently dropped."""
+
+    def refused(self, text, **kwargs):
+        with self.assertRaises(dr.DiceError) as caught:
+            self.roll(text, **kwargs)
+        return str(caught.exception)
+
+    def test_a_target_needs_the_mode_that_can_use_it(self):
+        message = self.refused("1d20", crit=dr.CRIT_DND, target=50)
+        self.assertIn("`target` only means something with `crit:ep`", message)
+
+    def test_a_target_is_a_whole_number_in_the_rules_own_range(self):
+        self.assertEqual(dr.MIN_TARGET, 0)
+        self.assertEqual(dr.MAX_TARGET, 99)
+        for bad in (100, -1, True, "50", 50.5):
+            with self.subTest(target=bad):
+                message = self.refused("1d100", crit=dr.CRIT_EP, target=bad)
+                self.assertIn("`target` must be a whole number from 0 to 99", message)
+
+    def test_an_unknown_crit_mode_is_refused(self):
+        message = self.refused("1d20", crit="lucky")
+        self.assertIn("Unknown crit mode 'lucky'", message)
+        self.assertIn("exploding", message)
+
+    def test_advantage_is_refused_where_it_could_not_apply(self):
+        # The applicability check is `d20.utils.ast_adv_copy`, the very function the engine uses
+        # to apply advantage -- consulted on a parsed tree, so the refusal costs no dice.
+        message = self.refused("4d6kh3+2", advantage=dr.ADVANTAGE_ADVANTAGE)
+        self.assertIn("`advantage` would not change `4d6kh3+2`", message)
+        self.assertIn("leftmost die is a single `1d20`", message)
+        for text in ("2d6", "d%", "1d6", "2+3", "2d20kh1"):
+            with self.subTest(text=text):
+                for advantage in ("advantage", "disadvantage"):
+                    self.assertIn("would not change", self.refused(text, advantage=advantage))
+
+    def test_advantage_still_reaches_a_d20(self):
+        random.seed(7)
+        roll = dr.roll_notation("1d20+3", advantage=dr.ADVANTAGE_ADVANTAGE)[0]
+        self.assertEqual(roll.detail, "2d20kh1 (11, ~~5~~) + 3 = `14`")
+
+
 class NothingIsWrittenTests(DiceRollerTestCase):
     def test_rolling_touches_no_database(self):
         # The whole point of the command being a message: `roll_service` stays the only write path

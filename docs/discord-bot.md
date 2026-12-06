@@ -1,4 +1,4 @@
-# The Discord bot: the surface, and a general `/roll`
+# The Discord bot: the surface, and a general `/dice`
 
 This document holds the Spacemarches Discord bot **as a surface** — what it is, how a command is
 added, and the register of open questions about it. The flows that ride on it have their own
@@ -8,20 +8,20 @@ intake and life paths (`ep2e-lifepath-character-creation.md`), the wrap's debrie
 
 ## What the bot is (verified 2026-12-06)
 
-- One management command: `spacemarches/management/commands/run_discord_bot.py` (2654 lines), built
+- One management command: `spacemarches/management/commands/run_discord_bot.py` (2739 lines), built
   on `discord.py` 2.7.1, started by `start_discord.cmd` / `manage.py run_discord_bot`.
 - All slash commands are registered in one place, `build_bot(*, guild_id=None, keep_global=False)`
-  (`:2313`), on a single `app_commands.CommandTree`: `/link` (`:2346`), the `/dossier` group
-  (`open`/`swap`/`list`, `:2361`+), `/intake` (`:2425`+), `/debrief` (`:2455`), and
-  `/lifepath start|resume|choose|reroll|summary` (`:2496`+). A command bodies the tree entry; the
+  (`:2350`), on a single `app_commands.CommandTree`: `/link` (`:2384`), `/dice` (`:2389`), the
+  `/dossier` group (`open`/`swap`/`list`, `:2435`+), `/intake` (`:2506`), `/debrief` (`:2539`), and
+  `/lifepath start|resume|choose|reroll|summary` (`:2575`+). A command bodies the tree entry; the
   work lives in `handle_*` functions in the same module or in
   `spacemarches/services/discord_lifepath.py`.
-- Tests: `spacemarches/test_discord_bot.py` (867 lines). It builds the **real** bot and reads
-  `client.tree.get_commands()` (`:93`), and drives handlers with the `_mock_interaction` /
-  `_mock_member_interaction` helpers (`:40`, `:53`). `DiscordGuildSyncTests` (`:823`) covers the
+- Tests: `spacemarches/test_discord_bot.py` (987 lines). It builds the **real** bot and reads
+  `client.tree.get_commands()` (`:98`), and drives handlers with the `_mock_interaction` /
+  `_mock_member_interaction` helpers (`:40`, `:53`). `DiscordGuildSyncTests` covers the
   guild-sync path. Nothing in the suite talks to Discord.
 
-## The `/roll` slice (2026-12-06)
+## The dice command (2026-12-06; renamed `/dice` the same day)
 
 ### What exists, and why none of it is this
 
@@ -76,26 +76,99 @@ out, and this document already records why. Nothing in the slice depends on the 
 
 ### D2 — The command's own surface *(who decides: assistant; recorded here because it is a contract)*
 
-- `/roll dice:<text>` — one required free-text option, because the user asked for "any number of
+- **The name is `/dice`** *(user, 2026-12-06)*. It was built as `/roll` and the user's instruction
+  was that `/dice` *replaces* it: one name for one act, not a second handle on the same command.
+- `/dice dice:<text>` — one required free-text option, because the user asked for "any number of
   arguments (dice sizes, modifiers, etc)": `4d6kh3 + 2`, `1d20+5 [to hit]`, `2d6e6`.
 - Several independent expressions in one command: split the input on `;` and answer one line per
   expression. `,` is **not** used — in this grammar a comma is a set separator, so a top-level comma
   would be us inventing notation the parser does not have.
-- `/roll dice:… repeat:<1-25>` — the same expression re-rolled N times.
-- `/roll dice:… advantage:<none|advantage|disadvantage>` — passed to the engine as its advantage
-  argument, so `1d20` at advantage is the engine's own `2d20kh1` rather than our arithmetic.
-- `/roll dice:… private:<bool>` — **default False**: the user asked for public rolls, so the public
+- `/dice dice:… repeat:<1-20>` — the same expression re-rolled N times.
+- `/dice dice:… advantage:<none|advantage|disadvantage>` — passed to the engine as its advantage
+  argument, so `1d20` at advantage is the engine's own `2d20kh1` rather than our arithmetic. It is
+  **refused where it could not change the roll** (D3) instead of silently doing nothing.
+- `/dice dice:… crit:<none|dnd|exploding|ep>` — how the dice are *read* as a critical, and
+  `/dice dice:… target:<0-99>` — the Eclipse Phase target that turns a double into a superior or a
+  critical. Both annotate the answer and change no die (D3).
+- `/dice dice:… private:<bool>` — **default False**: the user asked for public rolls, so the public
   answer is the default and the ephemeral one is opt-in.
 - Bounds, all of them named: input length, dice per expression (`max_rolls`), repeat count, and total
   dice in one command. A refusal says what the limit is rather than truncating silently.
 - A bad expression is answered with the engine's complaint, not a traceback and not a bare "invalid".
 
+### D3 — A crit mode is a reading, never an action *(user for the modes, assistant for the shape; 2026-12-06)*
+
+The user's framing: *"Perhaps 'crit mode' is a type of additional (optional) command? D&D vs
+Exploding vs Eclipse Phase (d100, doubles/superiors + 00 crit success + 99 crit fail)."* So a crit
+mode is one optional choice on `/dice` and it **annotates the answer**: it never changes a die, and
+it writes nothing. Three modes, each judged by the rules that already own it:
+
+| `crit:` | What it reads | Where the verdict comes from |
+|---|---|---|
+| `dnd` | a single kept d20 | the engine's own `RollResult.crit`: a 20 is a critical, a 1 a critical failure. |
+| `exploding` | a die that **exploded** | the engine's own mark on the literal that exploded (`Literal.exploded`, the `!` the renderer draws). Not a face compared against a die size: `2d6e5` explodes on a 5, which is no die's maximum, and the engine's threshold is not ours to restate. A reroll sets no mark, so `1d20rr1` is not a crit. |
+| `ep` | a single `1d100` | `success_test`: 00 critical success, 99 critical failure, doubles, and with a `target` the whole ladder (superior success/failure). |
+
+Two rules make it honest:
+
+1. **A mode that cannot read the roll says so.** `crit:dnd` on `4d6kh3` answers *"no d&d reading
+   (needs a single kept d20)"*, and does not stay quiet — quiet reads as "the rules looked and
+   found no crit". Same for `2+3` under `exploding` (no dice at all) and `4d6kh3` under `ep`.
+   `crit:none`, the default, prints nothing, and *that* quiet is honest because nobody asked. The
+   shape check is ours and deliberately separate from the verdict: `RollResult.crit` answers `NONE`
+   both for "not a d20 roll" and for "a d20 that was neither 1 nor 20", so the shape has to be
+   asked about separately while the verdict stays the engine's.
+2. **No second rules implementation.** EP readings call
+   `success_test.get_success_test_result` and its `RESULT_LABELS` — the same function the play
+   layer's roller calls — and D&D verdicts are `RollResult.crit`. `MIN_TARGET`/`MAX_TARGET` are
+   imported from `success_test` rather than restated, and the command's own option range is built
+   from them, so the slash command cannot offer a target the rules would refuse.
+
+**A bug found by the bug pass, kept on the record.** The exploding reading was first written as
+*"a die showing its maximum face"*, comparing `Die.number` with the die's size. Two things were
+wrong with it, and the second is the one that taught something: `Die.number` is
+`values[-1].total` and an explosion **appends** a literal, so on an exploded die it reads the
+*explosion's* face (the 1 that stopped it) rather than the 6 that caused it; and a maximum face is
+not the rule anyway, because `e5` is a legal threshold — `2d6e5` explodes on a 5. Reading
+`Literal.exploded` fixes both at once, and it is not a rule of ours at all: the engine sets that
+mark when it explodes, whatever threshold it used. Both cases are now pinned by a pair of tests
+(`2d6e5` → *exploded 5*; `4d6kh3` with a 6 and no `e` → nothing to say). The seven-line first
+version passed the suite it came with; the probe that broke it was reading `d20`'s own source for
+`Die` rather than trusting the shape of a display string.
+
+**Two facts the modes rest on, probed rather than assumed:**
+
+- **`d%` is a tens die** — 0, 10 … 90, and *never* 99. `crit:ep` refuses to read one, names `1d100`
+  instead, and says why: grading a tens die against EP's criticals would be inventing a critical
+  that cannot happen.
+- **A `1d100` that lands on 100 is EP's 00.** The range is 00-99, so the value read is
+  `face % 100`; 100 displays as `00`, which is the only mapping under which 00 is reachable at all.
+- **EP reads the die, so the roll has to *be* the die.** `1d100+5` is refused with a note rather
+  than read off the die, because EP's rules read the two digits and silently ignoring the `+5`
+  would answer a question the roller did not ask. The check is asked of the tree by identity
+  (`Expression.roll is the die`), not by restating the grammar — and `1d100kh1`, which is still
+  just the die, is read normally.
+
+**And the option that could not apply is refused before a die is rolled.** Advantage is an *action*
+and the engine applies it only when the leftmost die is a single `1d20` (`d20.utils.ast_adv_copy`,
+the function `Roller.roll` itself calls). So `/dice 4d6kh3 advantage:advantage` used to print dice
+identical to a roll without it and say nothing — the same lie as a quiet non-reading. It is refused instead, and the check *is* the engine's own function
+consulted on a parsed tree, which is why the refusal costs no dice:
+
+> `advantage` would not change `4d6kh3+2`: it only applies to a roll whose leftmost die is a single
+> `1d20`, so the dice would come out identical. Drop `advantage`, or roll `1d20`.
+
+`target` without `crit:ep` is refused for the same reason. Both refusals are answered ephemerally:
+what a reader typed wrong is the reader's business.
+
 ### Non-goals (this pass)
 
 - **No wiring.** No `TestRecord`, no `Situation`, no dossier, no sheet, no `/spacemarches` page.
 - No persistence of any kind: the command writes no rows and keeps no history.
-- No `/roll` variants beyond D2: no saved macros, no per-character modifiers, no initiative or
-  "roll for the table" batching.
+- No variants beyond D2/D3: no saved macros, no per-character modifiers, no initiative or "roll for
+  the table" batching, and no crit mode beyond the three (no target-setting ladder, no Fate dice).
+- The crit readings are for a **typed roll**, not for a stored test: a `TestRecord`'s crit is, and
+  stays, `success_test` on the play layer's pages.
 - Not a second write path for the play layer, and no change to `roll_service`, `success_test` or the
   lifepath rollers.
 - No change to the vendored MeshNet bundle, the palette, or any page template.
@@ -105,21 +178,25 @@ out, and this document already records why. Nothing in the slice depends on the 
 - A notation table in tests with the die outcomes made deterministic at the source (a seeded engine
   or an injected one), so the assertions name exact message text.
 - Boundary tests: each limit at, one under, and one over; a bad expression; an empty expression.
-- `build_bot()` registration test, in the shape `test_discord_bot.py:93` already uses.
+- A reading table: every mode against a roll it reads (pinned to a seed) **and** a roll it cannot,
+  plus `target` without `crit:ep`, a target outside 0-99, and advantage where it cannot apply.
+- `build_bot()` registration test, in the shape `test_discord_bot.py:98` already uses — including
+  that `/roll` is *gone* and that the `target` option's range is `success_test`'s own.
 - A handler test through `_mock_interaction` asserting the reply is **public** by default and
-  ephemeral only on request.
+  ephemeral only on request, and that a refusal is ephemeral.
 - The doc: this file, plus a handoff checkpoint with the exact commands and counts.
 
 ## What landed (2026-12-06)
 
-**Status: built, tested, and green.** `/roll 4d6kh3+2` posts the dice in the channel.
+**Status: built, tested, and green.** `/dice 4d6kh3+2` posts the dice in the channel; `/dice 1d100
+crit:ep target:50` posts them and reads EP's ladder off them.
 
 | Where | What |
 |---|---|
-| `spacemarches/services/dice_roller.py` | The seam. Owns the limits, the refusals, and the sentence; borrows the notation and the arithmetic. |
-| `spacemarches/management/commands/run_discord_bot.py` | `handle_roll_command` (in the handlers section) and the `/roll` registration in `build_bot`, beside `/link`. |
-| `spacemarches/test_dice_roller.py` | 33 tests: the notation table, the limits at and over each boundary, the rendering including the trim, and that nothing is written (`assertNumQueries(0)`). |
-| `spacemarches/test_discord_bot.py` → `RollCommandTests` | 8 tests: the registered options, public by default, private on request, advantage and repeat reaching the engine, and a refusal answering privately. |
+| `spacemarches/services/dice_roller.py` | The seam. Owns the limits, the refusals, the readings and the sentence; borrows the notation and the arithmetic. |
+| `spacemarches/management/commands/run_discord_bot.py` | `handle_dice_command` (in the handlers section) and the `/dice` registration in `build_bot`, beside `/link`. |
+| `spacemarches/test_dice_roller.py` | 59 tests: the notation table, the limits at and over each boundary, the rendering including the trim, the three crit modes and their refusals, and that nothing is written (`assertNumQueries(0)`). |
+| `spacemarches/test_discord_bot.py` → `DiceCommandTests` | 13 tests: the registered options (including that `/roll` is gone), public by default, private on request, advantage/repeat/crit/target reaching the engine, the two option refusals, and nothing stored. |
 | `requirements.txt` | `d20>=1.1.2`, with the licence decision written beside it. |
 
 The limits, as the refusals quote them: 500 characters, 5 expressions, 20 repeats, 500 dice; and an
@@ -140,8 +217,16 @@ the refusal says "at least".
 2. **The dice come from the engine's own module-level `random`.** Not injectable, so anything else
    in the process that calls `random.seed()` can make a bot roll predictable -- the same property
    that lets a test name the exact sentence it expects. Accepted as a tradeoff, not a defect: a
-   table's dice are not a security property, and this repo's *rules* die (the percentile digit) is
-   untouched by it, since `/roll` consults no rules.
+   table's dice are not a security property.
+
+   **Corrected 2026-12-06, when crit modes landed.** This point originally ended "...since `/roll`
+   consults no rules", and with `crit:ep` that is no longer true: the readings do consult rules
+   (`success_test`, for EP's criticals and the ladder). What survives is the narrower claim the
+   tradeoff actually needs -- the *dice* are the engine's `random`, and this repo's rules die (the
+   percentile digit in `success_test`, which keeps tens and ones apart for crits and flip-flops) is
+   still untouched by it, because the command rolls no rule-informed die of its own. The correction
+   is kept here rather than quietly rewritten: the sentence was true when it was written, and the
+   next reader needs to know which half of it stopped being true.
 
 **One thing deliberately not done:** `dice_roller` is **not** re-exported from
 `spacemarches/services/__init__.py`. Every other service there is, and adding this one would make a
@@ -153,7 +238,8 @@ command, every test -- to serve a command only the bot has. The import stays in 
 *(Numbered entries, one per number, each carrying its own status -- the same convention as
 `play-layer.md`. Numbers are citable from commits.)*
 
-**Q1 -- Does a general `/roll` show the engine's notion of a critical?** `d20` marks one: its
+**Q1 -- Does a general dice command show a notion of a critical?** *(closed 2026-12-06: option (b),
+generalized — see D3 for what was built)* `d20` marks one: its
 `CritType` is not `NONE` only when the leftmost node is a **single kept d20**, and then only on a 20
 or a 1 (`dice.py`, `RollResult.crit`) -- which is D&D's rule, not this game's. Spacemarches' own
 criticals are in `success_test` (both digits agree, with the target consulted) and apply to a test
@@ -164,7 +250,15 @@ belong to the rules engine; **(b)** print the engine's crit for a single kept d2
 accepting D&D language at a Spacemarches table; **(c)** print it only when the expression is exactly
 `1d20`-shaped *and* the channel is the table's. *Decides: user.*
 
-**Q2 -- Should a roll ever be written down?** This slice deliberately writes nothing, so a `/roll`
+**Closed:** the user asked for the generalization instead of a binary — *"Perhaps 'crit mode' is a
+type of additional (optional) command? D&D vs Exploding vs Eclipse Phase"* -- so (b) was taken as an
+**opt-in reading** rather than a default verdict: `crit:none` prints nothing, `crit:dnd` prints the
+engine's verdict, and the other two systems get readings of their own (D3). The part of (c) that
+survives is its complaint, without the channel: D&D wording is never imposed on a table that did not
+ask for it. Still open, and not this command's: what a *stored* test's crit looks like (that is
+`success_test` on the play layer, unchanged by this slice).
+
+**Q2 -- Should a roll ever be written down?** This slice deliberately writes nothing, so a `/dice`
 in a channel has no situation, no actor and no target, and is not a `TestRecord`. If a future slice
 wants the table's rolls on a situation, that is a *new write path* decision and it would have to be
 the existing one or a stated second one -- not the command quietly posting into `roll_service`.

@@ -1458,20 +1458,23 @@ async def handle_persistent_component_interaction(
 # --------------------------------------------------
 
 
-async def handle_roll_command(
+async def handle_dice_command(
     interaction: discord.Interaction,
     *,
     dice: str,
     repeat: int = 1,
     advantage: str = dice_roller.ADVANTAGE_NONE,
+    crit: str = dice_roller.CRIT_NONE,
+    target: int | None = None,
     private: bool = False,
 ) -> None:
-    """Answer a `/roll` in the channel, or to the roller alone when they ask for that.
+    """Answer a `/dice` in the channel, or to the roller alone when they ask for that.
 
     Public by default, because the point of a dice command at a table is that the dice land in
     front of everyone. Nothing here is written down: a roll typed into a channel has no situation,
     no actor and no target, so it is not a test and `roll_service` stays the only path that writes
-    one (see `services/dice_roller.py`).
+    one (see `services/dice_roller.py`). `crit` and `target` read the dice and change nothing --
+    they are carried through to the sentence, not to a stored result.
 
     The dice are rolled on the event loop. That is bounded by the module's own limits -- at most
     `MAX_DICE` in one command -- and is a few milliseconds at the limit, which is why it is not
@@ -1484,6 +1487,8 @@ async def handle_roll_command(
             actor=actor,
             advantage=advantage,
             repeat=repeat,
+            crit=crit,
+            target=target,
         )
     except dice_roller.DiceError as err:
         await interaction.response.send_message(str(err), ephemeral=True)
@@ -2382,13 +2387,15 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
         await handle_link_command(interaction, code)
 
     @tree.command(
-        name="roll",
+        name="dice",
         description="Roll dice in the channel: 2d6+3, 4d6kh3+2, 1d20+5 [to hit].",
     )
     @app_commands.describe(
         dice="What to roll: 4d6kh3+2, 2d20kh1, 1d20+5 [to hit]. Separate several rolls with ;",
         repeat="Roll the same expression this many times",
         advantage="Roll twice and keep the better, or the worse",
+        crit="Read the dice as a critical: d&d (20/1), exploding (a maximum face), eclipse phase (1d100)",
+        target="Eclipse Phase target, 0-99: adds the ladder (superiors) to crit:eclipse phase",
         private="Answer only to you, instead of posting the dice in the channel",
     )
     @app_commands.choices(
@@ -2396,20 +2403,32 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
             app_commands.Choice(name="no advantage", value=dice_roller.ADVANTAGE_NONE),
             app_commands.Choice(name="advantage", value=dice_roller.ADVANTAGE_ADVANTAGE),
             app_commands.Choice(name="disadvantage", value=dice_roller.ADVANTAGE_DISADVANTAGE),
-        ]
+        ],
+        crit=[
+            app_commands.Choice(name="no crit reading", value=dice_roller.CRIT_NONE),
+            app_commands.Choice(name="crit: d&d", value=dice_roller.CRIT_DND),
+            app_commands.Choice(name="crit: exploding", value=dice_roller.CRIT_EXPLODING),
+            app_commands.Choice(
+                name="crit: eclipse phase", value=dice_roller.CRIT_EP
+            ),
+        ],
     )
-    async def roll_cmd(
+    async def dice_cmd(
         interaction: discord.Interaction,
         dice: app_commands.Range[str, 1, dice_roller.MAX_INPUT_CHARS],
         repeat: app_commands.Range[int, 1, dice_roller.MAX_REPEAT] = 1,
         advantage: app_commands.Choice[str] | None = None,
+        crit: app_commands.Choice[str] | None = None,
+        target: app_commands.Range[int, dice_roller.MIN_TARGET, dice_roller.MAX_TARGET] | None = None,
         private: bool = False,
     ):
-        await handle_roll_command(
+        await handle_dice_command(
             interaction,
             dice=dice,
             repeat=repeat,
             advantage=advantage.value if advantage else dice_roller.ADVANTAGE_NONE,
+            crit=crit.value if crit else dice_roller.CRIT_NONE,
+            target=target,
             private=private,
         )
 

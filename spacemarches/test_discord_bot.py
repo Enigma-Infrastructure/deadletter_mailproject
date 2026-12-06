@@ -27,10 +27,10 @@ from spacemarches.management.commands.run_discord_bot import (
     handle_dossier_list_command,
     handle_dossier_open_command,
     handle_dossier_swap_command,
+    handle_dice_command,
     handle_intake_command,
     handle_link_command,
     handle_persistent_component_interaction,
-    handle_roll_command,
 )
 from spacemarches.models import CharacterDossier, DiscordIntakeInvite, DiscordLink, TestRecord
 from spacemarches.questionnaire import get_question
@@ -823,8 +823,8 @@ class DiscordBotTests(TestCase):
 
 
 
-class RollCommandTests(TestCase):
-    """`/roll`: the command's surface, and that it posts rather than stores.
+class DiceCommandTests(TestCase):
+    """`/dice`: the command's surface, and that it posts rather than stores.
 
     The dice are the engine's shared `random`, so each test starts from a known seed and can name
     the sentence it expects. The engine's own behaviour is `test_dice_roller.py`; what is pinned
@@ -842,22 +842,36 @@ class RollCommandTests(TestCase):
 
     def rolled(self, **kwargs):
         interaction = _mock_interaction("555000111")
-        async_to_sync(handle_roll_command)(interaction, **kwargs)
+        async_to_sync(handle_dice_command)(interaction, **kwargs)
         interaction.response.send_message.assert_awaited_once()
         return interaction.response.send_message.call_args
 
-    def test_build_bot_registers_roll_with_its_options(self):
+    def test_build_bot_registers_dice_with_its_options(self):
         client = build_bot()
-        roll_cmd = next(cmd for cmd in client.tree.get_commands() if cmd.name == "roll")
-        params = {param.name: param for param in roll_cmd.parameters}
-        self.assertEqual(set(params), {"dice", "repeat", "advantage", "private"})
+        dice_cmd = next(cmd for cmd in client.tree.get_commands() if cmd.name == "dice")
+        params = {param.name: param for param in dice_cmd.parameters}
+        self.assertEqual(
+            set(params), {"dice", "repeat", "advantage", "crit", "target", "private"}
+        )
         self.assertTrue(params["dice"].required)
-        self.assertFalse(params["repeat"].required)
-        self.assertFalse(params["private"].required)
+        for optional in ("repeat", "advantage", "crit", "target", "private"):
+            self.assertFalse(params[optional].required, optional)
         self.assertEqual(
             sorted(choice.value for choice in params["advantage"].choices),
             sorted(dice_roller.ADVANTAGES),
         )
+        self.assertEqual(
+            sorted(choice.value for choice in params["crit"].choices),
+            sorted(dice_roller.CRITS),
+        )
+        # The target's range is the rules' own, so the command cannot offer one they refuse.
+        self.assertEqual(params["target"].min_value, dice_roller.MIN_TARGET)
+        self.assertEqual(params["target"].max_value, dice_roller.MAX_TARGET)
+
+    def test_the_old_roll_name_is_gone(self):
+        # One name for one act: `/dice` replaced `/roll` rather than sitting beside it.
+        client = build_bot()
+        self.assertEqual([cmd.name for cmd in client.tree.get_commands() if cmd.name == "roll"], [])
 
     def test_a_roll_is_posted_in_the_channel(self):
         args, kwargs = self.rolled(dice="4d6kh3+2")
@@ -884,16 +898,45 @@ class RollCommandTests(TestCase):
         self.assertTrue(kwargs.get("ephemeral"))
         self.assertIn("2d6e6", args[0])
 
-    def test_the_default_is_a_public_roll_of_a_single_expression(self):
-        # The whole point of the slice: `/roll 2d6` with nothing else shows the table the dice.
+    def test_a_crit_reading_reaches_the_answer(self):
+        random.seed(5)
+        args, _kwargs = self.rolled(dice="1d20", crit=dice_roller.CRIT_DND)
+        self.assertIn("1d20 (**20**) = `20` — critical! (20)", args[0])
+
+    def test_an_eclipse_phase_target_reaches_the_ladder(self):
+        random.seed(7)
+        args, _kwargs = self.rolled(
+            dice="1d100", crit=dice_roller.CRIT_EP, target=50
+        )
+        self.assertIn("Superior success vs 50 (42)", args[0])
+
+    def test_a_target_without_its_mode_is_refused_before_any_die_is_rolled(self):
+        args, kwargs = self.rolled(dice="1d20", crit=dice_roller.CRIT_DND, target=50)
+        self.assertTrue(kwargs.get("ephemeral"))
+        self.assertIn("`target` only means something with `crit:ep`", args[0])
+
+    def test_advantage_that_could_not_apply_is_refused_rather_than_ignored(self):
+        args, kwargs = self.rolled(
+            dice="4d6kh3", advantage=dice_roller.ADVANTAGE_ADVANTAGE
+        )
+        self.assertTrue(kwargs.get("ephemeral"))
+        self.assertIn("`advantage` would not change `4d6kh3`", args[0])
+
+    def test_the_default_is_a_public_dice_roll_of_a_single_expression(self):
+        # The whole point of the slice: `/dice 2d6` with nothing else shows the table the dice.
         args, kwargs = self.rolled(dice="2d6")
         self.assertFalse(kwargs.get("ephemeral"))
         self.assertEqual(len(args[0].splitlines()), 2)
 
     def test_rolling_stores_nothing(self):
+        # A reading is a reading: `crit`/`target` consult the rules and still write nothing, which
+        # is what keeps `roll_service` the only path that writes a `TestRecord`.
         interaction = _mock_interaction("555000111")
         with self.assertNumQueries(0):
-            async_to_sync(handle_roll_command)(interaction, dice="8d6", repeat=3)
+            async_to_sync(handle_dice_command)(interaction, dice="8d6", repeat=3)
+            async_to_sync(handle_dice_command)(
+                interaction, dice="1d100", crit=dice_roller.CRIT_EP, target=50
+            )
         self.assertEqual(TestRecord.objects.count(), 0)
 
 
