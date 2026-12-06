@@ -638,3 +638,28 @@ class CensusWalkTests(TestCase):
         self.assertEqual(walks.count(), 1)
         self.assertEqual(walks.get().tick, 2)
         self.assertIsNone(walks.get().controller_id)
+
+    def test_the_page_says_where_a_walk_would_start_before_it_does(self):
+        """An unstarted walk is described from the order, and a GET still writes nothing."""
+        first_id = self._order()[0]
+        self.client.force_login(self.user)
+        page = self.client.get(reverse("spacemarches:census_detail", kwargs={"pk": self.census.pk}))
+        self.assertEqual(page.status_code, 200)
+        self.assertIsNone(page.context["walk"])
+        self.assertEqual(page.context["walk_question"]["id"], first_id)
+        self.assertContains(page, "not started")
+        self.assertContains(page, "#census-q-" + first_id)
+        self.assertEqual(CensusWalk.objects.filter(census=self.census).count(), 0)
+
+    def test_the_walk_link_reaches_the_prompt_and_not_just_the_chapter(self):
+        order = self._order()
+        self.client.force_login(self.user)
+        save_census_answer(self.census, order[0], "an answer", controller=self.user)
+        walk = CensusWalk.objects.get(census=self.census)
+        page = self.client.get(
+            reverse("spacemarches:census_detail", kwargs={"pk": self.census.pk}),
+            {"chapter": walk.chapter_id},
+        )
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, 'id="census-q-' + walk.question_id + '"')
+        self.assertContains(page, "#census-q-" + walk.question_id)

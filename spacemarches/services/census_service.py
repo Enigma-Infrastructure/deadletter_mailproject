@@ -12,6 +12,7 @@ from spacemarches.markdown_utils import render_markdown_inline_safe
 from spacemarches.census import (
     get_all_census_questions,
     get_census_attribution,
+    get_census_chapter,
     get_census_chapters,
     get_census_meta,
     get_census_question,
@@ -168,6 +169,22 @@ def start_walk(census: EclipsePhaseCensus, controller=None) -> CensusWalk:
         chapter_id=str(first.get("chapter_id") or ""),
         question_id=str(first.get("id") or ""),
     )
+
+
+def walk_head(
+    census: EclipsePhaseCensus,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Where a walk that has not started would begin -- the head of the order, read only.
+
+    Asked so a page can say where a reader *would* start without creating anything: an
+    unstarted walk is not a walk, and a GET must not be the thing that writes one. Uses the
+    same order the walk itself uses, so the two cannot disagree about the first prompt.
+    """
+    order = _walk_order(census)
+    if not order:
+        return None, None
+    first = order[0]
+    return get_census_chapter(first["chapter_id"]), dict(first)
 
 
 def walk_payload(walk: CensusWalk | None) -> dict[str, Any] | None:

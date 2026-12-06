@@ -282,13 +282,27 @@ sheet save, and migration `0023`'s constraint already says which kind may carry 
 **Non-goals of this slice:** sequencing scenarios (N3), the ledger (N5/N6), the Muse (N7/N8), the
 canvas (N10), starting/completing a walk from a button, and any change to what a Census *is*.
 
-**What pins it:** `test_census.py::CensusWalkTests`, 11 tests — answering advances the walk and
+**What pins it:** `test_census.py::CensusWalkTests`, 13 tests — answering advances the walk and
 the walk stays one row; every accepted answer is retained with a revision that comes from the
 locked row rather than from the instance in memory; a clear is a state; a completed chapter
 leaves exactly one line and a second pass leaves none; clearing an answer does not take the line
 back; an unlinked census walks with no line and no error; a protected census leaves a protected
 line; two controllers walk separately; an anonymous walk is found again rather than recreated; a
-**sync is not a walk step**; and the view drives the same walk and the page shows where it is.
+**sync is not a walk step**; the view drives the same walk and the page shows where it is; a
+census with no walk yet **still says where one would start** (a read — the GET writes no row);
+and the strip's link carries the prompt's own anchor (`#census-q-<id>`), so it lands on the
+prompt rather than at the top of the chapter.
+
+**The affordance, and the report that exposed it.** A reader reported "the walk button fails to
+load". The link was not at fault — `?chapter=<id>` is the page's own convention and every
+variant answered 200, server-side and in the browser; what the reader hit was a **dev server
+stopped while they were still using it** (the mistake, kept here because it cost a report).
+Behind the report were two real weaknesses, both now fixed: the link reached the *chapter*, not
+the prompt (`_census_question_card.html` already carries `id="census-q-<id>"`, so the link now
+ends in that fragment and lands on the prompt — `scrollY` 1698 and `:target` `census-q-1` at
+the head, `#census-q-2` mid-walk), and a census with **no walk showed nothing at all** about
+where it would begin, which is what "fails to load" looks like. `walk_head(census)` answers
+the second as a read.
 
 **A defect the bug pass found in the first cut.** The three dossier↔census sync callers in
 `character_cross_sync.py` reach `save_census_answer` (one write path, correctly), which meant a

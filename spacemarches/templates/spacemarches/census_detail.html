@@ -22,9 +22,15 @@
           {% if walk.completed_at %}
             complete — {{ walk.tick }} answer{{ walk.tick|pluralize }}
           {% else %}
-            <a href="{% url 'spacemarches:census_detail' pk=census.pk %}?chapter={{ walk.chapter_id }}">{% if walk_chapter %}{{ walk_chapter.number }} {{ walk_chapter.title }}{% else %}{{ walk.chapter_id }}{% endif %}</a>
+            <a href="{% url 'spacemarches:census_detail' pk=census.pk %}?chapter={{ walk.chapter_id }}#census-q-{{ walk.question_id }}">{% if walk_chapter %}{{ walk_chapter.number }} {{ walk_chapter.title }}{% else %}{{ walk.chapter_id }}{% endif %}</a>
             · {% if walk_question %}{{ walk_question.heading|truncatechars:60 }}{% else %}prompt {{ walk.question_id }}{% endif %} · tick {{ walk.tick }}
           {% endif %}
+        </span>
+      {% elif walk_question %}
+        <span><span class="sm-meta-key">Walk</span>
+          not started ·
+          <a href="{% url 'spacemarches:census_detail' pk=census.pk %}?chapter={{ walk_chapter.id }}#census-q-{{ walk_question.id }}">{% if walk_chapter %}{{ walk_chapter.number }} {{ walk_chapter.title }}{% else %}{{ walk_question.chapter_id }}{% endif %}</a>
+          · starts at {{ walk_question.heading|truncatechars:60 }}
         </span>
       {% endif %}
       {% if census.dossier %}

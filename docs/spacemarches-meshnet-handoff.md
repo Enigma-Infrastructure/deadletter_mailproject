@@ -1382,3 +1382,32 @@ python manage.py test accounts.test_oauth_idp
 
   §13 of the brief said `last_anchored_chapter`; the field as built is `anchored_chapters`, a list.
   **The claim was corrected in place, with the error kept on the record.**
+
+- **The walk affordance: one false alarm, two real weaknesses (2026-12-06e).** A reader reported
+  "the walk button fails to load". The link was **not** at fault: `?chapter=<id>` is the census
+  page's own existing convention (`valid_chapter_ids` in `census_detail`), and every variant of it
+  answered **200** — through the test client and in the browser, where the strip's link resolved to
+  `?chapter=origins` and rendered the chapter (22 nodes). What the reader hit was a **dead dev
+  server**: the 8765 server was stopped (and the scratch census deleted) when the slice was
+  recorded, and the browser tab was left sitting on `.../census/3/?chapter=origins` with an empty
+  document. Stopping a server a reader is still using is the mistake, and it is on the record here
+  because it cost a report.
+
+  Behind the report were two genuine weaknesses, both fixed and both pinned:
+
+  1. **The link reached the chapter, not the prompt.** `_census_question_card.html` already carries
+     `id="census-q-<id>"`, so the strip's link now ends in `#census-q-<question_id>` — clicking it
+     lands on the prompt the walk is on rather than at the top of a 117-prompt page. Verified in the
+     browser: a fresh census -> `?chapter=origins#census-q-1` (`scrollY` 1698, `:target`
+     `census-q-1`), and mid-walk -> `#census-q-2` (`scrollY` 1553).
+  2. **A census with no walk showed nothing at all** about where it would begin — which is exactly
+     what "fails to load" looks like. `walk_head(census)` is a **read** of the head of the same order
+     the walk itself uses, so the strip can say `Walk / not started · <chapter> · starts at <prompt
+     heading>` with the same deep link while a GET still creates nothing.
+
+  Pins: `CensusWalkTests` 11 -> **13** (`test_the_page_says_where_a_walk_would_start_before_it_does`,
+  which also asserts `CensusWalk.objects.count() == 0` after the GET, and
+  `test_the_walk_link_reaches_the_prompt_and_not_just_the_chapter`). Verification, quoted:
+  `manage.py check` — "System check identified no issues (0 silenced)"; `makemigrations --check
+  --dry-run` — "No changes detected"; `spacemarches.test_census` — **Ran 23 tests, OK**; full suite
+  `manage.py test --parallel 4` — **Ran 1235 tests in 197.177s, OK (skipped=1)**.

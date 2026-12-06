@@ -56,6 +56,7 @@ from .services.census_service import (
     compute_census_stats,
     create_census,
     current_walk,
+    walk_head,
     export_census_html,
     export_census_json,
     export_census_markdown,
@@ -2891,6 +2892,10 @@ def census_detail(request, pk: int):
     walk = current_walk(census, controller)
     walk_chapter = get_census_chapter(walk.chapter_id) if (walk and walk.chapter_id) else None
     walk_question = get_census_question(walk.question_id) if (walk and walk.question_id) else None
+    if walk is None:
+        # Nothing is written for a walk that has not begun; the page still says where it would
+        # start, from the same order the walk itself will use.
+        walk_chapter, walk_question = walk_head(census)
     include_sexuality = bool(census.show_sexuality_sections)
     include_appendix = bool(census.show_sensitive_appendix)
 
