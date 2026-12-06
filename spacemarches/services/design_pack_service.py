@@ -10,6 +10,7 @@ from django.db.models import Count, Q, QuerySet
 from django.utils.text import slugify
 
 from spacemarches.models import DesignPack, Ep2Entry
+from spacemarches.services import roles
 
 STORYTELLER_PACK_SLUGS = {"creatures", "psi-epsilon-sleights"}
 RESERVED_OFFICIAL_SLUGS = {"ep-crb", "ep-crb-storyteller", "ep-copt", "spacemarches"}
@@ -101,10 +102,30 @@ def is_storyteller_entry_payload(pack_slug: str | None, system_data: Any = None)
     return False
 
 
+def may_read_storyteller_content(user) -> bool:
+    """Whether this viewer may be served Storyteller-only material at all.
+
+    `include_storyteller` at a call site is a *request*; this is the decision. It is one
+    function because two surfaces disagreeing about who reads the staff's material is the hole
+    itself: the parameter is how a caller says "I would like it too", never how it gets it.
+    """
+    return roles.runs_the_play_layer(user)
+
+
+def _serves_storyteller_content(user, include_storyteller: bool) -> bool:
+    """The request and the role together: the flag can only narrow what the role allows."""
+    return bool(include_storyteller) and may_read_storyteller_content(user)
+
+
 def visible_design_packs_qs(user, *, include_storyteller: bool = True) -> QuerySet[DesignPack]:
-    """Return active DesignPacks visible to the given user."""
+    """Return active DesignPacks visible to the given user.
+
+    `include_storyteller` asks; the viewer's role answers (`may_read_storyteller_content`).
+    A surface that passes True for an anonymous reader therefore narrows to nothing instead of
+    serving the Storyteller pack, which is what "access is decided in the service" means here.
+    """
     qs = DesignPack.objects.filter(is_active=True)
-    if not include_storyteller:
+    if not _serves_storyteller_content(user, include_storyteller):
         qs = qs.filter(is_storyteller_only=False)
     if user and getattr(user, "is_authenticated", False):
         if getattr(user, "is_staff", False):
@@ -113,8 +134,20 @@ def visible_design_packs_qs(user, *, include_storyteller: bool = True) -> QueryS
     return qs.filter(is_public=True)
 
 
-def visible_ep2_entries_qs(user, *, include_storyteller: bool = False) -> QuerySet[Ep2Entry]:
-    """Return Ep2Entry rows visible to the user, gating private packs and Storyteller items."""
+def visible_ep2_entries_qs(
+    user, *, include_storyteller: bool = False, count_withheld: bool = False
+) -> QuerySet[Ep2Entry]:
+    """Return Ep2Entry rows visible to the user, gating private packs and Storyteller items.
+
+    As above, `include_storyteller` is a request and the role decides; a caller that passes True
+    for someone who may not read the material gets the same rows as everyone else.
+
+    `count_withheld` exists for the one caller that needs a **number** and never the rows: the
+    compendium tells the reader how much it is holding back, which is a disclosure the page makes
+    about its own bound rather than access to the material (a silent truncation reads as "this is
+    all of it"). It is not a way in: serve rows by asking this function normally, and never hand a
+    queryset built with this flag to anything that renders or serialises it.
+    """
     qs = Ep2Entry.objects.select_related("design_pack")
     if user and getattr(user, "is_authenticated", False):
         if getattr(user, "is_staff", False):
@@ -128,7 +161,7 @@ def visible_ep2_entries_qs(user, *, include_storyteller: bool = False) -> QueryS
     else:
         qs = qs.filter(Q(design_pack__isnull=True) | Q(design_pack__is_active=True, design_pack__is_public=True))
 
-    if not include_storyteller:
+    if not (include_storyteller and (count_withheld or may_read_storyteller_content(user))):
         qs = qs.filter(is_storyteller_only=False).exclude(design_pack__is_storyteller_only=True)
     return qs
 

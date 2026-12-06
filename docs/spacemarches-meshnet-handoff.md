@@ -1484,3 +1484,29 @@ python manage.py test accounts.test_oauth_idp
   "Keyed: 1 skill stored by identity is not offered here."; selecting Infosec and submitting wrote
   `TestRecord` pk 1 = base_points **62** (the posted 60 was ignored), target 62, `label` "Infosec",
   `test_type` "skill", and the page read "Marlowe (census_probe) rolled 59 against 62: Superior success."
+
+- **The Storyteller-only pack was served to anyone who asked (2026-12-06h).** Four views asked the
+  service for Storyteller-only material on behalf of whoever reached them: `api_meshnet_packs`
+  defaulted its query parameter to *on*, and `api_design_pack_detail`, the compendium detail and the
+  pack list passed `include_storyteller=True` with no user in the question. The decision is now in the
+  service -- `design_pack_service.may_read_storyteller_content(user)` (`roles.runs_the_play_layer`),
+  read as `_serves_storyteller_content(user, flag)` -- so the parameter can only *narrow* what the
+  role allows and all four callers are fixed at once. Three tests pinned the leak (one of them
+  asserted, from an anonymous client with `?storyteller=1`, that the pack came back); they now make
+  the *Storyteller* the reader and say in their own comments what they used to assert.
+
+  Three things that needed a decision rather than a discovery: the compendium's "holding back N"
+  count stays a disclosure to every reader (asked for with `count_withheld=True`, documented as a
+  number and never the rows, so a bound the reader is not told about cannot read as "this is all of
+  it"); the toggle and the "+N" link are offered only to an account that may use them, with the flag
+  narrowed once in `_filter_ep2_queryset` so every `storyteller=1` link stays truthful by
+  construction; and a hidden pack answers **404**, not 403 -- a refusal that admits it exists is
+  itself a disclosure.
+
+  Verification, quoted: `spacemarches.test_ep2_data spacemarches.test_api_caching
+  spacemarches.test_meshnet_native` -- **Ran 43 tests, OK**. Live against the dev server: anonymous
+  `api/meshnet/packs/` serves 3 packs (`ep-crb`, `ep-copt`, `spacemarches`) and is byte-identical with
+  `?storyteller=1`; `packs/ep-crb/` is 200 while `packs/ep-crb-storyteller/` and
+  `api/packs/ep-crb-storyteller/` are 404; and the same API fetched from the signed-in Storyteller's
+  browser session returns **4**, including `ep-crb-storyteller` -- the check that mattered, because
+  the vendored bundle never sends the parameter (the word does not appear in it).

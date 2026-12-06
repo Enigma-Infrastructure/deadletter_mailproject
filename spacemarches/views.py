@@ -141,6 +141,7 @@ from .services.dossier_service import (
 )
 from .services.design_pack_service import (
     can_edit_design_pack,
+    may_read_storyteller_content,
     create_custom_design_pack,
     create_or_update_custom_entry,
     ensure_canonical_design_packs,
@@ -2344,8 +2345,16 @@ def _truthy_param(value: str | None) -> bool:
 
 
 def _filter_ep2_queryset(request):
-    """Filter visible Ep2Entry queryset using shared query params."""
-    include_storyteller = _truthy_param(request.GET.get("storyteller"))
+    """Filter visible Ep2Entry queryset using shared query params.
+
+    The Storyteller flag is narrowed here by the viewer's role, so the whole page -- the rows,
+    the counts and every link the template builds from this value -- reads one truthful answer.
+    A page that offered `storyteller=1` to someone the service would refuse is a promise the
+    view does not keep, which is how a reader learns to distrust the rest of the page.
+    """
+    include_storyteller = _truthy_param(
+        request.GET.get("storyteller")
+    ) and may_read_storyteller_content(request.user)
     qs = visible_ep2_entries_qs(request.user, include_storyteller=include_storyteller)
     pack = (request.GET.get("pack") or "").strip()
     design_pack = (request.GET.get("design_pack") or "").strip()
@@ -2415,6 +2424,9 @@ def compendium_list(request):
             "selected_pack": selected_pack,
             "selected_design_pack": selected_design_pack,
             "include_storyteller": include_storyteller,
+            # Whether the toggle may be offered at all. `include_storyteller` says what is
+            # being shown; this says whether asking would ever change it.
+            "may_read_storyteller": may_read_storyteller_content(request.user),
             "query": query,
         },
     )
@@ -2707,7 +2719,11 @@ def api_design_pack_detail(request, slug: str):
 @require_http_methods(["GET"])
 def api_meshnet_packs(request):
     """Return visible DesignPacks formatted as MeshNet DesignPackPartial payloads."""
-    include_storyteller = True if "storyteller" not in request.GET else _truthy_param(request.GET.get("storyteller"))
+    # The viewer's role decides whether the Storyteller pack is served (the service asks
+    # `roles`); this parameter can only take it away again. The vendored bundle never sends it
+    # -- the word "storyteller" does not appear in it -- so a parameter that could *add* the
+    # staff's material would be a way for any caller to ask for what it may not have.
+    include_storyteller = _truthy_param(request.GET.get("storyteller", "1"))
     packs = get_meshnet_packs_payload(request.user, include_storyteller=include_storyteller)
     # ~1MB of JSON that the client re-reads on every MeshNet page load: hand out an
     # ETag so a repeat visit can answer 304 instead of re-transferring it.

@@ -213,6 +213,12 @@ class Ep2EntryApiTests(TestCase):
 
 class Ep2CompendiumViewsTests(TestCase):
     def setUp(self):
+        # Storyteller-only material is the table's staff's to read: the tests below say what an
+        # anonymous reader is served and what a Storyteller is, because "who asks" is no longer
+        # the question -- "who is this" is.
+        self.storyteller = User.objects.create_user(
+            username="view_st", password="pw", is_st=True
+        )
         self.morph = make_entry(
             entry_id="view-morph-0001",
             name="Ghost Biomorph",
@@ -261,12 +267,25 @@ class Ep2CompendiumViewsTests(TestCase):
         self.assertContains(browse_resp, "Chameleon Cloak")
         self.assertNotContains(browse_resp, "Clown Sprite")
 
-        # storyteller=1 reveals Storyteller-only entries after player-first categories
-        st_resp = self.client.get(reverse("spacemarches:compendium_list"), {"browse": "all", "storyteller": "1"})
+        # Asking is not a permission: an anonymous caller that asks for Storyteller content is
+        # answered with the page it would have got anyway, and told what it is not being shown.
+        asked = self.client.get(
+            reverse("spacemarches:compendium_list"), {"browse": "all", "storyteller": "1"}
+        )
+        self.assertEqual(asked.status_code, 200)
+        self.assertNotContains(asked, "Clown Sprite")
+        self.assertContains(asked, "not shown to this account")
+
+        # A Storyteller reads it, with the player-first categories still ordered first.
+        self.client.force_login(self.storyteller)
+        st_resp = self.client.get(
+            reverse("spacemarches:compendium_list"), {"browse": "all", "storyteller": "1"}
+        )
         self.assertEqual(st_resp.status_code, 200)
         body = st_resp.content.decode("utf-8")
         self.assertLess(body.index("Ghost Biomorph"), body.index("Chameleon Cloak"))
         self.assertLess(body.index("Chameleon Cloak"), body.index("Clown Sprite"))
+        self.client.logout()
 
         morph_only = self.client.get(reverse("spacemarches:compendium_list"), {"category": "morph"})
         self.assertContains(morph_only, "Ghost Biomorph")
@@ -282,10 +301,18 @@ class Ep2CompendiumViewsTests(TestCase):
         names = [row["name"] for row in resp.json()["results"]]
         self.assertEqual(names, ["Ghost Biomorph", "Chameleon Cloak"])
 
+        asked = self.client.get(reverse("spacemarches:api_ep2_data"), {"storyteller": "1"})
+        self.assertEqual(asked.status_code, 200)
+        self.assertEqual(
+            [row["name"] for row in asked.json()["results"]], ["Ghost Biomorph", "Chameleon Cloak"]
+        )
+
+        self.client.force_login(self.storyteller)
         st_resp = self.client.get(reverse("spacemarches:api_ep2_data"), {"storyteller": "1"})
         self.assertEqual(st_resp.status_code, 200)
         st_names = [row["name"] for row in st_resp.json()["results"]]
         self.assertEqual(st_names[:3], ["Ghost Biomorph", "Chameleon Cloak", "Clown Sprite"])
+        self.client.logout()
 
     def test_compendium_detail_sanitizes_html_and_shows_system_json(self):
         resp = self.client.get(reverse("spacemarches:compendium_detail", kwargs={"entry_id": "view-morph-0001"}))
@@ -318,6 +345,30 @@ class Ep2CompendiumViewsTests(TestCase):
         self.assertContains(hub_resp, "/spacemarches/compendium/")
         self.assertContains(hub_resp, "/admin/spacemarches/ep2entry/")
 
+
+
+    def test_a_storyteller_pack_is_a_404_to_someone_who_may_not_read_it(self):
+        packs = ensure_canonical_design_packs()
+        url = reverse(
+            "spacemarches:design_pack_detail",
+            kwargs={"slug": packs["ep-crb-storyteller"].slug},
+        )
+        # 404 rather than 403: a refusal that admits the pack exists is itself a disclosure.
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.force_login(self.storyteller)
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+    def test_the_storyteller_toggle_is_not_offered_to_an_account_that_cannot_use_it(self):
+        resp = self.client.get(reverse("spacemarches:compendium_list"), {"browse": "all"})
+        # A control the view will refuse is a promise the page does not keep, and the reader
+        # learns to distrust the rest of it. The count stays: the bound is still disclosed.
+        self.assertNotContains(resp, "Show Storyteller content")
+        self.assertContains(resp, "Storyteller-only entry is not shown to this account")
+
+        self.client.force_login(self.storyteller)
+        st_resp = self.client.get(reverse("spacemarches:compendium_list"), {"browse": "all"})
+        self.assertContains(st_resp, "Show Storyteller content")
+        self.client.logout()
 
 
 class DesignPackToolingTests(TestCase):
@@ -413,6 +464,9 @@ class MeshNetAdapterServiceTests(TestCase):
         self.packs = ensure_canonical_design_packs()
         self.owner = User.objects.create_user(username="mesh_owner", password="pw")
         self.other = User.objects.create_user(username="mesh_other", password="pw")
+        self.storyteller = User.objects.create_user(
+            username="mesh_st", password="pw", is_st=True
+        )
 
     def test_export_meshnet_pack_payload_converts_core_categories_and_skips_npc(self):
         from spacemarches.services.meshnet_adapter_service import export_meshnet_pack_payload
@@ -501,25 +555,46 @@ class MeshNetAdapterServiceTests(TestCase):
             system={"complexity": "minor"},
         )
 
-        # Anonymous user without storyteller=1 omits ep-crb-storyteller and private packs
-        anon_resp = self.client.get(reverse("spacemarches:api_meshnet_packs"), {"storyteller": "0"})
-        self.assertEqual(anon_resp.status_code, 200)
-        anon_ids = {p["id"] for p in anon_resp.json()["packs"]}
-        self.assertIn("ep-crb", anon_ids)
-        self.assertNotIn("ep-crb-storyteller", anon_ids)
-        self.assertNotIn("private-house", anon_ids)
+        # Anonymous gets the player-facing catalog whether or not it asks for more. The
+        # parameter is a request; the viewer's role is the decision. This test used to assert
+        # the opposite -- that `storyteller=1` revealed the pack to anyone -- which is how a
+        # leak gets pinned as a feature.
+        for params in ({}, {"storyteller": "1"}, {"storyteller": "0"}):
+            anon_resp = self.client.get(reverse("spacemarches:api_meshnet_packs"), params)
+            self.assertEqual(anon_resp.status_code, 200)
+            anon_ids = {p["id"] for p in anon_resp.json()["packs"]}
+            self.assertIn("ep-crb", anon_ids)
+            self.assertNotIn("ep-crb-storyteller", anon_ids)
+            self.assertNotIn("private-house", anon_ids)
 
-        # Default or storyteller=1 reveals ep-crb-storyteller
-        st_resp = self.client.get(reverse("spacemarches:api_meshnet_packs"), {"storyteller": "1"})
+        # A signed-in player is not a Storyteller either, and still sees their own pack.
+        self.client.force_login(self.owner)
+        owner_resp = self.client.get(
+            reverse("spacemarches:api_meshnet_packs"), {"storyteller": "1"}
+        )
+        owner_ids = {p["id"] for p in owner_resp.json()["packs"]}
+        self.assertIn("private-house", owner_ids)
+        self.assertNotIn("ep-crb-storyteller", owner_ids)
+        self.client.logout()
+
+        # A Storyteller is served it *without* asking, because the vendored bundle never sends
+        # the parameter (the word does not appear in it): a role that had to ask would have no
+        # way to.
+        self.client.force_login(self.storyteller)
+        st_resp = self.client.get(reverse("spacemarches:api_meshnet_packs"))
         st_ids = {p["id"] for p in st_resp.json()["packs"]}
         self.assertIn("ep-crb-storyteller", st_ids)
         self.assertNotIn("private-house", st_ids)
 
-        # Owner sees their own private custom pack
-        self.client.force_login(self.owner)
-        owner_resp = self.client.get(reverse("spacemarches:api_meshnet_packs"))
-        owner_ids = {p["id"] for p in owner_resp.json()["packs"]}
-        self.assertIn("private-house", owner_ids)
+        # ...and the same parameter can take it away again: it may only narrow.
+        narrowed = self.client.get(
+            reverse("spacemarches:api_meshnet_packs"), {"storyteller": "0"}
+        )
+        self.assertEqual(narrowed.status_code, 200)
+        self.assertNotIn(
+            "ep-crb-storyteller", {p["id"] for p in narrowed.json()["packs"]}
+        )
+        self.client.logout()
 
     def test_generator_boot_payload_exposes_compendium_and_pack_urls(self):
         resp = self.client.get(reverse("spacemarches:meshnet"))

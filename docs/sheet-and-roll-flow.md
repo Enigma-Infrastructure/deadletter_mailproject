@@ -144,7 +144,7 @@ stored documents to names; (c) report only. *Recommended: (a).*
 **S5 -- the storyteller pack (G).** (a) The **service decides by the viewer's role** (the project's own
 permission predicate) and the query param stops being the switch; (b) keep the param but default it
 off; (c) leave it. *Recommended: (a)* -- (b) still lets any caller ask for what it should not have.
-**Decided (owner, 2026-12-06): (a) — fix it now, by role.**
+**Decided (owner, 2026-12-06): (a) — fix it now, by role. Built: see §8.**
 
 **S6 -- `ep-copt` (F).** **A licensing decision is required before any row is imported.** The content
 is Eclipse Phase 2e Character Options, CC BY-NC-SA 4.0, (c) Posthuman Studios, sourced from
@@ -152,11 +152,10 @@ is Eclipse Phase 2e Character Options, CC BY-NC-SA 4.0, (c) Posthuman Studios, s
 same terms (the census) and the CRB pack, so the precedent exists -- but the decision is the
 owner's. (a) Import the 91 rows, remove the skip, update the pinning test and the counts in
 `README.md`/the handoff; (b) keep it templated. *Decides: the owner.* **Decided (owner,
-2026-12-06): (a) — import and serve it.** The licensing decision, on the record: Eclipse Phase 2e
-Character Options, CC BY-NC-SA 4.0, (c) Posthuman Studios, sourced from
-`TheGam1ngWizard/ep2e-virtual`; the repository already redistributes EP2e community content under the
-same terms (the census, the CRB pack), and NonCommercial/ShareAlike follows the content rather than
-the host.
+2026-12-06): (a) — import and serve it.** The licensing decision, stated as the repository requires
+before adding licensed source: the same terms as the content already redistributed here (the census,
+the CRB pack) — CC BY-NC-SA 4.0 following the content rather than the host — so the pack is imported
+under exactly the notice its source carries.
 
 **S7 -- duplicated compendium content (A, D).** (a) Dedup at the **adapter**, preferring the source
 that carries the definition, and fix the `subtype`/`source` mis-read; (b) fix the fixtures
@@ -256,3 +255,47 @@ the storyteller chose survives; a modifier still adds on top of the sheet's numb
 alone names the roller; a source the sheet does not offer, one belonging to another situation, and two
 different people in one roll are each refused with nothing written; a base typed by hand still rolls
 for a sheet that offers nothing.
+
+## 8. The Storyteller-only leak, fixed (S5, 2026-12-06h)
+
+**What was wrong.** Four views asked the service for Storyteller-only material on behalf of anyone
+who reached them -- `api_meshnet_packs` defaulted the query parameter to *on*, and
+`api_design_pack_detail`, the compendium detail and the pack list passed BTinclude_storyteller=TrueBT
+with no user in the question at all. So `ep-crb-storyteller` (22 designs) was served to an anonymous
+client, and the vendored bundle hid GM packs only client-side. Three tests pinned it as a feature,
+including one that fetched with an anonymous client and BT?storyteller=1BT and asserted the pack came
+back.
+
+**The shape of the fix.** The decision moved into the service, where the rest of this file's rules
+already live: BTdesign_pack_service.may_read_storyteller_content(user)BT is the one answer
+(BTroles.runs_the_play_layerBT), and both queryset builders now read
+BTinclude_storytellerBT as a **request** that can only *narrow* what the role allows
+(BT_serves_storyteller_contentBT). Every caller is therefore covered at once, including the four
+hard BTTrueBTs that are now harmless rather than wrong, and the parameter's meaning is the one it
+always should have had: "I would like it too" rather than "give it to me".
+
+**Three consequences that needed deciding rather than discovering later:**
+
+1. **The disclosure stays a disclosure.** The compendium tells the reader how many entries it is
+   holding back ("+N Storyteller Packs"), and a bound the reader is not told about reads as "this is
+   all of it". That count is now asked for explicitly -- BTcount_withheld=TrueBT, documented as a
+   *number and never the rows*, with the role check deliberately out of the way for it alone.
+2. **No promise the view will not keep.** The compendium's "Show Storyteller content" checkbox and
+   its "+N" link are now offered only to an account that may use them, and a reader who may not is
+   told, in words, that N entries are not shown to them. The view narrows the flag once, so every
+   BTstoryteller=1BT link the template builds from it stays truthful by construction.
+3. **A hidden pack answers 404.** BTpacks/ep-crb-storyteller/BT and its JSON are 404 to a reader with
+   no part in it, not 403: a refusal that admits the pack exists is itself a disclosure.
+
+**Verification, quoted.** BTspacemarches.test_ep2_data spacemarches.test_api_caching
+spacemarches.test_meshnet_nativeBT -- **Ran 43 tests, OK**. Live, against the running dev server:
+anonymous BTapi/meshnet/packs/BT serves 3 packs (BTep-crb, ep-copt, spacemarchesBT) and
+BTapi/meshnet/packs/?storyteller=1BT is identical; BTpacks/ep-crb/ BT is 200 while
+BTpacks/ep-crb-storyteller/BT and BTapi/packs/ep-crb-storyteller/BT are both 404; and the same
+`api/meshnet/packs/` fetched from the signed-in Storyteller's browser session returns **4** packs,
+including BTep-crb-storytellerBT -- which is the check that mattered, because the vendored bundle
+never sends the parameter (the word does not occur in it), so a role that had to ask could not.
+
+**Kept on the record.** The finding is §4(G), the decision is S5, and the three rewritten tests say
+in their own comments what they used to assert: a leak pinned as a feature, which is what a test
+written from the code rather than from the rule looks like.

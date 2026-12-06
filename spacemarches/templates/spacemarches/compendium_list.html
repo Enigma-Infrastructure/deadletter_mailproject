@@ -60,10 +60,14 @@
     </select>
   </div>
   <div style="display: flex; align-items: flex-end; gap: 0.65rem; flex-wrap: wrap;">
+    {% if may_read_storyteller %}
     <label style="display: inline-flex; align-items: center; gap: 0.4rem; margin: 0; padding: 0.42rem 0.65rem; border: 1px solid var(--sm-outline-variant); border-radius: 8px; cursor: pointer; font-size: 0.84rem;">
       <input type="checkbox" name="storyteller" value="1" {% if include_storyteller %}checked{% endif %} style="width: auto; margin: 0;">
       Show Storyteller content
     </label>
+    {% elif catalog.storyteller_hidden_count %}
+      <span class="text-muted" style="font-size: 0.84rem;">{{ catalog.storyteller_hidden_count }} Storyteller-only entr{{ catalog.storyteller_hidden_count|pluralize:"y,ies" }} {{ catalog.storyteller_hidden_count|pluralize:"is,are" }} not shown to this account.</span>
+    {% endif %}
     <button class="btn btn-sm" type="submit">Filter</button>
     {% if has_active_filter or include_storyteller %}
       <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:compendium_list' %}">Reset</a>
@@ -77,7 +81,7 @@
       <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem;">
         <h2 style="margin: 0; font-size: 1.15rem;">Rulebook &amp; Custom Design Packs</h2>
         <div style="display: flex; gap: 0.5rem; align-items: center;">
-          {% if not include_storyteller and catalog.storyteller_hidden_count %}
+          {% if not include_storyteller and catalog.storyteller_hidden_count and may_read_storyteller %}
             <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:compendium_list' %}?storyteller=1">Show Storyteller Packs (+{{ catalog.storyteller_hidden_count }})</a>
           {% endif %}
           <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:design_pack_list' %}">Manage / Create Packs</a>

@@ -259,6 +259,7 @@ def get_ep2_catalog_summary(
     """Return category, sub-pack, and DesignPack breakdowns for visible Ep2Entry rows."""
     from spacemarches.services.design_pack_service import (
         get_design_packs_with_counts,
+        may_read_storyteller_content,
         visible_ep2_entries_qs,
     )
 
@@ -300,7 +301,12 @@ def get_ep2_catalog_summary(
     design_packs = get_design_packs_with_counts(user, include_storyteller=include_storyteller)
     storyteller_hidden_count = 0
     if not include_storyteller:
-        all_visible_qs = visible_ep2_entries_qs(user, include_storyteller=True)
+        # A number, and never the rows: the page says how much it is holding back, and says it
+        # to every reader, because a bound the reader is not told about reads as "this is all of
+        # it". The rows themselves stay the role's to read (see `visible_ep2_entries_qs`).
+        all_visible_qs = visible_ep2_entries_qs(
+            user, include_storyteller=True, count_withheld=True
+        )
         if selected_design_pack:
             all_visible_qs = all_visible_qs.filter(design_pack__slug=selected_design_pack)
         storyteller_hidden_count = max(0, all_visible_qs.count() - total_entries)
@@ -313,4 +319,5 @@ def get_ep2_catalog_summary(
         "design_packs": design_packs,
         "storyteller_hidden_count": storyteller_hidden_count,
         "include_storyteller": include_storyteller,
+        "may_read_storyteller": may_read_storyteller_content(user),
     }
