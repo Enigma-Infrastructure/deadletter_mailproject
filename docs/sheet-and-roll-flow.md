@@ -340,3 +340,45 @@ pack (`get_or_create(defaults=spec)`), so an install that already had the templa
 keeps the old description; the development row was refreshed by hand, and the code is right for a
 fresh install. A pack whose metadata carries a `status` is a pack whose state a reader can check
 rather than infer -- which is why the status changed in the same commit as the rows.
+
+## 10. The selector reaches the bot (S1's second surface, 2026-12-07)
+
+Slice 1 was built on the situation page, but the same question gets asked in a Discord channel, so
+the selector went back the other way as ``/dice 1d100 crit:ep source:Infosec``.
+
+**One resolution path, two surfaces.** `sheet_stat_service.option_for(character, label)` is called
+by `views._roll_from_form` (web) and by `run_discord_bot._resolve_dice_source_async` (Discord). A
+second implementation of that lookup is exactly where the two surfaces would start to disagree
+about what `Infosec` means, so the bot resolves it the same way: the caller's own dossier
+(`resolve_discord_dossier`, the lookup that already exists), then their generated sheet
+(`get_primary_linked_character_for_dossier`), then `option_for` -- and hands the engine a
+`dice_roller.RollSource(label, value)`.
+
+**What a `RollSource` is.** A `target` that arrives with a name. The label rides into the verdict
+(`vs Infosec (62)` instead of `vs 62`), because a number nobody can place is not a result a table
+can argue with; the *value* is resolved before `roll_notation`, so the engine still owns nothing
+but the dice. `_checked_plan` words its refusals in the word the reader used: the same rule reads
+```source` only means something with `crit:ep``` for a source and ```target` only means...```
+for a number -- one rule, two nouns.
+
+**The refusals, all ephemeral, all writing nothing, all handing back what was typed:** `source`
+together with `target` (refused before the lookup, in the service's words); a number typed into
+`source`, pointing at `target` instead; `source` without `crit:ep`; no linked dossier, pointing at
+`/link`; a dossier with no generated sheet; a name the sheet does not offer -- answered with up to
+twelve names it does, plus `no_options_reason` verbatim when it offers none, so an empty sheet is
+quoted to the reader in their own words.
+
+**What it deliberately does not do: write.** A source is a *reading*, not an action -- the same
+seed rolls the same dice with and without one (`SourceTests` compares `RollResult.detail` for a
+typed `target` against a named `source`) -- and a channel roll is still not a `TestRecord`:
+`DiceSourceTests` asserts the count stays 0 in every refusal path. That leaves **Q3 of
+`discord-bot.md`** open and sharpened: by the time the sentence is posted, the command has already
+known the dossier, the sheet and the entry the number came from, and discarded all three.
+
+**Verification, quoted (2026-12-07).** `manage.py check` -- "no issues (0 silenced)";
+`makemigrations --check --dry-run` -- "No changes detected";
+`spacemarches.test_dice_roller spacemarches.test_discord_bot spacemarches.test_roll_ui` --
+**Ran 131 tests, OK**; full suite `--parallel 4` -- **Ran 1264 tests in 258.380s, OK
+(skipped=1)** (1248 before this slice: `SourceTests` 7, `DiceSourceTests` 9). The command's own
+surface is pinned by reading the real tree (`build_bot().tree.get_commands()` reports `source`,
+optional, max length 120) rather than by asserting a dict literal.

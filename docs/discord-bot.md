@@ -8,17 +8,17 @@ intake and life paths (`ep2e-lifepath-character-creation.md`), the wrap's debrie
 
 ## What the bot is (verified 2026-12-06)
 
-- One management command: `spacemarches/management/commands/run_discord_bot.py` (2739 lines), built
+- One management command: `spacemarches/management/commands/run_discord_bot.py` (2817 lines), built
   on `discord.py` 2.7.1, started by `start_discord.cmd` / `manage.py run_discord_bot`.
 - All slash commands are registered in one place, `build_bot(*, guild_id=None, keep_global=False)`
-  (`:2350`), on a single `app_commands.CommandTree`: `/link` (`:2384`), `/dice` (`:2389`), the
-  `/dossier` group (`open`/`swap`/`list`, `:2435`+), `/intake` (`:2506`), `/debrief` (`:2539`), and
-  `/lifepath start|resume|choose|reroll|summary` (`:2575`+). A command bodies the tree entry; the
+  (`:2425`), on a single `app_commands.CommandTree`: `/link` (`:2459`), `/dice` (`:2465`), the
+  `/dossier` group (`open`/`swap`/`list`, `:2514`+), `/intake` (`:2585`), `/debrief` (`:2617`), and
+  `/lifepath start|resume|choose|reroll|summary` (`:2654`+). A command bodies the tree entry; the
   work lives in `handle_*` functions in the same module or in
   `spacemarches/services/discord_lifepath.py`.
-- Tests: `spacemarches/test_discord_bot.py` (987 lines). It builds the **real** bot and reads
-  `client.tree.get_commands()` (`:98`), and drives handlers with the `_mock_interaction` /
-  `_mock_member_interaction` helpers (`:40`, `:53`). `DiscordGuildSyncTests` covers the
+- Tests: `spacemarches/test_discord_bot.py` (1131 lines). It builds the **real** bot and reads
+  `client.tree.get_commands()` (`:106`), and drives handlers with the `_mock_interaction` /
+  `_mock_member_interaction` helpers (`:51`, `:64`). `DiscordGuildSyncTests` covers the
   guild-sync path. Nothing in the suite talks to Discord.
 
 ## The dice command (2026-12-06; renamed `/dice` the same day)
@@ -90,6 +90,13 @@ out, and this document already records why. Nothing in the slice depends on the 
 - `/dice dice:… crit:<none|dnd|exploding|ep>` — how the dice are *read* as a critical, and
   `/dice dice:… target:<0-99>` — the Eclipse Phase target that turns a double into a superior or a
   critical. Both annotate the answer and change no die (D3).
+- `/dice dice:… source:<name>` — a `target` that arrives as a **name from the caller's own
+  sheet** (`Infosec`), resolved server-side by `sheet_stat_service.option_for`, the same function
+  the play layer's roller calls, so a name means one thing in a channel and on a situation page.
+  The verdict then reads `vs Infosec (62)` instead of `vs 62`. It needs `crit:ep` exactly as a
+  `target` does, naming both at once is refused rather than resolved, and a reader whose sheet
+  cannot state the thing is told what it does offer instead. *(Added 2026-12-07; see
+  `sheet-and-roll-flow.md`.)*
 - `/dice dice:… private:<bool>` — **default False**: the user asked for public rolls, so the public
   answer is the default and the ephemeral one is opt-in.
 - Bounds, all of them named: input length, dice per expression (`max_rolls`), repeat count, and total
@@ -233,6 +240,37 @@ the refusal says "at least".
 third-party parser a hard import for the whole Django process -- the website, every management
 command, every test -- to serve a command only the bot has. The import stays in the bot.
 
+
+## What landed (2026-12-07) `source`: the sheet's own number, in a channel
+
+**Status: built, tested, green.** `/dice 1d100 crit:ep source:Infosec` reads the number off the
+caller's own character sheet and answers with the sheet's word for it -- the shape, from a real
+probe of the handler: `… — eclipse phase: Success vs Infosec (62) (31)`. This is the play layer's selector, reached from
+a channel instead of a situation page: **one resolution path, two surfaces**
+(`sheet_stat_service.option_for`, called by `views._roll_from_form` and by
+`_resolve_dice_source_async`). Nothing about the dice moved.
+
+| Where | What |
+|---|---|
+| `spacemarches/services/dice_roller.py` | `RollSource(label, value)` — a target that arrives with a name. The label rides into the verdict (`vs Infosec (62)`), and `_checked_plan` words its refusals in the word the reader used: `` `source` only means something with `crit:ep` ``. |
+| `run_discord_bot.py` → `_resolve_dice_source_async` (`:97`) | The lookup: the caller's own dossier → their generated sheet → `option_for`. Refusals are ephemeral, hand back what was typed, and list what the sheet *does* offer. |
+| `run_discord_bot.py` → `handle_dice_command` (`:1512`) | The wiring: `source` together with `target` is refused before the lookup; the resolved source is handed to `roll_message`. |
+| `spacemarches/test_dice_roller.py` → `SourceTests` | 7 tests; the module is now 66. |
+| `spacemarches/test_discord_bot.py` → `DiceSourceTests` | 9 tests; the module is now 35. |
+
+**What it deliberately does not do:** it still writes nothing. A `source` is a reading, not an
+action — the same seed rolls the same dice with and without one (pinned by a test), and a channel
+roll is not a `TestRecord`. What the command *knows and then discards* is the interesting part for
+Q3: by the time the sentence is posted, the dossier, the sheet and the entry the number came from
+are all out of scope.
+
+**The refusals, each ephemeral and writing nothing** (the last three quote the sheet in the
+reader's own words): `source` together with `target`; a number typed into `source`, pointing at
+`target` instead; `source` without `crit:ep`; an account with no linked dossier, pointing at
+`/link`; a dossier with no generated sheet; a name the sheet does not offer, answered with up to
+twelve names it does; an empty sheet, whose own reason is printed verbatim.
+
+
 ## Open questions
 
 *(Numbered entries, one per number, each carrying its own status -- the same convention as
@@ -265,3 +303,13 @@ the existing one or a stated second one -- not the command quietly posting into 
 Options: **(a)** stay a message forever; **(b)** let a roll name a situation and record itself as a
 test, which needs a target and therefore the whole rules flow; **(c)** record it as an event, not a
 test. *Decides: user.*
+
+**Q3 -- Does a sheet-sourced roll deserve to be written down more than a bare one?** *(opened
+2026-12-07, out of Q2)* A ``source`` roll already knows three of the things Q2(b) says a
+`TestRecord` needs — which dossier, which sheet revision the number was read from, and which entry
+— and throws all three away after the sentence. That makes Q2(b) cheaper than it looked in 2026-12,
+and also makes the *asymmetry* visible: two callers type the same expression, one gets recorded and
+one does not, purely because one named their sheet. Options: **(a)** unchanged — a reading is a
+reading wherever it is typed, and Q2 stands as written; **(b)** let a source-carrying roll reach
+`roll_service` only when it also names a situation, feeding the existing selector rather than a
+new field; **(c)** record it as an event, not a test (Q2(c)). *Decides: user.*

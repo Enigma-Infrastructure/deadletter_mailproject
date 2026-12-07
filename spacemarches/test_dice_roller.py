@@ -439,6 +439,75 @@ class CritModeRefusalTests(DiceRollerTestCase):
         self.assertEqual(roll.detail, "2d20kh1 (11, ~~5~~) + 3 = `14`")
 
 
+class SourceTests(DiceRollerTestCase):
+    """A source is a target that arrives with a name, and the sheet owns the number.
+
+    `RollSource` carries only a label and a value because this module still owns nothing but the
+    dice: the *resolution* of the name happens in `sheet_stat_service.option_for`, on the caller's
+    sheet, before it ever gets here (see `_resolve_dice_source_async` in the bot). What is pinned
+    here is that a named source behaves exactly like the number it stands for -- the same seed
+    rolls the same dice -- and that a refusal for it is worded in the word the reader used.
+    """
+
+    def reading(self, text, *, seed=TABLE_SEED, crit, **kwargs):
+        return self.one(text, seed=seed, crit=crit, **kwargs).reading
+
+    def refused(self, text, **kwargs):
+        with self.assertRaises(dr.DiceError) as caught:
+            self.roll(text, **kwargs)
+        return str(caught.exception)
+
+    def test_a_source_names_itself_in_the_verdict(self):
+        # "vs Infosec (62)" is a result the table can argue with; "vs 62" is a number nobody can place.
+        reading = self.reading(
+            "1d100", seed=7, crit=dr.CRIT_EP, source=dr.RollSource("Infosec", 50)
+        )
+        self.assertIn("vs Infosec (50)", reading)
+
+    def test_a_source_and_a_target_together_are_refused(self):
+        # Two answers to one question are refused rather than resolved: the reader picks one word.
+        message = self.refused(
+            "1d100", crit=dr.CRIT_EP, target=50, source=dr.RollSource("Infosec", 62)
+        )
+        self.assertIn("Name one of them", message)
+
+    def test_a_source_is_refused_in_its_own_word_when_the_mode_cannot_read_one(self):
+        message = self.refused("1d100", source=dr.RollSource("Infosec", 62))
+        self.assertIn("`source` only means something with `crit:ep`", message)
+
+    def test_a_source_out_of_range_is_refused_in_its_own_word(self):
+        message = self.refused(
+            "1d100", crit=dr.CRIT_EP, source=dr.RollSource("Infosec", 120)
+        )
+        self.assertIn("`source` must be a whole number from 0 to 99", message)
+
+    def test_a_source_does_not_change_what_is_rolled(self):
+        # The reading is not an action: the same seed rolls the same dice with and without a name,
+        # so a source can only ever change the sentence about them.
+        with_source = self.one(
+            "1d100", seed=7, crit=dr.CRIT_EP, source=dr.RollSource("Infosec", 50)
+        )
+        with_target = self.one("1d100", seed=7, crit=dr.CRIT_EP, target=50)
+        self.assertEqual(with_source.detail, with_target.detail)
+        self.assertNotEqual(with_source.reading, with_target.reading)
+
+    def test_a_message_carries_the_source_name(self):
+        # `roll_message` is what the command calls; the name has to survive the rendering.
+        random.seed(7)
+        message = dr.roll_message(
+            "1d100",
+            actor="TestAgent",
+            crit=dr.CRIT_EP,
+            source=dr.RollSource("Infosec", 50),
+        )
+        self.assertIn("**TestAgent** rolls:", message)
+        self.assertIn("vs Infosec (50)", message)
+
+    def test_a_source_still_writes_nothing(self):
+        self.roll("1d100", crit=dr.CRIT_EP, source=dr.RollSource("Infosec", 50))
+        self.assertEqual(TestRecord.objects.count(), 0)
+
+
 class NothingIsWrittenTests(DiceRollerTestCase):
     def test_rolling_touches_no_database(self):
         # The whole point of the command being a message: `roll_service` stays the only write path

@@ -191,7 +191,9 @@ def _advantage_would_apply(tree: Any, advantage: str) -> bool:
     return str(copied) != str(tree)
 
 
-def _reading(result: d20.RollResult, *, crit: str, target: int | None) -> str | None:
+def _reading(
+    result: d20.RollResult, *, crit: str, target: int | None, target_label: str = ""
+) -> str | None:
     """What the chosen crit mode reads off this roll, or ``None`` when it says nothing.
 
     Two different silences, and only one of them is allowed:
@@ -265,7 +267,10 @@ def _reading(result: d20.RollResult, *, crit: str, target: int | None) -> str | 
     shown = f"{value:02d}"
     if target is not None:
         result_key = success_test.get_success_test_result(value, target, defaulting=False)
-        return f"{CRIT_LABELS[crit]}: {success_test.RESULT_LABELS[result_key]} vs {target} ({shown})"
+        # A source brings its name, so the verdict says what the number *is*: the sheet's own word
+        # for it, never a value this module invented.
+        against = f"{target_label} ({target})" if target_label else f"{target}"
+        return f"{CRIT_LABELS[crit]}: {success_test.RESULT_LABELS[result_key]} vs {against} ({shown})"
     if value == 0:
         return f"{CRIT_LABELS[crit]}: critical success ({shown})"
     if value == 99:
@@ -288,6 +293,7 @@ def _checked_plan(
     advantage: str,
     crit: str,
     target: int | None,
+    target_word: str = "target",
 ) -> list[str]:
     """Validate everything first: return the expressions, or raise before rolling anything.
 
@@ -297,6 +303,10 @@ def _checked_plan(
     that has no use for one -- belongs here rather than after the dice, because there the answer
     would be a lie by omission. The dice each expression asks for are counted here and used here,
     for the budget: a caller that wants the numbers wants the roll itself.
+
+    ``target_word`` is how the caller named it -- ``target`` when they typed a number, ``source``
+    when it came from their sheet -- so a refusal is worded in the command they actually used. The
+    rule is one rule either way; only the noun changes.
     """
     if advantage not in _ADVANTAGE_TYPES:
         raise DiceError(f"Unknown advantage {advantage!r}; one of {', '.join(ADVANTAGES)}.")
@@ -304,13 +314,15 @@ def _checked_plan(
         raise DiceError(f"Unknown crit mode {crit!r}; one of {', '.join(CRITS)}.")
     if target is not None:
         if crit != CRIT_EP:
-            raise DiceError(f"`target` only means something with `crit:{CRIT_EP}`.")
+            raise DiceError(f"`{target_word}` only means something with `crit:{CRIT_EP}`.")
         if (
             not isinstance(target, int)
             or isinstance(target, bool)
             or not MIN_TARGET <= target <= MAX_TARGET
         ):
-            raise DiceError(f"`target` must be a whole number from {MIN_TARGET} to {MAX_TARGET}.")
+            raise DiceError(
+                f"`{target_word}` must be a whole number from {MIN_TARGET} to {MAX_TARGET}."
+            )
 
     raw = (text or "").strip()
     if not raw:
@@ -354,6 +366,21 @@ def _checked_plan(
     return parts
 
 
+@dataclass(frozen=True)
+class RollSource:
+    """A named thing a roll is read against, with the number it resolves to.
+
+    The *name* travels with the number because the answer has to say what the roll was against:
+    "Superior success vs Infosec (62)" is a result the table can argue with, and "vs 62" is a number
+    nobody can place. The *value* is resolved by the caller -- from a character sheet, by
+    `sheet_stat_service.option_for`, the same function the play layer's roller calls -- so this
+    module still owns nothing but the dice.
+    """
+
+    label: str
+    value: int
+
+
 def roll_notation(
     text: str,
     *,
@@ -361,6 +388,7 @@ def roll_notation(
     repeat: int = 1,
     crit: str = CRIT_NONE,
     target: int | None = None,
+    source: RollSource | None = None,
 ) -> list[RolledDice]:
     """Roll what the reader typed: one result per expression, ``repeat`` times each.
 
@@ -369,11 +397,27 @@ def roll_notation(
     makes a roll predictable to anything else in the process that seeds it -- recorded as a
     tradeoff rather than a defect, because a table's dice are not a security property.
 
-    ``crit`` and ``target`` annotate the result and never change a die: they are readings, so they
-    are evaluated per roll (a ``repeat`` gets a reading each) and a mode that cannot read the roll
-    says so instead of staying quiet.
+    ``crit``, ``target`` and ``source`` annotate the result and never change a die: they are
+    readings, so they are evaluated per roll (a ``repeat`` gets a reading each) and a mode that
+    cannot read the roll says so instead of staying quiet. A ``source`` is a ``target`` that came
+    with a name, so naming both is refused rather than resolved: ``target`` is a number the reader
+    typed and ``source`` is a number their sheet owns, and only one of them can be the answer.
     """
-    plan = _checked_plan(text, repeat=repeat, advantage=advantage, crit=crit, target=target)
+    if source is not None and target is not None:
+        raise DiceError(
+            "A roll is read against one thing: `target` is a number, `source` is what it is on a "
+            "sheet. Name one of them."
+        )
+    resolved = source.value if source is not None else target
+    label = source.label if source is not None else ""
+    plan = _checked_plan(
+        text,
+        repeat=repeat,
+        advantage=advantage,
+        crit=crit,
+        target=resolved,
+        target_word="source" if source is not None else "target",
+    )
 
     rolled: list[RolledDice] = []
     for expression in plan:
@@ -392,7 +436,7 @@ def roll_notation(
                     expression=expression,
                     detail=result.result,
                     total=result.total,
-                    reading=_reading(result, crit=crit, target=target),
+                    reading=_reading(result, crit=crit, target=resolved, target_label=label),
                 )
             )
     return rolled
@@ -460,7 +504,10 @@ def roll_message(
     repeat: int = 1,
     crit: str = CRIT_NONE,
     target: int | None = None,
+    source: "RollSource | None" = None,
 ) -> str:
     """Roll and render in one call, or raise :class:`DiceError`."""
-    rolled = roll_notation(text, advantage=advantage, repeat=repeat, crit=crit, target=target)
+    rolled = roll_notation(
+        text, advantage=advantage, repeat=repeat, crit=crit, target=target, source=source
+    )
     return render_rolls(rolled, actor=actor, advantage=advantage, repeat=repeat)

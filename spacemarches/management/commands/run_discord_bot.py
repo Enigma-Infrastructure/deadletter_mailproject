@@ -22,7 +22,8 @@ from spacemarches.questionnaire import (
     get_question,
     get_question_temporal_defaults,
 )
-from spacemarches.services import dice_roller
+from spacemarches.services import dice_roller, sheet_stat_service
+from spacemarches.services.character_cross_sync import get_primary_linked_character_for_dossier
 from spacemarches.services.discord_lifepath import (
     _find_choose_autocomplete_async,
     handle_lifepath_choose_command,
@@ -90,6 +91,56 @@ def _get_link_user_async(discord_user_id: str) -> tuple[bool, int | None, str]:
     if link is None:
         return False, None, ""
     return True, link.user_id, str(link.user)
+
+
+@sync_to_async
+def _resolve_dice_source_async(
+    discord_user_id: str, label: str
+) -> tuple[dice_roller.RollSource | None, str]:
+    """Resolve a `/dice` source against the caller's own sheet, or say why it cannot be.
+
+    Returns ``(source, refusal)``; exactly one of them is ever set. The number comes from the
+    sheet's own reader -- ``sheet_stat_service.option_for``, the same function the play layer's
+    roller calls -- so a name resolves the same way in a channel and on a situation page, and the
+    name in the answer is the sheet's own word for the thing rather than what was typed.
+
+    A refusal lists what the sheet *does* offer, because "no such skill" without the list leaves
+    the reader nowhere to go; nothing is written either way, since a channel roll is not a
+    ``TestRecord`` (see ``services/dice_roller.py``).
+    """
+    wanted = (label or "").strip()
+    if not wanted:
+        return None, ""
+    if wanted.lstrip("-").isdecimal():
+        # A typed number is a `target`: one word for one thing, and the command offers both.
+        return None, "`source` names something on your sheet; a number goes in `target`."
+
+    dossier, _stats = resolve_discord_dossier(str(discord_user_id or "").strip())
+    if dossier is None:
+        return None, (
+            "`source` reads your own character sheet, and no dossier is linked to this Discord "
+            "account yet -- `/link` connects one, or give a `target` number instead."
+        )
+    character = get_primary_linked_character_for_dossier(dossier)
+    if character is None:
+        return None, (
+            f"**{dossier.character_name}** has no character sheet yet, so there is nothing to "
+            f"resolve `{wanted}` against. Give a `target` number instead."
+        )
+    option = sheet_stat_service.option_for(character, wanted)
+    if option is None:
+        offers = sheet_stat_service.base_options(character)
+        if not offers:
+            return None, (
+                f"Nothing on **{dossier.character_name}**'s sheet can be rolled against yet: "
+                f"{sheet_stat_service.no_options_reason(character)}"
+            )
+        listed = ", ".join(f"`{entry.label}`" for entry in offers[:12])
+        remainder = "" if len(offers) <= 12 else f", and {len(offers) - 12} more"
+        return None, (
+            f"**{dossier.character_name}** does not offer `{wanted}`. It offers {listed}{remainder}."
+        )
+    return dice_roller.RollSource(label=option.label, value=option.base), ""
 
 
 @sync_to_async
@@ -1466,6 +1517,7 @@ async def handle_dice_command(
     advantage: str = dice_roller.ADVANTAGE_NONE,
     crit: str = dice_roller.CRIT_NONE,
     target: int | None = None,
+    source: str | None = None,
     private: bool = False,
 ) -> None:
     """Answer a `/dice` in the channel, or to the roller alone when they ask for that.
@@ -1473,14 +1525,39 @@ async def handle_dice_command(
     Public by default, because the point of a dice command at a table is that the dice land in
     front of everyone. Nothing here is written down: a roll typed into a channel has no situation,
     no actor and no target, so it is not a test and `roll_service` stays the only path that writes
-    one (see `services/dice_roller.py`). `crit` and `target` read the dice and change nothing --
-    they are carried through to the sentence, not to a stored result.
+    one (see `services/dice_roller.py`). `crit`, `target` and `source` read the dice and change
+    nothing -- they are carried through to the sentence, not to a stored result.
+
+    `source` is the play layer's own selector, reached from a channel: the reader names something
+    on their sheet and the *server* resolves it (`sheet_stat_service.option_for`, the function the
+    situation roller calls), so the answer says what the roll was against in the sheet's words. It
+    is a `target` that arrives as a name, so naming both is refused rather than resolved, and a
+    reader whose sheet cannot state the thing is told what it does offer instead. A source is
+    still not a test: it supplies a *base*, and a `TestRecord` is made of a situation, an actor and
+    an outcome, none of which a channel roll has -- which is the open question in Q3 of
+    `docs/discord-bot.md`.
 
     The dice are rolled on the event loop. That is bounded by the module's own limits -- at most
     `MAX_DICE` in one command -- and is a few milliseconds at the limit, which is why it is not
     pushed to a thread the way the database work in this module is.
     """
     actor = getattr(interaction.user, "display_name", None) or "Someone"
+    named_source = (source or "").strip()
+    if named_source and target is not None:
+        # Refused before the lookup, in the service's own words: two answers to one question.
+        await interaction.response.send_message(
+            "Name the target once: `target` is a number, `source` is what it is on your sheet.",
+            ephemeral=True,
+        )
+        return
+    roll_source = None
+    if named_source:
+        roll_source, refusal = await _resolve_dice_source_async(
+            str(interaction.user.id), named_source
+        )
+        if refusal:
+            await interaction.response.send_message(refusal, ephemeral=True)
+            return
     try:
         message = dice_roller.roll_message(
             dice,
@@ -1489,6 +1566,7 @@ async def handle_dice_command(
             repeat=repeat,
             crit=crit,
             target=target,
+            source=roll_source,
         )
     except dice_roller.DiceError as err:
         await interaction.response.send_message(str(err), ephemeral=True)
@@ -2396,6 +2474,7 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
         advantage="Roll twice and keep the better, or the worse",
         crit="Read the dice as a critical: d&d (20/1), exploding (a maximum face), eclipse phase (1d100)",
         target="Eclipse Phase target, 0-99: adds the ladder (superiors) to crit:eclipse phase",
+        source="Roll against your own sheet, e.g. Infosec: the number is read from the sheet (needs crit: eclipse phase)",
         private="Answer only to you, instead of posting the dice in the channel",
     )
     @app_commands.choices(
@@ -2420,6 +2499,7 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
         advantage: app_commands.Choice[str] | None = None,
         crit: app_commands.Choice[str] | None = None,
         target: app_commands.Range[int, dice_roller.MIN_TARGET, dice_roller.MAX_TARGET] | None = None,
+        source: app_commands.Range[str, 1, 120] | None = None,
         private: bool = False,
     ):
         await handle_dice_command(
@@ -2429,6 +2509,7 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
             advantage=advantage.value if advantage else dice_roller.ADVANTAGE_NONE,
             crit=crit.value if crit else dice_roller.CRIT_NONE,
             target=target,
+            source=source,
             private=private,
         )
 

@@ -32,10 +32,18 @@ from spacemarches.management.commands.run_discord_bot import (
     handle_link_command,
     handle_persistent_component_interaction,
 )
-from spacemarches.models import CharacterDossier, DiscordIntakeInvite, DiscordLink, TestRecord
+from spacemarches.models import (
+    CharacterDossier,
+    DiscordIntakeInvite,
+    DiscordLink,
+    GeneratedCharacter,
+    TestRecord,
+)
 from spacemarches.questionnaire import get_question
 from spacemarches.services import dice_roller
+from spacemarches.services.character_sync_service import save_generated_character
 from spacemarches.services.dossier_service import generate_discord_link_code, save_dossier_answer
+from spacemarches.test_roll_ui import NUMBERED
 
 User = get_user_model()
 
@@ -851,10 +859,10 @@ class DiceCommandTests(TestCase):
         dice_cmd = next(cmd for cmd in client.tree.get_commands() if cmd.name == "dice")
         params = {param.name: param for param in dice_cmd.parameters}
         self.assertEqual(
-            set(params), {"dice", "repeat", "advantage", "crit", "target", "private"}
+            set(params), {"dice", "repeat", "advantage", "crit", "target", "source", "private"}
         )
         self.assertTrue(params["dice"].required)
-        for optional in ("repeat", "advantage", "crit", "target", "private"):
+        for optional in ("repeat", "advantage", "crit", "target", "source", "private"):
             self.assertFalse(params[optional].required, optional)
         self.assertEqual(
             sorted(choice.value for choice in params["advantage"].choices),
@@ -938,6 +946,142 @@ class DiceCommandTests(TestCase):
                 interaction, dice="1d100", crit=dice_roller.CRIT_EP, target=50
             )
         self.assertEqual(TestRecord.objects.count(), 0)
+
+
+class DiceSourceTests(TestCase):
+    """`/dice source:` reads the caller's own sheet -- the play layer's selector, in a channel.
+
+    The command never resolves a name itself: `_resolve_dice_source_async` goes through
+    `sheet_stat_service.option_for`, the same function the situation roller calls, so `infosec` in
+    a channel and `Infosec` on a situation page are one question asked of one reader and the
+    number that comes back is the sheet's. Every refusal here is ephemeral, hands back what the
+    reader typed, and writes nothing: a channel roll is still not a `TestRecord`.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self._random_state = random.getstate()
+        random.seed(11)
+        self.user = User.objects.create_user(username="sheet-holder")
+        self.dossier = CharacterDossier.objects.create(
+            user=self.user, character_name="Echo Seven", slug="echo-seven"
+        )
+        DiscordLink.objects.create(user=self.user, discord_user_id="555000111")
+        # The numbered sheet the web roller's tests use: one shape, two surfaces.
+        self.character, _created = save_generated_character(
+            self.user,
+            character_name="Echo Seven",
+            source_system=GeneratedCharacter.SOURCE_LIFE_PATH,
+            dossier_id=self.dossier.pk,
+            raw_data=NUMBERED,
+        )
+
+    def tearDown(self):
+        random.setstate(self._random_state)
+        super().tearDown()
+
+    def rolled(self, discord_user_id="555000111", **kwargs):
+        interaction = _mock_interaction(discord_user_id)
+        async_to_sync(handle_dice_command)(interaction, **kwargs)
+        interaction.response.send_message.assert_awaited_once()
+        return interaction.response.send_message.call_args
+
+    def test_a_source_is_resolved_from_the_sheet_and_named_in_the_answer(self):
+        # Typed lowercase; the answer says the sheet's own word for the thing it read.
+        args, kwargs = self.rolled(
+            dice="1d100", crit=dice_roller.CRIT_EP, source="infosec"
+        )
+        self.assertIn("vs Infosec (62)", args[0])
+        self.assertFalse(kwargs.get("ephemeral"))  # the dice still land in front of everyone
+        self.assertEqual(TestRecord.objects.count(), 0)
+
+    def test_the_same_seed_rolls_the_same_dice_with_or_without_a_source(self):
+        # A source only changes the sentence: two callers of the same expression must not diverge.
+        random.seed(11)
+        with_source, _ = self.rolled(
+            dice="1d100", crit=dice_roller.CRIT_EP, source="Infosec"
+        )
+        random.seed(11)
+        with_target, _ = self.rolled(
+            dice="1d100", crit=dice_roller.CRIT_EP, target=62
+        )
+        self.assertEqual(
+            with_source[0].replace("vs Infosec (62)", "vs 62"), with_target[0]
+        )
+
+    def test_a_source_and_a_target_together_are_refused(self):
+        # Refused in the service's words, before the sheet is even looked at.
+        args, kwargs = self.rolled(
+            dice="1d100",
+            crit=dice_roller.CRIT_EP,
+            target=50,
+            source="Infosec",
+        )
+        self.assertTrue(kwargs.get("ephemeral"))
+        self.assertIn("Name the target once", args[0])
+        self.assertEqual(TestRecord.objects.count(), 0)
+
+    def test_a_number_in_source_points_at_target_instead(self):
+        # A number the reader types belongs in `target`; `source` names a thing on the sheet.
+        args, _kwargs = self.rolled(
+            dice="1d100", crit=dice_roller.CRIT_EP, source="62"
+        )
+        self.assertIn("a number goes in `target`", args[0])
+
+    def test_a_source_needs_a_mode_that_can_read_one(self):
+        args, _kwargs = self.rolled(dice="1d100", source="Infosec")
+        self.assertTrue(_kwargs.get("ephemeral"))
+        self.assertIn("`source` only means something with `crit:ep`", args[0])
+
+    def test_an_unlinked_caller_is_told_to_link_or_name_a_target(self):
+        args, kwargs = self.rolled(
+            "444000333", dice="1d100", crit=dice_roller.CRIT_EP, source="Infosec"
+        )
+        self.assertTrue(kwargs.get("ephemeral"))
+        self.assertIn("/link", args[0])
+        self.assertIn("target", args[0])
+
+    def test_a_name_the_sheet_does_not_offer_is_answered_with_the_names_it_has(self):
+        # A refusal without the list leaves the reader nowhere to go.
+        args, _kwargs = self.rolled(
+            dice="1d100", crit=dice_roller.CRIT_EP, source="Underwater basket weaving"
+        )
+        self.assertIn("does not offer `Underwater basket weaving`", args[0])
+        self.assertIn("`Infosec`", args[0])
+        self.assertIn("`Athletics`", args[0])
+        self.assertEqual(TestRecord.objects.count(), 0)
+
+    def test_a_sheet_that_cannot_state_anything_is_quoted_to_the_reader(self):
+        # An empty sheet's own words, so the reader is told what is wrong in their own terms.
+        empty_user = User.objects.create_user(username="blank-holder")
+        empty_dossier = CharacterDossier.objects.create(
+            user=empty_user, character_name="Blank Slate", slug="blank-slate"
+        )
+        DiscordLink.objects.create(user=empty_user, discord_user_id="333222111")
+        save_generated_character(
+            empty_user,
+            character_name="Blank Slate",
+            source_system=GeneratedCharacter.SOURCE_LIFE_PATH,
+            dossier_id=empty_dossier.pk,
+            raw_data={"lifePath": {"sheet": {}}},
+        )
+        args, kwargs = self.rolled(
+            "333222111", dice="1d100", crit=dice_roller.CRIT_EP, source="Infosec"
+        )
+        self.assertTrue(kwargs.get("ephemeral"))
+        self.assertIn("sheet has no numbers on it yet", args[0])
+
+    def test_a_dossier_with_no_generated_sheet_says_so(self):
+        # The dossier is linked but nothing has been generated for it: say that, not "not found".
+        orphan_user = User.objects.create_user(username="unbuilt-holder")
+        orphan = CharacterDossier.objects.create(
+            user=orphan_user, character_name="Ghost", slug="ghost"
+        )
+        DiscordLink.objects.create(user=orphan_user, discord_user_id="222111000")
+        args, _kwargs = self.rolled(
+            "222111000", dice="1d100", crit=dice_roller.CRIT_EP, source="Infosec"
+        )
+        self.assertIn("has no character sheet yet", args[0])
 
 
 class DiscordGuildSyncTests(TestCase):
