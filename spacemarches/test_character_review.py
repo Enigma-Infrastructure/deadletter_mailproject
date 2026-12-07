@@ -76,6 +76,41 @@ class CharacterPublicationTests(TestCase):
         self.assertContains(response, "c-rep")
         self.assertContains(response, "History &amp; Events")
 
+    def test_the_walkthrough_history_renders_as_formatting_not_as_markup(self):
+        # The defect this pins: `notes_html` is sanitized HTML, and the panel printed it without
+        # marking it safe, so a reader saw an entire life path as visible tags and entities.
+        #
+        # The assertion above could never catch it: "History & Events" is *also* the panel's own
+        # section heading, so the string was in the body either way -- which is exactly how the bug
+        # survived until someone opened the page.
+        sheet, _user = self._public_sheet()
+        response = self.client.get(f"/spacemarches/character/{sheet.pk}/review/")
+        self.assertContains(response, "<li>Step 2: Factotum</li>")
+        self.assertNotContains(response, "&lt;h2&gt;")
+        self.assertNotContains(response, "&lt;li&gt;")
+
+    def test_the_section_heading_is_printed_once(self):
+        # The document opens with its own "## History & Events" because that heading is part of the
+        # export format; the panel prints the same words as its section title, so the document's
+        # copy is dropped at the render boundary. The stored notes keep it (roster textarea, import
+        # parser), which the second half of this test checks.
+        sheet, _user = self._public_sheet()
+        body = self.client.get(f"/spacemarches/character/{sheet.pk}/review/").content.decode()
+        self.assertEqual(body.count("History &amp; Events"), 1)
+        self.assertTrue(sheet.notes.startswith("## History & Events"))
+
+    def test_a_storyteller_viewer_of_a_protected_sheet_still_reads_the_history(self):
+        # The other side of the protection gate: the same renderer, applied for the reader who is
+        # allowed, so the fix is not a hole in the lock.
+        sheet, _user = self._public_sheet()
+        sheet.protection = GeneratedCharacter.PROTECTION_ST_ONLY
+        sheet.save(update_fields=["protection"])
+        st = User.objects.create_user(username="pub-st-viewer", is_st=True)
+        self.client.force_login(st)
+        response = self.client.get(f"/spacemarches/character/{sheet.pk}/review/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "<li>Step 2: Factotum</li>")
+
     def test_unclaimed_sheet_never_renders(self):
         sheet = _completed_sheet("Unclaimed Sheet", user=None)
         self.assertIsNone(sheet.user_id)

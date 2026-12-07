@@ -92,6 +92,12 @@
 30. **Unused imports, an N+1** (`.count()`/`.get()` inside a loop), **or an unbounded read** not
     named as one.
 31. **A multi-line `{# ... #}`** — it prints to the reader. Use `{% comment %}`.
+32. **Sanitized Markdown printed without being marked safe** — and the mirror of it, a template
+    that prints such a value while nothing says it is HTML. Render through one helper that
+    sanitizes *and* marks the result safe (`markdown_utils.render_markdown_document_safe`), and where
+    a template prints it plainly, say so in a `{% comment %}`. Django escapes a sanitized string a
+    second time if nothing marks it: the character publication page showed an entire life path as
+    visible tags and entities because the view sanitized and the template had no way to know.
 
 ### 6. Definition of done
 

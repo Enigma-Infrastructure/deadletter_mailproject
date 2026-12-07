@@ -1578,3 +1578,46 @@ python manage.py test accounts.test_oauth_idp
   optional, max length 120) rather than by asserting a dict literal. Written up in
   ``docs/sheet-and-roll-flow.md`` section 10 and ``docs/discord-bot.md`` (D2, the 2026-12-07
   "What landed", Q3).
+- **A publication printed a whole life path as visible tags (2026-12-07b).** The public review page
+  (`/spacemarches/character/<pk>/review/`; on production, Rain Kannon) showed the sheet's *lifepath
+  documented history* as one escaped HTML blob -- ``<h2>History &amp;amp; Events</h2> <ul>...`` in
+  the reader's words. The cause was one missing half of a pair:
+  ``views.character_review_by_id`` built ``notes_html`` with ``render_markdown_safe(...)`` --
+  *sanitized HTML* -- and ``character_review.html`` printed ``{{ notes_html }}``, so Django
+  escaped the sanitized HTML a second time and the reader got tags and double entities (``&`` ->
+  ``&amp;`` -> ``&amp;amp;``). Nothing was wrong with the data: ``GeneratedCharacter.notes``
+  holds markdown, as its field help says and as both writers produce
+  (``lifepath_service.py:1607``, ``lifepath_import.py:195``).
+
+  Why 1,264 tests missed it. The panel prints its own ``<h2>History &amp; Events</h2>``, which
+  satisfied ``assertContains(response, "History &amp; Events")`` whether the notes rendered or not
+  -- the assertion was true for the wrong reason. The new pins assert the *rendered* form
+  (``<li>Step 2: Factotum</li>``) and the absence of escaped markup (``&lt;h2&gt;``).
+
+  The fix is one helper, ``markdown_utils.render_markdown_document_safe(text, *, without_title="")``,
+  which sanitizes **and** marks safe in a single call, so no caller can hold half of the pair. It
+  also drops the document's leading heading when it equals the section's: the walkthrough always
+  opens with ``## History & Events`` -- a *document* title, which the panel prints as its own
+  section heading -- so the fix would otherwise have made the page say it twice. Only a heading on
+  the document's first line, and only when it repeats the title the panel printed, is dropped: a
+  heading further down, or one of the author's own, stays, because a title nobody printed is a
+  title nobody may lose. The stored document is untouched -- the export parser reads that heading
+  back and the roster textarea shows it raw. Recorded as rule 32 in ``AGENTS.md`` (and 31 in
+  ``docs/agent-prompt.md``), because the same pair can be split at any of the other render sites.
+
+  Verification, quoted. ``manage.py check`` -- no issues (0 silenced);
+  ``makemigrations --check --dry-run`` -- No changes detected;
+  ``spacemarches.test_markdown_utils spacemarches.test_character_review`` -- **Ran 22 tests, OK**;
+  full suite ``manage.py test --parallel 4`` -- **Ran 1276 tests in 309.971s, OK (skipped=1)**
+  (1264 before: 9 helper tests, 3 page pins). Live, on the running dev server at
+  ``127.0.0.1:8766``, a lifepath-shaped scratch sheet (``/spacemarches/character/19/review/``):
+  before the restart the served body held one ``&lt;h2&gt;``; after it, zero, exactly one
+  ``History &amp; Events`` heading, and ``<li><strong>Step 1</strong> | Starting Ego Flex ...</li>``
+  as list content -- confirmed in the browser pane, whose accessibility tree reports a level-2
+  heading followed by the step items rather than prose containing markup.
+
+  **Checked before changing anything, and kept on the record:** an ``st_only``/``secret`` page never
+  renders this panel at all (probe against all three protections: no summary, no notes, and not the
+  "no history recorded yet" fallback either). The alternative reading -- that a locked page tells
+  the reader their history is absent when it is only withheld -- would have been a second defect
+  needing a behaviour decision, so it was measured rather than assumed away.

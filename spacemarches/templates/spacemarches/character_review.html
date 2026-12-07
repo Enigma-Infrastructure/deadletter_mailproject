@@ -89,6 +89,12 @@
       <p class="sm-eyebrow">Core &mdash; Character &gt; Timeline (Narratives)</p>
       <h2 style="margin: 0.15rem 0 0.4rem; font-size: 1rem;">History &amp; Events</h2>
       {% if notes_html %}
+        {% comment %}
+          notes_html is authored Markdown rendered *and* sanitized in the view
+          (render_markdown_document_safe), which is what marks it safe to print. Printing it plainly
+          is right: do not add |safe (it would invite re-rendering the raw notes here) and do not
+          print {{ notes }} instead, which is the source text, not HTML.
+        {% endcomment %}
         <div class="sm-primer" style="font-size: 0.86rem;">{{ notes_html }}</div>
       {% else %}
         <p class="text-muted" style="margin: 0;">No walkthrough history has been recorded yet.</p>

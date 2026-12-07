@@ -120,6 +120,11 @@ SQLite locally; Python 3.13; ~22 minutes for the full suite.
 29. **Unused imports, an N+1** (`.count()`/`.get()` inside a loop), **or an unbounded read** that
     is not named as one.
 30. **A multi-line `{# ... #}`** — it prints to the reader; use `{% comment %}`.
+31. **Sanitized Markdown printed without being marked safe**, or a template printing such a value
+    while nothing says it is HTML. Render through one helper that sanitizes *and* marks the result
+    safe (`markdown_utils.render_markdown_document_safe`), and say in a `{% comment %}` where a
+    template prints it plainly. Django escapes a sanitized string a second time if nothing marks
+    it, and the reader sees tags: that is how a life path once rendered as visible markup.
 
 ## 6. Definition of done
 

@@ -20,7 +20,11 @@ from django.utils.text import slugify
 from django.views.decorators.http import require_http_methods, require_POST
 
 from .http import json_response_with_etag
-from .markdown_utils import render_markdown_inline_safe, render_markdown_safe
+from .markdown_utils import (
+    render_markdown_document_safe,
+    render_markdown_inline_safe,
+    render_markdown_safe,
+)
 from .models import (
     ArchiveEntry,
     CharacterDossier,
@@ -3327,7 +3331,14 @@ def character_review_by_id(request, pk: int):
             "rep_scores": summary.get("reputations") or {},
             "rep_items": [{"key": k, "value": v} for k, v in (summary.get("reputations") or {}).items()],
             "notes": character.notes or "",
-            "notes_html": "" if protection["locked"] else render_markdown_safe(character.notes or ""),
+            # Rendered for a panel that prints "History & Events" as its own heading, so the
+            # document's duplicate of that heading is dropped at this boundary and nothing else is
+            # (the helper also marks the sanitized HTML safe -- printing it plainly is correct).
+            "notes_html": ""
+            if protection["locked"]
+            else render_markdown_document_safe(
+                character.notes or "", without_title="History & Events"
+            ),
             # Hidden sub-sheets: sealed ones arrive as stubs (no label, no payload).
             "overlays": character_overlays_payload(character, request, viewer)["overlays"],
             "protection": protection,
