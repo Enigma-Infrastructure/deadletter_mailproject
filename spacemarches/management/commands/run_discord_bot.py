@@ -2474,7 +2474,7 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
         advantage="Roll twice and keep the better, or the worse",
         crit="Read the dice as a critical: d&d (20/1), exploding (a maximum face), eclipse phase (1d100)",
         target="Eclipse Phase target, 0-99: adds the ladder (superiors) to crit:eclipse phase",
-        source="Roll against your own sheet, e.g. Infosec: the number is read from the sheet (needs crit: eclipse phase)",
+        source="Roll against your own sheet, e.g. Infosec (needs crit: eclipse phase)",
         private="Answer only to you, instead of posting the dice in the channel",
     )
     @app_commands.choices(
@@ -2698,7 +2698,11 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
     ):
         await handle_lifepath_roll_command(interaction, campaign_table=campaign_table)
 
-    @lifepath_group.command(name="choose", description="Pick an entry or resolve a pending Life Path choice instead of rolling (flagged in the audit trail as Bypass: Choose Selection).")
+    # Discord allows 100 characters per description, and every command on a server is registered
+    # in one bulk request: a single longer one is answered with a 400 that rejects the whole
+    # batch, so the bot stays online and the server ends up with no commands at all. The audit
+    # wording survives in the entry that gets logged, not in the option's help text.
+    @lifepath_group.command(name="choose", description="Pick an entry or resolve a pending choice instead of rolling (logged as Bypass: Choose Selection).")
     @app_commands.describe(option="Package, path, or pending choice option to select")
     @app_commands.autocomplete(option=_lifepath_option_autocomplete)
     async def lifepath_choose_cmd(interaction: discord.Interaction, option: str):

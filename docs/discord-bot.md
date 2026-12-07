@@ -19,7 +19,32 @@ intake and life paths (`ep2e-lifepath-character-creation.md`), the wrap's debrie
 - Tests: `spacemarches/test_discord_bot.py` (1131 lines). It builds the **real** bot and reads
   `client.tree.get_commands()` (`:106`), and drives handlers with the `_mock_interaction` /
   `_mock_member_interaction` helpers (`:51`, `:64`). `DiscordGuildSyncTests` covers the
-  guild-sync path. Nothing in the suite talks to Discord.
+  guild-sync path; `RegistrationLimitsTests` covers Discord's own caps on what may be registered.
+  Nothing in the suite talks to Discord.
+
+### How a command actually reaches a server (verified 2026-12-07)
+
+Building the tree is not registering it, and this is the gap that reads as "the bot is broken":
+
+- **Registration happens in `on_ready`, so only a *running* bot registers anything.** The command
+  is started by `start_discord.cmd` (which reads `.env`) or `manage.py run_discord_bot`. With the
+  process stopped, the server keeps whatever was registered last — including commands that no
+  longer exist in the code.
+- **Guild sync or global sync, from `DISCORD_GUILD_ID`.** Set (as it is in this checkout's `.env`,
+  which `start_discord.cmd` turns into `--guild-id`): every command is copied onto that guild and
+  `tree.sync(guild=...)` lands them instantly. Unset: `tree.sync()` registers them globally, which
+  Discord may take up to an hour to show. With `keep_global=False` (the default) the stale global
+  set is cleared once at startup, so the renamed `/roll` cannot linger beside `/dice`.
+- **It is one bulk request, so one bad payload costs every command.** Discord puts a 100-character
+  cap on a description and a 32-character cap on a name; the whole tree goes in a single PUT, so a
+  single over-long string is answered with a 400 for the whole batch — *nothing* registers, the
+  bot stays online and healthy, and the only trace is the exception `discord.py` prints from
+  `on_ready`. Pinned by `RegistrationLimitsTests`, which walks the payloads `to_dict()` produces.
+- **Found and fixed 2026-12-07 — two live offenders**, neither of which any test could see:
+  `/lifepath choose`'s *subcommand* description was **128** characters (a subcommand rides as an
+  option of its group, so it is read against the option cap) and `/dice`'s `source` description was
+  **104**, which `discord.py` had been quietly clamping to 97 characters plus a mid-word `…` on its
+  `describe` path. Both now fit, on purpose, and the test says so by name (`lifepath.choose`).
 
 ## The dice command (2026-12-06; renamed `/dice` the same day)
 
@@ -256,7 +281,7 @@ a channel instead of a situation page: **one resolution path, two surfaces**
 | `run_discord_bot.py` → `_resolve_dice_source_async` (`:97`) | The lookup: the caller's own dossier → their generated sheet → `option_for`. Refusals are ephemeral, hand back what was typed, and list what the sheet *does* offer. |
 | `run_discord_bot.py` → `handle_dice_command` (`:1512`) | The wiring: `source` together with `target` is refused before the lookup; the resolved source is handed to `roll_message`. |
 | `spacemarches/test_dice_roller.py` → `SourceTests` | 7 tests; the module is now 66. |
-| `spacemarches/test_discord_bot.py` → `DiceSourceTests` | 9 tests; the module is now 35. |
+| `spacemarches/test_discord_bot.py` → `DiceSourceTests` | 9 tests; the module is now 36 with the registration pin below. |
 
 **What it deliberately does not do:** it still writes nothing. A `source` is a reading, not an
 action — the same seed rolls the same dice with and without one (pinned by a test), and a channel
@@ -270,6 +295,41 @@ reader's own words): `source` together with `target`; a number typed into `sourc
 `/link`; a dossier with no generated sheet; a name the sheet does not offer, answered with up to
 twelve names it does; an empty sheet, whose own reason is printed verbatim.
 
+
+## What landed (2026-12-07b) — the registration a server never got
+
+**Status: fixed, tested, green.** Reported as "the dice commands aren't registered on my discord
+server". Two unrelated things were true at once, and only one of them was in our code: nothing was
+running to register anything, *and* two descriptions in the tree were over the cap Discord applies
+at registration, so the next successful start would have registered nothing either.
+
+| Where | What |
+|---|---|
+| `run_discord_bot.py:2736` (`on_ready`) | Registration lives here, not in `build_bot`: guild copy, stale-global clear, then `tree.sync`. A stopped bot registers nothing; the server keeps whatever landed last. |
+| `run_discord_bot.py:2701` | `/lifepath choose`'s *subcommand* description: **128** characters -> 98. A subcommand rides as an **option** of its group, so its text is read against the option cap (100), and `@app_commands.describe()`'s clamp (`utils._shorten`, 100 + `…`) never sees it -- it is on the decorator's own `description=` argument, which goes out raw. |
+| `run_discord_bot.py:2477` | `/dice`'s `source` description: **104** -> 69. This one *was* clamped, silently, to 97 characters plus a mid-word `…` ("...needs crit: eclipse…"). A description that has to be reworded is better worded by its author than by a text wrapper. |
+| `spacemarches/test_discord_bot.py` -> `RegistrationLimitsTests` | 1 test: walks every payload `to_dict()` produces and fails naming the offending path (`lifepath.choose: description is 128 characters (limit 100)`). The module is now 36. |
+
+**Why 1276 tests missed it.** Nothing in the suite had ever looked at what actually goes on the
+wire. `DiscordGuildSyncTests` pins *which* commands sync and that the stale globals are cleared;
+the payload's own size was nobody's business. It is now the payload that is asserted on, because
+that object is what `tree.sync` sends, and because the failure is three files away from the string
+that caused it.
+
+**What could not be proven from here.** I did not exercise the live endpoint: that needs the bot
+token, which stays out of an agent session. So "Discord answers the whole batch with a 400" is
+inference from Discord's documented 100-character cap **plus** the fact that `discord.py` clamps to
+exactly 100 in its own code (`utils._shorten`) -- strong evidence, not an observation of the API.
+The code fix and the test hold under either reading, because a payload over the cap is wrong
+whether or not the registration of everything else survives it.
+
+**What the user has to do, and what to watch:** run `start_discord.cmd` (it loads `.env`, and with
+`DISCORD_GUILD_ID` set it passes `--guild-id`, so the sync is instant on that server rather than
+globally propagated over up to an hour). The console is the only place a rejected sync shows up:
+`discord.py` logs the exception from `on_ready` and the bot keeps running, which is exactly how a
+server can show no commands while the bot looks perfectly healthy. A bot already running the old
+file must be restarted -- `--noreload` is not a thing for `bot.run`, but the process holds the
+tree it built at startup.
 
 ## Open questions
 

@@ -1084,6 +1084,48 @@ class DiceSourceTests(TestCase):
         self.assertIn("has no character sheet yet", args[0])
 
 
+class RegistrationLimitsTests(TestCase):
+    """The whole tree has to fit Discord's limits, because the whole tree is registered at once.
+
+    `build_bot` registers on `on_ready`: globals are copied onto the guild, the stale global set
+    is cleared, and `tree.sync(guild=...)` PUTs every command in one bulk request. One
+    description longer than Discord's 100 characters is answered with a 400 *for that request*, so
+    the batch -- every command in it -- is rejected while the bot goes on running normally: the
+    reader gets a server with no slash commands and a console that printed the API's complaint
+    once. A string written in a decorator cannot see that, so what is pinned is the payload
+    `to_dict()` produces, which is the same object the sync sends.
+    """
+
+    def test_every_payload_fits_discords_limits(self):
+        client = build_bot()
+        over = []
+
+        def walk(path, payload):
+            desc = payload.get("description") or ""
+            name = payload.get("name") or ""
+            if len(desc) > 100:
+                over.append("%s: description is %d characters (limit 100)" % (path, len(desc)))
+            if len(name) > 32:
+                over.append("%s: name is %d characters (limit 32)" % (path, len(name)))
+            for option in payload.get("options", []):
+                walk("%s.%s" % (path, option.get("name")), option)
+            for choice in payload.get("choices", []):
+                if len(str(choice.get("name") or "")) > 100:
+                    over.append("%s: choice name over 100 characters" % path)
+
+        # Subcommands ride as options of their group, so a group's subcommand description is read
+        # against the same 100-character cap as any other option -- which is how a life-path string
+        # ended the whole registration.
+        for command in client.tree.get_commands():
+            walk(command.name, command.to_dict(client.tree))
+
+        self.assertEqual(
+            over,
+            [],
+            "Discord would reject the bulk registration: " + "; ".join(over),
+        )
+
+
 class DiscordGuildSyncTests(TestCase):
     """Guild-scoped sync must not double-register commands alongside stale global ones."""
 
