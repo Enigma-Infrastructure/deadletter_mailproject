@@ -49,6 +49,8 @@ def admin_hub(request):
             {'label': 'Design packs (admin)', 'url': '/admin/spacemarches/designpack/'},
             {'label': 'EP2E reference entries (admin)', 'url': '/admin/spacemarches/ep2entry/'},
             {'label': 'Operation sessions (admin)', 'url': '/admin/spacemarches/operationsession/'},
+            {'label': 'Hex categories (admin)', 'url': '/admin/spacemarches/hexcategory/'},
+            {'label': 'Hex challenge items (admin)', 'url': '/admin/spacemarches/hexchallengeitem/'},
         ]},
     ]
     account_links = []

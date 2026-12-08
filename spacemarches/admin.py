@@ -7,6 +7,8 @@ from .models import (
     CharacterSecretOverlay,
     DesignPack,
     DiscordIntakeInvite,
+    HexCategory,
+    HexChallengeItem,
     DiscordLink,
     DossierSection,
     DossierTimelineEvent,
@@ -285,3 +287,32 @@ class LifepathSessionAdmin(admin.ModelAdmin):
     list_filter = ("status", "current_step", "hardcore_flex")
     search_fields = ("character_name", "discord_user_id", "user__username")
     readonly_fields = ("created_at", "updated_at")
+
+
+class HexChallengeItemInline(admin.TabularInline):
+    model = HexChallengeItem
+    extra = 1
+    fields = ("slug", "title", "difficulty", "xp_value", "is_active")
+    ordering = ("difficulty", "title")
+    show_change_link = True
+
+
+@admin.register(HexCategory)
+class HexCategoryAdmin(admin.ModelAdmin):
+    list_display = ("icon", "name", "slug", "sort_order", "color_hex")
+    search_fields = ("name", "slug", "description")
+    prepopulated_fields = {"slug": ("name",)}
+    inlines = [HexChallengeItemInline]
+    ordering = ("sort_order", "name")
+
+
+@admin.register(HexChallengeItem)
+class HexChallengeItemAdmin(admin.ModelAdmin):
+    list_display = ("title", "category", "slug", "difficulty", "xp_value", "is_active")
+    list_filter = ("category", "difficulty", "is_active")
+    search_fields = ("title", "slug", "description_md", "category__name")
+    list_select_related = ("category",)
+    list_editable = ("difficulty", "is_active")
+    prepopulated_fields = {"slug": ("title",)}
+    autocomplete_fields = ("ep2_entry",)
+    ordering = ("category__sort_order", "category__name", "difficulty", "title")

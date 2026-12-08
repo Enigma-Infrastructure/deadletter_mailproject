@@ -163,6 +163,16 @@ claim in a document turned out to be false, correct it and keep the error on the
 
 ## Gotchas
 
+### Harness operations & speedups (learned 2026-12-08)
+- **Agent workspace cwd**: the agent's working directory is NOT the repo — relative `write`/`read` paths resolve against the agent data dir, and `manage.py` will fail to start. Use absolute paths; verify with `ls` after writing.
+- **python3 is not on PATH** (Windows Store stub shadows it) — use the conda env: `C:/Users/Prism/anaconda3/envs/DeadletterMail/python.exe`.
+- **Newline translation**: `Path.read_text()` converts newlines on Windows — for CRLF files (urls.py), use `read_bytes().decode("utf-8")` and `write_bytes(...encode("utf-8"))`.
+- **Large heredocs truncate** (~100+ lines) and nested backslashes get mangled by transport-level JSON escaping — write large files in small chunks (write tool, ~40-50 lines), then verify with `wc -l` + `tail`; use Python for precise edits.
+- **Test speed**: full `manage.py test` exceeds 10 minutes serially — use `--parallel auto` (~90s for the 1300-test suite).
+- **Django 6.1 has no `{% json_script %}` tag** — use the filter form `{{ value|json_script:"id" }}` (same `<script id="..." type="application/json">` output).
+- **URL ordering**: register literal/static routes (e.g. `api/hex/mastery/`) BEFORE `<str:code>`-style patterns — otherwise the generic pattern swallows them and you get 404s.
+- **Discarded-instance test bug**: `obj.tiles.get(...).field = x` silently does nothing (no variable, no save) — assign to a variable, then `.save()`.
+
 ### Custom user model
 - `AUTH_USER_MODEL = "accounts.User"` — the project uses a **custom user model** (`accounts.User(AbstractUser)` with `is_collaborator`).
 - **Never import `django.contrib.auth.models.User`** — always use `settings.AUTH_USER_MODEL` or `accounts.User`.

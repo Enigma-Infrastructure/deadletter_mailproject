@@ -330,3 +330,47 @@ class HexCanvasTests(TestCase):
         self.assertEqual(response.status_code, 200)
         content = response.content.decode("utf-8")
         self.assertNotIn("<script>alert(1)</script>", content)
+
+
+class HexAdminTests(TestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user(username="admin-staff", password="pw", is_staff=True, is_superuser=True)
+        self.cat = make_category(slug="admin-cat", name="Admin Cat", sort_order=0)
+        make_item(self.cat, "admin-item", 2, 25, "Admin Item")
+
+    def test_category_list_page_renders_for_staff(self):
+        self.client.force_login(self.staff)
+        resp = self.client.get("/admin/spacemarches/hexcategory/")
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode("utf-8")
+        self.assertIn("Admin Cat", content)
+        self.assertIn("slug", content.lower())
+
+    def test_item_list_page_renders_for_staff(self):
+        self.client.force_login(self.staff)
+        resp = self.client.get("/admin/spacemarches/hexchallengeitem/")
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode("utf-8")
+        self.assertIn("Admin Item", content)
+
+    def test_item_list_page_filters_by_category(self):
+        self.client.force_login(self.staff)
+        resp = self.client.get("/admin/spacemarches/hexchallengeitem/", {"category__id__exact": str(self.cat.pk)})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("Admin Item", resp.content.decode("utf-8"))
+
+    def test_anonymous_redirects_to_login(self):
+        for url in ("/admin/spacemarches/hexcategory/", "/admin/spacemarches/hexchallengeitem/"):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 302, url)
+
+    def test_admin_hub_links_to_hex_lists_for_staff(self):
+        self.client.force_login(self.staff)
+        resp = self.client.get(reverse("admin_hub"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "/admin/spacemarches/hexcategory/")
+        self.assertContains(resp, "/admin/spacemarches/hexchallengeitem/")
+
+    def test_anonymous_is_denied_the_hub(self):
+        resp = self.client.get(reverse("admin_hub"))
+        self.assertEqual(resp.status_code, 302)
