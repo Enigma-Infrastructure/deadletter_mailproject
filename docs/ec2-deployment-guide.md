@@ -69,7 +69,22 @@ python app/manage.py collectstatic --no-input --settings=deadletter_mailproject.
 
 # 3. Apply database migrations
 python app/manage.py migrate --settings=deadletter_mailproject.settings_production
+
+# 4. Seed reference/content data that migrations do NOT carry
+#    (a migration cannot re-apply later edits to content, so content lives in commands)
+#    All are idempotent (update_or_create by slug) and safe to re-run.
+python app/manage.py seed_ep2_data --settings=deadletter_mailproject.settings_production
+python app/manage.py seed_lifepath_data --settings=deadletter_mailproject.settings_production
+python app/manage.py seed_meshnet_data --settings=deadletter_mailproject.settings_production
+python app/manage.py seed_narrative_conditions --settings=deadletter_mailproject.settings_production
+python app/manage.py seed_hex_bingo --settings=deadletter_mailproject.settings_production
 ```
+
+> **Seeds are steps, not gates.** Nothing pushes content automatically: the spacemarches
+> seed commands are idempotent (`update_or_create` by slug) and safe to re-run, and a
+> feature whose data lives only in a command is *empty* on any server that never ran it —
+> which is exactly how the Mesh App's challenge catalogue shipped empty to production
+> (migrations `0025`/`0026` are schema-only). Run them on every deploy.
 
 ---
 

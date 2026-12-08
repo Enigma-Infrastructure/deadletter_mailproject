@@ -1883,6 +1883,17 @@ class HexSession(models.Model):
     def __str__(self):
         return f"{self.code} — {self.title} ({self.get_mode_display()})"
 
+    @property
+    def is_shared_board(self) -> bool:
+        """True when tiles are marked by each member for themselves (vs. one owner per tile).
+
+        The classification lives in the engine (`SHARED_MODES`); imported here rather than at
+        module level because the services package imports models.
+        """
+        from spacemarches.services.hex_engine import is_shared_board
+
+        return is_shared_board(self)
+
 
 class HexParticipant(models.Model):
     """Player or Storyteller participating in a HexSession."""
@@ -2011,3 +2022,59 @@ class PlayerCategoryProgress(models.Model):
     def __str__(self):
         ident = self.user.username if self.user else f"discord:{self.discord_user_id}"
         return f"{ident} — {self.category.name} (Tier {self.highest_tier_cleared}, {self.rez_points} REZ)"
+
+
+class HexTileClaim(models.Model):
+    """One participant's own completion of one field on a **shared** board.
+
+    On a non-knockout board a tile is not owned; each member marks it complete for
+    themselves, so one board can be posted and the whole community tracks against it.
+    The `participant` may be backed by an account or by a Discord user; a Discord mark is
+    adopted by the account if that member later links (see `hex_service`).
+    """
+
+    tile = models.ForeignKey(HexTile, on_delete=models.CASCADE, related_name="claims")
+    participant = models.ForeignKey(
+        HexParticipant, on_delete=models.CASCADE, related_name="claims"
+    )
+    claimed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [["tile", "participant"]]
+        ordering = ["claimed_at"]
+
+    def __str__(self):
+        return f"{self.participant.display_name} @ {self.tile}"
+
+
+class HexBingo(models.Model):
+    """A pattern a participant has finished on a board: a line, a tier, the board.
+
+    Append-only: an achieved bingo is a fact about what happened, so retracting a mark does
+    not take it back (the same rule the rail uses for an anchor).
+    """
+
+    KIND_LINE = "line"
+    KIND_TIER = "tier"
+    KIND_BOARD = "board"
+    KIND_CHOICES = [
+        (KIND_LINE, "Axial line"),
+        (KIND_TIER, "Full tier"),
+        (KIND_BOARD, "Full board"),
+    ]
+
+    participant = models.ForeignKey(
+        HexParticipant, on_delete=models.CASCADE, related_name="bingos"
+    )
+    kind = models.CharField(max_length=16, choices=KIND_CHOICES)
+    # e.g. "2" when kind == tier; empty otherwise. Kept out of the key's meaning otherwise.
+    detail = models.CharField(max_length=16, blank=True)
+    achieved_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [["participant", "kind", "detail"]]
+        ordering = ["achieved_at"]
+
+    def __str__(self):
+        suffix = f" {self.detail}" if self.detail else ""
+        return f"{self.participant.display_name} — {self.get_kind_display()}{suffix}"

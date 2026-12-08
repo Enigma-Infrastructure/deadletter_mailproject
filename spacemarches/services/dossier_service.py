@@ -325,6 +325,14 @@ def complete_discord_link(code: str, discord_user_id: str) -> DiscordLink:
             link.active_dossier = preferred or claimed_dossiers[0]
             update_fields.append("active_dossier")
 
+        # A shared Mesh App board may have been marked by this Discord member before they had
+        # an account; those marks and their REZ become theirs at the link, which is the one
+        # place the two identities are joined (`docs/mesh-app.md` D8). Imported here so a
+        # service module never has to import a sibling at load time.
+        from spacemarches.services.hex_service import attach_discord_identity
+
+        attach_discord_identity(link.user, normalized_discord_id)
+
         link.save(update_fields=update_fields)
         if invite is not None:
             invite.delete()

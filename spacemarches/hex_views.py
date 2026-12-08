@@ -61,7 +61,7 @@ def _viewer_pk(request):
     return user.pk if (user is not None and user.is_authenticated) else None
 
 
-def _tile_payload(tile, viewer_is_storyteller: bool, request):
+def _tile_payload(tile, viewer_is_storyteller: bool, request, *, shared: bool = False, viewer_pid=None):
     locked = tile.state == "locked" and not viewer_is_storyteller
     payload = {
         "id": tile.id,
@@ -75,6 +75,15 @@ def _tile_payload(tile, viewer_is_storyteller: bool, request):
         "locked": locked,
         "label": "LOCKED" if locked else tile.label,
     }
+    # A shared board has no owner: the cell carries who has cleared it, and whether that
+    # includes the viewer (`docs/mesh-app.md` D7/Q4).
+    if shared and not locked:
+        claims = list(tile.claims.all()) if hasattr(tile, "claims") else []
+        payload["claims"] = {
+            "count": len(claims),
+            "mine": bool(viewer_pid) and any(c.participant_id == viewer_pid for c in claims),
+            "names": [c.participant.display_name for c in claims],
+        }
     if not locked:
         me_pk = _viewer_pk(request)
         owner = tile.owner
@@ -140,9 +149,19 @@ def _viewer_participant(request, session):
 
 def _session_payload(session, request, participant):
     viewer_is_storyteller = hex_access.is_storyteller(session, request)
+    shared = hex_engine.is_shared_board(session)
+    viewer_pid = participant.id if participant else None
     tiles = []
-    for tile in session.tiles.select_related("challenge_item__category", "owner").all():
-        tiles.append(_tile_payload(tile, viewer_is_storyteller, request))
+    for tile in (
+        session.tiles.select_related("challenge_item__category", "owner")
+        .prefetch_related("claims__participant")
+        .all()
+    ):
+        tiles.append(
+            _tile_payload(
+                tile, viewer_is_storyteller, request, shared=shared, viewer_pid=viewer_pid
+            )
+        )
     players = session.participants.all().order_by("joined_at")
     return {
         "code": session.code,
@@ -159,6 +178,8 @@ def _session_payload(session, request, participant):
         "updated_at": session.updated_at.isoformat(),
         "viewer_is_storyteller": viewer_is_storyteller,
         "can_claim": hex_access.can_claim(request),
+        "shared_board": shared,
+        "viewer_bingos": _viewer_bingos(participant),
         "participant_count": players.count(),
         "claimed_count": sum(1 for t in tiles if t["state"] == "claimed"),
         "burned_count": sum(1 for t in tiles if t["state"] == "burned"),
@@ -198,6 +219,15 @@ def _get_or_join_participant(request, session):
         return session.participants.filter(user_id=request.user.pk).first()
 
 
+def _viewer_bingos(participant) -> list[dict]:
+    if participant is None:
+        return []
+    return [
+        {"kind": b.kind, "detail": b.detail, "label": b.get_kind_display()}
+        for b in participant.bingos.all().order_by("achieved_at")
+    ]
+
+
 def _board_payload(request, session, participant=None):
     if participant is None:
         participant = _viewer_participant(request, session)
@@ -206,7 +236,10 @@ def _board_payload(request, session, participant=None):
 
 def _session_queryset():
     return HexSession.objects.prefetch_related(
-        "tiles__challenge_item__category", "tiles__owner", "participants"
+        "tiles__challenge_item__category",
+        "tiles__owner",
+        "tiles__claims__participant",
+        "participants",
     )
 
 
@@ -420,20 +453,35 @@ def api_hex_claim(request, code: str):
         body = json.loads(request.body.decode("utf-8") or "{}")
         q = int(body.get("q"))
         r = int(body.get("r"))
+        action = str(body.get("action") or "claim").strip().lower()
+        if action not in ("claim", "unclaim"):
+            raise ValueError("action")
     except (ValueError, TypeError):
-        return JsonResponse({"ok": False, "error": "Provide JSON body {'q': int, 'r': int}."}, status=400)
+        return JsonResponse(
+            {"ok": False, "error": "Provide JSON body {'q': int, 'r': int, 'action'?: 'claim'|'unclaim'}."},
+            status=400,
+        )
 
-    participant = _get_or_join_participant(request, session)
-    if participant is None:
-        return JsonResponse({"ok": False, "error": "Could not join this board."}, status=400)
+    if action == "unclaim":
+        # Retracting your own mark does not join you to the board just to say nothing.
+        participant = session.participants.filter(user_id=request.user.pk).first()
+        if participant is None:
+            return JsonResponse({"ok": False, "error": "You have not marked this board."}, status=400)
+        result = hex_engine.unclaim_tile(session, participant, q, r)
+    else:
+        participant = _get_or_join_participant(request, session)
+        if participant is None:
+            return JsonResponse({"ok": False, "error": "Could not join this board."}, status=400)
+        result = hex_engine.claim_or_knockout_tile(session, participant, q, r)
 
-    result = hex_engine.claim_or_knockout_tile(session, participant, q, r)
     # A refused move (off-board, locked, burned, self-owned) is a 400, not a 500 and not a 200.
     status = 200 if result.get("ok") else 400
     payload = {
         "ok": result.get("ok", False),
+        "action": action,
         "events": result.get("events", []),
         "progression": result.get("progression"),
+        "bingos": result.get("bingos", []),
         "error": result.get("error"),
         "session_status": result.get("session_status") or session.status,
         "participant": _participant_payload(participant, request),
@@ -523,10 +571,25 @@ def hex_canvas(request, code: str):
     viewer_is_storyteller = hex_access.is_storyteller(session, request)
     participant = _viewer_participant(request, session)
     board = _session_payload(session, request, participant)
+    # The server SVG and the JS must agree on a shared board: hand the renderer the same
+    # per-tile claim counts the board payload carries.
+    claim_map = {
+        (t["q"], t["r"]): t["claims"]
+        for t in board["tiles"]
+        if t.get("claims")
+    }
+    viewer_color = participant.faction_color if participant else None
     return render(request, "spacemarches/simulspace_hex.html", {
         "session": session,
         "board": board,
-        "svg_markup": mark_safe(render_hex_svg(session, include_locked=viewer_is_storyteller)),
+        "svg_markup": mark_safe(
+            render_hex_svg(
+                session,
+                include_locked=viewer_is_storyteller,
+                claims=claim_map,
+                viewer_color=viewer_color,
+            )
+        ),
         "is_storyteller": viewer_is_storyteller,
         "is_goals_map": session.mode == "goals_map",
         "can_claim": hex_access.can_claim(request),

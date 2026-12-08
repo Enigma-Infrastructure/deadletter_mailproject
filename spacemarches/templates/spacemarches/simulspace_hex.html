@@ -50,7 +50,10 @@
   .hex-drawer-body-md code { background: var(--sm-surface-container-low); border: 1px solid var(--sm-outline-variant); border-radius: 4px; padding: 0.05rem 0.3rem; font-size: 0.78rem; }
   .hex-drawer-events { display: grid; gap: 0.4rem; }
   .hex-drawer-events h4 { margin: 0; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--sm-outline); }
-  .hex-drawer-events ol { margin: 0; padding-left: 1.25rem; display: grid; gap: 0.3rem; font-size: 0.78rem; color: var(--sm-on-surface-variant); }
+  .hex-drawer-events ol, .hex-drawer-events ul { margin: 0; padding-left: 1.25rem; display: grid; gap: 0.3rem; font-size: 0.78rem; color: var(--sm-on-surface-variant); }
+  .hex-bingos { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.55rem 0.75rem; border: 1px solid color-mix(in srgb, #69F0AE 35%, transparent); background: color-mix(in srgb, #69F0AE 8%, transparent); border-radius: 10px; }
+  .hex-bingos-label { font-size: 0.64rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #69F0AE; }
+  .hex-chip--bingo { border-color: color-mix(in srgb, #69F0AE 50%, transparent); color: #69F0AE; background: transparent; }
   .hex-drawer-events li { line-height: 1.45; }
   .hex-drawer-progression { display: grid; gap: 0.25rem; padding: 0.6rem 0.75rem; border: 1px solid color-mix(in srgb, #69F0AE 40%, transparent); background: color-mix(in srgb, #69F0AE 10%, transparent); border-radius: 10px; font-size: 0.78rem; color: var(--sm-on-surface); }
   .hex-drawer-progression strong { color: #69F0AE; font-weight: 700; }
@@ -92,6 +95,11 @@
     </div>
   </header>
 
+  <div class="hex-bingos" id="hex-bingos"{% if not board.viewer_bingos %} hidden{% endif %}>
+    <span class="hex-bingos-label">Your bingos</span>
+    {% for b in board.viewer_bingos %}<span class="hex-chip hex-chip--bingo">{{ b.label }}</span>{% endfor %}
+  </div>
+
   <!-- Server-rendered board: visible without JavaScript; JS hydrates and re-renders it. -->
   <div id="hex-board-wrap" class="hex-board-wrap">{{ svg_markup }}</div>
   <div class="hex-legend" aria-hidden="true">
@@ -102,6 +110,7 @@
     <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#17130C;border-color:#FFB300"></span>Contested</span>
     <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#241014;border-color:#FF5252"></span>Burned</span>
     <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#0C1119;border-color:#2E3A4E"></span>Fog of War</span>
+    {% if board.shared_board %}<span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#16202C;border-color:#7C8B9E"></span>Cleared</span>{% endif %}
   </div>
 
   <p class="hex-log" id="hex-log" aria-live="polite"></p>
@@ -135,6 +144,8 @@
   var IS_GOALS_MAP = {% if is_goals_map %}true{% else %}false{% endif %};
   var IS_STORYTELLER = {% if is_storyteller %}true{% else %}false{% endif %};
   var CAN_CLAIM = {% if can_claim %}true{% else %}false{% endif %};
+  var SHARED = !!boardData.shared_board;
+  var VIEWER_COLOR = (boardData.viewer_participant && boardData.viewer_participant.faction_color) || "";
 
   var SVG_W = 800, SVG_H = 820, PAD = 42, MARGIN = 1.05;
   var BURN_CROSS = "#FF5252";
@@ -163,6 +174,7 @@
   var selectedQ = null, selectedR = null;
   var lastEvents = [];
   var lastProgression = null;
+  var lastBingos = [];
   var lastError = null;
   var busy = false;
   var lastTrigger = null;
@@ -250,6 +262,9 @@
       var border = TIER_COLORS[tier] || DEFAULT_TIER_COLOR;
       var locked = !!tile.locked;
       var points = hexPoints(cx, cy, size * 0.94);
+      var claim = tile.claims || null;
+      var claimCount = claim ? (claim.count || 0) : 0;
+      var mine = !!(claim && claim.mine);
       var fill, stroke, dash = "", fillOpacity = "";
       if (locked) { fill = "#0C1119"; stroke = BORDER_DIM; }
       else if (state === "burned") { fill = "#241014"; stroke = BURN_CROSS; }
@@ -258,10 +273,17 @@
         fill = tile.owner.faction_color; fillOpacity = ' fill-opacity="0.22"'; stroke = border;
       }
       else { fill = STATE_FILL[state] || STATE_FILL.open; stroke = border; }
+      // Shared board: a cleared field marks itself by count, tinted in the viewer's colour when
+      // they are one of the members who cleared it (mirrors services/hex_svg.py).
+      if (claimCount && !locked && state !== "burned") {
+        stroke = border; dash = "";
+        if (mine && isValidHex(VIEWER_COLOR)) { fill = VIEWER_COLOR; fillOpacity = ' fill-opacity="0.22"'; }
+        else { fill = "#16202C"; }
+      }
       var aria = esc(state + " hex (" + tile.q + "," + tile.r + ")");
       var ring = tile.ring != null ? tile.ring : 0;
-      parts.push('<g class="hex-tile hex-tile--' + (locked ? "locked" : state) + '" data-q="' + tile.q + '" data-r="' + tile.r + '" data-state="' + state + '" data-tier="' + tier + '" role="button" tabindex="0" aria-label="' + aria + '">');
-      parts.push('<title>' + esc("(" + tile.q + "," + tile.r + ") · Ring " + ring + " · " + (TIER_NAMES[tier] || ("T" + tier)) + " · " + state) + '</title>');
+      parts.push('<g class="hex-tile hex-tile--' + (locked ? "locked" : state) + '" data-q="' + tile.q + '" data-r="' + tile.r + '" data-state="' + state + '" data-tier="' + tier + '" data-claims="' + claimCount + '" data-mine="' + (mine ? "1" : "0") + '" role="button" tabindex="0" aria-label="' + aria + '">');
+      parts.push('<title>' + esc("(" + tile.q + "," + tile.r + ") · Ring " + ring + " · " + (TIER_NAMES[tier] || ("T" + tier)) + " · " + state + (claimCount ? " · " + claimCount + " cleared" : "")) + '</title>');
       parts.push('<polygon points="' + points + '" fill="' + fill + '"' + fillOpacity + ' stroke="' + stroke + '" stroke-width="3"' + dash + '/>');
       if (state === "burned") {
         parts.push('<line x1="' + (cx - size * 0.55).toFixed(1) + '" y1="' + (cy - size * 0.55).toFixed(1) + '" x2="' + (cx + size * 0.55).toFixed(1) + '" y2="' + (cy + size * 0.55).toFixed(1) + '" stroke="' + BURN_CROSS + '" stroke-width="4" stroke-linecap="round" opacity="0.85"/>');
@@ -272,6 +294,11 @@
       var label = locked ? "LOCKED" : truncText(tile.label, 18);
       var labelColor = locked ? LOCKED_LABEL : (state === "burned" ? "#B9586A" : "#E6EDF3");
       parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy + size * 0.42).toFixed(1) + '" text-anchor="middle" class="hex-label" fill="' + labelColor + '" font-size="' + Math.max(10, Math.floor(size * 0.26)) + '">' + esc(label) + '</text>');
+      if (claimCount) {
+        var bx = cx + size * 0.52, by = cy - size * 0.5;
+        parts.push('<circle cx="' + bx.toFixed(1) + '" cy="' + by.toFixed(1) + '" r="' + (size * 0.2).toFixed(1) + '" fill="#0B0F17" stroke="' + stroke + '" stroke-width="1.5" opacity="0.9"/>');
+        parts.push('<text x="' + bx.toFixed(1) + '" y="' + (by + size * 0.075).toFixed(1) + '" text-anchor="middle" class="hex-claims" fill="#E6EDF3" font-size="' + Math.max(8, Math.floor(size * 0.2)) + '" font-weight="700">' + claimCount + '</text>');
+      }
       parts.push("</g>");
     });
     parts.push("</svg>");
@@ -347,6 +374,23 @@
     return '<div class="hex-drawer-events"><h4>Last move</h4><ol>' + items + '</ol></div>';
   }
 
+  function claimsRosterHtml(tile) {
+    if (!SHARED || !tile.claims || !tile.claims.names || !tile.claims.names.length) return "";
+    var names = tile.claims.names.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("");
+    return '<div class="hex-drawer-events"><h4>Cleared by</h4><ul>' + names + '</ul></div>';
+  }
+
+  function renderBingos() {
+    var el = document.getElementById("hex-bingos");
+    if (!el) return;
+    var list = (boardState && boardState.viewer_bingos) || [];
+    if (!list.length) { el.hidden = true; el.innerHTML = ""; return; }
+    el.hidden = false;
+    el.innerHTML = '<span class="hex-bingos-label">Your bingos</span>' + list.map(function (b) {
+      return '<span class="hex-chip hex-chip--bingo">' + esc(b.label) + '</span>';
+    }).join("");
+  }
+
   function progressionHtml() {
     if (!lastProgression) return "";
     var p = lastProgression;
@@ -360,9 +404,16 @@
   }
 
   function claimButtonHtml(tile) {
-    if (!CAN_CLAIM) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Sign in to claim</button>';
+    if (!CAN_CLAIM) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Sign in to mark</button>';
     if (tile.locked) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Locked - Fog of War</button>';
     var me = !!(tile.owner && tile.owner.is_me);
+    if (SHARED) {
+      // Shared board: you mark the field for yourself, and you may take your own mark back.
+      if (tile.claims && tile.claims.mine) {
+        return '<button type="button" class="sm-btn hex-claim-btn" data-action="unclaim">Unmark</button>';
+      }
+      return '<button type="button" class="sm-btn hex-claim-btn" data-action="claim">Mark complete</button>';
+    }
     if (tile.state === "burned") return '<button type="button" class="sm-btn hex-claim-btn" disabled>Burned</button>';
     if (tile.state === "claimed" && me) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Controlled</button>';
     if (tile.state === "contested") return '<button type="button" class="sm-btn hex-claim-btn" data-action="claim">Intrude</button>';
@@ -394,11 +445,16 @@
       var cat = tile.challenge_item.category;
       chips.push(chipHtml("Category", cat.name + " · " + (tile.challenge_item.rez_value || 0) + " REZ"));
     }
-    chips.push(chipHtml("Owner", ownerLabel(tile)));
+    if (SHARED) {
+      var n = tile.claims ? (tile.claims.count || 0) : 0;
+      chips.push(chipHtml("Cleared by", n + (n === 1 ? " member" : " members")));
+    } else {
+      chips.push(chipHtml("Owner", ownerLabel(tile)));
+    }
 
     var body = '<div class="hex-drawer-chips">' + chips.join("") + "</div>";
     body += '<div class="hex-drawer-body-md">' + bodyHtml(tile) + "</div>";
-    body += eventsHtml() + progressionHtml() + errorHtml();
+    body += claimsRosterHtml(tile) + eventsHtml() + progressionHtml() + errorHtml();
     drawerBody.innerHTML = body;
 
     drawerFoot.innerHTML = claimButtonHtml(tile) + storytellerTogglesHtml();
@@ -418,21 +474,26 @@
 
   function setLog(text) { if (logEl) logEl.textContent = text || ""; }
 
-  function claimTile(q, r) {
+  function moveTile(q, r, action) {
     if (busy) return;
     busy = true;
-    setLog("Claiming node…");
-    postJson(CLAIM_URL, { q: q, r: r }).then(function (res) {
+    setLog(action === "unclaim" ? "Clearing your mark…" : "Marking node…");
+    postJson(CLAIM_URL, { q: q, r: r, action: action }).then(function (res) {
       busy = false;
       var data = res.data || {};
       if (res.ok && data.ok && data.board) {
         boardState = data.board;
         lastEvents = data.events || [];
         lastProgression = data.progression || null;
+        lastBingos = data.bingos || [];
         lastError = null;
         renderBoard(boardState);
+        renderBingos();
         renderDrawer();
-        var summary = (data.events && data.events.length) ? data.events[0] : "Node secured.";
+        var summary = (data.events && data.events.length)
+          ? data.events[0]
+          : (action === "unclaim" ? "Mark cleared." : "Node secured.");
+        if (lastBingos.length) summary += "  BINGO!";
         setLog(summary);
         if (data.session_status === "complete") setLog(summary + " — session complete.");
       } else {
@@ -509,7 +570,8 @@
     var tile = findTile(boardState, selectedQ, selectedR);
     if (!tile) return;
     var action = btn.getAttribute("data-action");
-    if (action === "claim") claimTile(tile.q, tile.r);
+    if (action === "claim") moveTile(tile.q, tile.r, "claim");
+    else if (action === "unclaim") moveTile(tile.q, tile.r, "unclaim");
     else if (action === "st-lock") toggleTile(tile.q, tile.r, "locked");
     else if (action === "st-open") toggleTile(tile.q, tile.r, "open");
     else if (action === "st-claim") toggleTile(tile.q, tile.r, "claimed");
@@ -524,6 +586,7 @@
   // ---------------- init: hydrate ----------------
   if (boardData && boardData.code) {
     renderBoard(boardData);
+    renderBingos();
   }
 })();
 </script>

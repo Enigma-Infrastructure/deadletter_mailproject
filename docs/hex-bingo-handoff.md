@@ -7,11 +7,11 @@
 
 ## 1. What this feature is
 
-A Simulspace "Mesh App": axial-coordinate hex grids (pointy-top, `x = size·√3·(q + r/2)`, `y = size·1.5·r`), ring-weighted difficulty tiers (T1–T4), knockout/goals-map mechanics, and cross-session category meta-progression (XP, escalating tier clears, rank titles). Modes:
-- `bingo_knockout` — claim tiles; open neighbors become contested; strike a rival's claimed tile to burn it (−1 mesh integrity); first axial line wins (or last-standing winner).
-- `bingo_standard` — claim-only; win by axial line.
-- `goals_map` — fog-of-war; only ring-0 tiles open; claiming unlocks adjacent locked tiles; Storytellers toggle locked/open/claimed.
-- `simulspace_net` — placeholder (same as knockout rules).
+A Simulspace "Mesh App": axial-coordinate hex grids (pointy-top, `x = size·√3·(q + r/2)`, `y = size·1.5·r`), ring-weighted difficulty tiers (T1–T4), and cross-session category meta-progression (REZ, escalating tier clears, rank titles).
+
+A board is one of two kinds (`hex_engine.SHARED_MODES`):
+- **Contested** — one owner per tile. `bingo_knockout`: claim tiles; open neighbors become contested; strike a rival's claimed tile to burn it (−1 mesh integrity); first axial line wins (or last-standing winner). `simulspace_net` is a contested placeholder (same rules).
+- **Shared** — a tile is a field each member marks *for themselves* (`HexTileClaim`); tiles stay ownerless and `open`. `bingo_standard` (all tiles open) and `goals_map` (fog-of-war; only ring-0 tiles open; marking a field unlocks adjacent locked tiles; Storytellers toggle locked/open/claimed). A shared board never flips to Complete — each member's own line / full tier / full board is a **bingo** (`HexBingo`).
 
 Ring→tier mapping: `map_ring_to_difficulty(ring, radius, profile)` — normalized ring `r/R` (or `1 − r/R` for inward profile): ≤0.25→T1, ≤0.55→T2, ≤0.85→T3, else T4.
 
@@ -139,5 +139,51 @@ Full brief, decisions and non-goals: **`docs/mesh-app.md`** (D1–D5). What land
 (skipped=1)**. Browser check (server on `127.0.0.1:8000`): hub renders anonymously, a board built
 from two ticked challenges placed them on matching tiers (Green/White), the drawer read
 `Tier Green … 1 REZ`, and the anonymous claim button read **"Sign in to claim"**.
+
+**Left uncommitted** on `production-readiness` — not committed or pushed.
+
+---
+
+## 9. Checkpoint — 2026-12-08b: the shared board
+
+Full brief, decisions D6–D10, non-goals and the open questions: **`docs/mesh-app.md` §7–§9**.
+What landed:
+
+- **Shared vs contested.** `hex_engine.SHARED_MODES = {bingo_standard, goals_map}`; on a shared
+  board `claim_or_knockout_tile` writes a **`HexTileClaim`** instead of setting `owner`, and the
+  tile keeps `state="open"`. Knockout is untouched (one owner, strike to burn). `simulspace_net`
+  stays contested. `HexSession.is_shared_board` reads the classification, never a copy of it.
+- **Two new tables** (migration `0027_hex_shared_board`): `HexTileClaim(tile, participant,
+  claimed_at)` with `unique(tile, participant)`, and `HexBingo(participant, kind, detail,
+  achieved_at)` with `unique(participant, kind, detail)`; `kind ∈ line | tier | board`, `detail` =
+  the tier number. Both are **append-only**.
+- **Retraction.** `unclaim_tile` removes the caller's own row only, and is refused on a contested
+  board. Retract-then-re-mark **cannot farm REZ**: on a shared board the award is `first_only=True`
+  (the REZ already paid stays). An achieved bingo is not retracted — it says what happened.
+- **Bingos are plural and per person.** `check_bingos` reports the axial **line**, each **full
+  tier**, and the **full board** the caller has finished, writing a row per new pattern
+  (idempotent). One rule, two readings: `_has_axial_line` feeds both `check_axial_win` (knockout,
+  owner-based) and `check_bingos` (shared, claim-based).
+- **Discord identity.** `services/hex_service.attach_discord_identity(user, discord_user_id)` adopts
+  Discord-backed participants (folding a twin account row into the survivor: union the claims and
+  bingos, sum the REZ, keep the higher tier) and is called from
+  `dossier_service.complete_discord_link` — the one place an identity is created.
+- **Surfaces.** Tile payloads carry `claims {count, mine, names}`; the session payload carries
+  `shared_board` and `viewer_bingos`. `api_hex_claim` takes `action` (`claim` | `unclaim`) — an
+  unmark does not join you to the board just to say nothing. The server SVG and the JS both draw a
+  **count badge** and tint the cell in the viewer's own colour; the drawer lists who has cleared the
+  field and offers **Mark complete** / **Unmark**; a standing "Your bingos" strip sits above the
+  board. The hub's board cards say `shared` / `contested`, and the canvas legend gains **Cleared**.
+- **Not built (recorded, not defects):** no admin registration for the two new tables (the board
+  page itself shows counts and the roster); anonymous (no account, no Discord) marking — still **Q1**;
+  the Incremental mode — **Q3**.
+
+**Verification (SQLite, conda env):** `manage.py check` clean; `makemigrations --check --dry-run` —
+no changes; `test_hex_bingo` **71 tests OK** (was 46); full suite **Ran 1348 tests, OK (skipped=1)**
+(was 1323). Browser check (server on `127.0.0.1:8000`, signed in as a scratch user): built a
+**Standard** board, opened a tile, the drawer read **Mark complete**; marking produced a **count
+badge `1`** on the cell, a **Your bingos: Full tier** strip, `CLEARED BY meshcheck`, `+2 REZ ·
+Infosec & Mesh Intrusion / Green · Mesh Novice`, and the button flipped to **Unmark**; Unmark
+cleared the mark and the badge while the **bingo stayed**. Scratch board deleted; dev server stopped.
 
 **Left uncommitted** on `production-readiness` — not committed or pushed.

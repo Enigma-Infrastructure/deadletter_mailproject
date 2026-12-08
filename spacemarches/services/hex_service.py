@@ -1,0 +1,111 @@
+"""Mesh App identity: adopting a Discord member's marks onto their account.
+
+A shared board can be marked by a Discord member who has no website account yet — the engine
+keys a `HexParticipant` by `discord_user_id` and writes `HexTileClaim` rows against it. When
+that member later registers and links Discord, those marks and that REZ become theirs
+(`docs/mesh-app.md` D8/Q2). This is the same shape as the census/sheet claim-on-login: an
+identity is adopted once, at the moment the two identities are joined.
+"""
+from __future__ import annotations
+
+from django.db import transaction
+
+from spacemarches.models import (
+    HexBingo,
+    HexParticipant,
+    HexTileClaim,
+    PlayerCategoryProgress,
+)
+
+
+@transaction.atomic
+def attach_discord_identity(user, discord_user_id: str) -> dict:
+    """Give `user` every Mesh App participation and progression row held for a Discord id.
+
+    Returns a small report (`{"participants", "progress_merged"}`) so a caller can say what
+    happened. Idempotent: a second call with the same id adopts nothing further.
+    """
+    did = str(discord_user_id or "").strip()
+    if user is None or not did:
+        return {"participants": 0, "progress_merged": 0}
+
+    adopted = 0
+    for participant in _discord_participants(did):
+        twin = (
+            HexParticipant.objects.filter(session=participant.session, user=user)
+            .exclude(pk=participant.pk)
+            .first()
+        )
+        if twin is None:
+            participant.user = user
+            participant.save(update_fields=["user"])
+            adopted += 1
+            continue
+        # The member already marked this board under their account: fold the Discord row into
+        # the account row rather than refusing (a unique constraint guards each join row).
+        _merge_participant(participant, twin)
+        adopted += 1
+
+    progress_merged = _merge_progress(user, did)
+    return {"participants": adopted, "progress_merged": progress_merged}
+
+
+def _discord_participants(discord_user_id: str):
+    return list(
+        HexParticipant.objects.select_for_update().filter(
+            discord_user_id=discord_user_id, user__isnull=True
+        )
+    )
+
+
+def _merge_participant(source: HexParticipant, target: HexParticipant) -> None:
+    """Move `source`'s claims and bingos onto `target`, then drop `source`."""
+    for claim in source.claims.select_related("tile"):
+        HexTileClaim.objects.get_or_create(tile=claim.tile, participant=target)
+    for bingo in source.bingos.all():
+        HexBingo.objects.get_or_create(
+            participant=target, kind=bingo.kind, detail=bingo.detail
+        )
+    # Mesh state matters to whoever is left standing on a contested board.
+    target.mesh_integrity = max(target.mesh_integrity, source.mesh_integrity)
+    target.is_winner = target.is_winner or source.is_winner
+    target.save(update_fields=["mesh_integrity", "is_winner"])
+    source.delete()
+
+
+def _merge_progress(user, discord_user_id: str) -> int:
+    """Fold the Discord REZ rows into the account's, one per category. Returns how many merged."""
+    merged = 0
+    rows = list(
+        PlayerCategoryProgress.objects.select_for_update().filter(
+            discord_user_id=discord_user_id, user__isnull=True
+        )
+    )
+    for row in rows:
+        target = (
+            PlayerCategoryProgress.objects.filter(user=user, category=row.category)
+            .exclude(pk=row.pk)
+            .first()
+        )
+        if target is None:
+            # No account row yet: the Discord row simply becomes the account's.
+            row.user = user
+            row.discord_user_id = ""
+            row.save(update_fields=["user", "discord_user_id"])
+            merged += 1
+            continue
+        # Both sides have progress: sum the REZ, union the completed items, keep the higher
+        # tier (`docs/mesh-app.md` Q2 — revisit if a link ever crosses two accounts).
+        target.rez_points += row.rez_points
+        target.highest_tier_cleared = max(
+            target.highest_tier_cleared, row.highest_tier_cleared
+        )
+        if not target.unlocked_rank_title:
+            target.unlocked_rank_title = row.unlocked_rank_title
+        target.save(
+            update_fields=["rez_points", "highest_tier_cleared", "unlocked_rank_title"]
+        )
+        target.completed_items.add(*row.completed_items.all())
+        row.delete()
+        merged += 1
+    return merged

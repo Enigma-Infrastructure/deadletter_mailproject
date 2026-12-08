@@ -8,11 +8,13 @@ from django.test import TestCase
 from django.urls import reverse
 
 from spacemarches.models import (
+    HexBingo,
     HexCategory,
     HexChallengeItem,
     HexSession,
     HexParticipant,
     HexTile,
+    HexTileClaim,
     PlayerCategoryProgress,
 )
 from spacemarches.services import hex_access, hex_engine
@@ -89,9 +91,11 @@ class HexEngineTests(TestCase):
         self.assertTrue(all(t.state == "open" for t in session.tiles.all()))
 
     def test_claim_awards_rez_and_sets_owner(self):
+        # Ownership is a *contested* board's mechanic; a shared board marks instead (see
+        # HexSharedBoardTests).
         category = make_category()
         item = make_item(category, "mesh-handshake", difficulty=1, rez_value=1)
-        session = make_session(mode="bingo_standard", grid_radius=1)
+        session = make_session(mode="bingo_knockout", grid_radius=1)
         # Force the center tile to hold our item
         center = session.tiles.get(q=0, r=0)
         center.challenge_item = item
@@ -148,7 +152,7 @@ class HexEngineTests(TestCase):
         self.assertEqual(tile.state, "burned")
 
     def test_victory_completes_session_and_marks_winner(self):
-        session = make_session(mode="bingo_standard", grid_radius=1)
+        session = make_session(mode="bingo_knockout", grid_radius=1)
         user = User.objects.create_user(username="win-tester")
         participant = make_participant(session, user)
         # Claim a full axial line (const-q line: cells (1,-1) and (1,0))
@@ -545,3 +549,317 @@ class HexMeshAppTests(TestCase):
         )
         self.assertEqual(resp.status_code, 400)
         self.assertFalse(resp.json()["ok"])
+
+
+
+
+class HexSharedBoardTests(TestCase):
+    """A non-knockout board is shared: each member marks a field for themselves
+    (docs/mesh-app.md D7-D10). Knockout keeps one owner per tile."""
+
+    def setUp(self):
+        self.alice = User.objects.create_user(username="alice-mark")
+        self.bob = User.objects.create_user(username="bob-mark")
+        self.category = make_category()
+        self.item = make_item(self.category, "mesh-handshake", difficulty=1, rez_value=1)
+        self.session = make_session(mode="bingo_standard", grid_radius=1)
+        self.alice_p = make_participant(self.session, self.alice, "Alice")
+        self.bob_p = make_participant(self.session, self.bob, "Bob")
+
+    def test_shared_modes_are_standard_and_goals_map(self):
+        self.assertEqual(hex_engine.SHARED_MODES, {"bingo_standard", "goals_map"})
+        self.assertTrue(self.session.is_shared_board)
+        self.assertFalse(make_session(mode="bingo_knockout", grid_radius=1).is_shared_board)
+        self.assertFalse(make_session(mode="simulspace_net", grid_radius=1).is_shared_board)
+
+    def test_marking_leaves_the_tile_ownerless_and_open(self):
+        result = hex_engine.claim_or_knockout_tile(self.session, self.alice_p, 0, 0)
+        self.assertTrue(result["ok"])
+        tile = self.session.tiles.get(q=0, r=0)
+        self.assertIsNone(tile.owner_id)
+        self.assertEqual(tile.state, "open")
+        self.assertTrue(HexTileClaim.objects.filter(tile=tile, participant=self.alice_p).exists())
+
+    def test_two_members_mark_the_same_field(self):
+        hex_engine.claim_or_knockout_tile(self.session, self.alice_p, 0, 0)
+        result = hex_engine.claim_or_knockout_tile(self.session, self.bob_p, 0, 0)
+        self.assertTrue(result["ok"])
+        self.assertEqual(self.session.tiles.get(q=0, r=0).claims.count(), 2)
+
+    def test_a_second_mark_by_the_same_member_is_refused(self):
+        hex_engine.claim_or_knockout_tile(self.session, self.alice_p, 0, 0)
+        result = hex_engine.claim_or_knockout_tile(self.session, self.alice_p, 0, 0)
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.session.tiles.get(q=0, r=0).claims.count(), 1)
+
+    def test_unmark_removes_only_your_own(self):
+        hex_engine.claim_or_knockout_tile(self.session, self.alice_p, 0, 0)
+        hex_engine.claim_or_knockout_tile(self.session, self.bob_p, 0, 0)
+        result = hex_engine.unclaim_tile(self.session, self.alice_p, 0, 0)
+        self.assertTrue(result["ok"])
+        tile = self.session.tiles.get(q=0, r=0)
+        self.assertFalse(tile.claims.filter(participant=self.alice_p).exists())
+        self.assertTrue(tile.claims.filter(participant=self.bob_p).exists())
+
+    def test_unmark_is_refused_on_a_contested_board(self):
+        knockout = make_session(mode="bingo_knockout", grid_radius=1)
+        participant = make_participant(knockout, self.alice)
+        hex_engine.claim_or_knockout_tile(knockout, participant, 0, 0)
+        self.assertFalse(hex_engine.unclaim_tile(knockout, participant, 0, 0)["ok"])
+
+    def test_retract_and_remark_does_not_farm_rez(self):
+        tile = self.session.tiles.get(q=0, r=0)
+        tile.challenge_item = self.item
+        tile.save()
+        hex_engine.claim_or_knockout_tile(self.session, self.alice_p, 0, 0)
+        first = PlayerCategoryProgress.objects.get(
+            user=self.alice, category=self.category
+        ).rez_points
+        hex_engine.unclaim_tile(self.session, self.alice_p, 0, 0)
+        hex_engine.claim_or_knockout_tile(self.session, self.alice_p, 0, 0)
+        second = PlayerCategoryProgress.objects.get(
+            user=self.alice, category=self.category
+        ).rez_points
+        self.assertEqual(first, second)
+
+    def test_completing_a_line_records_a_bingo_once(self):
+        # The const-q line (1,-1),(1,0) is the shortest winning line on a radius-1 board.
+        first = hex_engine.claim_or_knockout_tile(self.session, self.alice_p, 1, -1)
+        self.assertEqual(first["bingos"], [])
+        second = hex_engine.claim_or_knockout_tile(self.session, self.alice_p, 1, 0)
+        self.assertEqual([b["kind"] for b in second["bingos"]], ["line"])
+        self.assertTrue(HexBingo.objects.filter(participant=self.alice_p, kind="line").exists())
+        # Re-checking records nothing new (idempotent per kind + detail).
+        self.assertEqual(hex_engine.check_bingos(self.session, self.alice_p), [])
+
+    def test_full_tier_and_full_board_are_bingos(self):
+        # A radius-0 board is a single tile: the whole Green tier and the whole board at once.
+        solo = make_session(mode="bingo_standard", grid_radius=0)
+        participant = make_participant(solo, self.alice)
+        result = hex_engine.claim_or_knockout_tile(solo, participant, 0, 0)
+        kinds = {b["kind"] for b in result["bingos"]}
+        self.assertIn("tier", kinds)
+        self.assertIn("board", kinds)
+        self.assertEqual(HexBingo.objects.get(participant=participant, kind="tier").detail, "1")
+
+    def test_bingos_are_per_person(self):
+        hex_engine.claim_or_knockout_tile(self.session, self.alice_p, 1, -1)
+        hex_engine.claim_or_knockout_tile(self.session, self.alice_p, 1, 0)
+        self.assertTrue(HexBingo.objects.filter(participant=self.alice_p).exists())
+        self.assertFalse(HexBingo.objects.filter(participant=self.bob_p).exists())
+
+    def test_shared_board_never_completes_on_a_line(self):
+        hex_engine.claim_or_knockout_tile(self.session, self.alice_p, 1, -1)
+        hex_engine.claim_or_knockout_tile(self.session, self.alice_p, 1, 0)
+        self.session.refresh_from_db()
+        self.alice_p.refresh_from_db()
+        self.assertEqual(self.session.status, "active")
+        self.assertFalse(self.alice_p.is_winner)
+
+    def test_goals_map_marking_unlocks_fog(self):
+        fog = make_session(mode="goals_map", grid_radius=1)
+        participant = make_participant(fog, self.alice)
+        self.assertGreater(fog.tiles.filter(state="locked").count(), 0)
+        hex_engine.claim_or_knockout_tile(fog, participant, 0, 0)
+        self.assertEqual(fog.tiles.filter(state="locked").count(), 0)
+
+    def test_knockout_still_owns_tiles(self):
+        knockout = make_session(mode="bingo_knockout", grid_radius=1)
+        participant = make_participant(knockout, self.alice)
+        hex_engine.claim_or_knockout_tile(knockout, participant, 0, 0)
+        tile = knockout.tiles.get(q=0, r=0)
+        self.assertEqual(tile.owner_id, participant.id)
+        self.assertEqual(tile.state, "claimed")
+        self.assertEqual(tile.claims.count(), 0)
+
+
+class HexSharedBoardApiTests(TestCase):
+    """The shared-board HTTP surface: marks, retraction, and the payload the canvas reads."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="shared-api")
+        self.storyteller = User.objects.create_user(username="shared-st")
+        self.session = make_session(
+            mode="bingo_standard", grid_radius=1, created_by=self.storyteller
+        )
+
+    def url(self, name, **kwargs):
+        return reverse("spacemarches:" + name, kwargs=kwargs)
+
+    def test_payload_reports_a_shared_board_and_empty_claims(self):
+        response = self.client.get(self.url("api_hex_session", code=self.session.code))
+        payload = response.json()
+        self.assertTrue(payload["shared_board"])
+        self.assertEqual(payload["viewer_bingos"], [])
+        for tile in payload["tiles"]:
+            self.assertIn("claims", tile)
+            self.assertEqual(tile["claims"]["count"], 0)
+
+    def test_mark_then_unmark_round_trips(self):
+        self.client.force_login(self.user)
+        mark = self.client.post(
+            self.url("api_hex_claim", code=self.session.code),
+            data='{"q": 0, "r": 0, "action": "claim"}',
+            content_type="application/json",
+        )
+        self.assertEqual(mark.status_code, 200)
+        tile = _tile(mark.json()["board"], 0, 0)
+        self.assertEqual(tile["claims"]["count"], 1)
+        self.assertTrue(tile["claims"]["mine"])
+        self.assertEqual(tile["claims"]["names"], ["shared-api"])
+        self.assertIsNone(tile["owner"])
+
+        unmark = self.client.post(
+            self.url("api_hex_claim", code=self.session.code),
+            data='{"q": 0, "r": 0, "action": "unclaim"}',
+            content_type="application/json",
+        )
+        self.assertEqual(unmark.status_code, 200)
+        tile = _tile(unmark.json()["board"], 0, 0)
+        self.assertEqual(tile["claims"]["count"], 0)
+        self.assertFalse(tile["claims"]["mine"])
+
+    def test_anonymous_cannot_mark(self):
+        response = self.client.post(
+            self.url("api_hex_claim", code=self.session.code),
+            data='{"q": 0, "r": 0}',
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_bad_action_is_refused_not_ignored(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            self.url("api_hex_claim", code=self.session.code),
+            data='{"q": 0, "r": 0, "action": "explode"}',
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_unmark_without_a_mark_is_refused(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            self.url("api_hex_claim", code=self.session.code),
+            data='{"q": 0, "r": 0, "action": "unclaim"}',
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_unmark_does_not_join_the_board_to_say_nothing(self):
+        self.client.force_login(self.user)
+        self.client.post(
+            self.url("api_hex_claim", code=self.session.code),
+            data='{"q": 0, "r": 0, "action": "unclaim"}',
+            content_type="application/json",
+        )
+        self.assertFalse(self.session.participants.filter(user=self.user).exists())
+
+    def test_canvas_carries_the_shared_affordances(self):
+        self.client.force_login(self.user)
+        self.client.post(
+            self.url("api_hex_claim", code=self.session.code),
+            data='{"q": 0, "r": 0}',
+            content_type="application/json",
+        )
+        response = self.client.get(self.url("hex_canvas", code=self.session.code))
+        content = response.content.decode("utf-8")
+        self.assertIn("Mark complete", content)
+        self.assertIn("Unmark", content)
+        self.assertIn("Cleared by", content)
+        self.assertIn('data-claims="1"', content)
+
+    def test_server_svg_marks_a_cleared_field(self):
+        participant = make_participant(self.session, self.user, "shared-api")
+        hex_engine.claim_or_knockout_tile(self.session, participant, 0, 0)
+        svg = render_hex_svg(
+            self.session,
+            claims={(0, 0): {"count": 1, "mine": True}},
+            viewer_color="#00E5FF",
+        )
+        self.assertIn("hex-claims", svg)
+        self.assertIn('data-claims="1"', svg)
+        self.assertIn("#00E5FF", svg)
+
+
+class HexDiscordIdentityTests(TestCase):
+    """A Discord member's marks become theirs when they link an account
+    (docs/mesh-app.md D8/Q2). One identity, adopted once, at the link."""
+
+    def _discord_board(self):
+        category = make_category()
+        item = make_item(category, "discord-item", difficulty=2, rez_value=2)
+        session = make_session(mode="bingo_standard", grid_radius=1)
+        participant = HexParticipant.objects.create(
+            session=session,
+            discord_user_id="123456789",
+            display_name="Discord Fan",
+            faction_color="#00E5FF",
+            mesh_integrity=3,
+        )
+        tile = session.tiles.get(q=0, r=0)
+        tile.challenge_item = item
+        tile.save()
+        hex_engine.claim_or_knockout_tile(session, participant, 0, 0)
+        return category, session, participant
+
+    def test_attach_adopts_participant_claims_and_rez(self):
+        from spacemarches.services.hex_service import attach_discord_identity
+
+        category, session, participant = self._discord_board()
+        user = User.objects.create_user(username="now-linked")
+        report = attach_discord_identity(user, "123456789")
+
+        self.assertEqual(report["participants"], 1)
+        participant.refresh_from_db()
+        self.assertEqual(participant.user_id, user.id)
+        self.assertEqual(HexTileClaim.objects.filter(participant=participant).count(), 1)
+        progress = PlayerCategoryProgress.objects.get(user=user, category=category)
+        self.assertGreaterEqual(progress.rez_points, 2)
+
+    def test_attach_is_idempotent(self):
+        from spacemarches.services.hex_service import attach_discord_identity
+
+        _category, _session, participant = self._discord_board()
+        user = User.objects.create_user(username="linked-twice")
+        attach_discord_identity(user, "123456789")
+        first = PlayerCategoryProgress.objects.get(user=user).rez_points
+        report = attach_discord_identity(user, "123456789")
+        self.assertEqual(report, {"participants": 0, "progress_merged": 0})
+        self.assertEqual(PlayerCategoryProgress.objects.get(user=user).rez_points, first)
+
+    def test_attach_folds_a_discord_row_into_an_existing_account_row(self):
+        from spacemarches.services.hex_service import attach_discord_identity
+
+        _category, session, participant = self._discord_board()
+        user = User.objects.create_user(username="marked-first")
+        # The member marked one field under their account, then links Discord and has another.
+        account_row = make_participant(session, user, "marked-first")
+        hex_engine.claim_or_knockout_tile(session, account_row, 1, 0)
+
+        attach_discord_identity(user, "123456789")
+
+        self.assertEqual(session.participants.filter(user=user).count(), 1)
+        survivor = session.participants.get(user=user)
+        self.assertEqual(survivor.claims.count(), 2)
+        self.assertFalse(HexParticipant.objects.filter(pk=participant.pk).exists())
+
+    def test_complete_discord_link_adopts_the_board(self):
+        from spacemarches.models import DiscordLink
+        from spacemarches.services.dossier_service import complete_discord_link
+
+        _category, _session, participant = self._discord_board()
+        user = User.objects.create_user(username="linking-user")
+        DiscordLink.objects.create(user=user, link_code="ABCD2345")
+
+        complete_discord_link("ABCD2345", "123456789")
+
+        participant.refresh_from_db()
+        self.assertEqual(participant.user_id, user.id)
+
+
+def _tile(board, q, r):
+    """The tile payload for (q, r) out of a session board payload."""
+    for tile in board["tiles"]:
+        if tile["q"] == q and tile["r"] == r:
+            return tile
+    raise AssertionError(f"no tile ({q},{r}) in payload")

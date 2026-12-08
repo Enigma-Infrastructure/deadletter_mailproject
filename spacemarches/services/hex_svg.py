@@ -29,7 +29,23 @@ SVG_HEIGHT = 820
 BOARD_PADDING = 42
 
 
-def render_hex_svg(session, *, include_locked: bool = False) -> str:
+def _is_hex_color(value) -> bool:
+    return bool(value) and bool(re.fullmatch(r"#[0-9a-fA-F]{6}", str(value)))
+
+
+def render_hex_svg(
+    session,
+    *,
+    include_locked: bool = False,
+    claims: dict | None = None,
+    viewer_color: str | None = None,
+) -> str:
+    """Draw the board.
+
+    `claims` (a shared board only) maps `(q, r)` to `{"count", "mine"}`: a cell shows how many
+    members have cleared it, and tints in `viewer_color` when the viewer is one of them. On a
+    contested board `claims` is None and ownership drives the fill, as before.
+    """
     tiles = list(
         session.tiles.select_related("challenge_item", "challenge_item__category", "owner").all()
     )
@@ -83,14 +99,30 @@ def render_hex_svg(session, *, include_locked: bool = False) -> str:
             stroke = border
             dash = ""
 
-        opacity = "1" if state != "claimed" else "0.92"
+        claim = (claims or {}).get((tile.q, tile.r))
+        claim_count = claim["count"] if claim else 0
+        mine = bool(claim and claim["mine"])
+
+        # Shared board: a cleared field marks itself by *count* on top of the state fill.
+        tint = False
+        if claim_count and state not in ("burned", "locked"):
+            stroke = border
+            dash = ""
+            if mine and _is_hex_color(viewer_color):
+                fill = viewer_color
+                tint = True
+            else:
+                fill = "#16202C"
+
+        opacity = "0.92" if (state == "claimed" or tint) else "1"
         locked = state == "locked" and not include_locked
         title = "" if locked else html.escape((tile.custom_title or (tile.challenge_item.title if tile.challenge_item else f"Node ({tile.q},{tile.r})")) or "")
         aria = html.escape(f"{state} hex ({tile.q},{tile.r})")
 
-        parts.append(f'<g class="hex-tile hex-tile--{locked and "locked" or state}" data-q="{tile.q}" data-r="{tile.r}" data-state="{state}" data-tier="{tier}" role="button" tabindex="0" aria-label="{aria}">')
-        parts.append(f'<title>{html.escape(f"({tile.q},{tile.r}) · Ring {tile.ring} · {tier_name(tier)} · {state}")}</title>')
-        if state == "claimed" and tile.owner_id:
+        parts.append(f'<g class="hex-tile hex-tile--{locked and "locked" or state}" data-q="{tile.q}" data-r="{tile.r}" data-state="{state}" data-tier="{tier}" data-claims="{claim_count}" data-mine="{"1" if mine else "0"}" role="button" tabindex="0" aria-label="{aria}">')
+        claim_note = f" · {claim_count} cleared" if claim_count else ""
+        parts.append(f'<title>{html.escape(f"({tile.q},{tile.r}) · Ring {tile.ring} · {tier_name(tier)} · {state}{claim_note}")}</title>')
+        if (state == "claimed" and tile.owner_id) or tint:
             parts.append(f'<polygon points="{points}" fill="{fill}" fill-opacity="0.22" stroke="{stroke}" stroke-width="3" {dash}/>')
         else:
             parts.append(f'<polygon points="{points}" fill="{fill}" stroke="{stroke}" stroke-width="3" {dash}/>')
@@ -107,6 +139,12 @@ def render_hex_svg(session, *, include_locked: bool = False) -> str:
         label = "LOCKED" if locked else trunc_text(title, 18)
         label_color = "#4A5568" if locked else ("#B9586A" if state == "burned" else "#E6EDF3")
         parts.append(f'<text x="{cx:.1f}" y="{cy + size * 0.42:.1f}" text-anchor="middle" class="hex-label" fill="{label_color}" font-size="{max(10, int(size * 0.26))}">{label if not locked else "LOCKED"}</text>')
+        # shared-board completion count (one badge, not one avatar per member)
+        if claim_count:
+            bx = cx + size * 0.52
+            by = cy - size * 0.5
+            parts.append(f'<circle cx="{bx:.1f}" cy="{by:.1f}" r="{size * 0.2:.1f}" fill="#0B0F17" stroke="{stroke}" stroke-width="1.5" opacity="0.9"/>')
+            parts.append(f'<text x="{bx:.1f}" y="{by + size * 0.075:.1f}" text-anchor="middle" class="hex-claims" fill="#E6EDF3" font-size="{max(8, int(size * 0.2))}" font-weight="700">{claim_count}</text>')
         parts.append("</g>")
 
     parts.append("</svg>")

@@ -89,3 +89,78 @@ Verified now: `manage.py check` clean; `makemigrations --check --dry-run` no cha
   builder 302→? (allowed), and that claim still refuses an anonymous caller.
 - Selection: a test that a builder placing items fills matching tiers and reports unplaced ones.
 - Guard: a test that an off-board claim returns 400, not 500.
+
+---
+
+## 7. Slice 2 — the shared board (2026-12-08)
+
+Answers given by the user, kept here so the record carries them:
+
+- **D6 — Live seeding is a step, not a gate.** The catalogue is never pushed by a migration.
+  Production had zero entries because `seed_hex_bingo` was never run there: migrations
+  `0025`/`0026` carry no data, and the deploy ran only `check --deploy`, `collectstatic`,
+  `migrate`. Keep content in the command (a data migration would not re-apply later edits to
+  the catalogue), and write the command into `docs/ec2-deployment-guide.md` so "challenges
+  exist on live" is a recorded step.
+- **D7 — Non-knockout boards are shared.** `bingo_standard` and `goals_map` become
+  per-participant boards: a tile is not owned, it is marked complete by each member *for
+  themselves*. Knockout keeps its single `owner` — contention (contested / burned) is its whole
+  mechanic and needs one.
+- **D8 — A mark's identity may be an account or a Discord user**, tracked by
+  `discord_user_id`, and attached to an account if that member later registers and links
+  (through the existing `DiscordLink` path).
+- **D9 — You may retract your own mark.** Other people's marks are untouched. An achieved
+  **bingo is not retracted** — it is a record of what happened, the same rule the rail uses.
+- **D10 — Bingo is plural.** A participant earns a bingo for each pattern finished: an axial
+  **line**, a **full tier**, and the **full board**. The board never flips to Complete; it is a
+  standing tracker a community keeps using.
+
+### Data (migration `0027_hex_shared_board`)
+
+- **`HexTileClaim(tile, participant, claimed_at)`**, `unique(tile, participant)` — one person's
+  own completion of one field. The source of truth on a shared board.
+- **`HexBingo(participant, kind, detail, achieved_at)`**, `unique(participant, kind, detail)` —
+  an achieved pattern; `kind` ∈ `line | tier | board`, `detail` = the tier number for `tier`.
+- `HexTile.owner` is **knockout-only** now. On a shared board it stays `NULL` and the tile keeps
+  `state="open"`; counts, not ownership, are what the cell shows.
+
+### Non-goals for slice 2
+
+Anonymous marking (neither account nor Discord), the Incremental mode, real-time.
+
+## 8. Open questions
+
+- **Q1 — Anonymous marking.** *Answered for now:* signed-in **and** Discord only. A browser with
+  no account and no Discord link reads the board but cannot mark it. Still open for a later pass
+  (`claim.py`'s session-bound pattern is the natural fit).
+- **Q2 — Merging Discord progress on link.** Linking attaches the member's **marks**
+  (`HexParticipant` rows) and merges their **REZ** per category. The rule taken is *sum the REZ,
+  union the completed items, keep the higher tier*; revisit if a link ever crosses two
+  established accounts.
+- **Q3 — The Incremental mode.** A board that grows: as fog is charted more tiles randomise in,
+  and the board can expand. Not designed; needs its own brief.
+- **Q4 — Tile fill at a glance.** A shared cell shows a **count of completions** and tints in the
+  viewer's own colour when they have marked it. A pips-and-avatars reading was considered and not
+  built.
+
+## 9. Slice 2 as built
+
+- **Shared modes** are `bingo_standard` + `goals_map` (`hex_engine.SHARED_MODES`). On a shared
+  board `claim_or_knockout_tile` creates a `HexTileClaim` instead of setting `owner`; a second
+  member's mark is a second row, not a refusal. Knockout is untouched.
+- **`unclaim_tile`** removes the caller's own row; nothing else changes (the REZ already awarded
+  stays — a mark is a board fact, the REZ is a progression fact).
+- **`check_bingos`** reports the patterns a participant has finished (`line` / `tier:N` / `board`)
+  and writes `HexBingo` rows, idempotent per `(participant, kind, detail)`.
+- **REZ is awarded once per item per person on a shared board** (`first_only=True`),
+  so retract-and-re-mark cannot farm it. Knockout keeps awarding per claim.
+- **Sugar:** `_has_axial_line` is the line test shared by `check_axial_win` (knockout, owner-based)
+  and `check_bingos` (shared, claim-based) — one rule, two readings.
+- **API:** `api_hex_claim` takes `action` (`claim` | `unclaim`). Tile payloads carry
+  `claims: {count, mine, names}`; the session payload carries `shared_board` and `viewer_bingos`.
+- **Canvas:** the server SVG and the JS both draw a count badge and tint the cell in the
+  viewer's colour when they have marked it; the drawer lists who has cleared the field and offers
+  **Mark complete / Unmark**. Bingo badges show the viewer's earned patterns.
+- **Discord identity:** `hex_service.attach_discord_identity(user, discord_user_id)` adopts
+  Discord-backed participants (and merges REZ) onto the account, and is called from
+  `dossier_service.complete_discord_link` — the one place an identity is created.

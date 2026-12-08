@@ -11,11 +11,13 @@ from django.db import transaction
 from django.utils import timezone
 
 from spacemarches.models import (
+    HexBingo,
     HexCategory,
     HexChallengeItem,
     HexParticipant,
     HexSession,
     HexTile,
+    HexTileClaim,
     PlayerCategoryProgress,
 )
 # Geometry and the tier palette live in one module (`hex_layout`); `hex_ring` and
@@ -42,6 +44,15 @@ RANK_TITLES = {
 # map_ring_to_difficulty(). Their names/colours are Green -> Orange -> Red -> White,
 # read from `hex_layout` (see `docs/mesh-app.md` D1).
 TIERS = (1, 2, 3, 4)
+
+# A board is either a **contested** board (knockout: one owner per tile, strike a rival) or a
+# **shared** board (every non-knockout mode: a tile is a field everyone marks for themselves).
+# `simulspace_net` is a knockout placeholder, so it stays contested.
+SHARED_MODES = {"bingo_standard", "goals_map"}
+
+
+def is_shared_board(session: HexSession) -> bool:
+    return session.mode in SHARED_MODES
 
 
 def map_ring_to_difficulty(ring: int, radius: int, profile: str = "outward") -> int:
@@ -181,13 +192,14 @@ def get_neighbors(session: HexSession, q: int, r: int) -> list[HexTile]:
     return [t for t in session.tiles.all() if (t.q, t.r) in neighbor_coords]
 
 
-def check_axial_win(session: HexSession, participant: HexParticipant) -> bool:
-    """Return True if participant controls a complete straight axial line across the grid."""
-    owned_coords = {
-        (t.q, t.r)
-        for t in session.tiles.filter(owner=participant, state="claimed")
-    }
-    R = session.grid_radius
+def _has_axial_line(coords: set[tuple[int, int]], radius: int) -> bool:
+    """True if `coords` contain a full straight axial line across a radius-`radius` grid.
+
+    One rule, two readings: `check_axial_win` feeds it a knockout player's owned tiles, and
+    `check_bingos` feeds it a shared player's claims.
+    """
+    owned_coords = coords
+    R = radius
     if not owned_coords:
         return False
 
@@ -218,16 +230,30 @@ def check_axial_win(session: HexSession, participant: HexParticipant) -> bool:
     return False
 
 
+def check_axial_win(session: HexSession, participant: HexParticipant) -> bool:
+    """Knockout: does this participant *own* a complete straight axial line?"""
+    owned_coords = {
+        (t.q, t.r)
+        for t in session.tiles.filter(owner=participant, state="claimed")
+    }
+    return _has_axial_line(owned_coords, session.grid_radius)
+
+
 @transaction.atomic
 def record_category_progression(
-    participant: HexParticipant, item: HexChallengeItem
-) -> dict:
+    participant: HexParticipant, item: HexChallengeItem, *, first_only: bool = False
+) -> dict | None:
     """Award category XP, track escalating tier completion, and return achievement summary."""
     progress, _ = PlayerCategoryProgress.objects.get_or_create(
         user=participant.user,
         discord_user_id=participant.discord_user_id or "",
         category=item.category,
     )
+
+    # On a shared board a field is cleared once per person: retracting a mark and re-marking it
+    # must not farm REZ, so only the first completion pays. Knockout keeps paying per claim.
+    if first_only and progress.completed_items.filter(id=item.id).exists():
+        return None
 
     # REZ is single-digit: the claim is worth the item's tier (1..4), and clearing the next
     # consecutive tier in the category adds +1 (so one award may read 5). Repeat claims still
@@ -264,11 +290,10 @@ def record_category_progression(
 def claim_or_knockout_tile(
     session: HexSession, participant: HexParticipant, q: int, r: int
 ) -> dict:
-    """
-    Execute a move on tile (q, r):
-    - Open / Contested: Participant claims tile; in knockout mode, open neighbors become contested.
-    - Claimed by Rival (Knockout mode): Burns/knocks out the tile and reduces rival Mesh Integrity.
-    - Goals-Map mode: Completing an open tile unlocks adjacent locked Fog-of-War tiles.
+    """Act on tile (q, r). The board's kind decides what acting means:
+
+    - **Shared board** (standard / goals-map): mark the field complete for yourself.
+    - **Contested board** (knockout): claim an open/contested tile, or burn a rival's.
     """
     if session.status == "complete":
         return {"ok": False, "error": "Session is already complete."}
@@ -291,6 +316,125 @@ def claim_or_knockout_tile(
     if tile.state == "locked":
         return {"ok": False, "error": "Node is locked behind Fog of War."}
 
+    if is_shared_board(session):
+        return _mark_shared_tile(session, participant, tile)
+    return _contested_move(session, participant, tile)
+
+
+@transaction.atomic
+def _mark_shared_tile(session: HexSession, participant: HexParticipant, tile: HexTile) -> dict:
+    """A shared board: the caller marks this field complete *for themselves*.
+
+    No owner is set and the tile's state is left alone -- the board is a map everyone reads,
+    and a claim row is one person's progress across it.
+    """
+    if HexTileClaim.objects.filter(tile=tile, participant=participant).exists():
+        return {"ok": False, "error": "You have already marked this field complete."}
+
+    HexTileClaim.objects.create(tile=tile, participant=participant)
+    events = [f"{participant.display_name} marked ({tile.q},{tile.r}): {tile.label}"]
+
+    # Goals-Map: charting a field opens the fog around it (shared -- unlocking is idempotent).
+    if session.mode == "goals_map":
+        unlocked = 0
+        for nb in get_neighbors(session, tile.q, tile.r):
+            if nb.state == "locked":
+                nb.state = "open"
+                nb.save()
+                unlocked += 1
+        if unlocked:
+            events.append(f"Unlocked {unlocked} adjacent mission node(s).")
+
+    progression_result = None
+    if tile.challenge_item:
+        progression_result = record_category_progression(
+            participant, tile.challenge_item, first_only=True
+        )
+
+    new_bingos = check_bingos(session, participant)
+    for bingo in new_bingos:
+        events.append(f"BINGO -- {participant.display_name}: {bingo['label']}!")
+
+    return {
+        "ok": True,
+        "events": events,
+        "progression": progression_result,
+        "bingos": new_bingos,
+        "session_status": session.status,
+    }
+
+
+@transaction.atomic
+def unclaim_tile(session: HexSession, participant: HexParticipant, q: int, r: int) -> dict:
+    """Take back the caller's **own** mark on a shared board. Nobody else's is touched.
+
+    The REZ already awarded stays awarded: clearing a mark is a board fact, not a rewrite of
+    what the participant has done (the rail's rule, applied here).
+    """
+    if not is_shared_board(session):
+        return {"ok": False, "error": "Only a shared board lets you take a mark back."}
+    tile = HexTile.objects.filter(session=session, q=q, r=r).first()
+    if tile is None:
+        return {"ok": False, "error": "No such tile on this board."}
+    removed, _ = HexTileClaim.objects.filter(tile=tile, participant=participant).delete()
+    if not removed:
+        return {"ok": False, "error": "You have not marked this field."}
+    return {
+        "ok": True,
+        "events": [f"{participant.display_name} cleared their mark on ({q},{r})."],
+        "session_status": session.status,
+    }
+
+
+def check_bingos(session: HexSession, participant: HexParticipant) -> list[dict]:
+    """Patterns this participant has just finished: a line, a full tier, the full board.
+
+    Writes a `HexBingo` row per newly-finished pattern (idempotent per kind + detail) and
+    returns the ones created *now*, so a caller can announce them.
+    """
+    claimed = {
+        (c.tile.q, c.tile.r)
+        for c in HexTileClaim.objects.filter(
+            participant=participant, tile__session=session
+        ).select_related("tile")
+    }
+    if not claimed:
+        return []
+
+    tiles = list(session.tiles.all())
+    earned: list[tuple[str, str]] = []
+    if _has_axial_line(claimed, session.grid_radius):
+        earned.append((HexBingo.KIND_LINE, ""))
+    for tier in TIERS:
+        tier_coords = {(t.q, t.r) for t in tiles if t.target_difficulty == tier}
+        if tier_coords and tier_coords <= claimed:
+            earned.append((HexBingo.KIND_TIER, str(tier)))
+    all_coords = {(t.q, t.r) for t in tiles}
+    if all_coords and all_coords <= claimed:
+        earned.append((HexBingo.KIND_BOARD, ""))
+
+    created = []
+    for kind, detail in earned:
+        _, made = HexBingo.objects.get_or_create(
+            participant=participant, kind=kind, detail=detail
+        )
+        if made:
+            created.append({"kind": kind, "detail": detail, "label": _bingo_label(kind, detail)})
+    return created
+
+
+def _bingo_label(kind: str, detail: str) -> str:
+    if kind == HexBingo.KIND_TIER:
+        return f"the full {tier_name(int(detail))} tier"
+    if kind == HexBingo.KIND_BOARD:
+        return "the full board"
+    return "an axial line"
+
+
+@transaction.atomic
+def _contested_move(session: HexSession, participant: HexParticipant, tile: HexTile) -> dict:
+    """A contested (knockout) board: claim an open/contested tile, or burn a rival's."""
+    q, r = tile.q, tile.r
     events = []
     progression_result = None
 
@@ -302,21 +446,10 @@ def claim_or_knockout_tile(
         tile.save()
         events.append(f"{participant.display_name} claimed ({q},{r}): {tile.label}")
 
-        neighbors = get_neighbors(session, q, r)
-        if session.mode == "bingo_knockout":
-            for nb in neighbors:
-                if nb.state == "open":
-                    nb.state = "contested"
-                    nb.save()
-        elif session.mode == "goals_map":
-            unlocked = 0
-            for nb in neighbors:
-                if nb.state == "locked":
-                    nb.state = "open"
-                    nb.save()
-                    unlocked += 1
-            if unlocked:
-                events.append(f"Unlocked {unlocked} adjacent mission node(s).")
+        for nb in get_neighbors(session, q, r):
+            if nb.state == "open":
+                nb.state = "contested"
+                nb.save()
 
         if tile.challenge_item:
             progression_result = record_category_progression(participant, tile.challenge_item)
@@ -325,8 +458,6 @@ def claim_or_knockout_tile(
     elif tile.state == "claimed":
         if tile.owner_id == participant.id:
             return {"ok": False, "error": "You already control this node."}
-        if session.mode != "bingo_knockout":
-            return {"ok": False, "error": "Node is already claimed in standard mode."}
 
         defender = tile.owner
         tile.state = "burned"
@@ -354,7 +485,7 @@ def claim_or_knockout_tile(
         session.status = "complete"
         session.save()
         events.append(f"VICTORY! {participant.display_name} completed an axial line!")
-    elif session.mode == "bingo_knockout" and session.participants.count() > 1 and len(active_players) == 1:
+    elif session.participants.count() > 1 and len(active_players) == 1:
         survivor = active_players[0]
         survivor.is_winner = True
         survivor.save()

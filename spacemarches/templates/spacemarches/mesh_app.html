@@ -165,7 +165,9 @@
               <div>
                 <a href="{% url 'spacemarches:hex_canvas' code=session.code %}">{{ session.title }}</a>
                 <div class="ma-board-meta">
-                  {{ session.code }} · {{ session.get_mode_display }} · {{ session.get_status_display }} ·
+                  {{ session.code }} · {{ session.get_mode_display }} ·
+                  {% if session.is_shared_board %}shared{% else %}contested{% endif %} ·
+                  {{ session.get_status_display }} ·
                   {{ session.player_count }} player{{ session.player_count|pluralize }}
                   {% if session.is_mine %} · <strong>yours</strong>{% endif %}
                 </div>
