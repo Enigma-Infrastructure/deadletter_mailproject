@@ -69,10 +69,26 @@ python app/manage.py collectstatic --no-input --settings=deadletter_mailproject.
 
 # 3. Apply database migrations
 python app/manage.py migrate --settings=deadletter_mailproject.settings_production
+```
 
-# 4. Seed reference/content data that migrations do NOT carry
-#    (a migration cannot re-apply later edits to content, so content lives in commands)
-#    All are idempotent (update_or_create by slug) and safe to re-run.
+**Nothing else goes in this sequence.** In particular, do not add the content seed commands
+here — see §3.1.
+
+### 3.1 Content bootstrap — once per environment, **never** a deploy step
+
+These commands load reference/content data that migrations do not carry. They are deliberately
+**not** part of the sequence above, because this script is run often (to bring the server up to
+date) and every one of these commands **overwrites the fields it owns**: each resolves rows with
+`update_or_create` keyed by slug / `entry_id`, so a hand-edited title, description, colour,
+`sort_order`, `difficulty`, `rez_value`, `prerequisite_item` or `is_active` is reset by the next
+run. A routine deploy must never rewrite content someone has edited in the admin.
+
+Run these when standing up a server, and again only when you *mean* to (re)publish content:
+
+```bash
+export DJANGO_SETTINGS_MODULE=deadletter_mailproject.settings_production
+set -a && source /var/www/deadletter/.env && set +a
+
 python app/manage.py seed_ep2_data --settings=deadletter_mailproject.settings_production
 python app/manage.py seed_lifepath_data --settings=deadletter_mailproject.settings_production
 python app/manage.py seed_meshnet_data --settings=deadletter_mailproject.settings_production
@@ -80,11 +96,13 @@ python app/manage.py seed_narrative_conditions --settings=deadletter_mailproject
 python app/manage.py seed_hex_bingo --settings=deadletter_mailproject.settings_production
 ```
 
-> **Seeds are steps, not gates.** Nothing pushes content automatically: the spacemarches
-> seed commands are idempotent (`update_or_create` by slug) and safe to re-run, and a
-> feature whose data lives only in a command is *empty* on any server that never ran it —
-> which is exactly how the Mesh App's challenge catalogue shipped empty to production
-> (migrations `0025`/`0026` are schema-only). Run them on every deploy.
+> **Why a step and not a hook.** Content that lives only in a command is *empty* on any server
+> nobody ran it on — which is how the Mesh App's challenge catalogue shipped empty to
+> production (migrations `0025`/`0026` are schema-only). But the seeds overwrite, so the honest
+> fix is a recorded one-time load, not a deploy hook. If a seed ever needs to be re-runnable
+> without clobbering edits, give that command a `--create-only` flag (`seed_lifepath_data`
+> already carries `--overwrite-custom` and `--dry-run` in this spirit) rather than putting it
+> back in this script.
 
 ---
 

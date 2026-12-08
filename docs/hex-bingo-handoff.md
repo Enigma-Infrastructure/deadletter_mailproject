@@ -174,6 +174,11 @@ What landed:
   **count badge** and tint the cell in the viewer's own colour; the drawer lists who has cleared the
   field and offers **Mark complete** / **Unmark**; a standing "Your bingos" strip sits above the
   board. The hub's board cards say `shared` / `contested`, and the canvas legend gains **Cleared**.
+- **Correction (same day):** I first wrote the seed commands into the deploy *sequence* in
+  `docs/ec2-deployment-guide.md`. That was wrong — the script is run often, and every seed
+  resolves rows with `update_or_create`, so a routine deploy would silently overwrite content
+  edited in the admin. All five moved to §3.1 of that guide as a **one-time content bootstrap,
+  explicitly not a deploy step**. `docs/mesh-app.md` D6 carries the amendment.
 - **Not built (recorded, not defects):** no admin registration for the two new tables (the board
   page itself shows counts and the roster); anonymous (no account, no Discord) marking — still **Q1**;
   the Incremental mode — **Q3**.

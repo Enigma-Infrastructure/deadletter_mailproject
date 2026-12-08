@@ -102,6 +102,15 @@ Answers given by the user, kept here so the record carries them:
   `migrate`. Keep content in the command (a data migration would not re-apply later edits to
   the catalogue), and write the command into `docs/ec2-deployment-guide.md` so "challenges
   exist on live" is a recorded step.
+  - **Amended the same day — my first attempt was wrong.** I wrote the command into the deploy
+    *sequence*, and that script is run often to bring the server up to date. Every seed
+    (`seed_hex_bingo`, and the four already there: `seed_ep2_data`, `seed_lifepath_data`,
+    `seed_meshnet_data`, `seed_narrative_conditions`) resolves rows with `update_or_create`, so
+    a routine deploy would silently overwrite anything edited in the admin — a title, a
+    description, `difficulty`/`rez_value`, `sort_order`, and even `is_active`, which admin has
+    in `list_editable`. All five now live in §3.1 of that guide as a **one-time content
+    bootstrap, explicitly not a deploy step**, with the cost recorded: content loaded only by a
+    command stays empty on a server nobody ran it on, so the load is a deliberate act.
 - **D7 — Non-knockout boards are shared.** `bingo_standard` and `goals_map` become
   per-participant boards: a tile is not owned, it is marked complete by each member *for
   themselves*. Knockout keeps its single `owner` — contention (contested / burned) is its whole
