@@ -19,8 +19,8 @@ from spacemarches.services.hex_layout import (
     TIER_COLORS,
     axial_to_pixel,
     hex_vertices,
-    hex_polygon_points,
     fit_hex_size,
+    tier_name,
     trunc_text,
 )
 
@@ -89,7 +89,7 @@ def render_hex_svg(session, *, include_locked: bool = False) -> str:
         aria = html.escape(f"{state} hex ({tile.q},{tile.r})")
 
         parts.append(f'<g class="hex-tile hex-tile--{locked and "locked" or state}" data-q="{tile.q}" data-r="{tile.r}" data-state="{state}" data-tier="{tier}" role="button" tabindex="0" aria-label="{aria}">')
-        parts.append(f'<title>{html.escape(f"({tile.q},{tile.r}) · Ring {tile.ring} · T{tier} · {state}")}</title>')
+        parts.append(f'<title>{html.escape(f"({tile.q},{tile.r}) · Ring {tile.ring} · {tier_name(tier)} · {state}")}</title>')
         if state == "claimed" and tile.owner_id:
             parts.append(f'<polygon points="{points}" fill="{fill}" fill-opacity="0.22" stroke="{stroke}" stroke-width="3" {dash}/>')
         else:
@@ -99,8 +99,8 @@ def render_hex_svg(session, *, include_locked: bool = False) -> str:
             parts.append(f'<line x1="{cx - size * 0.55:.1f}" y1="{cy - size * 0.55:.1f}" x2="{cx + size * 0.55:.1f}" y2="{cy + size * 0.55:.1f}" stroke="{BURN_CROSS}" stroke-width="4" stroke-linecap="round" opacity="0.85"/>')
             parts.append(f'<line x1="{cx + size * 0.55:.1f}" y1="{cy - size * 0.55:.1f}" x2="{cx - size * 0.55:.1f}" y2="{cy + size * 0.55:.1f}" stroke="{BURN_CROSS}" stroke-width="4" stroke-linecap="round" opacity="0.85"/>')
 
-        # tier badge
-        parts.append(f'<text x="{cx:.1f}" y="{cy - size * 0.62:.1f}" text-anchor="middle" class="hex-tier" fill="{stroke if not locked else "#5A6878"}" font-size="{max(9, int(size * 0.26))}">T{tier}</text>')
+        # tier badge — the colour's own name (Green / Orange / Red / White)
+        parts.append(f'<text x="{cx:.1f}" y="{cy - size * 0.62:.1f}" text-anchor="middle" class="hex-tier" fill="{stroke if not locked else "#5A6878"}" font-size="{max(9, int(size * 0.22))}">{html.escape(tier_name(tier))}</text>')
         # coordinates
         parts.append(f'<text x="{cx:.1f}" y="{cy + size * 0.06:.1f}" text-anchor="middle" class="hex-coord" fill="#7C8B9E" font-size="{max(9, int(size * 0.24))}">({tile.q},{tile.r})</text>')
         # label

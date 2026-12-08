@@ -95,10 +95,10 @@
   <!-- Server-rendered board: visible without JavaScript; JS hydrates and re-renders it. -->
   <div id="hex-board-wrap" class="hex-board-wrap">{{ svg_markup }}</div>
   <div class="hex-legend" aria-hidden="true">
-    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#69F0AE"></span>T1</span>
-    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#FFD54F"></span>T2</span>
-    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#FF8A65"></span>T3</span>
-    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#FF5252"></span>T4</span>
+    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#69F0AE"></span>Green</span>
+    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#FF8A65"></span>Orange</span>
+    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#FF5252"></span>Red</span>
+    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#FFFFFF;border-color:#7C8B9E"></span>White</span>
     <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#17130C;border-color:#FFB300"></span>Contested</span>
     <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#241014;border-color:#FF5252"></span>Burned</span>
     <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#0C1119;border-color:#2E3A4E"></span>Fog of War</span>
@@ -134,6 +134,7 @@
   var TILE_URL = "{% url 'spacemarches:api_hex_tile_update' code=session.code %}";
   var IS_GOALS_MAP = {% if is_goals_map %}true{% else %}false{% endif %};
   var IS_STORYTELLER = {% if is_storyteller %}true{% else %}false{% endif %};
+  var CAN_CLAIM = {% if can_claim %}true{% else %}false{% endif %};
 
   var SVG_W = 800, SVG_H = 820, PAD = 42, MARGIN = 1.05;
   var BURN_CROSS = "#FF5252";
@@ -141,7 +142,10 @@
   var BORDER_DIM = "#2E3A4E";
   var LOCKED_LABEL = "#4A5568";
   var LOCKED_BADGE = "#5A6878";
-  var TIER_COLORS = { 1: "#69F0AE", 2: "#FFD54F", 3: "#FF8A65", 4: "#FF5252" };
+  // Tiers are Green -> Orange -> Red -> White (EP Zone Stalkers sector surveillance);
+  // keep in step with services/hex_layout.py, the one server-side source.
+  var TIER_COLORS = { 1: "#69F0AE", 2: "#FF8A65", 3: "#FF5252", 4: "#FFFFFF" };
+  var TIER_NAMES = { 1: "Green", 2: "Orange", 3: "Red", 4: "White" };
   var DEFAULT_TIER_COLOR = "#9AA5B1";
   var STATE_FILL = { open: "#10161F", locked: "#0C1119", contested: "#17130C", claimed: "#10161F", burned: "#241014" };
 
@@ -257,13 +261,13 @@
       var aria = esc(state + " hex (" + tile.q + "," + tile.r + ")");
       var ring = tile.ring != null ? tile.ring : 0;
       parts.push('<g class="hex-tile hex-tile--' + (locked ? "locked" : state) + '" data-q="' + tile.q + '" data-r="' + tile.r + '" data-state="' + state + '" data-tier="' + tier + '" role="button" tabindex="0" aria-label="' + aria + '">');
-      parts.push('<title>' + esc("(" + tile.q + "," + tile.r + ") · Ring " + ring + " · T" + tier + " · " + state) + '</title>');
+      parts.push('<title>' + esc("(" + tile.q + "," + tile.r + ") · Ring " + ring + " · " + (TIER_NAMES[tier] || ("T" + tier)) + " · " + state) + '</title>');
       parts.push('<polygon points="' + points + '" fill="' + fill + '"' + fillOpacity + ' stroke="' + stroke + '" stroke-width="3"' + dash + '/>');
       if (state === "burned") {
         parts.push('<line x1="' + (cx - size * 0.55).toFixed(1) + '" y1="' + (cy - size * 0.55).toFixed(1) + '" x2="' + (cx + size * 0.55).toFixed(1) + '" y2="' + (cy + size * 0.55).toFixed(1) + '" stroke="' + BURN_CROSS + '" stroke-width="4" stroke-linecap="round" opacity="0.85"/>');
         parts.push('<line x1="' + (cx + size * 0.55).toFixed(1) + '" y1="' + (cy - size * 0.55).toFixed(1) + '" x2="' + (cx - size * 0.55).toFixed(1) + '" y2="' + (cy + size * 0.55).toFixed(1) + '" stroke="' + BURN_CROSS + '" stroke-width="4" stroke-linecap="round" opacity="0.85"/>');
       }
-      parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy - size * 0.62).toFixed(1) + '" text-anchor="middle" class="hex-tier" fill="' + (locked ? LOCKED_BADGE : stroke) + '" font-size="' + Math.max(9, Math.floor(size * 0.26)) + '">T' + tier + '</text>');
+      parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy - size * 0.62).toFixed(1) + '" text-anchor="middle" class="hex-tier" fill="' + (locked ? LOCKED_BADGE : stroke) + '" font-size="' + Math.max(9, Math.floor(size * 0.22)) + '">' + esc(TIER_NAMES[tier] || ("T" + tier)) + '</text>');
       parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy + size * 0.06).toFixed(1) + '" text-anchor="middle" class="hex-coord" fill="#7C8B9E" font-size="' + Math.max(9, Math.floor(size * 0.24)) + '">(' + tile.q + ',' + tile.r + ')</text>');
       var label = locked ? "LOCKED" : truncText(tile.label, 18);
       var labelColor = locked ? LOCKED_LABEL : (state === "burned" ? "#B9586A" : "#E6EDF3");
@@ -315,7 +319,7 @@
   }
 
   function tierLabel(tier) {
-    return "T" + (tier || 1);
+    return TIER_NAMES[tier] || ("T" + (tier || 1));
   }
 
   function ownerLabel(tile) {
@@ -327,7 +331,7 @@
     var item = tile.challenge_item;
     if (!item) return "";
     var cat = item.category || {};
-    return chipHtml("Category", (cat.name || "") + " · " + (item.xp_value || 0) + " XP");
+    return chipHtml("Category", (cat.name || "") + " · " + (item.rez_value || 0) + " REZ");
   }
 
   function bodyHtml(tile) {
@@ -346,8 +350,8 @@
   function progressionHtml() {
     if (!lastProgression) return "";
     var p = lastProgression;
-    return '<div class="hex-drawer-progression"><span><strong>+' + esc(p.xp_gained || 0) + ' XP</strong> · ' + esc(p.category || "") + '</span>'
-      + '<span>Tier ' + esc(p.highest_tier || 0) + ' · ' + esc(p.rank_title || "Uninitiated") + '</span></div>';
+    return '<div class="hex-drawer-progression"><span><strong>+' + esc(p.rez_gained || 0) + ' REZ</strong> · ' + esc(p.category || "") + '</span>'
+      + '<span>' + esc(p.tier_name || ("Tier " + (p.highest_tier || 0))) + ' · ' + esc(p.rank_title || "Uninitiated") + '</span></div>';
   }
 
   function errorHtml() {
@@ -356,6 +360,7 @@
   }
 
   function claimButtonHtml(tile) {
+    if (!CAN_CLAIM) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Sign in to claim</button>';
     if (tile.locked) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Locked - Fog of War</button>';
     var me = !!(tile.owner && tile.owner.is_me);
     if (tile.state === "burned") return '<button type="button" class="sm-btn hex-claim-btn" disabled>Burned</button>';
@@ -387,7 +392,7 @@
     chips.push(chipHtml("State", tile.state));
     if (tile.challenge_item && tile.challenge_item.category) {
       var cat = tile.challenge_item.category;
-      chips.push(chipHtml("Category", cat.name + " · " + (tile.challenge_item.xp_value || 0) + " XP"));
+      chips.push(chipHtml("Category", cat.name + " · " + (tile.challenge_item.rez_value || 0) + " REZ"));
     }
     chips.push(chipHtml("Owner", ownerLabel(tile)));
 

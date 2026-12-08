@@ -1767,11 +1767,15 @@ class HexCategory(models.Model):
 class HexChallengeItem(models.Model):
     """Master prompt / objective item slotted onto hex boards and tracked over time."""
 
+    # Tier names follow Eclipse Phase's Zone Stalkers sector-surveillance colours, in the
+    # sector table's escalating order: Green -> Orange -> Red -> White (White is the deep-TQZ
+    # no-go, so it is the prime tier). `hex_layout.TIER_NAMES` is the single source; these
+    # labels are what a form shows.
     DIFFICULTY_CHOICES = [
-        (1, "Tier 1 — Routine / Entry"),
-        (2, "Tier 2 — Escalated / Operative"),
-        (3, "Tier 3 — Hardened / Specialist"),
-        (4, "Tier 4 — Black ICE / Prime"),
+        (1, "Green — Routine / Entry"),
+        (2, "Orange — Escalated / Operative"),
+        (3, "Red — Hardened / Specialist"),
+        (4, "White — TQZ / Prime"),
     ]
 
     category = models.ForeignKey(
@@ -1786,7 +1790,18 @@ class HexChallengeItem(models.Model):
     difficulty = models.PositiveSmallIntegerField(
         choices=DIFFICULTY_CHOICES, default=1, db_index=True
     )
-    xp_value = models.PositiveIntegerField(default=10)
+    # REZ is the score a claim on this item is worth: single digits, one per tier
+    # (1 -> 2 -> 3 -> 4). A tier-clear adds +1 in the engine. See `docs/mesh-app.md` D2.
+    rez_value = models.PositiveIntegerField(
+        default=1, help_text="REZ awarded when this item is claimed (1–4)."
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="authored_hex_challenges",
+    )
     ep2_entry = models.ForeignKey(
         "spacemarches.Ep2Entry",
         on_delete=models.SET_NULL,
@@ -1807,7 +1822,7 @@ class HexChallengeItem(models.Model):
         ordering = ["category", "difficulty", "title"]
 
     def __str__(self):
-        return f"[{self.category.name} · T{self.difficulty}] {self.title}"
+        return f"[{self.category.name} · T{self.difficulty}] {self.title} ({self.rez_value} REZ)"
 
 
 class HexSession(models.Model):
@@ -1895,6 +1910,16 @@ class HexParticipant(models.Model):
 
     class Meta:
         ordering = ["joined_at"]
+        # One row per account per session. Unlocked, two simultaneous first-claims could each
+        # create one (the old read-then-create race); anonymous viewers never claim, so the
+        # condition is `user` only and NULLs stay out of the way.
+        constraints = [
+            models.UniqueConstraint(
+                fields=["session", "user"],
+                condition=models.Q(user__isnull=False),
+                name="uniq_hex_participant_session_user",
+            )
+        ]
 
     def __str__(self):
         return f"{self.display_name} ({self.session.code})"
@@ -1974,7 +1999,7 @@ class PlayerCategoryProgress(models.Model):
     category = models.ForeignKey(
         HexCategory, on_delete=models.CASCADE, related_name="player_progress"
     )
-    xp_points = models.PositiveIntegerField(default=0)
+    rez_points = models.PositiveIntegerField(default=0)
     highest_tier_cleared = models.PositiveSmallIntegerField(default=0)
     completed_items = models.ManyToManyField(HexChallengeItem, blank=True)
     unlocked_rank_title = models.CharField(max_length=80, blank=True)
@@ -1985,4 +2010,4 @@ class PlayerCategoryProgress(models.Model):
 
     def __str__(self):
         ident = self.user.username if self.user else f"discord:{self.discord_user_id}"
-        return f"{ident} — {self.category.name} (Tier {self.highest_tier_cleared}, {self.xp_points} XP)"
+        return f"{ident} — {self.category.name} (Tier {self.highest_tier_cleared}, {self.rez_points} REZ)"

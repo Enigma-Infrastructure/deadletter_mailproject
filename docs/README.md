@@ -18,6 +18,8 @@ Start here when anchoring on system design. Two rules make this navigable:
 |---|---|
 | `spacemarches-meshnet-handoff.md` | **The authority.** Status matrix, then a dated log of every batch (newest last). Read Section 1 first, then the last few checkpoints. |
 | `discord-bot.md` | The Discord bot as a surface: how a command is added, the general `/dice` (its engine, its limits, its crit modes, its two divergences from Avrae), and where its open questions live. |
+| `mesh-app.md` | The Hex-Bingo Mesh App's site surface: the brief for wiring it to the portal, the tier rename to EP's sector-surveillance colours (Green → Orange → Red → White), XP → single-digit REZ, and the public-build decisions (D1–D5). |
+| `hex-bingo-handoff.md` | The Hex-Bingo / Simulspace Mesh App handoff from its first pass — models, engine, renderers, Discord `/bingo`, and the web canvas; superseded in part by `mesh-app.md`. |
 | `sheet-lifecycle-model.md` | The core model: **source → sheet → narration**; store a whole document with a revision marker; timeline, forks and throughline hang off versioned documents; scenarios are their own records; anchors are rows. |
 | `play-layer.md` | Situations, the cast, who reads a roll, and the access ladder. **Numbered open design questions live at the end.** |
 | `timeline-read-path.md` | Reading a character's retained sheet states and its anchors back out as lines — what existed, what was missing, and what the pass built (states + notes on one rail). |

@@ -18,6 +18,15 @@ from spacemarches.models import (
     HexTile,
     PlayerCategoryProgress,
 )
+# Geometry and the tier palette live in one module (`hex_layout`); `hex_ring` and
+# `generate_axial_coords` are re-exported here so callers that imported them from the
+# engine keep working. Do not redefine them — that is how two copies drift.
+from spacemarches.services.hex_layout import (
+    generate_axial_coords,
+    hex_ring,
+    tier_color,
+    tier_name,
+)
 
 AXIAL_DIRECTIONS = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1)]
 
@@ -30,24 +39,9 @@ RANK_TITLES = {
 }
 
 # Difficulty tiers are 1..4 in the model; rings map onto them via
-# map_ring_to_difficulty().
+# map_ring_to_difficulty(). Their names/colours are Green -> Orange -> Red -> White,
+# read from `hex_layout` (see `docs/mesh-app.md` D1).
 TIERS = (1, 2, 3, 4)
-
-
-def hex_ring(q: int, r: int) -> int:
-    """Hex distance from origin (0,0) in axial coordinates."""
-    return max(abs(q), abs(r), abs(-q - r))
-
-
-def generate_axial_coords(radius: int) -> list[tuple[int, int]]:
-    """Return all (q, r) coordinates within a regular hex flower of given radius."""
-    coords = []
-    for q in range(-radius, radius + 1):
-        r1 = max(-radius, -q - radius)
-        r2 = min(radius, -q + radius)
-        for r in range(r1, r2 + 1):
-            coords.append((q, r))
-    return coords
 
 
 def map_ring_to_difficulty(ring: int, radius: int, profile: str = "outward") -> int:
@@ -102,8 +96,16 @@ def create_hex_session(
     discord_channel_id: str = "",
     focus_categories: list[HexCategory] | None = None,
     completed_item_ids: set[int] | None = None,
+    placed_items: list[HexChallengeItem] | None = None,
 ) -> HexSession:
-    """Instantiate a new HexSession and populate tiles weighted by ring difficulty."""
+    """Instantiate a new HexSession and populate tiles by ring difficulty.
+
+    `placed_items` is a Storyteller's explicit selection from the Mesh App builder: each
+    item lands on a tile whose target tier matches its difficulty, in ring order. Tiles the
+    selection cannot fill fall back to the weighted pool; selections beyond the tile count
+    are not dropped silently — they are reported as `session.unplaced_selection_count`
+    (`placed_selection_count` for what landed).
+    """
     session = HexSession.objects.create(
         title=title,
         mode=mode,
@@ -120,6 +122,13 @@ def create_hex_session(
     focus_ids = {c.id for c in (focus_categories or [])}
     completed_ids = completed_item_ids or set()
 
+    # The builder's selection, bucketed by the tier each item belongs on.
+    selection_by_tier: dict[int, list[HexChallengeItem]] = {}
+    for item in (placed_items or []):
+        selection_by_tier.setdefault(item.difficulty, []).append(item)
+    selection_total = sum(len(v) for v in selection_by_tier.values())
+    placed_selection = 0
+
     coords = generate_axial_coords(grid_radius)
     # Shuffle within rings so placement isn't predictable
     random.shuffle(coords)
@@ -129,14 +138,19 @@ def create_hex_session(
         ring = hex_ring(q, r)
         target_tier = map_ring_to_difficulty(ring, grid_radius, ring_profile)
 
-        available = [it for it in pool if it.id not in used_ids]
-        chosen_item = None
-        if available:
-            weights = [
-                _score_candidate(it, target_tier, focus_ids, completed_ids)
-                for it in available
-            ]
-            chosen_item = random.choices(available, weights=weights, k=1)[0]
+        selected = selection_by_tier.get(target_tier, [])
+        chosen_item = selected.pop(0) if selected else None
+        if chosen_item is not None:
+            placed_selection += 1
+        else:
+            available = [it for it in pool if it.id not in used_ids]
+            if available:
+                weights = [
+                    _score_candidate(it, target_tier, focus_ids, completed_ids)
+                    for it in available
+                ]
+                chosen_item = random.choices(available, weights=weights, k=1)[0]
+        if chosen_item is not None:
             used_ids.add(chosen_item.id)
 
         initial_state = "open"
@@ -156,6 +170,9 @@ def create_hex_session(
         )
 
     HexTile.objects.bulk_create(tiles_to_create)
+    # Ad-hoc (not persisted) so callers can report a selection that did not fit the board.
+    session.placed_selection_count = placed_selection
+    session.unplaced_selection_count = max(0, selection_total - placed_selection)
     return session
 
 
@@ -212,30 +229,34 @@ def record_category_progression(
         category=item.category,
     )
 
-    already_completed = progress.completed_items.filter(id=item.id).exists()
-    xp_gained = item.xp_value if not already_completed else max(2, item.xp_value // 5)
+    # REZ is single-digit: the claim is worth the item's tier (1..4), and clearing the next
+    # consecutive tier in the category adds +1 (so one award may read 5). Repeat claims still
+    # award the base — the item is worth what it is worth.
+    base_rez = max(1, int(item.rez_value or 1))
 
-    # Escalation bonus when clearing the next consecutive tier in this category
     escalation_bonus = 0
     if item.difficulty == progress.highest_tier_cleared + 1:
-        escalation_bonus = item.difficulty * 15
+        escalation_bonus = 1
         progress.highest_tier_cleared = item.difficulty
         progress.unlocked_rank_title = RANK_TITLES.get(item.difficulty, "Prime Vector")
     elif item.difficulty > progress.highest_tier_cleared:
         progress.highest_tier_cleared = item.difficulty
         progress.unlocked_rank_title = RANK_TITLES.get(item.difficulty, "Prime Vector")
 
-    progress.xp_points += xp_gained + escalation_bonus
+    rez_gained = base_rez + escalation_bonus
+    progress.rez_points += rez_gained
     progress.save()
-    if not already_completed:
-        progress.completed_items.add(item)
+    progress.completed_items.add(item)
 
     return {
         "category": item.category.name,
-        "xp_gained": xp_gained + escalation_bonus,
+        "rez_gained": rez_gained,
+        "base_rez": base_rez,
         "escalation_bonus": escalation_bonus,
         "highest_tier": progress.highest_tier_cleared,
-        "rank_title": progress.unlocked_rank_title or RANK_TITLES[progress.highest_tier_cleared],
+        "tier_name": tier_name(progress.highest_tier_cleared),
+        "rank_title": progress.unlocked_rank_title
+        or RANK_TITLES.get(progress.highest_tier_cleared, "Uninitiated"),
     }
 
 
@@ -253,6 +274,15 @@ def claim_or_knockout_tile(
         return {"ok": False, "error": "Session is already complete."}
     if participant.is_eliminated:
         return {"ok": False, "error": "Your Mesh Integrity is depleted (eliminated)."}
+
+    # Bounds check lives here, not in each caller, so a web POST and a slash command get the
+    # same answer (previously only the Discord path checked, and an off-board web claim 500'd).
+    R = session.grid_radius
+    if not (-R <= q <= R and -R <= r <= R):
+        return {
+            "ok": False,
+            "error": f"Coordinates ({q},{r}) are outside a radius-{R} grid.",
+        }
 
     tile = HexTile.objects.select_for_update().get(session=session, q=q, r=r)
 

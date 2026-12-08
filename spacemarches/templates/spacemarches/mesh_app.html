@@ -1,0 +1,182 @@
+{% extends "spacemarches/base_spacemarches.html" %}
+{% block title %}Mesh App // Spacemarches{% endblock %}
+{% block spacemarches_head %}
+<style>
+  .ma-app { display: grid; gap: 1.4rem; }
+  .ma-hero { display: grid; gap: 0.5rem; }
+  .ma-eyebrow { margin: 0; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; color: var(--sm-outline); }
+  .ma-title { margin: 0; font-size: 1.6rem; font-weight: 700; color: var(--sm-on-surface); }
+  .ma-lead { margin: 0; max-width: 70ch; color: var(--sm-on-surface-variant); font-size: 0.92rem; }
+  .ma-grid { display: grid; gap: 1.1rem; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; }
+  @media (max-width: 900px) { .ma-grid { grid-template-columns: 1fr; } }
+  .ma-panel { border: 1px solid var(--sm-outline-variant); border-radius: 14px; background: var(--sm-surface-container-low); padding: 1rem 1.1rem 1.2rem; display: grid; gap: 0.85rem; }
+  .ma-panel h2 { margin: 0; font-size: 1.05rem; color: var(--sm-on-surface); }
+  .ma-panel p.hint { margin: 0; font-size: 0.8rem; color: var(--sm-outline); }
+  .ma-field { display: grid; gap: 0.3rem; }
+  .ma-field > label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--sm-outline); }
+  .ma-field input[type="text"], .ma-field input[type="number"], .ma-field select, .ma-field textarea {
+    width: 100%; box-sizing: border-box; padding: 0.5rem 0.6rem; border-radius: 8px;
+    border: 1px solid var(--sm-outline-variant); background: var(--sm-surface);
+    color: var(--sm-on-surface); font: inherit; font-size: 0.88rem;
+  }
+  .ma-row { display: grid; gap: 0.7rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ma-row-3 { display: grid; gap: 0.7rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ma-tier-block { border: 1px solid var(--sm-outline-variant); border-left-width: 4px; border-radius: 10px; padding: 0.55rem 0.7rem 0.7rem; display: grid; gap: 0.4rem; }
+  .ma-tier-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.78rem; font-weight: 700; }
+  .ma-tier-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.25); margin-right: 0.4rem; vertical-align: middle; }
+  .ma-item { display: flex; gap: 0.55rem; align-items: flex-start; font-size: 0.85rem; color: var(--sm-on-surface-variant); }
+  .ma-item input { margin-top: 0.2rem; }
+  .ma-item-title { color: var(--sm-on-surface); font-weight: 600; }
+  .ma-item-meta { font-size: 0.74rem; color: var(--sm-outline); }
+  .ma-card-list { display: grid; gap: 0.5rem; }
+  .ma-board { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; border: 1px solid var(--sm-outline-variant); border-radius: 10px; padding: 0.55rem 0.7rem; }
+  .ma-board a { font-weight: 700; color: var(--sm-on-surface); text-decoration: none; }
+  .ma-board a:hover { text-decoration: underline; }
+  .ma-board .ma-board-meta { font-size: 0.74rem; color: var(--sm-outline); }
+  .ma-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .ma-error { font-size: 0.85rem; font-weight: 600; color: var(--sm-error); border: 1px solid color-mix(in srgb, var(--sm-error) 40%, transparent); background: color-mix(in srgb, var(--sm-error) 10%, transparent); border-radius: 8px; padding: 0.5rem 0.7rem; }
+</style>
+{% endblock %}
+{% block spacemarches_content %}
+<div class="ma-app">
+  <header class="ma-hero">
+    <p class="ma-eyebrow">Mesh App</p>
+    <h1 class="ma-title">Hex Bingo &amp; Goals-Map</h1>
+    <p class="ma-lead">
+      Build a Simulspace board, choose which challenges fill it, and send it to the table.
+      Tiers follow the sector-surveillance colours — Green, Orange, Red, White — and a claim
+      earns <strong>REZ</strong> equal to its tier. Anyone may build and look; sign in to claim.
+    </p>
+  </header>
+
+  {% if error %}<p class="ma-error">{{ error }}</p>{% endif %}
+
+  <div class="ma-grid">
+    <!-- BUILDER -->
+    <section class="ma-panel">
+      <h2>Start a board</h2>
+      <p class="hint">Tick challenges to place them; unticked tiers fill themselves from the catalogue.</p>
+      <form method="post" action="{% url 'spacemarches:mesh_app' %}">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="build_board">
+        <div class="ma-field" style="margin-bottom:0.7rem;">
+          <label for="ma-title">Title</label>
+          <input id="ma-title" type="text" name="title" maxlength="160" placeholder="Mesh Protocol: Hex-Knockout" value="{{ values.title|default:'' }}">
+        </div>
+        <div class="ma-row-3" style="margin-bottom:0.7rem;">
+          <div class="ma-field">
+            <label for="ma-mode">Mode</label>
+            <select id="ma-mode" name="mode">
+              {% for key, label in modes %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="ma-field">
+            <label for="ma-profile">Profile</label>
+            <select id="ma-profile" name="ring_profile">
+              {% for key, label in profiles %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="ma-field">
+            <label for="ma-radius">Radius</label>
+            <select id="ma-radius" name="grid_radius">
+              {% for r in "123"|make_list %}<option value="{{ r }}">{{ r }}</option>{% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="ma-field" style="margin-bottom:0.8rem; max-width: 12rem;">
+          <label for="ma-integrity">Mesh integrity</label>
+          <input id="ma-integrity" type="number" name="starting_integrity" min="1" max="9" value="3">
+        </div>
+
+        <div class="ma-card-list">
+          {% for group in challenge_groups %}
+            <div class="ma-tier-block" style="border-left-color: {{ group.color }};">
+              <div class="ma-tier-head">
+                <span><span class="ma-tier-swatch" style="background: {{ group.color }};"></span>{{ group.name }}</span>
+                <span class="ma-item-meta">{{ group.items|length }} in catalogue</span>
+              </div>
+              {% for item in group.items %}
+                <label class="ma-item">
+                  <input type="checkbox" name="items" value="{{ item.id }}">
+                  <span>
+                    <span class="ma-item-title">{{ item.title }}</span>
+                    <span class="ma-item-meta"> — {{ item.category.name }} · {{ item.rez_value }} REZ</span>
+                  </span>
+                </label>
+              {% empty %}
+                <p class="ma-item-meta">No challenges at this tier yet — add one below.</p>
+              {% endfor %}
+            </div>
+          {% endfor %}
+        </div>
+
+        <div class="ma-actions" style="margin-top:0.9rem;">
+          <button type="submit" class="btn">Build board</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- LIBRARY + ADD -->
+    <div style="display:grid; gap:1.1rem;">
+      <section class="ma-panel" id="library">
+        <h2>Add a challenge</h2>
+        <p class="hint">New challenges join the catalogue and can be placed on any board.</p>
+        <form method="post" action="{% url 'spacemarches:mesh_app' %}">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="add_challenge">
+          <div class="ma-field" style="margin-bottom:0.6rem;">
+            <label for="ac-title">Title</label>
+            <input id="ac-title" type="text" name="title" maxlength="140" required value="{{ ac_values.title|default:'' }}">
+          </div>
+          <div class="ma-row" style="margin-bottom:0.6rem;">
+            <div class="ma-field">
+              <label for="ac-difficulty">Tier</label>
+              <select id="ac-difficulty" name="difficulty">
+                {% for tier, name in tier_names.items %}<option value="{{ tier }}"{% if ac_values.difficulty == tier %} selected{% endif %}>{{ name }}</option>{% endfor %}
+              </select>
+            </div>
+            <div class="ma-field">
+              <label for="ac-category">Category</label>
+              <select id="ac-category" name="category">
+                <option value="">— new category —</option>
+                {% for cat in categories %}<option value="{{ cat.slug }}"{% if ac_values.category == cat.slug %} selected{% endif %}>{{ cat.name }}</option>{% endfor %}
+              </select>
+            </div>
+          </div>
+          <div class="ma-field" style="margin-bottom:0.6rem;">
+            <label for="ac-newcat">New category name (if none selected)</label>
+            <input id="ac-newcat" type="text" name="new_category" maxlength="120" value="{{ ac_values.new_category|default:'' }}">
+          </div>
+          <div class="ma-field" style="margin-bottom:0.8rem;">
+            <label for="ac-desc">Description (Markdown)</label>
+            <textarea id="ac-desc" name="description_md" rows="3">{{ ac_values.description_md|default:'' }}</textarea>
+          </div>
+          <div class="ma-actions">
+            <button type="submit" class="btn btn-secondary">Add challenge</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="ma-panel">
+        <h2>Recent boards</h2>
+        <div class="ma-card-list">
+          {% for session in sessions %}
+            <div class="ma-board">
+              <div>
+                <a href="{% url 'spacemarches:hex_canvas' code=session.code %}">{{ session.title }}</a>
+                <div class="ma-board-meta">
+                  {{ session.code }} · {{ session.get_mode_display }} · {{ session.get_status_display }} ·
+                  {{ session.player_count }} player{{ session.player_count|pluralize }}
+                  {% if session.is_mine %} · <strong>yours</strong>{% endif %}
+                </div>
+              </div>
+            </div>
+          {% empty %}
+            <p class="hint">No boards yet. Build the first one on the left.</p>
+          {% endfor %}
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+{% endblock %}

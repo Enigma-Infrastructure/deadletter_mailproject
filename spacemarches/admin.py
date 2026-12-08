@@ -292,7 +292,7 @@ class LifepathSessionAdmin(admin.ModelAdmin):
 class HexChallengeItemInline(admin.TabularInline):
     model = HexChallengeItem
     extra = 1
-    fields = ("slug", "title", "difficulty", "xp_value", "is_active")
+    fields = ("slug", "title", "difficulty", "rez_value", "is_active")
     ordering = ("difficulty", "title")
     show_change_link = True
 
@@ -308,11 +308,11 @@ class HexCategoryAdmin(admin.ModelAdmin):
 
 @admin.register(HexChallengeItem)
 class HexChallengeItemAdmin(admin.ModelAdmin):
-    list_display = ("title", "category", "slug", "difficulty", "xp_value", "is_active")
+    list_display = ("title", "category", "slug", "difficulty", "rez_value", "is_active")
     list_filter = ("category", "difficulty", "is_active")
     search_fields = ("title", "slug", "description_md", "category__name")
     list_select_related = ("category",)
-    list_editable = ("difficulty", "is_active")
+    list_editable = ("difficulty", "rez_value", "is_active")
     prepopulated_fields = {"slug": ("title",)}
     autocomplete_fields = ("ep2_entry",)
     ordering = ("category__sort_order", "category__name", "difficulty", "title")

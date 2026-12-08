@@ -1,35 +1,54 @@
-"""JSON API + interactive SVG canvas page for Simulspace Hex-Bingo / Goals-Map sessions.
+"""JSON API + interactive SVG canvas for Simulspace Hex-Bingo / Goals-Map, plus the
+**Mesh App** hub where a board is built and its challenges chosen.
 
-Two distinct surfaces, sharing one engine (spacemarches.services.hex_engine):
-  GET/POST  /spacemarches/api/hex/<str:code>/...  — JSON board, claim, ST toggle
-  GET       /spacemarches/hex/<str:code>/         — interactive SVG canvas page
+Surfaces, sharing one engine (`spacemarches.services.hex_engine`):
+  GET       /spacemarches/meshapp/                — Mesh App hub (library + builder)   PUBLIC
+  POST      /spacemarches/meshapp/                — add a challenge / build a board    PUBLIC
+  GET       /spacemarches/hex/<str:code>/         — interactive SVG canvas              PUBLIC
+  GET       /spacemarches/api/hex/<str:code>/     — JSON board                          PUBLIC
+  POST      /spacemarches/api/hex/<str:code>/claim/    — claim (signed-in only)
+  POST      /spacemarches/api/hex/<str:code>/tile/     — Storyteller tile toggle
+  GET       /spacemarches/api/hex/mastery/        — cross-session REZ rows (signed-in)
 
-Permission model (kept honest to the Fog-of-War rule):
-  - Any logged-in user may read board state, but locked tiles (Fog of War) are
-    served as locked placeholders with no challenge payload. Only the session
-    creator (the Storyteller) gets the full locked-tile payload.
-  - Claiming requires a participant; the endpoint auto-joins the logged-in
-    user as a participant on first claim.
-  - The goals_map tile-state toggle is reserved to the session creator.
+Access is decided in one place, `services/hex_access.py` — the views ask it, they do not
+answer it themselves. The Mesh App is public (D4): anyone may read a board, build one and
+pick challenges. Only a signed-in user may claim, and only the Storyteller may toggle tiles.
+Locked Fog-of-War tiles are stripped server-side (payload and SVG) unless the viewer is the
+Storyteller.
 """
 from __future__ import annotations
 
 import json
+import re
 
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.db.models import Count
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.safestring import mark_safe
-from django.views.decorators.http import require_GET, require_POST
+from django.utils.text import slugify
+from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
 from .markdown_utils import render_markdown_safe
-from .models import HexParticipant, HexSession, HexTile, PlayerCategoryProgress, HexChallengeItem
-from .services import hex_engine
+from .models import (
+    HexCategory,
+    HexChallengeItem,
+    HexParticipant,
+    HexSession,
+    HexTile,
+    PlayerCategoryProgress,
+)
+from .services import hex_access, hex_engine
+from .services.hex_layout import TIER_NAMES, tier_color, tier_name
 from .services.hex_svg import render_hex_svg
 
 ST_TILE_STATES = ("locked", "open", "contested", "claimed", "burned")
+MODE_KEYS = {key for key, _ in HexSession.MODE_CHOICES}
+PROFILE_KEYS = {key for key, _ in HexSession.RING_PROFILE_CHOICES}
+MAX_RADIUS = 3
 
 
 # ---------------------------------------------------------------------------
@@ -37,8 +56,60 @@ ST_TILE_STATES = ("locked", "open", "contested", "claimed", "burned")
 # ---------------------------------------------------------------------------
 
 
-def _is_storyteller(session: HexSession, user) -> bool:
-    return session.created_by_id == user.pk
+def _viewer_pk(request):
+    user = getattr(request, "user", None)
+    return user.pk if (user is not None and user.is_authenticated) else None
+
+
+def _tile_payload(tile, viewer_is_storyteller: bool, request):
+    locked = tile.state == "locked" and not viewer_is_storyteller
+    payload = {
+        "id": tile.id,
+        "q": tile.q,
+        "r": tile.r,
+        "ring": tile.ring,
+        "state": tile.state,
+        "target_difficulty": tile.target_difficulty,
+        "tier_name": tier_name(tile.target_difficulty),
+        "clearance_required": tile.clearance_required,
+        "locked": locked,
+        "label": "LOCKED" if locked else tile.label,
+    }
+    if not locked:
+        me_pk = _viewer_pk(request)
+        owner = tile.owner
+        payload["owner"] = None
+        if owner:
+            payload["owner"] = {
+                "id": owner.id,
+                "display_name": owner.display_name,
+                "faction_color": owner.faction_color,
+                "is_me": bool(me_pk) and owner.user_id == me_pk,
+            }
+        payload["claimed_at"] = tile.claimed_at.isoformat() if tile.claimed_at else None
+        payload["custom_title"] = tile.custom_title
+        if tile.custom_body_md:
+            payload["custom_body_md"] = tile.custom_body_md
+            payload["custom_body_html"] = render_markdown_safe(tile.custom_body_md)
+        challenge = tile.challenge_item
+        if challenge:
+            payload["challenge_item"] = {
+                "id": challenge.id,
+                "slug": challenge.slug,
+                "title": challenge.title,
+                "description_md": challenge.description_md,
+                "description_html": render_markdown_safe(challenge.description_md),
+                "difficulty": challenge.difficulty,
+                "tier_name": tier_name(challenge.difficulty),
+                "rez_value": challenge.rez_value,
+                "category": {
+                    "slug": challenge.category.slug,
+                    "name": challenge.category.name,
+                    "icon": challenge.category.icon,
+                    "color_hex": challenge.category.color_hex,
+                },
+            }
+    return payload
 
 
 def _participant_payload(participant, request):
@@ -60,57 +131,15 @@ def _participant_payload(participant, request):
     }
 
 
-def _tile_payload(tile, viewer_is_storyteller: bool, request):
-    locked = tile.state == "locked" and not viewer_is_storyteller
-    payload = {
-        "id": tile.id,
-        "q": tile.q,
-        "r": tile.r,
-        "ring": tile.ring,
-        "state": tile.state,
-        "target_difficulty": tile.target_difficulty,
-        "clearance_required": tile.clearance_required,
-        "locked": locked,
-        "label": "LOCKED" if locked else tile.label,
-    }
-    if not locked:
-        owner = tile.owner
-        payload["owner"] = None
-        if owner:
-            payload["owner"] = {
-                "id": owner.id,
-                "display_name": owner.display_name,
-                "faction_color": owner.faction_color,
-                "is_me": owner.user_id == request.user.pk or owner.discord_user_id == "",
-            }
-            payload["owner"]["is_me"] = owner.user_id == request.user.pk
-        payload["claimed_at"] = tile.claimed_at.isoformat() if tile.claimed_at else None
-        payload["custom_title"] = tile.custom_title
-        if tile.custom_body_md:
-            payload["custom_body_md"] = tile.custom_body_md
-            payload["custom_body_html"] = render_markdown_safe(tile.custom_body_md)
-        challenge = tile.challenge_item
-        if challenge:
-            payload["challenge_item"] = {
-                "id": challenge.id,
-                "slug": challenge.slug,
-                "title": challenge.title,
-                "description_md": challenge.description_md,
-                "description_html": render_markdown_safe(challenge.description_md),
-                "difficulty": challenge.difficulty,
-                "xp_value": challenge.xp_value,
-                "category": {
-                    "slug": challenge.category.slug,
-                    "name": challenge.category.name,
-                    "icon": challenge.category.icon,
-                    "color_hex": challenge.category.color_hex,
-                },
-            }
-    return payload
+def _viewer_participant(request, session):
+    pk = _viewer_pk(request)
+    if not pk:
+        return None
+    return session.participants.filter(user_id=pk).first()
 
 
 def _session_payload(session, request, participant):
-    viewer_is_storyteller = _is_storyteller(session, request.user)
+    viewer_is_storyteller = hex_access.is_storyteller(session, request)
     tiles = []
     for tile in session.tiles.select_related("challenge_item__category", "owner").all():
         tiles.append(_tile_payload(tile, viewer_is_storyteller, request))
@@ -126,10 +155,10 @@ def _session_payload(session, request, participant):
         "grid_radius": session.grid_radius,
         "starting_integrity": session.starting_integrity,
         "discord_guild_id": session.discord_guild_id,
-        "created_by_is_me": viewer_is_storyteller,
         "created_at": session.created_at.isoformat(),
         "updated_at": session.updated_at.isoformat(),
         "viewer_is_storyteller": viewer_is_storyteller,
+        "can_claim": hex_access.can_claim(request),
         "participant_count": players.count(),
         "claimed_count": sum(1 for t in tiles if t["state"] == "claimed"),
         "burned_count": sum(1 for t in tiles if t["state"] == "burned"),
@@ -142,60 +171,251 @@ def _session_payload(session, request, participant):
 
 
 def _get_or_join_participant(request, session):
-    """Return the viewer's participant in this session, creating one if none exists."""
-    participant = session.participants.filter(user=request.user).first()
-    if participant:
-        return participant
-    participant = _default_participant_for_session(session, request.user)
-    return participant
+    """Return the viewer's participant, creating one if none exists.
 
-
-def _default_participant_for_session(session, user):
+    Only reached from a signed-in claim. A unique constraint on (session, user) backs this
+    up, so a racing second claim cannot create a twin.
+    """
+    existing = session.participants.filter(user_id=request.user.pk).first()
+    if existing:
+        return existing
     from .services.discord_bingo import _faction_color_for
 
-    return HexParticipant.objects.create(
-        session=session,
-        user=user,
-        discord_user_id="",
-        display_name=getattr(user, "username", None) or user.get_full_name() or "Operator",
-        faction_color=_faction_color_for(session),
-        mesh_integrity=session.starting_integrity,
-    )
+    try:
+        with transaction.atomic():
+            return HexParticipant.objects.create(
+                session=session,
+                user=request.user,
+                discord_user_id="",
+                display_name=getattr(request.user, "username", None)
+                or request.user.get_full_name()
+                or "Operator",
+                faction_color=_faction_color_for(session),
+                mesh_integrity=session.starting_integrity,
+            )
+    except Exception:
+        # Lost the race (or a twin already exists) — the other row wins.
+        return session.participants.filter(user_id=request.user.pk).first()
 
 
 def _board_payload(request, session, participant=None):
-    if participant is None and session.status == "active":
-        participant = session.participants.filter(user=request.user).first()
+    if participant is None:
+        participant = _viewer_participant(request, session)
     return _session_payload(session, request, participant)
 
 
+def _session_queryset():
+    return HexSession.objects.prefetch_related(
+        "tiles__challenge_item__category", "tiles__owner", "participants"
+    )
+
+
 # ---------------------------------------------------------------------------
-# Views
+# Mesh App hub (public) — library, builder, add-challenge
 # ---------------------------------------------------------------------------
 
 
-@login_required
+def _challenge_groups():
+    """The active catalogue bucketed by tier, so the builder can offer it by colour."""
+    items = list(
+        HexChallengeItem.objects.filter(is_active=True).select_related("category")
+    )
+    groups = []
+    for tier in sorted(TIER_NAMES):
+        groups.append({
+            "tier": tier,
+            "name": tier_name(tier),
+            "color": tier_color(tier),
+            "items": [it for it in items if it.difficulty == tier],
+        })
+    return groups
+
+
+def _render_mesh_app(request, *, error=None, values=None, ac_values=None):
+    # One query for the board list, with its player count annotated — the template must not
+    # run a `.count()` per row.
+    sessions = list(
+        _session_queryset()
+        .annotate(player_count=Count("participants"))
+        .order_by("-created_at")[:12]
+    )
+    for session in sessions:
+        session.is_mine = hex_access.is_storyteller(session, request)
+    return render(request, "spacemarches/mesh_app.html", {
+        "challenge_groups": _challenge_groups(),
+        "categories": HexCategory.objects.all(),
+        "sessions": sessions,
+        "modes": HexSession.MODE_CHOICES,
+        "profiles": HexSession.RING_PROFILE_CHOICES,
+        "tier_names": TIER_NAMES,
+        "max_radius": MAX_RADIUS,
+        "error": error,
+        "values": values or {},
+        "ac_values": ac_values or {},
+    })
+
+
+@require_http_methods(["GET", "POST"])
+def mesh_app(request):
+    """The Mesh App hub. Public: read the library, add a challenge, build a board."""
+    if request.method == "POST":
+        action = (request.POST.get("action") or "").strip()
+        if action == "add_challenge":
+            return _add_challenge(request)
+        if action == "build_board":
+            return _build_board(request)
+        return _render_mesh_app(request, error="Unknown action.")
+    return _render_mesh_app(request)
+
+
+def _unique_slug(base: str, *, prefix: str) -> str:
+    slug = slugify(base)[:80] or prefix
+    candidate = slug
+    n = 2
+    while HexChallengeItem.objects.filter(slug=candidate).exists():
+        candidate = f"{slug}-{n}"
+        n += 1
+    return candidate
+
+
+def _add_challenge(request):
+    title = (request.POST.get("title") or "").strip()
+    description = (request.POST.get("description_md") or "").strip()
+    category_slug = (request.POST.get("category") or "").strip()
+    new_category = (request.POST.get("new_category") or "").strip()
+
+    try:
+        difficulty = int(request.POST.get("difficulty") or "")
+    except (TypeError, ValueError):
+        difficulty = 0
+
+    ac_values = {"title": title, "description_md": description,
+                 "category": category_slug, "new_category": new_category,
+                 "difficulty": difficulty}
+
+    def refuse(why):
+        return _render_mesh_app(request, error=why, ac_values=ac_values)
+
+    if not title:
+        return refuse("A challenge needs a title.")
+    if difficulty not in TIER_NAMES:
+        return refuse("Choose a tier (Green, Orange, Red or White).")
+
+    category = HexCategory.objects.filter(slug=category_slug).first()
+    if category is None and new_category:
+        category, _ = HexCategory.objects.get_or_create(
+            slug=slugify(new_category)[:64] or "new-category",
+            defaults={"name": new_category[:120]},
+        )
+    if category is None:
+        return refuse("Choose an existing category or name a new one.")
+
+    item = HexChallengeItem.objects.create(
+        category=category,
+        slug=_unique_slug(title, prefix="challenge"),
+        title=title[:140],
+        description_md=description,
+        difficulty=difficulty,
+        rez_value=difficulty,  # REZ is one per tier unless edited later
+        created_by=request.user if request.user.is_authenticated else None,
+        is_active=True,
+    )
+    messages.success(request, f"Added “{item.title}” to {category.name} ({tier_name(difficulty)}).")
+    return redirect(reverse("spacemarches:mesh_app") + "#library")
+
+
+def _parse_builder(request):
+    """Read and validate the builder form. Returns (config, placed_items, error)."""
+    title = (request.POST.get("title") or "").strip() or "Mesh Protocol: Hex-Knockout"
+    mode = (request.POST.get("mode") or "").strip()
+    profile = (request.POST.get("ring_profile") or "").strip()
+    try:
+        radius = int(request.POST.get("grid_radius") or "")
+    except (TypeError, ValueError):
+        radius = 0
+    try:
+        integrity = int(request.POST.get("starting_integrity") or "3")
+    except (TypeError, ValueError):
+        integrity = 3
+    integrity = max(1, min(9, integrity))
+
+    if mode not in MODE_KEYS:
+        return None, None, "Choose a game mode."
+    if profile not in PROFILE_KEYS:
+        return None, None, "Choose a ring profile."
+    if not (1 <= radius <= MAX_RADIUS):
+        return None, None, f"Choose a radius between 1 and {MAX_RADIUS}."
+
+    ids = []
+    for raw in request.POST.getlist("items"):
+        if str(raw).isdecimal():
+            ids.append(int(raw))
+    placed = []
+    if ids:
+        by_id = {
+            it.id: it
+            for it in HexChallengeItem.objects.filter(id__in=ids, is_active=True)
+        }
+        placed = [by_id[i] for i in ids if i in by_id]
+
+    return {
+        "title": title[:160],
+        "mode": mode,
+        "ring_profile": profile,
+        "grid_radius": radius,
+        "starting_integrity": integrity,
+    }, placed, None
+
+
+def _build_board(request):
+    config, placed, error = _parse_builder(request)
+    if error:
+        return _render_mesh_app(request, error=error)
+    session = hex_engine.create_hex_session(
+        created_by=request.user if request.user.is_authenticated else None,
+        placed_items=placed,
+        **config,
+    )
+    # The creator holds Storyteller authority for this board, signed in or not.
+    hex_access.grant_storyteller(request, session)
+
+    placed_n = getattr(session, "placed_selection_count", 0)
+    unplaced = getattr(session, "unplaced_selection_count", 0)
+    note = f"Board {session.code} is live."
+    if placed_n:
+        note += f" {placed_n} chosen challenge(s) placed."
+    if unplaced:
+        note += f" {unplaced} selection(s) did not fit and were left out."
+    messages.success(request, note)
+    return redirect("spacemarches:hex_canvas", code=session.code)
+
+
+# ---------------------------------------------------------------------------
+# JSON API
+# ---------------------------------------------------------------------------
+
+
 @require_GET
 def api_hex_session(request, code: str):
-    """JSON board state. Locked Fog-of-War payloads are stripped server-side
-    unless the viewer is the session's creator/Storyteller."""
+    """Public JSON board state. Locked Fog-of-War payloads are stripped server-side
+    unless the viewer is the board's Storyteller."""
     session = get_object_or_404(
-        HexSession.objects.prefetch_related("tiles__challenge_item__category", "tiles__owner", "participants"),
-        code=code.strip().upper(),
+        _session_queryset(), code=code.strip().upper(),
     )
-    participant = session.participants.filter(user=request.user).first()
-    payload = _session_payload(session, request, participant)
-    return JsonResponse(payload)
+    participant = _viewer_participant(request, session)
+    return JsonResponse(_session_payload(session, request, participant))
 
 
-@login_required
 @require_POST
 def api_hex_claim(request, code: str):
-    """Claim a tile / knock out a rival's claimed tile for the logged-in user."""
-    session = get_object_or_404(
-        HexSession.objects.prefetch_related("tiles__challenge_item__category", "tiles__owner", "participants"),
-        code=code.strip().upper(),
-    )
+    """Claim a tile / knock out a rival's claimed tile. Signed-in callers only."""
+    session = get_object_or_404(_session_queryset(), code=code.strip().upper())
+    if not hex_access.can_claim(request):
+        # An anonymous viewer reads the board; a claim is refused as itself (JSON 403), not
+        # redirected into an HTML login page a fetch() would then choke on.
+        return JsonResponse(
+            {"ok": False, "error": "Sign in to claim a node on this board."}, status=403
+        )
     try:
         body = json.loads(request.body.decode("utf-8") or "{}")
         q = int(body.get("q"))
@@ -204,7 +424,12 @@ def api_hex_claim(request, code: str):
         return JsonResponse({"ok": False, "error": "Provide JSON body {'q': int, 'r': int}."}, status=400)
 
     participant = _get_or_join_participant(request, session)
+    if participant is None:
+        return JsonResponse({"ok": False, "error": "Could not join this board."}, status=400)
+
     result = hex_engine.claim_or_knockout_tile(session, participant, q, r)
+    # A refused move (off-board, locked, burned, self-owned) is a 400, not a 500 and not a 200.
+    status = 200 if result.get("ok") else 400
     payload = {
         "ok": result.get("ok", False),
         "events": result.get("events", []),
@@ -214,19 +439,15 @@ def api_hex_claim(request, code: str):
         "participant": _participant_payload(participant, request),
         "board": _board_payload(request, session, participant),
     }
-    return JsonResponse(payload)
+    return JsonResponse(payload, status=status)
 
 
-@login_required
 @require_POST
 def api_hex_tile_update(request, code: str):
     """Storyteller-only: toggle a tile's state (goals_map live ops)."""
-    session = get_object_or_404(
-        HexSession.objects.prefetch_related("tiles__challenge_item__category", "tiles__owner", "participants"),
-        code=code.strip().upper(),
-    )
-    if not _is_storyteller(session, request.user):
-        return JsonResponse({"ok": False, "error": "Only the session Storyteller may toggle tiles."}, status=403)
+    session = get_object_or_404(_session_queryset(), code=code.strip().upper())
+    if not hex_access.is_storyteller(session, request):
+        return JsonResponse({"ok": False, "error": "Only the board's Storyteller may toggle tiles."}, status=403)
 
     try:
         body = json.loads(request.body.decode("utf-8") or "{}")
@@ -238,7 +459,9 @@ def api_hex_tile_update(request, code: str):
     except (ValueError, TypeError):
         return JsonResponse({"ok": False, "error": "Provide JSON body {'q','r','state'}."}, status=400)
 
-    tile = get_object_or_404(HexTile, session=session, q=q, r=r)
+    tile = HexTile.objects.filter(session=session, q=q, r=r).first()
+    if tile is None:
+        return JsonResponse({"ok": False, "error": "No such tile on this board."}, status=400)
     tile.state = state
     if state == "locked":
         tile.owner = None
@@ -258,15 +481,16 @@ def api_hex_tile_update(request, code: str):
 @login_required
 @require_GET
 def api_hex_mastery(request):
-    """Cross-session category progression for the logged-in user."""
+    """Cross-session REZ progression for the logged-in user."""
     rows = (
         PlayerCategoryProgress.objects.filter(user=request.user)
         .select_related("category")
         .prefetch_related("completed_items")
         .order_by("category__sort_order", "category__name")
     )
+    rows = list(rows)
     return JsonResponse({
-        "total_xp": sum(row.xp_points for row in rows),
+        "total_rez": sum(row.rez_points for row in rows),
         "rows": [
             {
                 "category": {
@@ -275,10 +499,11 @@ def api_hex_mastery(request):
                     "icon": row.category.icon,
                     "color_hex": row.category.color_hex,
                 },
-                "xp_points": row.xp_points,
+                "rez_points": row.rez_points,
                 "highest_tier_cleared": row.highest_tier_cleared,
+                "tier_name": tier_name(row.highest_tier_cleared) if row.highest_tier_cleared else "",
                 "unlocked_rank_title": row.unlocked_rank_title,
-                "completed_count": len(list(row.completed_items.all())),
+                "completed_count": row.completed_items.count(),
                 "updated_at": row.updated_at.isoformat() if row.updated_at else None,
             }
             for row in rows
@@ -286,16 +511,17 @@ def api_hex_mastery(request):
     })
 
 
-@login_required
+# ---------------------------------------------------------------------------
+# Canvas
+# ---------------------------------------------------------------------------
+
+
 @require_GET
 def hex_canvas(request, code: str):
-    """Interactive SVG canvas page for a HexSession."""
-    session = get_object_or_404(
-        HexSession.objects.prefetch_related("tiles__challenge_item__category", "tiles__owner", "participants"),
-        code=code.strip().upper(),
-    )
-    viewer_is_storyteller = _is_storyteller(session, request.user)
-    participant = session.participants.filter(user=request.user).first()
+    """Public interactive SVG canvas for a HexSession."""
+    session = get_object_or_404(_session_queryset(), code=code.strip().upper())
+    viewer_is_storyteller = hex_access.is_storyteller(session, request)
+    participant = _viewer_participant(request, session)
     board = _session_payload(session, request, participant)
     return render(request, "spacemarches/simulspace_hex.html", {
         "session": session,
@@ -303,5 +529,6 @@ def hex_canvas(request, code: str):
         "svg_markup": mark_safe(render_hex_svg(session, include_locked=viewer_is_storyteller)),
         "is_storyteller": viewer_is_storyteller,
         "is_goals_map": session.mode == "goals_map",
+        "can_claim": hex_access.can_claim(request),
         "viewer_participant": participant,
     })

@@ -20,6 +20,7 @@ from spacemarches.services.hex_layout import (
     STATE_FILL,
     TIER_COLORS,
     axial_to_pixel,
+    tier_name,
     hex_vertices,
 )
 
@@ -277,15 +278,15 @@ def render_session_png(
         title_y = cy + hsize * 0.04
         draw.text((cx - tw / 2, title_y), title_line, fill=label_color, font=title_font)
 
-        # Tier badge in the top corner of each hex
-        tier_badge = f"T{tier}"
-        tb_font = _load_font(max(8, int(hsize * 0.24)))
+        # Tier badge in the top corner of each hex — the colour's own name (Green/Orange/Red/White)
+        tier_badge = tier_name(tier)
+        tb_font = _load_font(max(8, int(hsize * 0.2)))
         tb_w = _measure(draw, tier_badge, tb_font)
         draw.text((cx - tb_w / 2, cy - hsize * 0.86), tier_badge, fill=border if border != BORDER_DIM else "#5A6878", font=tb_font)
 
     # Footer legend
     footer_y = pixel_size - FOOTER + 8
-    legend = "TIER BORDER:  T1\u2009T2\u2009T3\u2009T4"
+    legend = "TIER BORDER:  GREEN\u2009ORANGE\u2009RED\u2009WHITE"
     draw.text((24, footer_y), legend, fill=TEXT_DIM, font=_load_font(10))
     total = len(tiles)
     claimed = sum(1 for t in tiles if t.state == "claimed")

@@ -164,6 +164,8 @@ urlpatterns = [
     path("situation/<int:pk>/", views.situation_detail, name="situation_detail"),
     path("census/<int:pk>/review/", views.census_review, name="census_review"),
     path("census/<int:pk>/delete/", views.census_delete, name="census_delete"),
+    # The Mesh App: public hub where a Hex-Bingo board is built and its challenges chosen.
+    path("meshapp/", hex_views.mesh_app, name="mesh_app"),
     # Simulspace Hex-Bingo / Goals-Map (dark-HUD canvas + JSON API)
     path("api/hex/mastery/", hex_views.api_hex_mastery, name="api_hex_mastery"),
     path("api/hex/<str:code>/", hex_views.api_hex_session, name="api_hex_session"),

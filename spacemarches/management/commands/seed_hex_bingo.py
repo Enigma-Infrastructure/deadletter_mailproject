@@ -1,8 +1,14 @@
-"""Seed initial Hex-Bingo categories and Tier 1-4 Eclipse Phase challenges."""
+"""Seed initial Hex-Bingo categories and the tiered Eclipse Phase challenges.
+
+Tiers are Green -> Orange -> Red -> White (EP Zone Stalkers sector surveillance); an item's
+tier is also its REZ value (1..4, single digits). Idempotent: `update_or_create` by slug, so a
+second run creates nothing and a re-run refreshes names/values on the existing rows.
+"""
 from django.core.management.base import BaseCommand
 
 from spacemarches.models import HexCategory, HexChallengeItem
 
+# (difficulty/tier, slug, title, description). REZ is the tier.
 SEED_DATA = [
     {
         "slug": "infosec-intrusion",
@@ -11,10 +17,10 @@ SEED_DATA = [
         "color_hex": "#00E5FF",
         "description": "Subverting firewalls, spoofing mesh IDs, and surviving Black ICE.",
         "items": [
-            (1, "mesh-handshake", "Spoof a Public Mesh ID", "Pass an Infosec or Interface check to mask your active panopticon signature.", 10),
-            (2, "subvert-ali", "Hijack a Local ALI", "Gain admin access over an automated habitat subsystem or drone.", 25),
-            (3, "counter-intrusion", "Trace & Counter-Hack an Intruder", "Defeat an active hostile hacker in opposed cyberwarfare.", 50),
-            (4, "black-ice-breach", "Survive Lethal Black ICE", "Breach a restricted hypercorp or Firewall black-vault without ego-death.", 100),
+            (1, "mesh-handshake", "Spoof a Public Mesh ID", "Pass an Infosec or Interface check to mask your active panopticon signature."),
+            (2, "subvert-ali", "Hijack a Local ALI", "Gain admin access over an automated habitat subsystem or drone."),
+            (3, "counter-intrusion", "Trace & Counter-Hack an Intruder", "Defeat an active hostile hacker in opposed cyberwarfare."),
+            (4, "black-ice-breach", "Survive Lethal Black ICE", "Breach a restricted hypercorp or Firewall black-vault without ego-death."),
         ],
     },
     {
@@ -24,10 +30,10 @@ SEED_DATA = [
         "color_hex": "#B388FF",
         "description": "Resleeving under pressure, managing beta forks, and surviving continuity loss.",
         "items": [
-            (1, "routine-egocast", "Clean Ego-Cast Transfer", "Transmit your ego across a planetary or orbital link without continuity drift.", 10),
-            (2, "combat-beta-fork", "Deploy a Tactical Beta Fork", "Spin up a short-term fork to run parallel tasks during an active scene.", 25),
-            (3, "emergency-resleeve", "Blind Emergency Resleeve", "Sleeve into an unfamiliar or suboptimal morph mid-crisis.", 50),
-            (4, "fork-divergence", "Reintegrate a Divergent Fork", "Merge back a fork carrying critical trauma or conflicting loyalties.", 100),
+            (1, "routine-egocast", "Clean Ego-Cast Transfer", "Transmit your ego across a planetary or orbital link without continuity drift."),
+            (2, "combat-beta-fork", "Deploy a Tactical Beta Fork", "Spin up a short-term fork to run parallel tasks during an active scene."),
+            (3, "emergency-resleeve", "Blind Emergency Resleeve", "Sleeve into an unfamiliar or suboptimal morph mid-crisis."),
+            (4, "fork-divergence", "Reintegrate a Divergent Fork", "Merge back a fork carrying critical trauma or conflicting loyalties."),
         ],
     },
     {
@@ -37,10 +43,10 @@ SEED_DATA = [
         "color_hex": "#69F0AE",
         "description": "Traversing Pandora Gates, surviving alien biospheres, and recovering Factors/Iktomi tech.",
         "items": [
-            (1, "gate-transit", "Survive a Pandora Gate Transit", "Complete a gate jump and pass initial xenobiological quarantine.", 10),
-            (2, "xeno-sample", "Catalog an Unclassified Xeno-Phenomenon", "Secure viable sensor or biological data from an exoplanet anomaly.", 25),
-            (3, "off-grid-survive", "48 Hours Without Mesh Relay", "Survive hostile alien conditions cut off from orbital support.", 50),
-            (4, "gate-lockout", "Escape a Collapsing Gate Window", "Extract your team before the Pandora Gate lock closes or goes hostile.", 100),
+            (1, "gate-transit", "Survive a Pandora Gate Transit", "Complete a gate jump and pass initial xenobiological quarantine."),
+            (2, "xeno-sample", "Catalog an Unclassified Xeno-Phenomenon", "Secure viable sensor or biological data from an exoplanet anomaly."),
+            (3, "off-grid-survive", "48 Hours Without Mesh Relay", "Survive hostile alien conditions cut off from orbital support."),
+            (4, "gate-lockout", "Escape a Collapsing Gate Window", "Extract your team before the Pandora Gate lock closes or goes hostile."),
         ],
     },
     {
@@ -50,17 +56,17 @@ SEED_DATA = [
         "color_hex": "#FF5252",
         "description": "Containing existential threats, resisting Watts-MacLeod strain, and burning compromised assets.",
         "items": [
-            (1, "dead-drop-verify", "Verify a Firewall Dead Drop", "Decrypt a coded router message without tripping hypercorp surveillance.", 10),
-            (2, "async-manifest", "Channel or Resist a Psi-Sleight", "Use an Async sleight under pressure or resist an external psi intrusion.", 25),
-            (3, "basilisk-scrub", "Purge a Basilisk / Memetic Vector", "Isolate and wipe an active memetic contagion before habitat spread.", 50),
-            (4, "scorched-earth", "Execute an Omega Containment Protocol", "Destroy an exsurgent artifact or compromised stack at personal cost.", 100),
+            (1, "dead-drop-verify", "Verify a Firewall Dead Drop", "Decrypt a coded router message without tripping hypercorp surveillance."),
+            (2, "async-manifest", "Channel or Resist a Psi-Sleight", "Use an Async sleight under pressure or resist an external psi intrusion."),
+            (3, "basilisk-scrub", "Purge a Basilisk / Memetic Vector", "Isolate and wipe an active memetic contagion before habitat spread."),
+            (4, "scorched-earth", "Execute an Omega Containment Protocol", "Destroy an exsurgent artifact or compromised stack at personal cost."),
         ],
     },
 ]
 
 
 class Command(BaseCommand):
-    help = "Seed initial Hex-Bingo categories and Tier 1-4 Eclipse Phase challenges."
+    help = "Seed Hex-Bingo categories and the four tiered (Green/Orange/Red/White) challenge sets."
 
     def handle(self, *args, **options):
         created_cats = 0
@@ -80,7 +86,7 @@ class Command(BaseCommand):
                 created_cats += 1
 
             prev_item = None
-            for diff, slug, title, desc, xp in cat_data["items"]:
+            for diff, slug, title, desc in cat_data["items"]:
                 item, i_created = HexChallengeItem.objects.update_or_create(
                     slug=slug,
                     defaults={
@@ -88,7 +94,7 @@ class Command(BaseCommand):
                         "title": title,
                         "description_md": desc,
                         "difficulty": diff,
-                        "xp_value": xp,
+                        "rez_value": diff,  # REZ is one per tier
                         "prerequisite_item": prev_item,
                         "is_active": True,
                     },

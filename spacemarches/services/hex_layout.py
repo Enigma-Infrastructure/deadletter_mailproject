@@ -7,13 +7,32 @@ from __future__ import annotations
 
 import math
 
+# Tiers are named and coloured after Eclipse Phase's Zone Stalkers sector-surveillance
+# tab, in the order that table escalates: Green -> Orange -> Red -> White. White is the
+# deep-TQZ no-go, so it sits at the top as the prime tier. One source: the SVG builder,
+# the JS re-render, the legend and the seed all read from here.
+TIER_NAMES = {
+    1: "Green",
+    2: "Orange",
+    3: "Red",
+    4: "White",
+}
 TIER_COLORS = {
-    1: "#69F0AE",  # routine / entry (green)
-    2: "#FFD54F",  # operative (amber)
-    3: "#FF8A65",  # specialist (orange)
-    4: "#FF5252",  # prime (red)
+    1: "#69F0AE",  # Green — routine / entry
+    2: "#FF8A65",  # Orange — escalated / operative
+    3: "#FF5252",  # Red — hardened / specialist
+    4: "#FFFFFF",  # White — TQZ / prime
 }
 DEFAULT_TIER_COLOR = "#9AA5B1"
+
+
+def tier_name(tier: int) -> str:
+    """The EP colour name for a difficulty tier (1..4)."""
+    return TIER_NAMES.get(tier, f"T{tier}")
+
+
+def tier_color(tier: int) -> str:
+    return TIER_COLORS.get(tier, DEFAULT_TIER_COLOR)
 
 STATE_FILL = {
     "open": "#10161F",
@@ -79,8 +98,6 @@ def fit_hex_size(coords: list[tuple[int, int]], box_w: float, box_h: float, marg
     unit_w = (unit_max_x - unit_min_x) + 2.0 * margin
     unit_h = (unit_max_y - unit_min_y) + 2.0 * margin
     size = min(box_w / max(unit_w, 1e-6), box_h / max(unit_h, 1e-6))
-    drawn_w = (unit_max_x - unit_min_x) * size
-    drawn_h = (unit_max_y - unit_min_y) * size
     origin_x = box_w / 2.0 - (unit_min_x + unit_max_x) / 2.0 * size
     origin_y = box_h / 2.0 - (unit_min_y + unit_max_y) / 2.0 * size
     return size, origin_x, origin_y

@@ -192,7 +192,7 @@ def _mastery_rows_async(discord_user_id: str):
     return [
         {
             "pk": row.pk,
-            "xp_points": row.xp_points,
+            "rez_points": row.rez_points,
             "highest_tier_cleared": row.highest_tier_cleared,
             "completed_count": len(list(row.completed_items.all())),
             "unlocked_rank_title": row.unlocked_rank_title,
@@ -257,14 +257,14 @@ def _events_embed(events: list[str], progression: dict | None) -> discord.Embed:
     if progression:
         embed.add_field(name="Category", value=progression.get("category", "—"), inline=True)
         embed.add_field(
-            name="XP",
-            value=f"+{progression.get('xp_gained', 0)}"
+            name="REZ",
+            value=f"+{progression.get('rez_gained', 0)}"
             + (f" (+{progression.get('escalation_bonus', 0)} escalation)" if progression.get("escalation_bonus") else ""),
             inline=True,
         )
         embed.add_field(
             name="Rank",
-            value=f"T{progression.get('highest_tier', 0)} — {progression.get('rank_title', '')}",
+            value=f"{progression.get('tier_name', 'Uninitiated')} — {progression.get('rank_title', '')}",
             inline=True,
         )
     return embed
@@ -434,18 +434,19 @@ async def handle_bingo_mastery_command(interaction: discord.Interaction) -> None
         description=f"Cross-session category progress for **{interaction.user}**",
         color=EMBED_COLOR,
     )
-    total_xp = 0
+    total_rez = 0
     for row in rows:
-        total_xp += row["xp_points"]
+        total_rez += row["rez_points"]
         cat = row["category"]
         rank = row["unlocked_rank_title"] or hex_engine.RANK_TITLES.get(row["highest_tier_cleared"], "Uninitiated")
+        tier_label = hex_engine.tier_name(row["highest_tier_cleared"]) if row["highest_tier_cleared"] else "Unranked"
         embed.add_field(
             name=f"{cat.icon} {cat.name}",
             value=(
-                f"**Tier {row['highest_tier_cleared']}** · {row['xp_points']} XP\n"
+                f"**{tier_label}** · {row['rez_points']} REZ\n"
                 f"Rank: {rank} · Items cleared: {row['completed_count']}"
             ),
             inline=False,
         )
-    embed.set_footer(text=f"Total XP: {total_xp}")
+    embed.set_footer(text=f"Total REZ: {total_rez}")
     await interaction.response.send_message(embed=embed, ephemeral=True)

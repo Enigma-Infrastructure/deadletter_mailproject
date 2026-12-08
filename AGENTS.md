@@ -308,7 +308,9 @@ python manage.py runserver
 - **Discord Bot:** `python manage.py run_discord_bot` (or Windows `start_discord.cmd`, which loads `.env` into Conda env `DeadletterMail`). Requires `discord.py>=2.3` and `DISCORD_BOT_TOKEN`.
 
 ### Hex-Bingo / Simulspace Mesh App
-- **Setup:** `manage.py migrate` (0025) + `manage.py seed_hex_bingo` (idempotent — 4 categories × 4 tiers, 16 items). Tests: `spacemarches/test_hex_bingo.py` (`manage.py test spacemarches.test_hex_bingo`).
+- **Setup:** `manage.py migrate` (0026) + `manage.py seed_hex_bingo` (idempotent — 4 categories × 4 tiers, 16 items; an item's tier IS its REZ). Tests: `spacemarches/test_hex_bingo.py` (`manage.py test spacemarches.test_hex_bingo`).
 - **Bot:** `/bingo start|join|claim|mastery` (registered in `run_discord_bot.py`; Pillow PNG board attached).
-- **Web:** canvas at `/spacemarches/hex/<CODE>/` (server-rendered SVG, JS hydrates/re-renders) + `/spacemarches/api/hex/<CODE>/` (JSON), `/spacemarches/api/hex/mastery/` (cross-session rows).
+- **Web (public):** the Mesh App hub at `/spacemarches/meshapp/` — add a challenge, pick challenges, build a board; canvas at `/spacemarches/hex/<CODE>/`; JSON at `/spacemarches/api/hex/<CODE>/`; mastery (signed-in) at `/spacemarches/api/hex/mastery/`.
+- **Naming:** tiers are **Green → Orange → Red → White** (EP Zone Stalkers sector surveillance); XP is **REZ**, single digits 1→2→3→4 plus a +1 tier-clear. `hex_layout.TIER_NAMES`/`TIER_COLORS` are the one source (the JS in `simulspace_hex.html` mirrors it).
+- **Access:** decided in `services/hex_access.py` — read/build/pick are public, claiming is signed-in only, tile toggling is Storyteller-only (creator, or the anonymous creator's session grant).
 - **Errors to avoid:** never pass user-authored markdown to `innerHTML` without `render_markdown_safe` (the web drawer inserts the API's sanitized `description_html`); keep locked Fog-of-War tiles server-side-filtered (both the API serializer and the SVG builder enforce this); descriptions and option descriptions ≤ 100 chars (Discord bulk-sync limit); never touch the ORM inside async Discord handlers (`sync_to_async` wrappers only); don't heredoc special characters (e.g. '·') or embedded newlines through bash (cp1252 corruption) — use utf-8-aware tooling.

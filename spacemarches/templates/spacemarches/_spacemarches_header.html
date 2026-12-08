@@ -16,6 +16,12 @@
       <a class="sm-nav-link {% if 'forum' in request.resolver_match.url_name %}is-active{% endif %}" href="{% url 'spacemarches:forum_list' %}" rel="external">Forums</a>
       <a class="sm-nav-link {% if request.resolver_match.url_name == 'meshnet' or request.resolver_match.url_name == 'generator' or request.resolver_match.url_name == 'terminal' %}is-active{% endif %}" href="{% url 'spacemarches:meshnet' %}" rel="external">MeshNet</a>
       <a class="sm-nav-link {% if 'compendium' in request.resolver_match.url_name %}is-active{% endif %}" href="{% url 'spacemarches:compendium_list' %}" rel="external">Compendium</a>
+      {% comment %}
+      The Mesh App is public, so this link is shown to everyone: anyone may read a board,
+      build one and pick its challenges. Claiming is the only signed-in act, and the board
+      itself says so. It is also the home the Simulspace canvas area will grow into.
+      {% endcomment %}
+      <a class="sm-nav-link {% if request.resolver_match.url_name == 'mesh_app' or 'hex' in request.resolver_match.url_name %}is-active{% endif %}" href="{% url 'spacemarches:mesh_app' %}" rel="external">Mesh App</a>
       <a class="sm-nav-link {% if request.resolver_match.url_name == 'about' %}is-active{% endif %}" href="{% url 'spacemarches:about' %}" rel="external">About</a>
       {% if user.is_authenticated %}
         {% comment %}

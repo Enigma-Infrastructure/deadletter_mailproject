@@ -15,8 +15,8 @@ from spacemarches.models import (
     HexTile,
     PlayerCategoryProgress,
 )
-from spacemarches.services import hex_engine
-from spacemarches.services.hex_layout import generate_axial_coords
+from spacemarches.services import hex_access, hex_engine
+from spacemarches.services.hex_layout import TIER_COLORS, TIER_NAMES, generate_axial_coords
 from spacemarches.services.hex_engine import map_ring_to_difficulty
 from spacemarches.services.hex_renderer import render_session_png
 from spacemarches.services.hex_svg import render_hex_svg
@@ -30,14 +30,14 @@ def make_category(slug="infosec-intrusion", name="Infosec & Mesh Intrusion", sor
     )
 
 
-def make_item(category, slug, difficulty=1, xp_value=10, title=None):
+def make_item(category, slug, difficulty=1, rez_value=1, title=None):
     return HexChallengeItem.objects.create(
         category=category,
         slug=slug,
         title=title or f"Item {slug}",
         description_md="Test objective.",
         difficulty=difficulty,
-        xp_value=xp_value,
+        rez_value=rez_value,
         is_active=True,
     )
 
@@ -88,9 +88,9 @@ class HexEngineTests(TestCase):
         session = make_session(mode="bingo_standard", grid_radius=1)
         self.assertTrue(all(t.state == "open" for t in session.tiles.all()))
 
-    def test_claim_awards_xp_and_sets_owner(self):
+    def test_claim_awards_rez_and_sets_owner(self):
         category = make_category()
-        item = make_item(category, "mesh-handshake", difficulty=1, xp_value=30)
+        item = make_item(category, "mesh-handshake", difficulty=1, rez_value=1)
         session = make_session(mode="bingo_standard", grid_radius=1)
         # Force the center tile to hold our item
         center = session.tiles.get(q=0, r=0)
@@ -105,10 +105,11 @@ class HexEngineTests(TestCase):
         self.assertEqual(center.state, "claimed")
         self.assertEqual(center.owner_id, participant.id)
         self.assertIsNotNone(result["progression"])
-        # 30 XP item + 1 x 15 escalation bonus (first tier cleared this category)
-        self.assertEqual(result["progression"]["xp_gained"], 45)
+        # 1 REZ base + 1 escalation (first tier cleared in this category) = 2, a single digit
+        self.assertEqual(result["progression"]["rez_gained"], 2)
+        self.assertEqual(result["progression"]["escalation_bonus"], 1)
         progress = PlayerCategoryProgress.objects.get(user=user, category=category)
-        self.assertEqual(progress.xp_points, 45)
+        self.assertEqual(progress.rez_points, 2)
 
     def test_knockout_claim_makes_neighbors_contested(self):
         session = make_session(mode="bingo_knockout", grid_radius=1)
@@ -215,10 +216,11 @@ class HexApiTests(TestCase):
     def url(self, name, **kwargs):
         return reverse("spacemarches:" + name, kwargs=kwargs)
 
-    def test_anonymous_redirects_to_login(self):
+    def test_anonymous_may_read_board(self):
+        # The Mesh App is public (D4): an anonymous reader gets the board, locked tiles stripped.
         response = self.client.get(self.url("api_hex_session", code=self.session.code))
-        self.assertEqual(response.status_code, 302)
-        self.assertIn("login", response.get("Location", ""))
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["tiles"])
 
     def test_locked_payload_stripped_for_non_storyteller(self):
         self.client.force_login(self.player)
@@ -281,7 +283,7 @@ class HexApiTests(TestCase):
 
     def test_mastery_returns_rows(self):
         category = make_category(slug="infosec-intrusion")
-        item = make_item(category, "mesh-handshake", difficulty=1, xp_value=25)
+        item = make_item(category, "mesh-handshake", difficulty=1, rez_value=1)
         tile = self.session.tiles.get(q=0, r=0)
         tile.challenge_item = item
         tile.save()
@@ -295,7 +297,7 @@ class HexApiTests(TestCase):
         response = self.client.get(self.url("api_hex_mastery"))
         self.assertEqual(response.status_code, 200)
         payload = response.json()
-        self.assertGreaterEqual(payload["total_xp"], 25)
+        self.assertGreaterEqual(payload["total_rez"], 1)
         self.assertTrue(any(row["category"]["slug"] == "infosec-intrusion" for row in payload["rows"]))
 
 
@@ -317,9 +319,9 @@ class HexCanvasTests(TestCase):
         self.assertIn("hex-tile--", content)
         self.assertIn('id="board"', content)
 
-    def test_canvas_anonymous_redirects_to_login(self):
+    def test_canvas_is_public(self):
         response = self.client.get(self.url("hex_canvas", code=self.session.code))
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 200)
 
     def test_canvas_surfaces_escaped_labels(self):
         tile = self.session.tiles.get(q=0, r=0)
@@ -374,3 +376,172 @@ class HexAdminTests(TestCase):
     def test_anonymous_is_denied_the_hub(self):
         resp = self.client.get(reverse("admin_hub"))
         self.assertEqual(resp.status_code, 302)
+
+
+class HexTierAndRezTests(TestCase):
+    """The EP colour ladder and the single-digit REZ rule (docs/mesh-app.md D1, D2)."""
+
+    def test_tier_names_are_the_ep_colour_ladder(self):
+        self.assertEqual(TIER_NAMES, {1: "Green", 2: "Orange", 3: "Red", 4: "White"})
+        self.assertEqual(len(set(TIER_COLORS.values())), 4)
+
+    def test_seed_uses_the_tier_as_the_rez_value(self):
+        call_command("seed_hex_bingo", verbosity=0)
+        self.assertTrue(HexChallengeItem.objects.exists())
+        for item in HexChallengeItem.objects.all():
+            self.assertEqual(item.rez_value, item.difficulty)
+            self.assertIn(item.rez_value, (1, 2, 3, 4))
+
+    def test_escalation_award_is_single_digit(self):
+        category = make_category()
+        session = make_session(mode="bingo_standard", grid_radius=1)
+        user = User.objects.create_user(username="rez-cap")
+        participant = make_participant(session, user)
+        for tier in (1, 2, 3, 4):
+            item = make_item(category, f"tier-{tier}", difficulty=tier, rez_value=tier)
+            result = hex_engine.record_category_progression(participant, item)
+            self.assertEqual(result["rez_gained"], tier + 1)  # tier + one escalation
+            self.assertLessEqual(result["rez_gained"], 5)
+
+    def test_svg_badge_shows_the_tier_name(self):
+        session = make_session(mode="bingo_standard", grid_radius=1)
+        svg = render_hex_svg(session, include_locked=False)
+        self.assertIn("Green", svg)
+        self.assertIn("White", svg)
+
+    def test_create_session_reports_unplaced_selection(self):
+        category = make_category()
+        items = [make_item(category, f"green-{i}", difficulty=1, rez_value=1) for i in range(3)]
+        # A radius-1 board has exactly one Green tile, so two selections cannot be placed.
+        session = make_session(mode="bingo_standard", grid_radius=1, placed_items=items)
+        self.assertEqual(session.placed_selection_count, 1)
+        self.assertEqual(session.unplaced_selection_count, 2)
+
+
+class HexMeshAppTests(TestCase):
+    """The public Mesh App hub: add a challenge, build a board, pick its challenges."""
+
+    def setUp(self):
+        self.cat = make_category()
+        make_item(self.cat, "mesh-handshake", difficulty=1, rez_value=1, title="Spoof a Mesh ID")
+
+    def url(self, name, **kw):
+        return reverse("spacemarches:" + name, kwargs=kw)
+
+    def test_anonymous_can_open_the_hub(self):
+        resp = self.client.get(self.url("mesh_app"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Start a board")
+        self.assertContains(resp, "Green")
+
+    def test_nav_offers_the_mesh_app_to_everyone(self):
+        resp = self.client.get(reverse("spacemarches:portal"))
+        self.assertContains(resp, reverse("spacemarches:mesh_app"))
+
+    def test_anonymous_can_add_a_challenge(self):
+        resp = self.client.post(self.url("mesh_app"), {
+            "action": "add_challenge",
+            "title": "New Objective",
+            "difficulty": "3",
+            "category": self.cat.slug,
+        })
+        self.assertEqual(resp.status_code, 302)
+        item = HexChallengeItem.objects.get(title="New Objective")
+        self.assertEqual(item.difficulty, 3)
+        self.assertEqual(item.rez_value, 3)
+        self.assertIsNone(item.created_by)
+
+    def test_add_challenge_needs_a_tier(self):
+        resp = self.client.post(self.url("mesh_app"), {
+            "action": "add_challenge", "title": "No Tier", "category": self.cat.slug,
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(HexChallengeItem.objects.filter(title="No Tier").exists())
+
+    def test_anonymous_can_build_a_board_from_a_selection(self):
+        chosen = make_item(self.cat, "chosen-one", difficulty=1, rez_value=1, title="Chosen")
+        resp = self.client.post(self.url("mesh_app"), {
+            "action": "build_board",
+            "title": "Anon Board",
+            "mode": "bingo_standard",
+            "ring_profile": "outward",
+            "grid_radius": "1",
+            "starting_integrity": "3",
+            "items": [str(chosen.id)],
+        })
+        self.assertEqual(resp.status_code, 302)
+        session = HexSession.objects.get(title="Anon Board")
+        self.assertIsNone(session.created_by)
+        placed = session.tiles.filter(challenge_item=chosen)
+        self.assertTrue(placed.exists())
+        self.assertEqual(placed.first().target_difficulty, 1)
+        # The anonymous creator holds Storyteller authority through their own session.
+        self.assertIn(session.code, self.client.session["hex_storyteller_codes"])
+
+    def test_builder_rejects_a_bad_radius(self):
+        resp = self.client.post(self.url("mesh_app"), {
+            "action": "build_board", "mode": "bingo_standard",
+            "ring_profile": "outward", "grid_radius": "9",
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(HexSession.objects.exists())
+
+    def test_builder_reports_selections_that_did_not_fit(self):
+        a = make_item(self.cat, "g-a", difficulty=1, rez_value=1)
+        b = make_item(self.cat, "g-b", difficulty=1, rez_value=1)
+        c = make_item(self.cat, "g-c", difficulty=1, rez_value=1)
+        resp = self.client.post(self.url("mesh_app"), {
+            "action": "build_board", "title": "Overflow", "mode": "bingo_standard",
+            "ring_profile": "outward", "grid_radius": "1",
+            "items": [str(a.id), str(b.id), str(c.id)],
+        }, follow=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "did not fit")
+
+    def test_anonymous_builder_may_toggle_tiles(self):
+        resp = self.client.post(self.url("mesh_app"), {
+            "action": "build_board", "title": "Anon Goals", "mode": "goals_map",
+            "ring_profile": "outward", "grid_radius": "1",
+        })
+        self.assertEqual(resp.status_code, 302)
+        session = HexSession.objects.get(title="Anon Goals")
+        toggle = self.client.post(
+            self.url("api_hex_tile_update", code=session.code),
+            data='{"q": 1, "r": 0, "state": "open"}',
+            content_type="application/json",
+        )
+        self.assertEqual(toggle.status_code, 200)
+        self.assertTrue(toggle.json()["ok"])
+
+    def test_anonymous_stranger_cannot_toggle_tiles(self):
+        session = make_session(mode="goals_map", grid_radius=1, created_by=None)
+        resp = self.client.post(
+            self.url("api_hex_tile_update", code=session.code),
+            data='{"q": 1, "r": 0, "state": "open"}',
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 403)
+
+    def test_two_claims_do_not_create_twin_participants(self):
+        session = make_session(mode="bingo_standard", grid_radius=1, created_by=None)
+        player = User.objects.create_user(username="twin-claimer")
+        self.client.force_login(player)
+        for _ in range(2):
+            self.client.post(
+                self.url("api_hex_claim", code=session.code),
+                data='{"q": 0, "r": 0}',
+                content_type="application/json",
+            )
+        self.assertEqual(session.participants.filter(user=player).count(), 1)
+
+    def test_off_board_claim_is_a_400_not_a_500(self):
+        session = make_session(mode="bingo_standard", grid_radius=1, created_by=None)
+        player = User.objects.create_user(username="offboard-claimer")
+        self.client.force_login(player)
+        resp = self.client.post(
+            self.url("api_hex_claim", code=session.code),
+            data='{"q": 9, "r": 9}',
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertFalse(resp.json()["ok"])

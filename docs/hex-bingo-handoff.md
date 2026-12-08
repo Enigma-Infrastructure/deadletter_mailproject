@@ -111,3 +111,33 @@ Add a short block to `AGENTS.md` (next to `## Spacemarches, MeshNet & Cross-Agen
 **Environment:** `C:\Users\Prism\anaconda3\envs\DeadletterMail\python.exe` (not system python — `No module named 'django'` otherwise). Tests via `manage.py test`. Dev DB is SQLite `db.sqlite3` (smoke data already cleaned).
 
 **Branch:** `production-readiness` (uncommitted — 2 modified tracked files + 7 new files). Do NOT commit or push without asking the user first.
+
+---
+
+## 8. Checkpoint — 2026-12-08: the Mesh App, EP tier names, REZ
+
+Full brief, decisions and non-goals: **`docs/mesh-app.md`** (D1–D5). What landed:
+
+- **Wired to the site.** New public **Mesh App** tab + portal card, hub at `/spacemarches/meshapp/`.
+  The hub adds challenges (public), lists the catalogue by tier, and builds a board from a
+  hand-picked selection (`create_hex_session(placed_items=…)` places each item on a matching-
+  tier tile and reports `placed_selection_count` / `unplaced_selection_count`). Recent boards
+  are listed so a code is no longer the only way in.
+- **Tier names → EP Zone Stalkers sector surveillance: Green → Orange → Red → White** (T1→T4),
+  one source `hex_layout.TIER_NAMES`/`TIER_COLORS` (SVG badge, PNG badge/legend, JS, drawer).
+- **XP → REZ**, single digits: `HexChallengeItem.xp_value` became `rez_value`, and
+  `PlayerCategoryProgress.xp_points` became `rez_points`; a claim awards the tier (1–4) **+1**
+  on a consecutive tier clear. Migration `0026_hex_rez_and_tier_names`.
+- **Access moved into a service** (`services/hex_access.py`): public read/build/pick, signed-in
+  claim, Storyteller-only tile toggle (creator, or an anonymous creator's session grant).
+- **Fixed while in there:** off-board claim is a 400 not a 500 (bounds check in the engine);
+  unique constraint stops twin participants; `is_me` de-duplicated; geometry de-duplicated out
+  of `hex_engine` into `hex_layout`; the hub's board list is annotated (no per-row `.count()`).
+
+**Verification (SQLite, conda env):** `manage.py check` clean; `makemigrations --check --dry-run`
+— no changes; `test_hex_bingo` **46 tests OK** (was 30); full suite **Ran 1323 tests, OK
+(skipped=1)**. Browser check (server on `127.0.0.1:8000`): hub renders anonymously, a board built
+from two ticked challenges placed them on matching tiers (Green/White), the drawer read
+`Tier Green … 1 REZ`, and the anonymous claim button read **"Sign in to claim"**.
+
+**Left uncommitted** on `production-readiness` — not committed or pushed.
