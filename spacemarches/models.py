@@ -1726,3 +1726,263 @@ class TestRecord(models.Model):
         from spacemarches.services.success_test import get_success_test_result
 
         return get_success_test_result(self.roll, self.target, defaulting=self.defaulting)
+
+
+# =============================================================================
+# Hex-Bingo / Simulspace Mesh App (Phase 1)
+# =============================================================================
+# A live Simulspace Mesh App instance: axial-coordinate hex grids, ring-weighted
+# difficulty tiers, knockout / goals-map mechanics, and cross-session category
+# meta-progression. Integrates with accounts.User, Ep2Entry, and ReputationEvent
+# via optional links; supports unlinked Discord community members via
+# discord_user_id.
+
+import secrets
+import string
+
+
+def generate_session_code(length=6):
+    alphabet = string.ascii_uppercase + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
+class HexCategory(models.Model):
+    """Thematic domain/field for meta-progression and achievement tracking."""
+
+    slug = models.SlugField(max_length=64, unique=True)
+    name = models.CharField(max_length=120)
+    icon = models.CharField(max_length=16, default="⬡")
+    color_hex = models.CharField(max_length=7, default="#00E5FF")
+    description = models.TextField(blank=True)
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "name"]
+        verbose_name_plural = "Hex categories"
+
+    def __str__(self):
+        return self.name
+
+
+class HexChallengeItem(models.Model):
+    """Master prompt / objective item slotted onto hex boards and tracked over time."""
+
+    DIFFICULTY_CHOICES = [
+        (1, "Tier 1 — Routine / Entry"),
+        (2, "Tier 2 — Escalated / Operative"),
+        (3, "Tier 3 — Hardened / Specialist"),
+        (4, "Tier 4 — Black ICE / Prime"),
+    ]
+
+    category = models.ForeignKey(
+        HexCategory, on_delete=models.CASCADE, related_name="items"
+    )
+    slug = models.SlugField(max_length=96, unique=True)
+    title = models.CharField(max_length=140)
+    description_md = models.TextField(
+        blank=True,
+        help_text="Markdown flavor text, skill prompt, or VTT handout instructions.",
+    )
+    difficulty = models.PositiveSmallIntegerField(
+        choices=DIFFICULTY_CHOICES, default=1, db_index=True
+    )
+    xp_value = models.PositiveIntegerField(default=10)
+    ep2_entry = models.ForeignKey(
+        "spacemarches.Ep2Entry",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="hex_challenges",
+    )
+    prerequisite_item = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="unlocks_items",
+    )
+    is_active = models.BooleanField(default=True, db_index=True)
+
+    class Meta:
+        ordering = ["category", "difficulty", "title"]
+
+    def __str__(self):
+        return f"[{self.category.name} · T{self.difficulty}] {self.title}"
+
+
+class HexSession(models.Model):
+    """A live Simulspace Mesh App instance (Hex-Knockout Bingo or Session Goals-Map)."""
+
+    MODE_CHOICES = [
+        ("bingo_knockout", "Hex-Grid Knockout Bingo"),
+        ("bingo_standard", "Hex-Grid Standard Bingo"),
+        ("goals_map", "Session Goals / Objective Map"),
+        ("simulspace_net", "Simulspace Intrusion Topology"),
+    ]
+    RING_PROFILE_CHOICES = [
+        ("outward", "Outward Frontier (Ring 0 = Tier 1 -> Outer = Tier 3/4)"),
+        ("inward", "Inward Core Breach (Outer = Tier 1 -> Core = Tier 4)"),
+    ]
+    STATUS_CHOICES = [
+        ("lobby", "Lobby / Staging"),
+        ("active", "Active"),
+        ("complete", "Complete"),
+    ]
+
+    code = models.CharField(
+        max_length=12, unique=True, default=generate_session_code, db_index=True
+    )
+    title = models.CharField(max_length=160, default="Mesh Protocol: Hex-Knockout")
+    mode = models.CharField(
+        max_length=24, choices=MODE_CHOICES, default="bingo_knockout"
+    )
+    ring_profile = models.CharField(
+        max_length=16, choices=RING_PROFILE_CHOICES, default="outward"
+    )
+    status = models.CharField(
+        max_length=16, choices=STATUS_CHOICES, default="active", db_index=True
+    )
+    grid_radius = models.PositiveSmallIntegerField(
+        default=2, help_text="2 = 19 hexes, 3 = 37 hexes"
+    )
+    starting_integrity = models.PositiveSmallIntegerField(default=3)
+
+    # Optional Discord & Campaign anchors
+    discord_guild_id = models.CharField(max_length=32, blank=True, db_index=True)
+    discord_channel_id = models.CharField(max_length=32, blank=True, db_index=True)
+    discord_message_id = models.CharField(max_length=32, blank=True)
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_hex_sessions",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.code} — {self.title} ({self.get_mode_display()})"
+
+
+class HexParticipant(models.Model):
+    """Player or Storyteller participating in a HexSession."""
+
+    session = models.ForeignKey(
+        HexSession, on_delete=models.CASCADE, related_name="participants"
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="hex_participations",
+    )
+    discord_user_id = models.CharField(max_length=32, blank=True, db_index=True)
+    display_name = models.CharField(max_length=80)
+    faction_color = models.CharField(max_length=7, default="#00E5FF")
+    focus_category = models.ForeignKey(
+        HexCategory, on_delete=models.SET_NULL, null=True, blank=True
+    )
+    mesh_integrity = models.PositiveSmallIntegerField(default=3)
+    is_eliminated = models.BooleanField(default=False)
+    is_winner = models.BooleanField(default=False)
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["joined_at"]
+
+    def __str__(self):
+        return f"{self.display_name} ({self.session.code})"
+
+
+class HexTile(models.Model):
+    """Individual axial hex node (q, r) inside a HexSession."""
+
+    STATE_CHOICES = [
+        ("locked", "Locked / Fog of War"),
+        ("open", "Open"),
+        ("contested", "Contested / Firewalled"),
+        ("claimed", "Claimed"),
+        ("burned", "Burned / Knocked Out"),
+    ]
+
+    session = models.ForeignKey(
+        HexSession, on_delete=models.CASCADE, related_name="tiles"
+    )
+    q = models.SmallIntegerField()
+    r = models.SmallIntegerField()
+    ring = models.PositiveSmallIntegerField(default=0)
+    target_difficulty = models.PositiveSmallIntegerField(default=1)
+
+    challenge_item = models.ForeignKey(
+        HexChallengeItem,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="placed_tiles",
+    )
+    custom_title = models.CharField(max_length=140, blank=True)
+    custom_body_md = models.TextField(blank=True)
+
+    state = models.CharField(max_length=16, choices=STATE_CHOICES, default="open")
+    owner = models.ForeignKey(
+        HexParticipant,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="owned_tiles",
+    )
+    clearance_required = models.PositiveSmallIntegerField(default=0)
+    claimed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        unique_together = [("session", "q", "r")]
+        ordering = ["ring", "q", "r"]
+
+    @property
+    def s(self):
+        return -self.q - self.r
+
+    @property
+    def label(self):
+        if self.custom_title:
+            return self.custom_title
+        if self.challenge_item:
+            return self.challenge_item.title
+        return f"Node ({self.q},{self.r})"
+
+    def __str__(self):
+        return f"{self.session.code} ({self.q},{self.r}) [R{self.ring}/T{self.target_difficulty}]"
+
+
+class PlayerCategoryProgress(models.Model):
+    """Persistent meta-progression & escalating tier achievements per category."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="hex_category_progress",
+    )
+    discord_user_id = models.CharField(max_length=32, blank=True, db_index=True)
+    category = models.ForeignKey(
+        HexCategory, on_delete=models.CASCADE, related_name="player_progress"
+    )
+    xp_points = models.PositiveIntegerField(default=0)
+    highest_tier_cleared = models.PositiveSmallIntegerField(default=0)
+    completed_items = models.ManyToManyField(HexChallengeItem, blank=True)
+    unlocked_rank_title = models.CharField(max_length=80, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [("user", "discord_user_id", "category")]
+
+    def __str__(self):
+        ident = self.user.username if self.user else f"discord:{self.discord_user_id}"
+        return f"{ident} — {self.category.name} (Tier {self.highest_tier_cleared}, {self.xp_points} XP)"

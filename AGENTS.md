@@ -293,5 +293,12 @@ python manage.py runserver
   - `/spacemarches/dossier/` — Character dossiers & Discord link codes
   - `/spacemarches/census/` — Guided Eclipse Phase Census (ShadowDragon8685 / GearheadLydia companion walkthrough)
   - `/spacemarches/archives/` & `/spacemarches/forums/` — Public archives & threads
+  - `/spacemarches/hex/<CODE>/` & `/spacemarches/api/hex/<CODE>/` — Simulspace Hex-Bingo / Goals-Map canvas + JSON API (`HexSession`)
 - **OAuth2 / Misago IdP (`accounts/oauth.py`):** `/o/` (`django-oauth-toolkit>=3.4`, `PKCE_REQUIRED=False`) and `/accounts/oauth/userinfo/`. See `docs/misago-oauth-setup.md`.
 - **Discord Bot:** `python manage.py run_discord_bot` (or Windows `start_discord.cmd`, which loads `.env` into Conda env `DeadletterMail`). Requires `discord.py>=2.3` and `DISCORD_BOT_TOKEN`.
+
+### Hex-Bingo / Simulspace Mesh App
+- **Setup:** `manage.py migrate` (0025) + `manage.py seed_hex_bingo` (idempotent — 4 categories × 4 tiers, 16 items). Tests: `spacemarches/test_hex_bingo.py` (`manage.py test spacemarches.test_hex_bingo`).
+- **Bot:** `/bingo start|join|claim|mastery` (registered in `run_discord_bot.py`; Pillow PNG board attached).
+- **Web:** canvas at `/spacemarches/hex/<CODE>/` (server-rendered SVG, JS hydrates/re-renders) + `/spacemarches/api/hex/<CODE>/` (JSON), `/spacemarches/api/hex/mastery/` (cross-session rows).
+- **Errors to avoid:** never pass user-authored markdown to `innerHTML` without `render_markdown_safe` (the web drawer inserts the API's sanitized `description_html`); keep locked Fog-of-War tiles server-side-filtered (both the API serializer and the SVG builder enforce this); descriptions and option descriptions ≤ 100 chars (Discord bulk-sync limit); never touch the ORM inside async Discord handlers (`sync_to_async` wrappers only); don't heredoc special characters (e.g. '·') or embedded newlines through bash (cp1252 corruption) — use utf-8-aware tooling.

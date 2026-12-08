@@ -1,0 +1,113 @@
+# Hex-Bingo / Simulspace Mesh App — Handoff (2026-12-07)
+
+**Repo:** `deadletter_mailproject` (branch `production-readiness`) — Django 6.1 + SQLite (dev), discord.py 2.7.1 bot.
+**New agent:** context before picking up — what exists, what's broken/missing, exactly how to run, and what to avoid.
+
+---
+
+## 1. What this feature is
+
+A Simulspace "Mesh App": axial-coordinate hex grids (pointy-top, `x = size·√3·(q + r/2)`, `y = size·1.5·r`), ring-weighted difficulty tiers (T1–T4), knockout/goals-map mechanics, and cross-session category meta-progression (XP, escalating tier clears, rank titles). Modes:
+- `bingo_knockout` — claim tiles; open neighbors become contested; strike a rival's claimed tile to burn it (−1 mesh integrity); first axial line wins (or last-standing winner).
+- `bingo_standard` — claim-only; win by axial line.
+- `goals_map` — fog-of-war; only ring-0 tiles open; claiming unlocks adjacent locked tiles; Storytellers toggle locked/open/claimed.
+- `simulspace_net` — placeholder (same as knockout rules).
+
+Ring→tier mapping: `map_ring_to_difficulty(ring, radius, profile)` — normalized ring `r/R` (or `1 − r/R` for inward profile): ≤0.25→T1, ≤0.55→T2, ≤0.85→T3, else T4.
+
+## 2. What was DONE (all verified working)
+
+### Phase 1 — models, engine, seed (COMPLETE)
+- `spacemarches/models.py` — appended 6 models (+ `generate_session_code`): `HexCategory`, `HexChallengeItem`, `HexSession`, `HexParticipant`, `HexTile`, `PlayerCategoryProgress`. Look at the tail of the file.
+- `spacemarches/services/hex_engine.py` — pure rules, no HTTP/DB-layer coupling: `hex_ring`, `generate_axial_coords`, `map_ring_to_difficulty`, `create_hex_session`, `get_neighbors`, `check_axial_win`, `record_category_progression`, `claim_or_knockout_tile`, `RANK_TITLES`, `AXIAL_DIRECTIONS`.
+- `spacemarches/management/commands/seed_hex_bingo.py` — seeds 4 Eclipse Phase categories × 4 tiers = 16 items. Fully idempotent (`update_or_create`). **Run it:** `manage.py seed_hex_bingo` (second run creates 0).
+- Migration `0025_hexcategory_hexchallengeitem_hexsession_and_more` — **applied** (`showmigrations` → `[X] 0025`).
+- Engine smoke-tested (19 tiles, claimed center→neighbors contested, progression awarded).
+
+### Phase 2 — Discord bot + Pillow renderer (COMPLETE and smoke-tested)
+- `spacemarches/services/hex_layout.py` — shared geometry math + constants used by both renderers (`hex_ring`, `generate_axial_coords`, `axial_to_pixel`, `hex_vertices`, `hex_polygon_points`, `fit_hex_size`, `pixel_of`, `trunc_text`, `TIER_COLORS`, `STATE_FILL`, `CONTESTED_RING`, etc.).
+- `spacemarches/services/hex_renderer.py` — Pillow PNG, 800×800 dark HUD board: tier-colored borders, owner faction fill (semi-transparent), contested = dashed amber ring, burned = red crosshatch, (q,r) + truncated label inside each tile, tier badge, header bar + footer legend. Returns `BytesIO` with PNG bytes. Verified: claimed hex renders tinted, corners dark.
+- `spacemarches/services/discord_bingo.py` — the `/bingo` suite. Sync wrappers via `sync_to_async`; dark-HUD embeds; PNG as Discord attachment.
+  - `handle_bingo_start_command(interaction, mode, grid_radius, ring_profile, title, focus_category)` — creates session + auto-joins caller + attaches PNG + stores `discord_message_id`/`discord_channel_id` on the session.
+  - `handle_bingo_join_command(interaction, code=None, focus_category=None)` — auto-joins most-recent active session in the guild (or `code:`). Errors are ephemeral.
+  - `handle_bingo_claim_command(interaction, q, r, code=None)` — resolves the session (explicit `code:` or caller's active session), calls the engine, posts event log + progression + refreshed board PNG.
+  - `handle_bingo_mastery_command(interaction)` — cross-session `PlayerCategoryProgress` per category (xp_points, highest_tier_cleared, rank title, completed_count) — ephemeral.
+- `spacemarches/management/commands/run_discord_bot.py` — registered `bingo` group via `tree.add_command(bingo_group)` after `lifepath_group`. Imports added at top. Commands: `start` (mode/radius/profile/title/focus_category choices), `join` (code/focus_category), `claim` (q/r/code), `mastery`. **All descriptions verified ≤ 100 chars** (Discord's bulk-sync limit — a long one 400s the whole batch silently; this codebase already documents this footgun).
+- **Verified:** bot builds (`build_bot()` → commands `[link, dice, dossier, intake, debrief, lifepath, bingo]`); all 7 handler paths pass end-to-end via a fake-interaction harness (start/join/claim/mastery all send messages, PNG bytes > 50 KB, mastery rows returned).
+
+### Phase 3 (partial) — API views (written, NOT wired into URLs)
+- `spacemarches/hex_views.py` — `api_hex_session` (GET, login_required, server-filtered tiles; locked tiles omitted for non-Storytellers), `api_hex_claim` (POST, auto-joins user, returns board JSON + events + progression), `api_hex_tile_update` (POST, Storyteller-only goals_map toggle, states locked/open/claimed/contested/burned), `api_hex_mastery` (GET, cross-session rows), `hex_canvas` (GET, renders `simulspace_hex.html` — template **does not exist yet**).
+- `spacemarches/services/hex_svg.py` — server-side SVG builder matching the PNG geometry (same `hex_layout.py` math); each tile is a clickable `<g class="hex-tile" data-q data-r data-state data-tier tabindex="0">` with `<title>` tooltip; `html.escape` on all user-authored labels; faction colors validated as `#RRGGBB`.
+- **NOT done:** `spacemarches/urls.py` has NO hex routes (grep `hex` → 0 matches). The template `spacemarches/templates/spacemarches/simulspace_hex.html` **does not exist**. Tests don't exist. AGENTS.md notes not added.
+- `spacemarches/services/hex_svg.py` note: `hex_polygon_points` is imported but unused (harmless).
+
+### Seed & DB state
+- Migration 0025 applied; `seed_hex_bingo` run (4 categories / 16 items created).
+- All smoke-test data was cleaned (0 sessions, 0 participants, 0 progress rows in dev `db.sqlite3`).
+
+## 3. Known risks / gotchas specific to this feature
+
+- **Windows + cp1252:** shell heredocs with `·` or `\n` inside Python strings silently corrupt — **always use `open(..., encoding='utf-8')`** and avoid heredocs for edits with special chars. The `edit` tool is more reliable than `bash` heredocs for CRLF-sensitive edits (repo files use CRLF).
+- **async context:** async Discord handlers must NEVER touch the ORM directly (`SynchronousOnlyOperation`) — the `sync_to_async` wrappers handle this; keep new Discord logic inside them. Same rule for web views — they're sync Django, fine.
+- **Discord bulk-sync 100-char rule:** every command description and option description must be ≤ 100 chars or the whole command set 400s at sync time (see the comment in run_discord_bot.py).
+- **locked tiles = fog of war:** never include `challenge_item` payloads for locked tiles unless the viewer is the Storyteller/creator. Both the API serializer and the SVG builder enforce this server-side.
+- The `/bingo start` handler stores `discord_message_id` via `interaction.original_response()` — fails silently (fine, that's intentional) on ephemeral/DM contexts.
+- `PlayerCategoryProgress.completed_items` uses a M2M through `HexChallengeItem` (unique_together on `(user, discord_user_id, category)` — note: when `user` is NULL and `discord_user_id` is `""`, the SQLite unique constraint won't catch duplicate-created rows; the engine reads-then-writes so it self-heals, but be aware).
+
+## 4. What remains (in order)
+
+> **Status 2026-12-08: items 1-5 are DONE.** Template written and browser-verified; URLs registered (`api/hex/mastery/` is registered BEFORE `api/hex/<code>/` so the mastery route is not swallowed by the `<str:code>` pattern); full suite green (1301 tests OK, 1 pre-existing skip); `test_hex_bingo.py` in place (24 tests); AGENTS.md notes added. Also note: Django 6.1 has no `{% json_script %}` tag — the canvas uses the filter form `{{ board|json_script:"board" }}` (same rendering, same `<script id="board" type="application/json">` output).
+
+1. ~~**Write the template**~~ `spacemarches/templates/spacemarches/simulspace_hex.html` (see §5 for the design contract — the file was designed but never saved due to an interrupted write; the CSS/JS block was in a draft, not on disk).
+2. ~~**Register URLs**~~ in `spacemarches/urls.py`:
+   - `path("api/hex/<str:code>/", hex_views.api_hex_session, name="api_hex_session")`
+   - `path("api/hex/<str:code>/claim/", hex_views.api_hex_claim, name="api_hex_claim")`
+   - `path("api/hex/<str:code>/tile/", hex_views.api_hex_tile_update, name="api_hex_tile_update")`
+   - `path("api/hex/mastery/", hex_views.api_hex_mastery, name="api_hex_mastery")`
+   - `path("hex/<str:code>/", hex_views.hex_canvas, name="hex_canvas")`
+   - Add `from . import hex_views` import (like `from . import lifepath_views as lp_views`).
+3. ~~**Run the test suite**~~ — full `manage.py test` (existing 40+ tests must stay green; `spacemarches/test_ep2_data.py` is the closest analog).
+4. ~~**Write tests**~~ `spacemarches/test_hex_bingo.py` — engine (create_session tile count/state/tiers, claim claim/knockout/winner logic, goals-map fog unlock, tier escalation progression, win detection), renderer (PNG bytes non-empty, size 800×800), SVG (escapes user labels), API endpoints (GET strips locked payload for non-Storyteller, POST claim auto-joins + returns events, POST tile update 403s non-Storyteller). Test with `manage.py test spacemarches.test_hex_bingo -v 2`.
+5. ~~**Add AGENTS.md notes**~~ (see §6 — this was a standing user instruction: add commands-to-use and errors-to-avoid for this feature to `AGENTS.md` once complete).
+6. **`docs/hex-bingo-simulspace-handoff.md`** — the spec's suggested location for the Phase 2/3 instructions (the design doc — could merge with this file).
+7. **Optional**: Phase 4 (real-time channels + channels-redis) — deferred by design.
+8. **Delete smoke sessions** if any were created — currently 0 in dev DB. If a test creates sessions, they must tear down via `setUp/tearDown` (session + participants cascade; `PlayerCategoryProgress` needs explicit cleanup since it isn't wired to participants).
+
+## 5. The template design contract (`simulspace_hex.html`)
+
+- `{% extends "spacemarches/base_spacemarches.html" %}`; `{% load static %}`; `{% json_script board %}` for safe board JSON (serializable: strings/lists/dicts/None/ISO timestamps).
+- Shell: back-link to portal; header strip (eyebrow "Simulspace Mesh App", session title, meta chips: code/mode/profile/radius/status/players); storyteller badge for goals_map.
+- Server-rendered `{{ svg_markup }}` (safe-markup via `mark_safe`) inside `#hex-board-wrap` as the no-JS fallback; JS hydrates and re-renders from the embedded `json-board` payload (same axial math constants: SVG_W=800, SVG_H=820, PAD=42, margin 1.05, `TIER_COLORS`, fills — same as hex_layout).
+- Slide-over drawer (fixed right, `translateX` CSS transition, backdrop) — NOT a bottom sheet. Drawer shows: eyebrow (Node / Fog of War), title (tile label), meta chips (tier, state, category+XP, owner), sanitized markdown body (`challenge_item.description_html` from API — never raw markdown), events list (last move), Claim button (label by state: Claim/Intrude/Knockout/Burned), ST toggle buttons (Lock/Open/Claim) only for goals_map storytellers.
+- JS: click delegation on `.hex-tile[data-q]`; drawer open/close; claim POST to `/spacemarches/api/hex/<code>/claim/` with `X-CSRFToken` header (same `getCookie("csrftoken")` pattern as `terminal.html`); parse response (`ok`, `events`, `progression`, `board`) and re-render the SVG from fresh board data; ST POST to `/tile/`.
+- CSS: scoped to `.hex-*` classes; uses `--sm-*` tokens only (no literal hex colors beyond the dark-HUD board palette which mirrors the PNG renderer); `sm-btn` for buttons (NOT `sm-button` — the working class is `sm-btn`).
+
+## 6. AGENTS.md notes to add (standing user instruction)
+
+Add a short block to `AGENTS.md` (next to `## Spacemarches, MeshNet & Cross-Agent Tracking` or in Gotchas), e.g.:
+
+> ### Hex-Bingo / Simulspace Mesh App
+> - Run Phase 1: `manage.py migrate` (0025) + `manage.py seed_hex_bingo` (idempotent).
+> - Bot: `/bingo start|join|claim|mastery` (registered in `run_discord_bot.py`).
+> - Web: `/spacemarches/hex/<CODE>/` (SVG canvas) + `/spacemarches/api/hex/<CODE>/` (JSON).
+> - Errors to avoid: never pass user-authored markdown to `innerHTML` without `render_markdown_safe`; keep locked Fog-of-War tiles server-side-filtered; descriptions ≤ 100 chars (Discord bulk-sync limit); never touch the ORM inside async Discord handlers; don't heredoc `·`/`\n` through bash on Windows (cp1252 corruption) — use utf-8-aware tooling.
+
+## 7. Quick reference — files
+
+| File | Purpose |
+|---|---|
+| `spacemarches/models.py` (tail) | 6 hex models + `generate_session_code` |
+| `spacemarches/services/hex_engine.py` | Pure rules: session create, claim/knockout, win detection, progression |
+| `spacemarches/services/hex_layout.py` | Shared pointy-top geometry constants |
+| `spacemarches/services/hex_renderer.py` | Pillow PNG (Discord attachment) |
+| `spacemarches/services/hex_svg.py` | Server-side SVG canvas |
+| `spacemarches/services/discord_bingo.py` | Discord `/bingo` handlers |
+| `spacemarches/hex_views.py` | Web API + canvas page views |
+| `spacemarches/services/hex_layout.py` | Shared constants for both renderers |
+| `spacemarches/management/commands/seed_hex_bingo.py` | Idempotent seed |
+| `spacemarches/management/commands/run_discord_bot.py` | + `bingo` group (start/join/claim/mastery) |
+| `spacemarches/migrations/0025_*.py` | Applied |
+
+**Environment:** `C:\Users\Prism\anaconda3\envs\DeadletterMail\python.exe` (not system python — `No module named 'django'` otherwise). Tests via `manage.py test`. Dev DB is SQLite `db.sqlite3` (smoke data already cleaned).
+
+**Branch:** `production-readiness` (uncommitted — 2 modified tracked files + 7 new files). Do NOT commit or push without asking the user first.

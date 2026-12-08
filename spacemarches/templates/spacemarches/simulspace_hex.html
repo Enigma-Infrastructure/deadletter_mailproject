@@ -1,0 +1,525 @@
+{% extends "spacemarches/base_spacemarches.html" %}
+{% load static %}
+{% block title %}{{ session.title }} // Simulspace Mesh // Spacemarches{% endblock %}
+{% block spacemarches_head %}
+<style>
+  /* Dark HUD board palette (mirrors the PNG renderer); everything else
+     uses --sm-* tokens only. All rules are scoped to .hex-* classes. */
+  .hex-app { display: grid; gap: 1.1rem; padding: 0.4rem 0; }
+  .hex-shell-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+  .hex-backlink { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.02em; color: var(--sm-outline); text-decoration: none; white-space: nowrap; }
+  .hex-backlink:hover { color: var(--sm-primary); text-decoration: underline; }
+  .hex-hero-head { display: grid; gap: 0.5rem; }
+  .hex-eyebrow { margin: 0; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; color: var(--sm-outline); }
+  .hex-title-row { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; }
+  .hex-title { margin: 0; font-size: 1.45rem; font-weight: 700; line-height: 1.2; color: var(--sm-on-surface); }
+  .hex-st-badge { display: inline-flex; align-items: center; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #0B0F17; background: #FFB300; padding: 0.22rem 0.6rem; border-radius: 999px; border: 1px solid #FFB300; }
+  .hex-meta-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .hex-chip { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.72rem; font-weight: 600; color: var(--sm-on-surface-variant); background: var(--sm-surface-container-low); border: 1px solid var(--sm-outline-variant); padding: 0.28rem 0.6rem; border-radius: 8px; white-space: nowrap; }
+  .hex-chip strong { color: var(--sm-on-surface); font-weight: 700; }
+  .hex-chip--status-active { border-color: color-mix(in srgb, #69F0AE 55%, transparent); color: #69F0AE; }
+  .hex-chip--status-complete { border-color: color-mix(in srgb, var(--sm-outline) 55%, transparent); color: var(--sm-outline); }
+  .hex-board-wrap { position: relative; border-radius: 16px; overflow: hidden; background: #0B0F17; border: 1px solid #1C2534; box-shadow: 0 18px 48px rgba(0,0,0,0.35); width: 100%; max-width: 860px; margin: 0 auto; }
+  .hex-board-wrap svg.hex-svg { display: block; width: 100%; height: auto; }
+  .hex-svg .hex-tile { cursor: pointer; outline: none; transition: transform 140ms ease; }
+  .hex-svg .hex-tile:hover, .hex-svg .hex-tile:focus-visible { transform: translateY(-2px); }
+  .hex-svg .hex-tile:focus-visible { filter: drop-shadow(0 0 6px rgba(0,229,255,0.55)); }
+  .hex-svg text { user-select: none; pointer-events: none; font-family: inherit; }
+  .hex-legend { display: flex; flex-wrap: wrap; gap: 0.45rem 1.1rem; justify-content: center; padding: 0.55rem 0.75rem 0.8rem; background: #0B0F17; border-top: 1px solid #1C2534; font-size: 0.68rem; color: #7C8B9E; font-weight: 600; }
+  .hex-legend-item { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .hex-legend-swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.25); }
+  .hex-log { min-height: 1.2rem; font-size: 0.78rem; color: var(--sm-outline); }
+  .hex-backdrop { position: fixed; inset: 0; background: rgba(6, 9, 14, 0.55); opacity: 0; visibility: hidden; transition: opacity 220ms ease, visibility 220ms ease; z-index: 60; }
+  .hex-backdrop.hex-open { opacity: 1; visibility: visible; }
+  .hex-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(430px, 100vw); background: var(--sm-surface); border-left: 1px solid var(--sm-outline-variant); box-shadow: -24px 0 64px rgba(0,0,0,0.35); transform: translateX(102%); transition: transform 260ms cubic-bezier(0.22, 0.9, 0.32, 1); z-index: 70; display: flex; flex-direction: column; overflow: hidden; }
+  .hex-drawer.hex-open { transform: translateX(0); }
+  .hex-drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; padding: 1rem 1.1rem 0.8rem; border-bottom: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container-low); }
+  .hex-drawer-eyebrow { margin: 0; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--sm-outline); }
+  .hex-drawer-eyebrow--fog { color: #FFB300; }
+  .hex-drawer-title { margin: 0.3rem 0 0; font-size: 1.02rem; font-weight: 700; color: var(--sm-on-surface); line-height: 1.3; }
+  .hex-drawer-close { flex: 0 0 auto; width: 2rem; height: 2rem; border-radius: 8px; border: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container-high); color: var(--sm-on-surface); font-size: 1.05rem; cursor: pointer; display: grid; place-items: center; line-height: 1; padding: 0; }
+  .hex-drawer-close:hover { background: var(--sm-surface-container-highest); }
+  .hex-drawer-body { padding: 0.9rem 1.1rem 1.1rem; overflow-y: auto; display: grid; gap: 0.85rem; align-content: start; flex: 1 1 auto; }
+  .hex-drawer-chips { display: flex; flex-wrap: wrap; gap: 0.38rem; }
+  .hex-chip--fact { font-size: 0.7rem; padding: 0.24rem 0.5rem; }
+  .hex-drawer-body-md { font-size: 0.86rem; line-height: 1.6; color: var(--sm-on-surface-variant); }
+  .hex-drawer-body-md p { margin: 0 0 0.6rem; }
+  .hex-drawer-body-md p:last-child { margin-bottom: 0; }
+  .hex-drawer-body-md ul, .hex-drawer-body-md ol { margin: 0 0 0.6rem; padding-left: 1.3rem; }
+  .hex-drawer-body-md h1, .hex-drawer-body-md h2, .hex-drawer-body-md h3 { font-size: 1rem; color: var(--sm-on-surface); margin: 0.6rem 0 0.35rem; }
+  .hex-drawer-body-md code { background: var(--sm-surface-container-low); border: 1px solid var(--sm-outline-variant); border-radius: 4px; padding: 0.05rem 0.3rem; font-size: 0.78rem; }
+  .hex-drawer-events { display: grid; gap: 0.4rem; }
+  .hex-drawer-events h4 { margin: 0; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--sm-outline); }
+  .hex-drawer-events ol { margin: 0; padding-left: 1.25rem; display: grid; gap: 0.3rem; font-size: 0.78rem; color: var(--sm-on-surface-variant); }
+  .hex-drawer-events li { line-height: 1.45; }
+  .hex-drawer-progression { display: grid; gap: 0.25rem; padding: 0.6rem 0.75rem; border: 1px solid color-mix(in srgb, #69F0AE 40%, transparent); background: color-mix(in srgb, #69F0AE 10%, transparent); border-radius: 10px; font-size: 0.78rem; color: var(--sm-on-surface); }
+  .hex-drawer-progression strong { color: #69F0AE; font-weight: 700; }
+  .hex-drawer-error { margin: 0; font-size: 0.8rem; font-weight: 600; color: var(--sm-error); background: color-mix(in srgb, var(--sm-error) 10%, transparent); border: 1px solid color-mix(in srgb, var(--sm-error) 40%, transparent); border-radius: 8px; padding: 0.5rem 0.65rem; }
+  .hex-drawer-foot { display: grid; gap: 0.5rem; padding: 0.85rem 1.1rem 1.1rem; border-top: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container-low); }
+  .hex-claim-btn { width: 100%; }
+  .hex-claim-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .hex-stg-toggles { display: grid; gap: 0.45rem; }
+  .hex-stg-toggles p { margin: 0; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--sm-outline); }
+  .hex-stg-toggle-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.45rem; }
+  .hex-stg-toggle-row .sm-btn { padding: 0.4rem 0.5rem; font-size: 0.74rem; }
+  @media (max-width: 640px) {
+    .hex-title { font-size: 1.2rem; }
+    .hex-drawer { width: 100vw; border-left: none; }
+  }
+</style>
+{% endblock %}
+{% block spacemarches_content %}
+<div class="hex-app">
+  <div class="hex-shell-top">
+    <a class="hex-backlink" href="{% url 'spacemarches:portal' %}" rel="external">&larr; Portal</a>
+  </div>
+
+  <header class="hex-hero-head">
+    <p class="hex-eyebrow">Simulspace Mesh App</p>
+    <div class="hex-title-row">
+      <h1 class="hex-title">{{ session.title }}</h1>
+      {% if is_storyteller and is_goals_map %}
+        <span class="hex-st-badge">Storyteller</span>
+      {% endif %}
+    </div>
+    <div class="hex-meta-chips" aria-label="Session meta">
+      <span class="hex-chip">Code <strong>{{ board.code }}</strong></span>
+      <span class="hex-chip">Mode <strong>{{ board.mode_label }}</strong></span>
+      <span class="hex-chip">Profile <strong>{% if session.ring_profile == 'inward' %}Inward{% else %}Outward{% endif %}</strong></span>
+      <span class="hex-chip">Radius <strong>R{{ session.grid_radius }}</strong></span>
+      <span class="hex-chip hex-chip--status-{{ session.status }}">Status <strong>{{ board.status_label }}</strong></span>
+      <span class="hex-chip">Players <strong>{{ board.participant_count }}</strong></span>
+    </div>
+  </header>
+
+  <!-- Server-rendered board: visible without JavaScript; JS hydrates and re-renders it. -->
+  <div id="hex-board-wrap" class="hex-board-wrap">{{ svg_markup }}</div>
+  <div class="hex-legend" aria-hidden="true">
+    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#69F0AE"></span>T1</span>
+    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#FFD54F"></span>T2</span>
+    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#FF8A65"></span>T3</span>
+    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#FF5252"></span>T4</span>
+    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#17130C;border-color:#FFB300"></span>Contested</span>
+    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#241014;border-color:#FF5252"></span>Burned</span>
+    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#0C1119;border-color:#2E3A4E"></span>Fog of War</span>
+  </div>
+
+  <p class="hex-log" id="hex-log" aria-live="polite"></p>
+</div>
+
+<!-- Slide-over drawer (not a bottom sheet) -->
+<div class="hex-backdrop" id="hex-backdrop" aria-hidden="true"></div>
+<aside class="hex-drawer" id="hex-drawer" role="dialog" aria-modal="true" aria-labelledby="hex-drawer-title" aria-hidden="true">
+  <div class="hex-drawer-head">
+    <div>
+      <p class="hex-drawer-eyebrow" id="hex-drawer-eyebrow">Node</p>
+      <h2 class="hex-drawer-title" id="hex-drawer-title">—</h2>
+    </div>
+    <button type="button" class="hex-drawer-close" id="hex-drawer-close" aria-label="Close panel">&times;</button>
+  </div>
+  <div class="hex-drawer-body" id="hex-drawer-body"></div>
+  <div class="hex-drawer-foot" id="hex-drawer-foot"></div>
+</aside>
+
+{{ board|json_script:"board" }}
+<script>
+(function () {
+  "use strict";
+
+  var boardData = null;
+  try { boardData = JSON.parse(document.getElementById("board").textContent || "null"); } catch (e) { boardData = null; }
+  if (!boardData || !Array.isArray(boardData.tiles)) return; // no-JS fallback stays visible
+
+  var CLAIM_URL = "{% url 'spacemarches:api_hex_claim' code=session.code %}";
+  var TILE_URL = "{% url 'spacemarches:api_hex_tile_update' code=session.code %}";
+  var IS_GOALS_MAP = {% if is_goals_map %}true{% else %}false{% endif %};
+  var IS_STORYTELLER = {% if is_storyteller %}true{% else %}false{% endif %};
+
+  var SVG_W = 800, SVG_H = 820, PAD = 42, MARGIN = 1.05;
+  var BURN_CROSS = "#FF5252";
+  var CONTESTED_RING = "#FFB300";
+  var BORDER_DIM = "#2E3A4E";
+  var LOCKED_LABEL = "#4A5568";
+  var LOCKED_BADGE = "#5A6878";
+  var TIER_COLORS = { 1: "#69F0AE", 2: "#FFD54F", 3: "#FF8A65", 4: "#FF5252" };
+  var DEFAULT_TIER_COLOR = "#9AA5B1";
+  var STATE_FILL = { open: "#10161F", locked: "#0C1119", contested: "#17130C", claimed: "#10161F", burned: "#241014" };
+
+  var wrap = document.getElementById("hex-board-wrap");
+  var backdrop = document.getElementById("hex-backdrop");
+  var drawer = document.getElementById("hex-drawer");
+  var drawerEyebrow = document.getElementById("hex-drawer-eyebrow");
+  var drawerTitle = document.getElementById("hex-drawer-title");
+  var drawerBody = document.getElementById("hex-drawer-body");
+  var drawerFoot = document.getElementById("hex-drawer-foot");
+  var drawerClose = document.getElementById("hex-drawer-close");
+  var logEl = document.getElementById("hex-log");
+
+  var boardState = boardData;
+  var selectedQ = null, selectedR = null;
+  var lastEvents = [];
+  var lastProgression = null;
+  var lastError = null;
+  var busy = false;
+  var lastTrigger = null;
+
+  function getCookie(name) {
+    var parts = (document.cookie || "").split(";");
+    for (var i = 0; i < parts.length; i++) {
+      var trimmed = parts[i].trim();
+      if (trimmed.indexOf(name + "=") === 0) return decodeURIComponent(trimmed.slice(name.length + 1));
+    }
+    return "";
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  function axialToPixel(q, r, size) {
+    return [size * Math.sqrt(3) * (q + r / 2), size * 1.5 * r];
+  }
+
+  function hexVerts(cx, cy, size) {
+    var pts = [];
+    for (var i = 0; i < 6; i++) {
+      pts.push([cx + size * Math.cos((60 * i + 30) * Math.PI / 180), cy + size * Math.sin((60 * i + 30) * Math.PI / 180)]);
+    }
+    return pts;
+  }
+
+  function hexPoints(cx, cy, size) {
+    return hexVerts(cx, cy, size).map(function (p) { return p[0].toFixed(1) + "," + p[1].toFixed(1); }).join(" ");
+  }
+
+  function truncText(text, maxChars) {
+    text = String(text == null ? "" : text).trim();
+    if (text.length <= maxChars) return text;
+    return text.slice(0, Math.max(1, maxChars - 1)).replace(/\s+$/, "") + "\u2026";
+  }
+
+  function fitHexSize(coords, boxW, boxH, margin) {
+    if (!coords.length) return [40, boxW / 2, boxH / 2];
+    var xs = [], ys = [];
+    coords.forEach(function (c) {
+      var p = axialToPixel(c[0], c[1], 1.0);
+      xs.push(p[0]); ys.push(p[1]);
+    });
+    var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+    var minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+    var unitW = (maxX - minX) + 2 * margin, unitH = (maxY - minY) + 2 * margin;
+    var size = Math.min(boxW / Math.max(unitW, 1e-6), boxH / Math.max(unitH, 1e-6));
+    var originX = boxW / 2 - (minX + maxX) / 2 * size;
+    var originY = boxH / 2 - (minY + maxY) / 2 * size;
+    return [size, originX, originY];
+  }
+
+  function isValidHex(c) { return typeof c === "string" && /^#[0-9a-fA-F]{6}$/.test(c); }
+
+  function findTile(board, q, r) {
+    if (!board || !Array.isArray(board.tiles)) return null;
+    for (var i = 0; i < board.tiles.length; i++) {
+      if (board.tiles[i].q === q && board.tiles[i].r === r) return board.tiles[i];
+    }
+    return null;
+  }
+
+  // ---------------- SVG render (mirrors services/hex_svg.py) ----------------
+
+  function buildSvg(board) {
+    var tiles = board.tiles || [];
+    var coords = tiles.map(function (t) { return [t.q, t.r]; });
+    var boardW = SVG_W - 2 * PAD, boardH = SVG_H - 2 * PAD;
+    var fit = fitHexSize(coords, boardW, boardH, MARGIN);
+    var size = fit[0], originX = PAD + fit[1], originY = PAD + fit[2];
+    var parts = [];
+    parts.push('<svg viewBox="0 0 ' + SVG_W + ' ' + SVG_H + '" class="hex-svg" role="img" aria-label="Simulspace hex board" xmlns="http://www.w3.org/2000/svg">');
+    parts.push('<rect x="0" y="0" width="' + SVG_W + '" height="' + SVG_H + '" fill="#0B0F17" rx="14"/>');
+    parts.push('<rect x="8" y="8" width="' + (SVG_W - 16) + '" height="' + (SVG_H - 16) + '" fill="none" stroke="#1C2534" stroke-width="2" rx="10"/>');
+    tiles.forEach(function (tile) {
+      var u = axialToPixel(tile.q, tile.r, 1.0);
+      var cx = originX + u[0] * size, cy = originY + u[1] * size;
+      var state = tile.state;
+      var tier = tile.target_difficulty || 1;
+      var border = TIER_COLORS[tier] || DEFAULT_TIER_COLOR;
+      var locked = !!tile.locked;
+      var points = hexPoints(cx, cy, size * 0.94);
+      var fill, stroke, dash = "", fillOpacity = "";
+      if (locked) { fill = "#0C1119"; stroke = BORDER_DIM; }
+      else if (state === "burned") { fill = "#241014"; stroke = BURN_CROSS; }
+      else if (state === "contested") { fill = "#17130C"; stroke = CONTESTED_RING; dash = ' stroke-dasharray="7 5"'; }
+      else if (state === "claimed" && tile.owner && isValidHex(tile.owner.faction_color)) {
+        fill = tile.owner.faction_color; fillOpacity = ' fill-opacity="0.22"'; stroke = border;
+      }
+      else { fill = STATE_FILL[state] || STATE_FILL.open; stroke = border; }
+      var aria = esc(state + " hex (" + tile.q + "," + tile.r + ")");
+      var ring = tile.ring != null ? tile.ring : 0;
+      parts.push('<g class="hex-tile hex-tile--' + (locked ? "locked" : state) + '" data-q="' + tile.q + '" data-r="' + tile.r + '" data-state="' + state + '" data-tier="' + tier + '" role="button" tabindex="0" aria-label="' + aria + '">');
+      parts.push('<title>' + esc("(" + tile.q + "," + tile.r + ") · Ring " + ring + " · T" + tier + " · " + state) + '</title>');
+      parts.push('<polygon points="' + points + '" fill="' + fill + '"' + fillOpacity + ' stroke="' + stroke + '" stroke-width="3"' + dash + '/>');
+      if (state === "burned") {
+        parts.push('<line x1="' + (cx - size * 0.55).toFixed(1) + '" y1="' + (cy - size * 0.55).toFixed(1) + '" x2="' + (cx + size * 0.55).toFixed(1) + '" y2="' + (cy + size * 0.55).toFixed(1) + '" stroke="' + BURN_CROSS + '" stroke-width="4" stroke-linecap="round" opacity="0.85"/>');
+        parts.push('<line x1="' + (cx + size * 0.55).toFixed(1) + '" y1="' + (cy - size * 0.55).toFixed(1) + '" x2="' + (cx - size * 0.55).toFixed(1) + '" y2="' + (cy + size * 0.55).toFixed(1) + '" stroke="' + BURN_CROSS + '" stroke-width="4" stroke-linecap="round" opacity="0.85"/>');
+      }
+      parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy - size * 0.62).toFixed(1) + '" text-anchor="middle" class="hex-tier" fill="' + (locked ? LOCKED_BADGE : stroke) + '" font-size="' + Math.max(9, Math.floor(size * 0.26)) + '">T' + tier + '</text>');
+      parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy + size * 0.06).toFixed(1) + '" text-anchor="middle" class="hex-coord" fill="#7C8B9E" font-size="' + Math.max(9, Math.floor(size * 0.24)) + '">(' + tile.q + ',' + tile.r + ')</text>');
+      var label = locked ? "LOCKED" : truncText(tile.label, 18);
+      var labelColor = locked ? LOCKED_LABEL : (state === "burned" ? "#B9586A" : "#E6EDF3");
+      parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy + size * 0.42).toFixed(1) + '" text-anchor="middle" class="hex-label" fill="' + labelColor + '" font-size="' + Math.max(10, Math.floor(size * 0.26)) + '">' + esc(label) + '</text>');
+      parts.push("</g>");
+    });
+    parts.push("</svg>");
+    return parts.join("\n");
+  }
+
+  function renderBoard(board) {
+    if (!board || !Array.isArray(board.tiles)) return;
+    try {
+      var html = buildSvg(board);
+      if (html && html.indexOf("<svg") === 0) wrap.innerHTML = html;
+    } catch (e) { /* keep server-rendered fallback */ }
+  }
+
+  function findTileFor(tile) {
+    return findTile(boardState, tile.q, tile.r);
+  }
+
+  function openDrawer(tile) {
+    selectedQ = tile.q; selectedR = tile.r;
+    renderDrawer();
+    drawer.classList.add("hex-open");
+    backdrop.classList.add("hex-open");
+    drawer.setAttribute("aria-hidden", "false");
+    drawerClose.focus();
+  }
+
+  function closeDrawer() {
+    drawer.classList.remove("hex-open");
+    backdrop.classList.remove("hex-open");
+    drawer.setAttribute("aria-hidden", "true");
+    selectedQ = null; selectedR = null;
+    if (lastTrigger && typeof lastTrigger.focus === "function") {
+      try { lastTrigger.focus(); } catch (e) {}
+      lastTrigger = null;
+    }
+  }
+
+  function triggerForTile(q, r) {
+    return wrap.querySelector('.hex-tile[data-q="' + q + '"][data-r="' + r + '"]');
+  }
+
+  function chipHtml(label, value) {
+    return '<span class="hex-chip hex-chip--fact">' + esc(label) + ' <strong>' + esc(value) + '</strong></span>';
+  }
+
+  function tierLabel(tier) {
+    return "T" + (tier || 1);
+  }
+
+  function ownerLabel(tile) {
+    if (tile.owner && tile.owner.display_name) return tile.owner.display_name;
+    return "Unclaimed";
+  }
+
+  function categoryChip(tile) {
+    var item = tile.challenge_item;
+    if (!item) return "";
+    var cat = item.category || {};
+    return chipHtml("Category", (cat.name || "") + " · " + (item.xp_value || 0) + " XP");
+  }
+
+  function bodyHtml(tile) {
+    if (tile.custom_body_html) return tile.custom_body_html;
+    var item = tile.challenge_item;
+    if (item && item.description_html) return item.description_html;
+    return '<p>' + esc("No objective recorded for this node.") + '</p>';
+  }
+
+  function eventsHtml() {
+    if (!lastEvents || !lastEvents.length) return "";
+    var items = lastEvents.map(function (ev) { return "<li>" + esc(ev) + "</li>"; }).join("");
+    return '<div class="hex-drawer-events"><h4>Last move</h4><ol>' + items + '</ol></div>';
+  }
+
+  function progressionHtml() {
+    if (!lastProgression) return "";
+    var p = lastProgression;
+    return '<div class="hex-drawer-progression"><span><strong>+' + esc(p.xp_gained || 0) + ' XP</strong> · ' + esc(p.category || "") + '</span>'
+      + '<span>Tier ' + esc(p.highest_tier || 0) + ' · ' + esc(p.rank_title || "Uninitiated") + '</span></div>';
+  }
+
+  function errorHtml() {
+    if (!lastError) return "";
+    return '<p class="hex-drawer-error">' + esc(lastError) + '</p>';
+  }
+
+  function claimButtonHtml(tile) {
+    if (tile.locked) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Locked - Fog of War</button>';
+    var me = !!(tile.owner && tile.owner.is_me);
+    if (tile.state === "burned") return '<button type="button" class="sm-btn hex-claim-btn" disabled>Burned</button>';
+    if (tile.state === "claimed" && me) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Controlled</button>';
+    if (tile.state === "contested") return '<button type="button" class="sm-btn hex-claim-btn" data-action="claim">Intrude</button>';
+    if (tile.state === "claimed") return '<button type="button" class="sm-btn hex-claim-btn" data-action="claim">Knock Out</button>';
+    return '<button type="button" class="sm-btn hex-claim-btn" data-action="claim">Claim</button>';
+  }
+
+  function storytellerTogglesHtml() {
+    if (!(IS_GOALS_MAP && IS_STORYTELLER)) return "";
+    return '<div class="hex-stg-toggles"><p>Storyteller override</p>'
+      + '<div class="hex-stg-toggle-row">'
+      + '<button type="button" class="sm-btn" data-action="st-lock">Lock</button>'
+      + '<button type="button" class="sm-btn" data-action="st-open">Open</button>'
+      + '<button type="button" class="sm-btn" data-action="st-claim">Claim</button>'
+      + '</div></div>';
+  }
+
+  function renderDrawer() {
+    var tile = selectedQ == null || selectedR == null ? null : findTile(boardState, selectedQ, selectedR);
+    if (!tile) return;
+    drawerEyebrow.textContent = tile.locked ? "Fog of War" : "Node";
+    drawerEyebrow.classList.toggle("hex-drawer-eyebrow--fog", !!tile.locked);
+    drawerTitle.textContent = tile.label;
+
+    var chips = [];
+    chips.push(chipHtml("Tier", tierLabel(tile.target_difficulty)));
+    chips.push(chipHtml("State", tile.state));
+    if (tile.challenge_item && tile.challenge_item.category) {
+      var cat = tile.challenge_item.category;
+      chips.push(chipHtml("Category", cat.name + " · " + (tile.challenge_item.xp_value || 0) + " XP"));
+    }
+    chips.push(chipHtml("Owner", ownerLabel(tile)));
+
+    var body = '<div class="hex-drawer-chips">' + chips.join("") + "</div>";
+    body += '<div class="hex-drawer-body-md">' + bodyHtml(tile) + "</div>";
+    body += eventsHtml() + progressionHtml() + errorHtml();
+    drawerBody.innerHTML = body;
+
+    drawerFoot.innerHTML = claimButtonHtml(tile) + storytellerTogglesHtml();
+  }
+
+  function postJson(url, body) {
+    return fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": getCookie("csrftoken") },
+      body: JSON.stringify(body)
+    }).then(function (resp) {
+      return resp.json().then(function (data) { return { ok: resp.ok, status: resp.status, data: data }; })
+        .catch(function () { return { ok: false, status: resp.status, data: {} }; });
+    });
+  }
+
+  function setLog(text) { if (logEl) logEl.textContent = text || ""; }
+
+  function claimTile(q, r) {
+    if (busy) return;
+    busy = true;
+    setLog("Claiming node…");
+    postJson(CLAIM_URL, { q: q, r: r }).then(function (res) {
+      busy = false;
+      var data = res.data || {};
+      if (res.ok && data.ok && data.board) {
+        boardState = data.board;
+        lastEvents = data.events || [];
+        lastProgression = data.progression || null;
+        lastError = null;
+        renderBoard(boardState);
+        renderDrawer();
+        var summary = (data.events && data.events.length) ? data.events[0] : "Node secured.";
+        setLog(summary);
+        if (data.session_status === "complete") setLog(summary + " — session complete.");
+      } else {
+        lastError = data.error || "Move failed.";
+        setLog(lastError);
+        renderDrawer();
+      }
+    }).catch(function () {
+      busy = false;
+      lastError = "Request failed — network or server error.";
+      setLog(lastError);
+      renderDrawer();
+    });
+  }
+
+  function toggleTile(q, r, state) {
+    if (busy) return;
+    busy = true;
+    setLog("Updating node…");
+    postJson(TILE_URL, { q: q, r: r, state: state }).then(function (res) {
+      busy = false;
+      var data = res.data || {};
+      if (res.ok && data.ok && data.board) {
+        boardState = data.board;
+        lastProgression = null;
+        lastError = null;
+        renderBoard(boardState);
+        renderDrawer();
+        setLog("Node (" + q + "," + r + ") set to " + state + ".");
+      } else {
+        lastError = data.error || "Update failed.";
+        setLog(lastError);
+        renderDrawer();
+      }
+    }).catch(function () {
+      busy = false;
+      lastError = "Request failed — network or server error.";
+      setLog(lastError);
+      renderDrawer();
+    });
+  }
+
+  // ---------------- wiring ----------------
+
+  wrap.addEventListener("click", function (e) {
+    var g = e.target.closest(".hex-tile");
+    if (!g) return;
+    var q = parseInt(g.getAttribute("data-q"), 10);
+    var r = parseInt(g.getAttribute("data-r"), 10);
+    if (isNaN(q) || isNaN(r)) return;
+    var tile = findTile(boardState, q, r);
+    if (!tile) return;
+    lastTrigger = g;
+    openDrawer(tile);
+  });
+
+  wrap.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    var g = e.target.closest(".hex-tile");
+    if (!g) return;
+    e.preventDefault();
+    var q = parseInt(g.getAttribute("data-q"), 10);
+    var r = parseInt(g.getAttribute("data-r"), 10);
+    if (isNaN(q) || isNaN(r)) return;
+    var tile = findTile(boardState, q, r);
+    if (!tile) return;
+    lastTrigger = g;
+    openDrawer(tile);
+  });
+
+  drawerFoot.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-action]");
+    if (!btn || busy) return;
+    var tile = findTile(boardState, selectedQ, selectedR);
+    if (!tile) return;
+    var action = btn.getAttribute("data-action");
+    if (action === "claim") claimTile(tile.q, tile.r);
+    else if (action === "st-lock") toggleTile(tile.q, tile.r, "locked");
+    else if (action === "st-open") toggleTile(tile.q, tile.r, "open");
+    else if (action === "st-claim") toggleTile(tile.q, tile.r, "claimed");
+  });
+
+  drawerClose.addEventListener("click", closeDrawer);
+  backdrop.addEventListener("click", closeDrawer);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && drawer.classList.contains("hex-open")) closeDrawer();
+  });
+
+  // ---------------- init: hydrate ----------------
+  if (boardData && boardData.code) {
+    renderBoard(boardData);
+  }
+})();
+</script>
+{% endblock %}

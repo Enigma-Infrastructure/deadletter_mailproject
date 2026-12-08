@@ -15,7 +15,13 @@ from django.core.management.base import BaseCommand, CommandError
 import discord
 from discord import app_commands
 
-from spacemarches.models import CharacterDossier, DiscordIntakeInvite, DiscordLink
+from spacemarches.models import CharacterDossier, DiscordIntakeInvite, DiscordLink, HexCategory
+from spacemarches.services.discord_bingo import (
+    handle_bingo_claim_command,
+    handle_bingo_join_command,
+    handle_bingo_mastery_command,
+    handle_bingo_start_command,
+)
 from spacemarches.questionnaire import (
     get_all_questions,
     get_categories,
@@ -2733,6 +2739,107 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
         )
 
     tree.add_command(lifepath_group)
+
+    _bingo_focus_choices = [
+        app_commands.Choice(name=cat.name[:100], value=cat.slug[:100])
+        for cat in HexCategory.objects.all()[:25]
+    ]
+
+    bingo_group = app_commands.Group(
+        name="bingo",
+        description="Hex-Grid Mesh App: Knockout Bingo & Session Goals-Map.",
+    )
+
+    @bingo_group.command(
+        name="start",
+        description="Start a new Hex-Bingo session and render the board.",
+    )
+    @app_commands.describe(
+        mode="Session type: Knockout (first line wins), Standard Bingo, or Goals-Map",
+        grid_radius="Board size: 2 = 19 hexes, 3 = 37 hexes",
+        ring_profile="Outward (core easy -> edge hard) or Inward (edge easy -> core hard)",
+        title="Optional session title",
+        focus_category="Optional category to bias tile selection toward",
+    )
+    @app_commands.choices(
+        mode=[
+            app_commands.Choice(name="Knockout (first line wins)", value="bingo_knockout"),
+            app_commands.Choice(name="Standard Bingo", value="bingo_standard"),
+            app_commands.Choice(name="Goals Map (Fog of War)", value="goals_map"),
+        ],
+        ring_profile=[
+            app_commands.Choice(name="Outward Frontier (core -> edge)", value="outward"),
+            app_commands.Choice(name="Inward Core Breach (edge -> core)", value="inward"),
+        ],
+        focus_category=_bingo_focus_choices,
+    )
+    async def bingo_start_cmd(
+        interaction: discord.Interaction,
+        mode: app_commands.Choice[str] | None = None,
+        grid_radius: app_commands.Range[int, 2, 3] = 2,
+        ring_profile: app_commands.Choice[str] | None = None,
+        title: str | None = None,
+        focus_category: str | None = None,
+    ):
+        await handle_bingo_start_command(
+            interaction,
+            mode=mode.value if mode else "bingo_knockout",
+            grid_radius=grid_radius,
+            ring_profile=ring_profile.value if ring_profile else "outward",
+            title=title,
+            focus_category=focus_category,
+        )
+
+    @bingo_group.command(
+        name="join",
+        description="Join an active Hex-Bingo session.",
+    )
+    @app_commands.describe(
+        code="Optional session code (defaults to the latest active session in this server)",
+        focus_category="Optional focus category for your session",
+    )
+    @app_commands.choices(focus_category=_bingo_focus_choices)
+    async def bingo_join_cmd(
+        interaction: discord.Interaction,
+        code: str | None = None,
+        focus_category: str | None = None,
+    ):
+        await handle_bingo_join_command(
+            interaction,
+            code=code,
+            focus_category=focus_category,
+        )
+
+    @bingo_group.command(
+        name="claim",
+        description="Claim a node, or knock out a rival's claimed node.",
+    )
+    @app_commands.describe(
+        q="Axial q coordinate",
+        r="Axial r coordinate",
+        code="Optional session code (defaults to your active session)",
+    )
+    async def bingo_claim_cmd(
+        interaction: discord.Interaction,
+        q: int,
+        r: int,
+        code: str | None = None,
+    ):
+        await handle_bingo_claim_command(
+            interaction,
+            q=q,
+            r=r,
+            code=code,
+        )
+
+    @bingo_group.command(
+        name="mastery",
+        description="Show your cross-session category ranks and XP.",
+    )
+    async def bingo_mastery_cmd(interaction: discord.Interaction):
+        await handle_bingo_mastery_command(interaction)
+
+    tree.add_command(bingo_group)
 
     _global_sync_cleared = False
 

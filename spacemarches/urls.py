@@ -3,6 +3,7 @@ from django.urls import path
 from . import views
 from . import bucket_views
 from . import lifepath_views as lp_views
+from . import hex_views
 
 app_name = "spacemarches"
 
@@ -163,4 +164,10 @@ urlpatterns = [
     path("situation/<int:pk>/", views.situation_detail, name="situation_detail"),
     path("census/<int:pk>/review/", views.census_review, name="census_review"),
     path("census/<int:pk>/delete/", views.census_delete, name="census_delete"),
+    # Simulspace Hex-Bingo / Goals-Map (dark-HUD canvas + JSON API)
+    path("api/hex/mastery/", hex_views.api_hex_mastery, name="api_hex_mastery"),
+    path("api/hex/<str:code>/", hex_views.api_hex_session, name="api_hex_session"),
+    path("api/hex/<str:code>/claim/", hex_views.api_hex_claim, name="api_hex_claim"),
+    path("api/hex/<str:code>/tile/", hex_views.api_hex_tile_update, name="api_hex_tile_update"),
+    path("hex/<str:code>/", hex_views.hex_canvas, name="hex_canvas"),
 ]
