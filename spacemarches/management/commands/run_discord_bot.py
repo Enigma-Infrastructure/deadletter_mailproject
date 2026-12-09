@@ -2757,7 +2757,7 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
     @app_commands.describe(
         mode="Session type: Knockout (first line wins), Standard Bingo, or Goals-Map",
         grid_radius="Board size: 2 = 19 hexes, 3 = 37 hexes",
-        ring_profile="Outward (core easy -> edge hard) or Inward (edge easy -> core hard)",
+        ring_profile="Outward (core->edge hard), Inward (edge->core hard) or Hotspot (elite pockets)",
         title="Optional session title",
         focus_category="Optional category to bias tile selection toward",
     )
@@ -2767,9 +2767,13 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
             app_commands.Choice(name="Standard Bingo", value="bingo_standard"),
             app_commands.Choice(name="Goals Map (Fog of War)", value="goals_map"),
         ],
+        # The values are the model's choices (D21b): Discord gets its own short names, but a
+        # profile the web builder can build and this command cannot is a surface disagreeing
+        # with the model about what a board may be.
         ring_profile=[
             app_commands.Choice(name="Outward Frontier (core -> edge)", value="outward"),
             app_commands.Choice(name="Inward Core Breach (edge -> core)", value="inward"),
+            app_commands.Choice(name="Hotspot Elites (Outward + elite pockets)", value="hotspot"),
         ],
         focus_category=_bingo_focus_choices,
     )

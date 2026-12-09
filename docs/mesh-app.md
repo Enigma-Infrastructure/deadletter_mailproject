@@ -840,3 +840,112 @@ baseline to the first label line measures **3.74px** against the formula's `1.75
 
 **Not fixed here:** a single unbreakable word longer than a line budget still gets one ellipsised
 line (§15.3 — never split, by design), and the 3-line ceiling itself.
+
+
+## 16. Slice 5 — a difficulty layer with elites in it (2026-12-10, D21)
+
+The plan and the conversation behind it are `docs/meshapp-roadmap.md` (§4 is this slice's brief);
+this is what the build settled. The notes' own words: *"Bingo difficulties need to scale from outer
+edge, but also allow inner territory to be more open in scope… I already want an option that picks
+'hotspots' (with a set difficulty - like 'elites'), and then propag[a]tes the difficulty-boundry edge
+from that."*
+
+### 16.1 What changed
+
+**The law became a layer.** `hex_engine.layer_tiers(cells, *, radius, profile, seed)` is now the one
+answer to "what tier is this cell" and the only place a tier is decided: `create_hex_session` reads
+the whole board's tiers from it before it builds a tile, and `resize_grid` reads the new shape's
+tiers from it once instead of asking three times mid-loop. `map_ring_to_difficulty` stays exactly
+what it was — the **ring law**, documented as one branch of a layer rather than the whole of it, so
+the two ring profiles keep the answer they always gave (a table test over R1–R5 pins it cell for
+cell). A third profile, `hotspot` (**Hotspot Elites**), takes the ring law's answer and then raises
+it: an elite pocket is White, and every other cell is `max(ring_tier, 4 − steps_to_nearest_elite)`, so
+the boundary falls away from each pocket by one tier per step and no cell is ever *easier* than the
+ring law would have made it.
+
+**Where the elites go.** `hotspot_count(radius) = max(1, radius // 2)` pockets, drawn from
+`hotspot_ground(radius)` — the cells in the board's **inner half** — seeded by
+`f"{code}:hotspots:{radius}"`, so the same session code always builds the same board and a resize can
+**re-derive** the layer rather than store it (no new field, no editor: hand-placed hotspots are Q23).
+Pockets are kept at least two steps apart, so two elites are two pockets rather than one blob.
+
+**The brief was amended by the build, and the reason is worth keeping.** §4.4 said the elites would
+be drawn from the cells *inside the outer ring*. Measured, that put both R5 elites on ring 4 — where
+the ring law already says White — and the layer changed 10 of 91 cells: a hotspot board barely
+differed from an outward one. Drawing them from the inner half instead puts them where the ring law
+says the ground is *easy*, which is what makes a pocket a pocket. Measured at R5 (seed `SEED`, elites
+at `(-1,0)` and `(2,0)`): **13 of 91 cells** read harder than the ring law, the outer edge is
+untouched, and its seven Green cells are absorbed.
+
+**The first draft of this paragraph said "a hotspot board has no Green at all", and the browser check
+disproved it** — which is why the sentence is now a law plus a measurement instead of a general
+claim. What is true of *every* hotspot board is that no cell is ever **easier** than the ring law
+(Green may shrink and can vanish, never grow); how much it moves is decided by where the pockets
+land. The board built in the browser at R5 (`K4FR7A`) reads **Green 4, Orange 4, Red 51, White 32**
+against the ring law's **7 / 12 / 42 / 30** — harder in every band, easier in none. A pocket is a
+fact about the board a Storyteller should hear before choosing the layer, and now it is a fact they
+can check on the board in front of them.
+
+### 16.2 The three surfaces
+
+- **The builder** (`mesh_app.html`) reads `HexSession.RING_PROFILE_CHOICES`, so the third layer
+  appeared in its `<select>` with no view change; `hex_views._parse_builder`'s whitelist
+  (`PROFILE_KEYS`, also derived from the choices) refuses an unknown profile — pinned, because the
+  choices are not enforced by the database and a crafted POST could otherwise store a layer nothing
+  can render. Its label is now **Difficulty layer** and its refusal reads "Choose a difficulty layer."
+- **The canvas** (`simulspace_hex.html`) drops the binary `{% if session.ring_profile == 'inward' %}
+  Inward{% else %}Outward{% endif %}` for `{{ session.get_ring_profile_display }}`. A third layer
+  used to print as "Outward" — a lie, not a gap — and the chip's word is now **Layer**. One
+  consequence worth knowing: the two layers that already existed now print their choice labels, so a
+  board's chip reads `Outward Frontier` / `Inward Core Breach` where it used to read `Outward` /
+  `Inward`. That is D21a doing its job (one source for every name), not a regression.
+- **Discord** (`run_discord_bot.py`) offers all three in `/bingo start` with its own short names
+  (D21b); its description stayed under Discord's 100-character cap (78).
+
+The choices' **labels are the short names** (D21a): `Outward Frontier`, `Inward Core Breach`,
+`Hotspot Elites` — because a label that is a paragraph cannot be printed as a name, which is exactly
+why the canvas was guessing. The prose moved to the field's `help_text` (migration
+`0029_hex_ring_profile_layers.py`, an `AlterField` — the values are unchanged in the database).
+
+### 16.3 Pins
+
+`spacemarches/test_hex_bingo.py` **93 → 107** (`DifficultyLayerTests`, 12 tests):
+
+| Test | Promise |
+|---|---|
+| `test_a_ring_layer_is_the_ring_law_cell_for_cell` | R1–R5 × outward/inward: `layer_tiers` equals `map_ring_to_difficulty` for every cell — the refactor cannot re-band a board that already exists. |
+| `test_an_unknown_profile_reads_as_outward` | The one convention for a profile the engine does not know (as `map_ring_to_difficulty` already had). |
+| `test_a_hotspot_layer_plants_its_elites_on_inner_ground` | Exactly `hotspot_count` elites, distinct, every one inside the outer ring and on `hotspot_ground`. |
+| `test_two_elites_are_two_pockets_not_one_blob` | Elites are ≥ 2 steps apart. |
+| `test_the_layer_is_the_same_board_for_the_same_code` | Same seed → same board; different code → different pockets (so the seed is doing the work). |
+| `test_an_elite_is_white_and_the_boundary_falls_away_from_it` | Each elite is tier 4 and every cell is at least `4 − steps` away from one. |
+| `test_a_hotspot_cell_is_never_easier_than_the_ring_law` | The layer may add difficulty, never remove it. |
+| `test_a_pocket_takes_easy_ground_away_and_never_gives_it` | At R5 something *is* harder than the ring law, and the board's hardest tier does not fall. |
+| `test_a_built_hotspot_board_carries_the_layer` | A built board's elites are White and its outer ring still scales. |
+| `test_a_resize_re_derives_the_layer_from_the_same_code` | After `resize_grid`, every tile's tier equals `layer_tiers` for the new shape and the same code. |
+| `test_a_resize_can_move_a_pocket` | Growth re-draws the pockets (the ground changed) rather than keeping a stale one. |
+| `test_the_builder_offers_and_builds_a_hotspot_layer` | The `<select>` offers it and a POST builds a board carrying it (reachability, not just an engine function). |
+| `test_the_builder_refuses_a_profile_it_does_not_know` | 200 + no board + the reader's own message. |
+
+Also pinned in the same module: `HexCanvasTests.test_the_canvas_names_the_layer_it_was_built_on`
+(the chip prints **Hotspot Elites**, which the old binary could not).
+
+**Verification (SQLite, conda env `DeadletterMail`, 2026-12-10):** `manage.py check` clean;
+`makemigrations --check --dry-run` — No changes detected; `spacemarches.test_hex_bingo` **107 OK**,
+`test_hex_edit` + `test_hex_layout` **80 OK** (44 + 36, unchanged), `test_hex_edit`,
+`test_hex_layout`, `test_discord_bot`, `test_templates` together **120 OK**; the full suite is quoted
+in `docs/hex-bingo-handoff.md` §14.
+
+**Browser check** (in the pane, against a second dev server on `127.0.0.1:8012` carrying this code,
+so the user's own `8011` session was untouched — that server predates the pass and still serves the
+old builder): the select is labelled **Difficulty layer** and offers *Hotspot Elites*; choosing it at
+R5 and pressing Build board landed on `/spacemarches/hex/K4FR7A/`, whose meta strip reads **Layer
+Hotspot Elites**; the JS drew 91 tiles, and their own names histogram the board as **Green 4 /
+Orange 4 / Red 51 / White 32** — the ring law's 7 / 12 / 42 / 30, moved up and never down. Scratch
+board `K4FR7A` was left standing as the demo.
+
+### 16.4 Not built here
+
+Hand-placed hotspots and a layer editor (**Q23**), a fourth tier, any change to the placement rule
+(D15/D18), the selector ids (D14) or `Unassigned` (D16), and everything in the roadmap's §2.3 items
+1–4 — the frontier, the submission window, the tile clock and Discord evidence.

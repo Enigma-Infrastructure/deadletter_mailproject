@@ -334,6 +334,17 @@ class HexCanvasTests(TestCase):
         response = self.client.get(self.url("hex_canvas", code=self.session.code))
         self.assertEqual(response.status_code, 200)
 
+    def test_the_canvas_names_the_layer_it_was_built_on(self):
+        # This chip used to be a binary (`inward` else `Outward`), so a third layer would have
+        # printed as "Outward" — a lie rather than a gap (D21a).
+        session = make_session(
+            mode="bingo_standard", grid_radius=2, ring_profile="hotspot",
+            created_by=self.storyteller,
+        )
+        response = self.client.get(self.url("hex_canvas", code=session.code))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Hotspot Elites", response.content.decode())
+
     def test_canvas_surfaces_escaped_labels(self):
         tile = self.session.tiles.get(q=0, r=0)
         tile.custom_title = "<script>alert(1)</script>"
@@ -488,6 +499,41 @@ class HexMeshAppTests(TestCase):
         self.assertEqual(placed.first().target_difficulty, 1)
         # The anonymous creator holds Storyteller authority through their own session.
         self.assertIn(session.code, self.client.session["hex_storyteller_codes"])
+
+    def test_the_builder_offers_and_builds_a_hotspot_layer(self):
+        # Reachability is the point (D21): a third profile in the model is only a feature if the
+        # builder that reads `RING_PROFILE_CHOICES` offers it and the engine can build it.
+        # Two modules name this layer — the model owns the choices (and the migration), the engine
+        # owns the law — so the seam between them is asserted here: a key one has and the other
+        # does not is a layer nobody can build.
+        self.assertIn(hex_engine.HOTSPOT_PROFILE, {k for k, _ in HexSession.RING_PROFILE_CHOICES})
+        page = self.client.get(self.url("mesh_app"))
+        self.assertIn('value="hotspot"', page.content.decode())
+        resp = self.client.post(self.url("mesh_app"), {
+            "action": "build_board",
+            "title": "Elite Board",
+            "mode": "bingo_standard",
+            "ring_profile": "hotspot",
+            "grid_radius": "3",
+            "starting_integrity": "3",
+        })
+        self.assertEqual(resp.status_code, 302)
+        session = HexSession.objects.get(title="Elite Board")
+        self.assertEqual(session.ring_profile, "hotspot")
+        tiles = {(t.q, t.r): t for t in session.tiles.all()}
+        for elite in hex_engine.hotspot_coords(3, session.code):
+            self.assertEqual(tiles[elite].target_difficulty, 4)
+
+    def test_the_builder_refuses_a_profile_it_does_not_know(self):
+        # A whitelist, not a passthrough: the choices are not enforced by the database, so a
+        # crafted POST could store a layer nothing can render.
+        resp = self.client.post(self.url("mesh_app"), {
+            "action": "build_board", "title": "Nowhere", "mode": "bingo_standard",
+            "ring_profile": "squiggle", "grid_radius": "2",
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(HexSession.objects.exists())
+        self.assertIn("Choose a difficulty layer", resp.content.decode())
 
     def test_builder_rejects_a_bad_radius(self):
         resp = self.client.post(self.url("mesh_app"), {
@@ -1184,3 +1230,128 @@ class HexPlacementTests(TestCase):
         session = make_session(mode="bingo_standard", grid_radius=5)
         self.assertEqual(session.tiles.count(), len(generate_axial_coords(5)))
         self.assertEqual(session.tiles.count(), 91)
+
+
+def _layer_distance(a, b):
+    """Hex steps between two cells — written out here so the test's expectation is its own."""
+    dq, dr = a[0] - b[0], a[1] - b[1]
+    return max(abs(dq), abs(dr), abs(dq + dr))
+
+
+class DifficultyLayerTests(TestCase):
+    """A layer is a law over cells, not only over rings (D21) — `docs/meshapp-roadmap.md` S1."""
+
+    def test_a_ring_layer_is_the_ring_law_cell_for_cell(self):
+        # The safety net for D21's refactor: for the two profiles that were the whole story before
+        # this pass, `layer_tiers` must answer exactly what `map_ring_to_difficulty` answered, or
+        # boards that already exist would re-band under a change nobody asked for.
+        for radius in range(1, MAX_GRID_RADIUS + 1):
+            coords = generate_axial_coords(radius)
+            for profile in ("outward", "inward"):
+                tiers = hex_engine.layer_tiers(
+                    coords, radius=radius, profile=profile, seed="SEED"
+                )
+                for q, r in coords:
+                    self.assertEqual(
+                        tiers[(q, r)],
+                        map_ring_to_difficulty(hex_ring(q, r), radius, profile),
+                        f"{profile} R{radius} ({q},{r})",
+                    )
+
+    def test_an_unknown_profile_reads_as_outward(self):
+        # The choices are not enforced by the database and `map_ring_to_difficulty` already treats
+        # any profile that is not `inward` as outward; the layer keeps that one convention.
+        coords = generate_axial_coords(2)
+        self.assertEqual(
+            hex_engine.layer_tiers(coords, radius=2, profile="squiggle", seed="S"),
+            hex_engine.layer_tiers(coords, radius=2, profile="outward", seed="S"),
+        )
+
+    def test_a_hotspot_layer_plants_its_elites_on_inner_ground(self):
+        for radius in range(1, MAX_GRID_RADIUS + 1):
+            elites = hex_engine.hotspot_coords(radius, "SEED")
+            self.assertEqual(len(elites), hex_engine.hotspot_count(radius))
+            self.assertEqual(len(set(elites)), len(elites))
+            for q, r in elites:
+                # Never on the outer ring: the edge is where the ring law is already hardest.
+                self.assertLess(hex_ring(q, r), radius, f"R{radius}: an elite sat on the edge")
+                self.assertIn((q, r), hex_engine.hotspot_ground(radius))
+
+    def test_two_elites_are_two_pockets_not_one_blob(self):
+        elites = hex_engine.hotspot_coords(5, "SEED")
+        self.assertGreater(len(elites), 1)
+        for i, a in enumerate(elites):
+            for b in elites[i + 1:]:
+                self.assertGreaterEqual(_layer_distance(a, b), 2)
+
+    def test_the_layer_is_the_same_board_for_the_same_code(self):
+        coords = generate_axial_coords(5)
+        self.assertEqual(
+            hex_engine.layer_tiers(coords, radius=5, profile="hotspot", seed="SAME"),
+            hex_engine.layer_tiers(coords, radius=5, profile="hotspot", seed="SAME"),
+        )
+        # And the seed is really what picks the pockets — the same radius under another code is
+        # another board, which is what makes a resize able to re-derive rather than store it.
+        self.assertNotEqual(hex_engine.hotspot_coords(5, "AAA"), hex_engine.hotspot_coords(5, "BBB"))
+
+    def test_an_elite_is_white_and_the_boundary_falls_away_from_it(self):
+        radius = 5
+        elites = hex_engine.hotspot_coords(radius, "SEED")
+        tiers = hex_engine.layer_tiers(
+            generate_axial_coords(radius), radius=radius, profile="hotspot", seed="SEED"
+        )
+        for elite in elites:
+            self.assertEqual(tiers[elite], 4)
+        for q, r in generate_axial_coords(radius):
+            nearest = min(_layer_distance((q, r), elite) for elite in elites)
+            self.assertGreaterEqual(tiers[(q, r)], max(1, 4 - nearest))
+
+    def test_a_hotspot_cell_is_never_easier_than_the_ring_law(self):
+        radius = 5
+        coords = generate_axial_coords(radius)
+        hotspot = hex_engine.layer_tiers(coords, radius=radius, profile="hotspot", seed="SEED")
+        ring = hex_engine.layer_tiers(coords, radius=radius, profile="outward", seed="SEED")
+        for coord in coords:
+            self.assertGreaterEqual(hotspot[coord], ring[coord])
+
+    def test_a_pocket_takes_easy_ground_away_and_never_gives_it(self):
+        # The point of the layer: the interior is not uniformly Green any more. Measured at R5 the
+        # seven Green cells of the ring law are absorbed and 13 cells read harder than the ring law
+        # (`docs/mesh-app.md` §16). Green vanishing from a board is allowed; a cell below the ring
+        # law is not, and that is the half this pins.
+        radius = 5
+        coords = generate_axial_coords(radius)
+        hotspot = hex_engine.layer_tiers(coords, radius=radius, profile="hotspot", seed="SEED")
+        ring = hex_engine.layer_tiers(coords, radius=radius, profile="outward", seed="SEED")
+        harder = [c for c in coords if hotspot[c] > ring[c]]
+        self.assertTrue(harder, "the hotspot layer changed nothing")
+        self.assertGreaterEqual(max(ring[c] for c in coords), max(hotspot[c] for c in coords))
+
+    def test_a_built_hotspot_board_carries_the_layer(self):
+        session = make_session(grid_radius=3, ring_profile="hotspot")
+        tiles = {(t.q, t.r): t for t in session.tiles.all()}
+        for elite in hex_engine.hotspot_coords(3, session.code):
+            self.assertEqual(tiles[elite].target_difficulty, 4)
+        # The outer ring still scales: R3's edge is White under the ring law.
+        for (q, r), tile in tiles.items():
+            if hex_ring(q, r) == 3:
+                self.assertEqual(tile.target_difficulty, 4)
+
+    def test_a_resize_re_derives_the_layer_from_the_same_code(self):
+        session = make_session(mode="bingo_standard", grid_radius=2, ring_profile="hotspot")
+        report = hex_engine.resize_grid(session, 3)
+        self.assertEqual(report["grid_radius"], 3)
+        expected = hex_engine.layer_tiers(
+            generate_axial_coords(3), radius=3, profile="hotspot", seed=session.code
+        )
+        for tile in session.tiles.all():
+            self.assertEqual(tile.target_difficulty, expected[(tile.q, tile.r)])
+
+    def test_a_resize_can_move_a_pocket(self):
+        # Growing the grid plants `hotspot_count(3) = 1` elite where the R2 board had one too, but
+        # the candidate ground changed with the radius, so the pocket is re-drawn rather than kept.
+        session = make_session(mode="bingo_standard", grid_radius=2, ring_profile="hotspot")
+        before = {(t.q, t.r): t.target_difficulty for t in session.tiles.all()}
+        hex_engine.resize_grid(session, 5)
+        after = {(t.q, t.r): t.target_difficulty for t in session.tiles.all()}
+        self.assertNotEqual(before, {k: v for k, v in after.items() if k in before})

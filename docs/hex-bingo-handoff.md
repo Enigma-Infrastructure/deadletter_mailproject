@@ -475,3 +475,72 @@ anonymous drawer offered one link and no buttons. Scratch board `XY8KOG` left st
 
 **Not fixed here:** a single unbreakable word longer than a line budget still gets one ellipsised
 line (never split, by design), and the three-line ceiling is unchanged.
+
+
+## 14. Checkpoint — 2026-12-10b: the plan is written down, and a layer has elites in it (D21)
+
+**Two commits, on purpose.** `af6d6f7` is **docs only** — `docs/meshapp-roadmap.md`, which records
+A-Wiz's Discord conversation of 2026-12-10 as received (the roadmap: frontier submissions with a
+rating window, rep that can go down, a tile that runs on timers, a Scavenger mode that confirms a
+bingo entry with a Discord message, difficulty map layers with elite hotspots, and the curation
+precept that of two duplicate challenges the rescorable one must be the harder), checks each claim
+against the code rather than assuming it, maps the parts `docs/mesh-app.md` §14 already asked about
+onto Q13–Q17 to show which way the notes lean, names the parts the data cannot support at all, and
+sets the order **S1–S5** with the questions it opens numbered **Q20–Q26** in the same register
+(§14.5 of that doc holds the S1 brief). Then the build below, in its own commit.
+
+**The build (D21).** A board's difficulty is now a **layer** — a law over *cells* — instead of only a
+ring law. `hex_engine.layer_tiers(cells, *, radius, profile, seed)` is the single entry point and the
+only place a tier is decided; `create_hex_session` reads the whole board's tiers from it once before
+it builds a tile, `resize_grid` reads the new shape's tiers from it once instead of asking three
+times mid-loop, and `map_ring_to_difficulty` keeps its exact old answer for `outward`/`inward`
+(pinned cell for cell over R1–R5, which is what makes the refactor safe). The third layer,
+`hotspot` / **Hotspot Elites**, plants `max(1, radius // 2)` White pockets in the board's **inner
+half**, at least two steps apart, seeded by the session's own code — so the same board always builds
+the same way and a resize **re-derives** the layer rather than storing it (no new field, no editor:
+hand-placed hotspots are **Q23**). Every other cell is `max(ring_tier, 4 − steps_to_nearest_elite)`:
+the boundary falls away from each pocket by a tier per step and no cell is ever easier than the ring
+law would have made it.
+
+**Corrected against the brief, and the reason is kept.** §4.4 of the roadmap said the elites would be
+drawn from the cells *inside the outer ring*; measured, that put both R5 elites on ring 4, where the
+ring law already says White, and the layer moved only 10 of 91 cells — a hotspot board barely
+differed from an outward one. The inner half is where the ring law says the ground is easy, which is
+what makes a pocket a pocket: 13 of 91 cells at R5 now read harder and the edge is untouched. **A
+first draft of this brief then generalised that into "a hotspot board has no Green at all" — the
+browser check disproved it**, so the record keeps the law instead of the anecdote: no cell is ever
+*easier* than the ring law (Green may shrink and can vanish, never grow), and where the pockets land
+decides how much. The board built in the browser at R5 reads **Green 4 / Orange 4 / Red 51 / White
+32** against the ring law's 7 / 12 / 42 / 30 — harder in every band, easier in none. Two smaller things the build settled: the choices'
+**labels became the short names** (`Outward Frontier` / `Inward Core Breach` / `Hotspot Elites`, with
+the old prose moved to `help_text`) because a label that is a paragraph cannot be printed as a name —
+the canvas had been guessing between two with `{% if session.ring_profile == 'inward' %}` and a third
+would have printed as "Outward", a lie rather than a gap — and the reader-facing word for it is now
+**Layer** (builder label, canvas chip, and the refusal "Choose a difficulty layer."). Migration
+`0029_hex_ring_profile_layers.py` is an `AlterField` for the choices/`help_text`; no data moves.
+
+**Mistakes made here, kept because they are instructive:** editing `hotspot_coords` in place left the
+function reading a `candidates` name that had gone with the replaced text — `manage.py check` cannot
+see a `NameError`, and only running the module found it; the first draft of the canvas chip comment
+was a two-line `{# … #}` in a template, which prints to the reader (`test_templates` enforces it) and
+was fixed before commit; and the placement rule had to be rewritten twice (outer-ring-free ground,
+then inner half, then minimum spacing) because the effect was measured rather than assumed — the
+first two versions were legal and did almost nothing.
+
+**Verification (SQLite, conda env `DeadletterMail`, 2026-12-10):** `manage.py check` clean;
+`makemigrations --check --dry-run` — **No changes detected**; `spacemarches.test_hex_bingo`
+**Ran 107 tests, OK** (was 93); `spacemarches.test_hex_edit` + `test_hex_layout` **Ran 80 tests, OK**
+(44 + 36, unchanged); `test_hex_edit`, `test_hex_layout`, `test_discord_bot`, `test_templates`
+together **Ran 120 tests, OK**; full suite `manage.py test --parallel 4` —
+**Ran 1480 tests in 290.732s, OK (skipped=1)** (was 1466 in 296.462s; the module runs above are the
+neighbourhood). **Browser check** (in the pane, against a second dev server on `127.0.0.1:8012`
+carrying this code, so the user's own `8011` session was untouched — that server predates the pass
+and still serves the old builder): the builder's select is labelled **Difficulty layer** and offers
+*Hotspot Elites*; choosing it at R5 and pressing Build board landed on `/spacemarches/hex/K4FR7A/`
+with **Layer Hotspot Elites** in its meta strip, 91 tiles drawn by the JS, and the cells' own names
+histogramming the board as **Green 4 / Orange 4 / Red 51 / White 32** — the ring law's 7 / 12 / 42 /
+30, moved up and never down. It also confirmed the two older layers are unchanged in what they *are*,
+only in the name the chip prints (`Outward Frontier`, `Inward Core Breach`). Scratch board `K4FR7A`
+left standing as the demo. **Note for the reader of this log:** the long-running dev server on
+`127.0.0.1:8011` was started before this pass and does not autoreload, so it serves the old builder
+until it is restarted (`8012` is the up-to-date one).

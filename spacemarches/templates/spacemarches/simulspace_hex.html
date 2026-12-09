@@ -113,7 +113,8 @@
     <div class="hex-meta-chips" aria-label="Session meta">
       <span class="hex-chip">Code <strong>{{ board.code }}</strong></span>
       <span class="hex-chip">Mode <strong>{{ board.mode_label }}</strong></span>
-      <span class="hex-chip">Profile <strong>{% if session.ring_profile == 'inward' %}Inward{% else %}Outward{% endif %}</strong></span>
+      {# The layer's own choice label is the one source for this name (D21a). #}
+      <span class="hex-chip">Layer <strong>{{ session.get_ring_profile_display }}</strong></span>
       <span class="hex-chip" id="hex-radius-chip">Radius <strong>R{{ session.grid_radius }}</strong></span>
       <span class="hex-chip hex-chip--status-{{ session.status }}" id="hex-status-chip">Status <strong>{{ board.status_label }}</strong></span>
       <span class="hex-chip">Players <strong>{{ board.participant_count }}</strong></span>

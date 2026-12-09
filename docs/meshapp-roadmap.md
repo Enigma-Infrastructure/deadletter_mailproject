@@ -1,8 +1,10 @@
 # The Mesh App roadmap — what A-Wiz plans next
 
 **Recorded:** 2026-12-10, from a conversation in the user's own Discord (§1).
-**Status:** a forward plan. Only **S1** (§4, difficulty map layers) is scoped to be built now;
-everything else here is a recorded intention with the questions it opens numbered **Q20+** — the
+**Status:** a forward plan. **S1** (§4, difficulty map layers) is **built** — landed 2026-12-10 as
+D21, recorded in `docs/mesh-app.md` §16 and `docs/hex-bingo-handoff.md` §14, with the two places
+where the build corrected this brief (§4.4) written down there; everything else here is a recorded
+intention with the questions it opens numbered **Q20+** — the
 same register as `docs/mesh-app.md` (which runs to Q19), because the numbers are what commits cite
 and they have to survive in one sequence. Nothing here is a promise of a date.
 
@@ -190,7 +192,7 @@ S1 because it is the only item that needs no new user-facing concept to be usefu
 
 | # | Slice | What it needs | State |
 | --- | --- | --- | --- |
-| **S1** | **Difficulty map layers: elites that propagate outward** | `hex_engine` per-cell laws + a third `ring_profile` + a migration for the choice labels; no new tables | **briefed (§4), being built** |
+| **S1** | **Difficulty map layers: elites that propagate outward** | `hex_engine` per-cell laws + a third `ring_profile` + a migration for the choice labels; no new tables | **built 2026-12-10 (D21)** — brief §4, build `mesh-app.md` §16 |
 | S2 | The charting loop: propose → window → lock → rep | `HexTileSubmission` + `RepEvent` (§14.4 P1/P2) + a frontier definition (Q13) + the window (Q20) | briefed in `mesh-app.md` §14; decisions Q13–Q17 open |
 | S3 | The tile clock | a timer row, a sweeper command, and every sentence the page says about a tile that is waiting (Q21) | new; no data |
 | S4 | Scavenger mode and evidence | a Discord evidence row (link/message id, who confirmed it), a scoring catalogue surface, and the deletion story (Q22) | new; no data |
@@ -254,14 +256,22 @@ is **Q23**.
   test pins that, so adding a profile cannot move an existing board's bands). `map_ring_to_difficulty`
   stays as the ring law it is, and is documented as the branch, not the whole.
 - **Elites are cells; the boundary propagates outward from them.** With `profile="hotspot"`:
-  `HOTSPOT_COUNT = max(1, radius // 2)` cells are drawn (seeded by `f"{code}:hotspots"`, chosen from
-  the cells **inside the outer ring** so the outer edge still reads as the hard boundary) and each is
+  `hotspot_count(radius) = max(1, radius // 2)` cells are drawn (seeded by
+  `f"{code}:hotspots:{radius}"`, chosen from `hotspot_ground(radius)` — the board's **inner half** —
+  and kept at least two steps apart, so two elites are two pockets rather than one blob) and each is
   set to `HOTSPOT_TIER = 4` (White — "a set difficulty, like 'elites'"). Every other cell's tier is
-  `max(ring_tier, HOTSPOT_TIER − distance_to_nearest_hotspot)`: concentric difficulty rings around
-  each pocket, so the interior gains hard ground without the outer edge losing its scaling.
+  `max(ring_tier, HOTSPOT_TIER − steps_to_nearest_elite)`: concentric difficulty rings around each
+  pocket, so the interior gains hard ground without the outer edge losing its scaling.
+  **The brief said "inside the outer ring" and the build changed it to the inner half** — measured,
+  elites on ring 4 of an R5 board sit where the ring law already says White and the layer moved only
+  10 of 91 cells; the inner half is where the ring law says the ground is easy, which is what makes a
+  pocket a pocket (13 of 91 cells harder at R5 with seed `SEED`, and the ring law's seven Green cells
+  absorbed on *that* board — the law is "never easier than the ring law", not "no Green", which the
+  browser check corrected). Reason and measurement: `docs/mesh-app.md` §16.1.
 - **One walk, bounded.** The distance is `_hex_distance` over a board of at most 91 cells against at
-  most 2 hotspots at R5 — no cycle risk, no unbounded read; the generator is a fixed sample over a
-  sorted candidate list, so the same code always yields the same board.
+  most 2 hotspots at R5 — no cycle risk, no unbounded read; the generator shuffles the sorted
+  candidate list under the seed and keeps its pockets at least two steps apart, so the same code
+  always yields the same board.
 
 ### 4.5 Decisions (D21, 2026-12-10, engineer's call within the notes' intent — the user may overturn)
 
@@ -269,8 +279,9 @@ is **Q23**.
   single entry point for "what tier is this cell"; `map_ring_to_difficulty` is the ring branch of it.
   The third profile, `hotspot` (label **Hotspot Elites**), derives its elites from the session code
   and propagates a difficulty boundary outward from each, taking the **maximum** of the ring law and
-  the hotspot law so the edge keeps scaling and the interior gains pockets. A layer that cannot be
-  derived from the board would need storage and an editor, and is not this slice (Q23).
+  the hotspot law so the edge keeps scaling and the interior gains pockets (the pockets are planted
+  on inner ground, at least two steps apart — §4.4). A layer that cannot be derived from the board
+  would need storage and an editor, and is not this slice (Q23).
 - **D21a — the choice labels are the short names.** `RING_PROFILE_CHOICES` becomes
   `Outward Frontier` / `Inward Core Breach` / `Hotspot Elites`, with the old prose moved to the
   field's `help_text`. The canvas chip prints `get_ring_profile_display()` (one source), and the
@@ -289,9 +300,12 @@ selector ids (D14) or the `Unassigned` contract (D16), and nothing at all from �
 
 - `layer_tiers` for `outward`/`inward` equals `map_ring_to_difficulty` at R1–R5, cell for cell (the
   table test that makes the refactor safe).
-- A hotspot board has exactly `max(1, radius // 2)` White cells; each is inside the outer ring; the
-  tier falls by one per step away from the nearest elite until the ring law is higher; and the same
-  session code built twice yields the same board.
+- A hotspot board has exactly `max(1, radius // 2)` White cells; each is inside the outer ring and on
+  the inner half; no two are adjacent; the tier falls by one per step away from the nearest elite
+  until the ring law is higher; and the same session code built twice yields the same board — while a
+  different code yields different pockets (so the seed is doing the work, not a constant).
+- A resize re-derives the layer from the same code (the ground moves with the radius, so a pocket
+  can move) rather than keeping a stale one.
 - A cell's tier is never below the ring law's answer (the edge keeps scaling).
 - Building a board with `ring_profile="hotspot"` through the builder stores the profile, gives every
   tile a tier, and the canvas prints **Hotspot Elites** in its meta strip.

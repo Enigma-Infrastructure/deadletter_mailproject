@@ -43,9 +43,10 @@ RANK_TITLES = {
     4: "Prime Vector",
 }
 
-# Difficulty tiers are 1..4 in the model; rings map onto them via
-# map_ring_to_difficulty(). Their names/colours are Green -> Orange -> Red -> White,
-# read from `hex_layout` (see `docs/mesh-app.md` D1).
+# Difficulty tiers are 1..4 in the model, read from `hex_layout` (see `docs/mesh-app.md` D1);
+# their names/colours are Green -> Orange -> Red -> White. Which tier a cell *gets* is a **layer**
+# (D21): `layer_tiers` is the one answer, and `map_ring_to_difficulty` is the ring law that two of
+# the three layers are.
 TIERS = (1, 2, 3, 4)
 
 # A board is either a **contested** board (knockout: one owner per tile, strike a rival) or a
@@ -82,7 +83,13 @@ def move_refusal(session: HexSession) -> str | None:
 
 
 def map_ring_to_difficulty(ring: int, radius: int, profile: str = "outward") -> int:
-    """Map ring index (0..radius) to difficulty tier (1..4)."""
+    """The **ring law**: map a ring index (0..radius) to a tier (1..4).
+
+    This is one layer of several, not the whole answer (D21) — it cannot describe a board whose
+    difficulty is not shaped like a ring, which is why callers that assign a tier to a *cell*
+    go through `layer_tiers`. Any profile that is not `inward` reads outward, so a layer may use
+    this as its baseline and then override it per cell.
+    """
     if radius <= 0:
         return 1
     normalized = ring / radius  # 0.0 at center -> 1.0 at outer edge
@@ -96,6 +103,95 @@ def map_ring_to_difficulty(ring: int, radius: int, profile: str = "outward") -> 
     elif normalized <= 0.85:
         return 3
     return 4
+
+
+# ---------------------------------------------------------------------------
+# Difficulty layers (D21) — what tier a *cell* gets
+# ---------------------------------------------------------------------------
+# A layer plants difficulty deliberately instead of only scaling it from the edge. `hotspot` is
+# the first one: elite pockets inside the board, with the difficulty boundary propagating outward
+# from each, so the interior can be hard ground without the outer edge losing its scaling
+# (`docs/meshapp-roadmap.md` S1/Q23).
+HOTSPOT_PROFILE = "hotspot"
+HOTSPOT_TIER = 4  # an elite pocket is White — the notes' "a set difficulty, like 'elites'"
+
+
+def hotspot_count(radius: int) -> int:
+    """How many elite pockets a hotspot layer plants: one per two rings, never none."""
+    return max(1, radius // 2)
+
+
+def hotspot_ground(radius: int) -> list[tuple[int, int]]:
+    """The cells an elite may be planted on: the board's **inner half**.
+
+    The inner half is the point of the layer. An elite on ring 4 of an R5 board sits where the
+    ring law already said White, so it would change almost nothing; an elite where the ring law
+    says Green is what makes the interior hard ground and breaks the board's difficulty out of a
+    plain ring (`docs/meshapp-roadmap.md` S1). The outer ring is never elite, so the edge keeps
+    reading as the hard boundary it is.
+    """
+    inner = max(0, radius // 2)
+    return sorted((q, r) for q, r in generate_axial_coords(radius) if hex_ring(q, r) <= inner)
+
+
+def hotspot_coords(radius: int, seed: str) -> list[tuple[int, int]]:
+    """The elite cells of a hotspot layer, derived from the board's own code.
+
+    Seeded by `(seed, radius)`: the same session code always yields the same board, which is what
+    lets a resize re-derive the layer rather than store it. A hand-placed hotspot needs a field
+    and an editor and is not this slice (Q23).
+
+    Pockets are kept at least two steps apart, so `hotspot_count` elites are that many pockets
+    rather than one blob. A board with no room for that many separated pockets gets fewer of them
+    — taking them adjacent would be one pocket wearing two names.
+    """
+    candidates = hotspot_ground(radius)
+    count = min(hotspot_count(radius), len(candidates))
+    if not count:
+        return []
+    shuffled = list(candidates)
+    random.Random(f"{seed}:hotspots:{radius}").shuffle(shuffled)
+    chosen: list[tuple[int, int]] = []
+    for cell in shuffled:
+        if any(_hex_distance(cell, other) < 2 for other in chosen):
+            continue
+        chosen.append(cell)
+        if len(chosen) == count:
+            break
+    return sorted(chosen)
+
+
+def layer_tiers(
+    cells, *, radius: int, profile: str, seed: str = ""
+) -> dict[tuple[int, int], int]:
+    """Every cell's tier under one layer, in one pass.
+
+    The single entry point for "what tier is this cell" (D21): `create_hex_session` and
+    `resize_grid` both read their tiers from here, so a board's bands have one author and two
+    callers cannot disagree about them.
+
+    A ring layer answers `map_ring_to_difficulty` and nothing else, cell for cell — the table test
+    in `test_hex_bingo` holds that promise, so adding a layer cannot move an existing board's
+    bands. A hotspot layer takes the **maximum** of the ring law and the hotspot law
+    (`HOTSPOT_TIER` less the hex distance to the nearest elite), so the edge keeps scaling and the
+    interior gains pockets. The walk is bounded by the board: at most 91 cells against at most two
+    elites at R5.
+    """
+    hotspots = hotspot_coords(radius, seed) if profile == HOTSPOT_PROFILE else []
+    tiers: dict[tuple[int, int], int] = {}
+    for q, r in cells:
+        tier = map_ring_to_difficulty(hex_ring(q, r), radius, profile)
+        if hotspots:
+            tier = max(
+                tier, max(HOTSPOT_TIER - _hex_distance((q, r), hot) for hot in hotspots)
+            )
+        tiers[(q, r)] = tier
+    return tiers
+
+
+def layer_tier(q: int, r: int, *, radius: int, profile: str, seed: str = "") -> int:
+    """One cell's tier under a layer — `layer_tiers` for a single cell (one implementation)."""
+    return layer_tiers([(q, r)], radius=radius, profile=profile, seed=seed)[(q, r)]
 
 
 def _score_candidate(
@@ -328,9 +424,10 @@ def create_hex_session(
     completed_item_ids: set[int] | None = None,
     placed_items: list[HexChallengeItem] | None = None,
 ) -> HexSession:
-    """Instantiate a new HexSession and populate tiles by ring difficulty.
+    """Instantiate a new HexSession and populate tiles by the difficulty layer's bands.
 
-    Bands come from the ring, and the items that fill them come from `allocate_challenges`:
+    Bands come from `layer_tiers` — the ring law, or a layer with elites in it (D21) — and the
+    items that fill them come from `allocate_challenges`:
     a scarce tier takes the corners first and spreads inward, a band that runs out hands its
     positions one tier down, and anything still unfilled stays as an `Unassigned` position the
     reader can see and a charting pass can write into (D15–D18).
@@ -363,8 +460,13 @@ def create_hex_session(
     for item in (placed_items or []):
         selection_by_tier.setdefault(item.difficulty, []).append(item)
 
+    # One read of the layer for the whole board, before a single tile is built: the elites a
+    # hotspot layer plants are a property of the board, not of a tile (D21).
+    coords = generate_axial_coords(grid_radius)
+    tiers = layer_tiers(coords, radius=grid_radius, profile=ring_profile, seed=session.code)
+
     tiles_to_create = []
-    for q, r in generate_axial_coords(grid_radius):
+    for q, r in coords:
         ring = hex_ring(q, r)
         tiles_to_create.append(
             HexTile(
@@ -372,7 +474,7 @@ def create_hex_session(
                 q=q,
                 r=r,
                 ring=ring,
-                target_difficulty=map_ring_to_difficulty(ring, grid_radius, ring_profile),
+                target_difficulty=tiers[(q, r)],
                 state=_initial_tile_state(mode, ring),
             )
         )
@@ -394,10 +496,12 @@ def create_hex_session(
 
 @transaction.atomic
 def resize_grid(session: HexSession, new_radius: int) -> dict:
-    """Grow or shrink a board by whole rings, and re-read every ring's tier.
+    """Grow or shrink a board by whole rings, and re-read every tile's tier.
 
-    Tiers are re-read because `map_ring_to_difficulty` normalises the ring by the *current*
-    radius: ring 1 of a radius-2 board is tier 2 and of a radius-3 board tier 1. And because the
+    Tiers are re-read because the layer is a function of the *current* shape: the ring law
+    normalises the ring by the radius (ring 1 of a radius-2 board is tier 2 and of a radius-3
+    board tier 1), and a hotspot layer plants `hotspot_count(radius)` elites, so growing the grid
+    can move a pocket as well as re-band what is around it. And because the
     name of a tile follows the challenge on it (D14/Q8, the selector is `<Tier>-<Letter>`), the
     re-read is followed by a re-deal: a challenge whose tier no longer matches the ring it sits
     on is released to the pool and the bands are filled again by the same rule the board was
@@ -442,6 +546,9 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
             raise ValueError("The outer ring has marks on it — clear those fields before removing it.")
 
     profile = session.ring_profile
+    # The layer, read once for the new shape, from the same seed the board was built with, so a
+    # resize re-derives it rather than guessing (D21).
+    tiers = layer_tiers(sorted(wanted), radius=new_radius, profile=profile, seed=session.code)
     kept = {(q, r): t for (q, r), t in existing.items() if (q, r) in wanted}
 
     # Snapshot before anything is released: a tile whose challenge ends up unfilled must still
@@ -464,23 +571,19 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
         )
         if held:
             frozen.append(coord)
-        elif (
-            tile.challenge_item is not None
-            and tile.challenge_item.difficulty
-            == map_ring_to_difficulty(tile.ring, new_radius, profile)
-        ):
+        elif tile.challenge_item is not None and tile.challenge_item.difficulty == tiers[coord]:
             keep_item.append(coord)
         elif tile.challenge_item_id:
             tile.challenge_item = None
 
     retiered = 0
     for coord, tile in kept.items():
-        ring_tier = map_ring_to_difficulty(tile.ring, new_radius, profile)
+        band = tiers[coord]
         if coord in frozen and tile.challenge_item is not None:
             # A record keeps what it records; its tier follows its own challenge (Q8).
             tier = tile.challenge_item.difficulty
         else:
-            tier = ring_tier
+            tier = band
         if tile.target_difficulty != tier:
             tile.target_difficulty = tier
             retiered += 1
@@ -492,7 +595,7 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
             q=q,
             r=r,
             ring=ring,
-            target_difficulty=map_ring_to_difficulty(ring, new_radius, profile),
+            target_difficulty=tiers[(q, r)],
             state=_initial_tile_state(session.mode, ring),
         )
 

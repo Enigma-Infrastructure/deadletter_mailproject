@@ -1834,9 +1834,14 @@ class HexSession(models.Model):
         ("goals_map", "Session Goals / Objective Map"),
         ("simulspace_net", "Simulspace Intrusion Topology"),
     ]
+    # The **difficulty layer** a board is built on (D21). The choices' labels are the short names
+    # every surface prints — the builder's select, the canvas's meta strip, the PNG's caption — and
+    # the prose that used to *be* the label lives in `help_text` below. A label that is a paragraph
+    # cannot be printed as a name, which is exactly why the canvas used to guess between two.
     RING_PROFILE_CHOICES = [
-        ("outward", "Outward Frontier (Ring 0 = Tier 1 -> Outer = Tier 3/4)"),
-        ("inward", "Inward Core Breach (Outer = Tier 1 -> Core = Tier 4)"),
+        ("outward", "Outward Frontier"),
+        ("inward", "Inward Core Breach"),
+        ("hotspot", "Hotspot Elites"),
     ]
     STATUS_CHOICES = [
         ("lobby", "Lobby / Staging"),
@@ -1852,7 +1857,14 @@ class HexSession(models.Model):
         max_length=24, choices=MODE_CHOICES, default="bingo_knockout"
     )
     ring_profile = models.CharField(
-        max_length=16, choices=RING_PROFILE_CHOICES, default="outward"
+        max_length=16,
+        choices=RING_PROFILE_CHOICES,
+        default="outward",
+        help_text=(
+            "Outward: the core is Green and the outer edge is Red/White. Inward: the reverse. "
+            "Hotspot Elites: Outward, plus seeded White pockets inside the board with the "
+            "difficulty boundary propagating outward from each."
+        ),
     )
     status = models.CharField(
         max_length=16, choices=STATUS_CHOICES, default="active", db_index=True

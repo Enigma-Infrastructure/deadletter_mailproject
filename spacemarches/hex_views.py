@@ -423,7 +423,7 @@ def _parse_builder(request):
     if mode not in MODE_KEYS:
         return None, None, "Choose a game mode."
     if profile not in PROFILE_KEYS:
-        return None, None, "Choose a ring profile."
+        return None, None, "Choose a difficulty layer."
     if not (1 <= radius <= MAX_RADIUS):
         return None, None, f"Choose a radius between 1 and {MAX_RADIUS}."
 
