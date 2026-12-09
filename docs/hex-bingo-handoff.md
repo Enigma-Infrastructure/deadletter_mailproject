@@ -110,7 +110,7 @@ Add a short block to `AGENTS.md` (next to `## Spacemarches, MeshNet & Cross-Agen
 
 **Environment:** `C:\Users\Prism\anaconda3\envs\DeadletterMail\python.exe` (not system python — `No module named 'django'` otherwise). Tests via `manage.py test`. Dev DB is SQLite `db.sqlite3` (smoke data already cleaned).
 
-**Branch:** `production-readiness` (uncommitted — 2 modified tracked files + 7 new files). Do NOT commit or push without asking the user first.
+**Branch:** `production-readiness` (this section's file list was uncommitted when it was written — it landed in `6d31ca9`, `51590b8` and `4099122`). Do NOT commit or push without asking the user first.
 
 ---
 
@@ -140,7 +140,8 @@ Full brief, decisions and non-goals: **`docs/mesh-app.md`** (D1–D5). What land
 from two ticked challenges placed them on matching tiers (Green/White), the drawer read
 `Tier Green … 1 REZ`, and the anonymous claim button read **"Sign in to claim"**.
 
-**Left uncommitted** on `production-readiness` — not committed or pushed.
+**Landed in `6d31ca9`** ("Public wiring of Mesh App: Hex Bingo"), pushed to `production-readiness`
+and `main`.
 
 ---
 
@@ -184,22 +185,23 @@ What landed:
   row), and that form is step 4 of the routine deploy sequence, so a new challenge reaches a live
   server on the next deploy while an edited title, tier or `is_active` is never rewritten. The
   destructive default is kept on purpose and pinned by `test_default_run_refreshes_edited_rows`;
-  the other four seeds have no such flag yet and stay in §3.1. Tests: 5 new in
+  the other four seeds followed the same day — see §10. Tests: 5 new in
   `test_hex_bingo.HexSeedModeTests` (**76 in the module**).
 - **Not built (recorded, not defects):** no admin registration for the two new tables (the board
   page itself shows counts and the roster); anonymous (no account, no Discord) marking — still **Q1**;
   the Incremental mode — **Q3**.
 
 **Verification (SQLite, conda env):** `manage.py check` clean; `makemigrations --check --dry-run` —
-no changes; `test_hex_bingo` **71 tests OK** (was 46); full suite **Ran 1348 tests, OK (skipped=1)**
-(was 1323). Browser check (server on `127.0.0.1:8000`, signed in as a scratch user): built a
+no changes; `test_hex_bingo` **76 tests OK** (was 46); full suite **Ran 1353 tests, OK (skipped=1)**
+(was 1323; the 71/1348 I first wrote here were the shared-board run *before* `HexSeedModeTests`
+landed, so they are corrected rather than kept). Browser check (server on `127.0.0.1:8000`, signed in as a scratch user): built a
 **Standard** board, opened a tile, the drawer read **Mark complete**; marking produced a **count
 badge `1`** on the cell, a **Your bingos: Full tier** strip, `CLEARED BY meshcheck`, `+2 REZ ·
 Infosec & Mesh Intrusion / Green · Mesh Novice`, and the button flipped to **Unmark**; Unmark
 cleared the mark and the badge while the **bingo stayed**. Scratch board deleted; dev server stopped.
 
-**Left uncommitted** on `production-readiness` — not committed or pushed. §10 adds the other
-four seeds to the same uncommitted change set.
+**Landed in `51590b8`** (the shared board) **and `4099122`** (the `--create-only` work); both refs
+pushed. §10 continues the same thread.
 
 ---
 
@@ -263,4 +265,5 @@ every additive form reported `0 created` with every row "left untouched"
 No browser check applies: no view, template, asset or client behaviour was touched, and nothing
 was written to the dev DB (the additive runs insert nothing when nothing is missing).
 
-**Left uncommitted** on `production-readiness` — not committed or pushed.
+**Landed in `4099122`** ("A seed that only fills gaps can run on every deploy"), pushed to
+`production-readiness` and `main`.

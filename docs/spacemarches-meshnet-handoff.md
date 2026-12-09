@@ -1,6 +1,6 @@
 # Spacemarches & MeshNet — Cross-Agent Status Tracker & Engineering Handoff
 
-**Last updated:** 2026-12-05  
+**Last updated:** 2026-12-08  
 **Repository:** `Enigma-Infrastructure/deadletter_mailproject`  
 **Active branch:** `main` — **merged from `production-readiness` on 2026-12-05** (a real merge, not the fast-forward it was planned as: `origin/main` moved to `d3f4e40` while the batch was in flight, and its one commit met ours inside `spacemarches-palette.js`). `production-readiness` stays the working branch; both are pushed, and production tracks `main` from here.  
 **Primary local environment:** Windows, Conda env `DeadletterMail` (`Python 3.13`), SQLite dev DB
@@ -16,10 +16,11 @@ This document is the single cross-agent tracking and handoff source for **Spacem
 | **MeshNet (Point-Buy v2 + EP2E Content Migration)** | **IN PROGRESS (Chunk 3 Complete)** | **Chunks 1–3 landed on `production-readiness`:** `DesignPack` CRUD/JSON import/export (`/spacemarches/packs/`), refactored Compendium directory/detail + `ep-crb-storyteller` pack, Django→MeshNet adapter (`GET /spacemarches/api/meshnet/packs/` converting 962 TypeBox-validated CRB/Storyteller/custom entries), and rebuilt MeshNet Point-Buy v2 bundle hydrating live Django packs + Cloud Roster/Dossier/Sheet exports while linking Browse Compendium to `/spacemarches/compendium/`. Remaining: **Chunk 4** — import `TheGam1ngWizard/ep2e-virtual` Character Options into `ep-copt` + confirm binary PDF/DOCX cleanup. | Run local `migrate` + `seed_ep2_data` + `test` + browser QA on `/spacemarches/meshnet/`, then execute Chunk 4 (`ep2e-virtual` `ep-copt` import + binary cleanup). |
 | **Sheet lifecycle & timeline (dossier play layer)** | **IN PROGRESS (hub-centred record + play layer + rail landed; the scenario engine's first act — the Census walk — is in)** | Landed: markers (`revision`/`revisedAt`/frozen `createdAt`) + `SheetRevision` (migration `0015`), `NarrativeCondition` vocabulary (migration `0016`), character provisioning (a character is born with its dossier hub; `provision_dossier_hubs` backfills), the Eclipse-Phase success-test port, the play layer (`Situation` + `TestRecord`, migration `0017`), the vendored MeshNet embed **and** the read-only stats embed on the hub, and hub-centring (archives lead into hubs; the row of links leads with the character, with sheets and censuses reached through it). Landed in this batch: the **play document** (the cast list behind a tracked situation -- `SituationParticipant`), plus admin for the whole play layer; and **one character = one sheet** -- a browser's anonymous draft is adopted by identity rather than twinned, every sheet carries a stable `external_id` (migration `0019` backfills the ones that had none), and every MeshNet door in the UI hands that identity over. The character page also carries its own sheets now, so the record says what has been built in it instead of sending the reader to a separate list. The play layer now has a surface of its own (`/spacemarches/situations/`): a situation's cast, the rolls recorded in it, and a **roller** -- the server rolls, the row keeps the target and every modifier part, and a roll that cannot be resolved honestly is refused rather than stored with a made-up target. Storyteller-only, 404 for everyone else. Also landed: **the sheet renders from its own document** (a server-side read of the stored document, in fragments an embed can swap, and one past state reachable by number and rendered *from itself*), the **cleared-value bug** that drew a string one character at a time on three viewer-facing pages, and the **timeline read path** -- a character's retained saves and its anchors read back as one ordered rail on the hub, fed by a **classifier** that reads a change report as events (`deltas -> events -> narration`, read-time only) and joined by a `revision` on `DossierTimelineEvent`, so a note like "1 rez" names the state it produced (migration `0022`, `KIND_NOTE`). Two clocks, never substituted: the fiction's authored dates order the rail, and the table's timestamp is shown beside them. **And the phase after it is started**: a situation can now be **wrapped**, which is the commit `sheet-lifecycle-model.md` settled but nothing performed -- each participant's outcome goes through the sheet's own path (a revision with its change report), the scene becomes a `KIND_DEBRIEF` anchor on every participant's rail with its cast named, truthfully refused if any row cannot be committed, and the status stops being a label nobody set. The scenario engine now has its **first act** (2026-12-06d): a Census **walk** -- a cursor row (`CensusWalk`), every answer retained as a state (`CensusAnswerState`, a clear included), and one rail line per completed chapter (migration `0024`), all still through the single `save_census_answer` write path, pinned by 11 tests. Not built yet: most of the rest of the scenario instrument (a sequel order, the narrative content model for anything but the Census, the rest of the driver), anchor/fork browsing, and the play document proper (the whole `SoloSimulspaceExportedModel`-shaped document with a revision marker -- the turn-tracker summary mounts read-only, and the solo-simulspace Stats tab still needs a `./view` export). | Next: the six decisions in `scenario-instrument.md` -- a scenario record or a new situation kind, which slice follows the wrap, Q4's player's seat, Q8's document, Q19's data source -- or anchor/fork browsing, which needs no decision at all. **This batch is reviewed and merged** (2026-12-05): `main` fast-forwarded to it, the review's four real defects fixed, and the questions that review opened are Q20–Q23 in `play-layer.md`. The **visibility slice** followed the same day (2026-12-05b): the door is asked of every situation a roll list draws from, an announced roll no longer names a part the cast list is hiding, and the reveal control 404s instead of 500ing -- with Q24–Q26 recorded for what it refused to decide. |
 | **Life-Path Character Creator** | **QUEUED (After EP2E Core + MeshNet)** | `GeneratedCharacter.SOURCE_LIFE_PATH` enum/scaffolding already exists in `spacemarches/models.py` and `character_sync_service.py`; full 15-step Life-Path UI & 14 tables live in `TheGam1ngWizard/ep2e-virtual` (`packages/life-path`, `packages/character-options`). | Port Life-Path tables and 15-step wizard after EP2E core content & Point-Buy v2 creator are complete. |
-| **Spacemarches Discord Bot (`run_discord_bot.py`)** | **PAUSED** | Persistent views, `/link`, `/dossier`, `/intake`, `/debrief`, and `start_discord.cmd` are implemented. Paused until character creator & EP2E content stabilize. One thing landed while it is paused: a general **`/dice`** (2026-12-06; renamed from `/roll` the same day), public by default, reading the notation players already know (keep/drop, exploding, reroll, advantage) through the MIT `d20` engine, with our own limits and refusals around it, plus optional **crit modes** (`crit:dnd|exploding|ep`, with `target:` for Eclipse Phase's ladder) that only *read* the dice, and since 2026-12-07 a **`source:`** option that reads the number off the caller's own linked sheet (`/dice 1d100 crit:ep source:Infosec`) through the *same* `sheet_stat_service.option_for` the web roller calls -- one selector, two surfaces. **Its registration is one bulk request**: any single description over Discord's 100-character cap gets the whole batch a 400, which is how a server can show no commands at all while the bot stays online -- two such descriptions were found and fixed on 2026-12-07c, and the caps are now pinned by `RegistrationLimitsTests`. It is deliberately not wired to anything: it writes no row (a `source:` *reads* a character; nothing about it is stored), so `roll_service` stays the only write path for tests. The one rule it consults is `success_test`, for the EP reading -- and the readings say so when they cannot read a roll, rather than staying quiet. Advantage is refused (not ignored) where it could not change the roll (`docs/discord-bot.md`, D1-D3). | Later: more read/sheet commands (`/dossier sheet` / stats lookup) pulling linked `GeneratedCharacter` summaries -- `/dice source:` now reads one, read-only (`docs/discord-bot.md` D2, Q3). |
+| **Spacemarches Discord Bot (`run_discord_bot.py`)** | **PAUSED** | Persistent views, `/link`, `/dossier`, `/intake`, `/debrief`, and `start_discord.cmd` are implemented. Paused until character creator & EP2E content stabilize. One thing landed while it is paused: a general **`/dice`** (2026-12-06; renamed from `/roll` the same day), public by default, reading the notation players already know (keep/drop, exploding, reroll, advantage) through the MIT `d20` engine, with our own limits and refusals around it, plus optional **crit modes** (`crit:dnd\|exploding\|ep`, with `target:` for Eclipse Phase's ladder) that only *read* the dice, and since 2026-12-07 a **`source:`** option that reads the number off the caller's own linked sheet (`/dice 1d100 crit:ep source:Infosec`) through the *same* `sheet_stat_service.option_for` the web roller calls -- one selector, two surfaces. **Its registration is one bulk request**: any single description over Discord's 100-character cap gets the whole batch a 400, which is how a server can show no commands at all while the bot stays online -- two such descriptions were found and fixed on 2026-12-07c, and the caps are now pinned by `RegistrationLimitsTests`. It is deliberately not wired to anything: it writes no row (a `source:` *reads* a character; nothing about it is stored), so `roll_service` stays the only write path for tests. The one rule it consults is `success_test`, for the EP reading -- and the readings say so when they cannot read a roll, rather than staying quiet. Advantage is refused (not ignored) where it could not change the roll (`docs/discord-bot.md`, D1-D3). | Later: more read/sheet commands (`/dossier sheet` / stats lookup) pulling linked `GeneratedCharacter` summaries -- `/dice source:` now reads one, read-only (`docs/discord-bot.md` D2, Q3). |
 | **Misago Forum SSO (OAuth2 IdP)** | **PAUSED** | Phase 1 (Django `django-oauth-toolkit` IdP + `/accounts/oauth/userinfo/` + `docs/misago-oauth-setup.md`) is complete on `production-readiness`. Paused while user sets up Docker for Misago. | Later: register Misago OAuth2 app in `/admin/oauth2_provider/application/` and test end-to-end SSO login. |
 | **Deadletter Mail (Core Physical Mail App)** | **BACKBURNER** | Domain privacy, screening, rate limiting, and unwired `letters/staged_http.py` / `staged_urls.py` are implemented on `production-readiness` (see `deadletter_mail_engineering_handoff.md`). | Hold live route cutover and `docs/reputation-backlog.md` until Spacemarches focus shifts back. |
-| **Production Deployment (InMotion / EC2)** | **PAUSED** | `settings_production.py` (HSTS, secure cookies) and `docs/ec2-deployment-guide.md` are ready. Waiting for InMotion server migration to finish. | Provision server, run `migrate` + `seed_ep2_data` + `collectstatic`, move DB/media outside checkout, and switch cache from `LocMemCache` to Redis. |
+| **Mesh App (Hex Bingo / Simulspace boards)** | **SHIPPED (2026-12-08)** | Public wiring, the shared board, and a deploy that may load content, in three commits pushed to `production-readiness` **and** `main`: `6d31ca9` (Mesh App tab + portal card, hub at `/spacemarches/meshapp/` with the catalogue by tier, public challenge creation and board building, tiers renamed to the EP Zone Stalkers colours **Green → Orange → Red → White**, XP → **REZ** — migration `0026`), `51590b8` (**shared boards**: `bingo_standard`/`goals_map` tiles are ownerless and each member marks their own with `HexTileClaim`, `HexBingo` records the lines/tiers/board each person finished — migration `0027`; knockout keeps its single owner; Discord marks adopted once at link time via `services/hex_service.attach_discord_identity`), and `4099122` (**all five seed commands take `--create-only`**, so content may be loaded on a routine deploy). Brief and decisions D1–D10: `docs/mesh-app.md`; dated record: `docs/hex-bingo-handoff.md`. Tests: `spacemarches/test_hex_bingo.py` = **76**. | Later: anonymous marking (**Q1**), the Incremental mode (**Q3**), admin for the two new tables. Browser check done 2026-12-08 (mark, badge, roster, bingo kept after unmark). |
+| **Production Deployment (InMotion / EC2)** | **PAUSED** | `settings_production.py` (HSTS, secure cookies) and `docs/ec2-deployment-guide.md` are ready. Waiting for InMotion server migration to finish. | Provision server, then follow that guide's §3 as written — `check --deploy` → `collectstatic` → `migrate` → the **five seeds with `--create-only`** (a content-only change ships with a deploy; the plain forms are §3.1 and are a deliberate publish). Then move DB/media outside checkout, and switch cache from `LocMemCache` to Redis. |
 
 ---
 
@@ -122,6 +123,12 @@ python manage.py test spacemarches
 python manage.py test
 python manage.py runserver
 ```
+
+A local **first load** may use the plain form above. The deploy form of every seed (and the form
+in `docs/ec2-deployment-guide.md` §3) is `--create-only`: it creates what is missing and never
+modifies what exists, so it cannot rewrite an edit made in the admin. `--dry-run` on
+`seed_ep2_data`, `seed_lifepath_data` and `seed_meshnet_data` reports the same split before it
+writes anything.
 
 Optional / targeted checks:
 ```powershell
@@ -1654,7 +1661,6 @@ python manage.py test accounts.test_oauth_idp
   ``['lifepath.choose: description is 108 characters (limit 100)']`` -- and the file was restored
   byte-for-byte afterwards. Written up in ``docs/discord-bot.md`` ("How a command actually reaches a
   server", plus the 2026-12-07b landing).
-
   **The two mistakes, kept.** (1) The first limits probe printed *its own source* instead of a result:
   a Python snippet quoted inside a shell string lost its inner double quotes, so it echoed mangled
   lines -- write probes to a file. (2) The first fix kept the parenthetical and was still 108
@@ -1668,3 +1674,54 @@ python manage.py test accounts.test_oauth_idp
   (1276 before). The remaining action is the user's: start ``start_discord.cmd`` (it reads ``.env``
   and, with ``DISCORD_GUILD_ID`` set, passes ``--guild-id`` for an instant guild sync) and watch the
   console -- a rejected sync prints there and nowhere else.
+
+- **The Mesh App: a public hub, a board that is shared, and a deploy that may load content (2026-12-08).**
+  Three slices, three commits, all pushed to `production-readiness` **and** `main`.
+
+  `6d31ca9` -- **public wiring.** The Mesh App tab and portal card, the hub at
+  `/spacemarches/meshapp/` (catalogue by tier, challenges anyone may add, boards built from a
+  hand-picked selection, recent boards listed back so a code is no longer the only way in), and
+  the tier rename to the EP Zone Stalkers sector surveillance colours **Green -> Orange -> Red ->
+  White** from one source (`hex_layout.TIER_NAMES`/`TIER_COLORS`). XP became **REZ**
+  (`HexChallengeItem.xp_value` -> `rez_value`, `PlayerCategoryProgress.xp_points` ->
+  `rez_points`, migration `0026`) -- an item's tier *is* its REZ value. Access moved out of the
+  views into `services/hex_access.py`: public read/build/pick, signed-in claim, Storyteller-only
+  tile toggle.
+
+  `51590b8` -- **the shared board.** `bingo_standard` and `goals_map` stop having an owner: a tile
+  is `state="open"` and each member marks it for themselves through `HexTileClaim` (unique per
+  tile + participant), while `HexBingo` records the line, tier and full board each person has
+  finished (migration `0027`; both tables append-only). Knockout (`bingo_knockout`,
+  `simulspace_net`) is untouched -- one owner, strike to burn -- and `HexSession.is_shared_board`
+  is the only reader of that classification, so the two modes cannot drift apart. Retract-then-
+  re-mark cannot farm REZ (`first_only=True`), an achieved bingo is never retracted, and a
+  Discord-backed mark is adopted into an account exactly once, at
+  `dossier_service.complete_discord_link` (through `services/hex_service.attach_discord_identity`).
+
+  `4099122` -- **the deploy may load content.** All five seed commands take `--create-only`
+  (`get_or_create` instead of `update_or_create`, so it fills gaps and never modifies an existing
+  row), which is what put them in `docs/ec2-deployment-guide.md` §3 step 4; the destructive forms
+  stayed in §3.1 as a deliberate publish. Two flag pairs that ask for opposite things are refused
+  rather than silently resolved: `--create-only` with `--overwrite-custom`, and with `--prune`.
+  The additive form never *resurrects* a row either -- a deactivated condition or an
+  `is_active=False` item stays as it is. A deploy fills gaps; it does not correct a deliberate
+  edit.
+
+  **The correction, kept.** I first wrote all five *plain* seeds into the deploy sequence. That
+  was wrong: the script is run often to bring the server up to date, and every seed
+  `update_or_create`s the fields it owns, so a routine deploy would have rewritten anything
+  edited in the admin. The guide was corrected the same day (D6 in `docs/mesh-app.md`) and the
+  code a day later -- documenting a hazard is not the fix when a flag can remove it.
+
+  Verification, quoted (SQLite, conda env): `manage.py check` -- no issues (0 silenced);
+  `makemigrations --check --dry-run` -- **No changes detected**; the five touched modules
+  (`test_hex_bingo`, `test_ep2_data`, `test_meshnet_native`, `test_sheet_condition`,
+  `test_lifepath`) -- **Ran 165 tests, OK**; full suite `manage.py test --parallel 4` -- **Ran
+  1363 tests in 360.770s, OK (skipped=1)** (1353 before). Browser check on 2026-12-08 (server on
+  `127.0.0.1:8000`, scratch user): a Standard board marked a field -- count badge `1`, the
+  `CLEARED BY` roster, `+2 REZ`, and an achieved **Full tier** bingo still there after Unmark.
+
+  Full brief and decisions D1-D10: `docs/mesh-app.md`. The dated record with file paths, the
+  decision to give all five seeds the flag, and the two open questions (anonymous marking = **Q1**,
+  Incremental mode = **Q3**): `docs/hex-bingo-handoff.md` §8-§10. Tests:
+  `spacemarches/test_hex_bingo.py` = **76**.
