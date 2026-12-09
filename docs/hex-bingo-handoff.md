@@ -179,6 +179,13 @@ What landed:
   resolves rows with `update_or_create`, so a routine deploy would silently overwrite content
   edited in the admin. All five moved to §3.1 of that guide as a **one-time content bootstrap,
   explicitly not a deploy step**. `docs/mesh-app.md` D6 carries the amendment.
+- **Fixed in code (same day):** documenting the hazard was not enough — `seed_hex_bingo` now
+  takes **`--create-only`** (`get_or_create`, so it fills gaps and never modifies an existing
+  row), and that form is step 4 of the routine deploy sequence, so a new challenge reaches a live
+  server on the next deploy while an edited title, tier or `is_active` is never rewritten. The
+  destructive default is kept on purpose and pinned by `test_default_run_refreshes_edited_rows`;
+  the other four seeds have no such flag yet and stay in §3.1. Tests: 5 new in
+  `test_hex_bingo.HexSeedModeTests` (**76 in the module**).
 - **Not built (recorded, not defects):** no admin registration for the two new tables (the board
   page itself shows counts and the roster); anonymous (no account, no Discord) marking — still **Q1**;
   the Incremental mode — **Q3**.
@@ -190,5 +197,70 @@ no changes; `test_hex_bingo` **71 tests OK** (was 46); full suite **Ran 1348 tes
 badge `1`** on the cell, a **Your bingos: Full tier** strip, `CLEARED BY meshcheck`, `+2 REZ ·
 Infosec & Mesh Intrusion / Green · Mesh Novice`, and the button flipped to **Unmark**; Unmark
 cleared the mark and the badge while the **bingo stayed**. Scratch board deleted; dev server stopped.
+
+**Left uncommitted** on `production-readiness` — not committed or pushed. §10 adds the other
+four seeds to the same uncommitted change set.
+
+---
+
+## 10. Checkpoint — 2026-12-08c: `--create-only` on all five seeds
+
+The routine deploy may load content again. `seed_ep2_data`, `seed_lifepath_data`,
+`seed_meshnet_data` and `seed_narrative_conditions` gained the `--create-only` flag that
+`seed_hex_bingo` got earlier the same day, so **all five** are step 4 of the deploy sequence in
+`docs/ec2-deployment-guide.md` §3; the destructive forms stay in §3.1 as a deliberate publish.
+The user chose the all-five option over leaving the four in §3.1.
+
+- **One shape, four commands.** Absent rows are created and a row that exists is never modified:
+  `get_or_create(..., defaults=...)` in place of `update_or_create`, selected per command by a
+  local `factory`. Each command's counters now separate the three outcomes (*created* / *kept* /
+  *updated*) and `--create-only` prints its own summary, so a log line says which form ran. All
+  three `--dry-run` forms report the additive split too.
+- **Two flag pairs that have no meaning together are refused**, not silently resolved:
+  `seed_lifepath_data --create-only --overwrite-custom` and
+  `seed_narrative_conditions --create-only --prune` raise `CommandError`. "Touch nothing that
+  exists" and "overwrite / deactivate" are opposites; honouring one of them silently would be a
+  surprise either way. (The `--prune` guard is read *before* any write, so the refusal leaves the
+  table untouched.)
+- **`seed_lifepath_data`'s existing preservation is layered, not replaced.** `is_custom=True`
+  rows are still preserved by the plain form, exactly as before; `--create-only` goes further and
+  preserves *every* existing row, custom or not. The new test edits an entry **without** setting
+  `is_custom` — the case the default mode rewrites — and shows the additive run keeps it.
+- **Non-destructive by construction.** `seed_ep2_data` and `seed_meshnet_data` also call
+  `ensure_canonical_design_packs()`, which was already `get_or_create`; nothing on the additive
+  path writes to a row that exists.
+- **What the additive form deliberately does not do:** it never *resurrects* a row either. A
+  condition an admin deactivated, or a challenge item switched off with `is_active`, is an
+  existing row and stays as it is — the additive run will not switch it back on, and the plain
+  form is the way to say "as the seed has it". Same reading for `is_storyteller_only`, tier and
+  wording: a deploy fills gaps, it does not correct a deliberate edit.
+- **Cost, stated honestly:** five seeds on every deploy is a `get_or_create` per fixture row
+  (~3,600 rows in total) — seconds, and the first deploy on a fresh server is where the `INSERT`s
+  land.
+- **Pins (+10 tests; 1353 → 1363).** Two per command — an edited row survives the additive run,
+  and a *deleted* row is restored by it — plus a refusal where an opposite flag exists:
+  `test_ep2_data.Ep2EntrySeedTests` +2, `test_meshnet_native.MeshNetNativeSeedTests` +2,
+  `test_lifepath.LifepathDatabaseAndSeedTests` +3,
+  `test_sheet_condition.ConditionSeedModeTests` +3 (a new class).
+- **Bug pass.** Read the new code against its own promises and found two things: the MeshNet
+  summary still said "MeshNet seed complete" in additive mode (now "MeshNet seed (create-only)"),
+  and its `--dry-run` line read "[dry-run] would 0 created, 840 …" — the pre-existing `would`
+  with no verb after it (now "[dry-run] 0 created, 840 … (no rows written)"). Neither string was
+  asserted anywhere, which is why the suite was green while they read wrong.
+
+**Verification (SQLite, conda env, 2026-12-08):** `manage.py check` clean;
+`makemigrations --check --dry-run` — **No changes detected** (no model changed); neighbourhood run
+`test_hex_bingo test_ep2_data test_meshnet_native test_sheet_condition test_lifepath` —
+**Ran 165 tests, OK** (hex 76, ep2 30, meshnet 10, sheet_condition 29, lifepath 19); full suite
+`manage.py test --parallel 4` — **Ran 1363 tests in 360.770s, OK (skipped=1)**.
+
+Also run live against the shared local SQLite dev DB, which is the closest thing to a deploy:
+every additive form reported `0 created` with every row "left untouched"
+(`seed_ep2_data` 1042, `seed_meshnet_data` 840, `seed_lifepath_data` 74 tables + 1617 entries,
+`seed_narrative_conditions` 14), and both flag-pair refusals were observed as
+`CommandError: --create-only and … cannot be combined.`
+
+No browser check applies: no view, template, asset or client behaviour was touched, and nothing
+was written to the dev DB (the additive runs insert nothing when nothing is missing).
 
 **Left uncommitted** on `production-readiness` — not committed or pushed.

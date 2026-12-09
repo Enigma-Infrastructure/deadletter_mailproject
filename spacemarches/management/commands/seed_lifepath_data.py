@@ -3,6 +3,9 @@
 Safe to re-run:
 - Tables/entries are keyed by slug / (table, code).
 - Rows marked ``is_custom=True`` by a Storyteller/Admin are preserved unless ``--overwrite-custom`` is passed.
+- ``--create-only`` is the additive form: absent tables/entries are created and existing ones are
+  never modified, so it can run in a routine deploy. It cannot be combined with
+  ``--overwrite-custom``, which asks for the opposite.
 """
 from __future__ import annotations
 
@@ -37,6 +40,15 @@ class Command(BaseCommand):
             action="store_true",
             help="Also overwrite rows flagged is_custom=True in Django Admin.",
         )
+        parser.add_argument(
+            "--create-only",
+            action="store_true",
+            dest="create_only",
+            help=(
+                "Only create rows that are missing; never modify a row that already exists. "
+                "Safe to run on every deploy."
+            ),
+        )
 
     def handle(self, *args, **options):
         fixture = Path(settings.BASE_DIR) / "spacemarches" / (options["fixture"] or FIXTURE_RELATIVE)
@@ -48,9 +60,12 @@ class Command(BaseCommand):
 
         dry = options["dry_run"]
         overwrite_custom = options["overwrite_custom"]
+        create_only = bool(options.get("create_only"))
+        if create_only and overwrite_custom:
+            raise CommandError("--create-only and --overwrite-custom cannot be combined.")
 
-        t_created = t_updated = t_skipped = 0
-        e_created = e_updated = e_skipped = 0
+        t_created = t_updated = t_kept = t_skipped = 0
+        e_created = e_updated = e_kept = e_skipped = 0
 
         for t_row in tables_data:
             slug = (t_row.get("slug") or "").strip()
@@ -58,8 +73,14 @@ class Command(BaseCommand):
                 continue
 
             existing_table = LifepathTable.objects.filter(slug=slug).first()
-            if existing_table and existing_table.is_custom and not overwrite_custom:
-                t_skipped += 1
+            preserve = existing_table and (
+                create_only or (existing_table.is_custom and not overwrite_custom)
+            )
+            if preserve:
+                if create_only:
+                    t_kept += 1
+                else:
+                    t_skipped += 1
                 table_obj = existing_table
             else:
                 table_payload = {
@@ -100,8 +121,13 @@ class Command(BaseCommand):
                     if table_obj is not None
                     else None
                 )
-                if existing_entry and existing_entry.is_custom and not overwrite_custom:
-                    e_skipped += 1
+                if existing_entry and (
+                    create_only or (existing_entry.is_custom and not overwrite_custom)
+                ):
+                    if create_only:
+                        e_kept += 1
+                    else:
+                        e_skipped += 1
                     continue
                 if dry:
                     if existing_entry:
@@ -135,10 +161,17 @@ class Command(BaseCommand):
                     e_updated += 1
 
         prefix = "[dry-run] " if dry else ""
-        msg = (
-            f"{prefix}Lifepath seed: tables ({t_created} created, {t_updated} updated, {t_skipped} custom-skipped), "
-            f"entries ({e_created} created, {e_updated} updated, {e_skipped} custom-skipped)."
-        )
+        if create_only:
+            msg = (
+                f"{prefix}Lifepath seed (create-only): tables ({t_created} created, "
+                f"{t_kept} kept, {t_skipped} custom-skipped), entries ({e_created} created, "
+                f"{e_kept} kept, {e_skipped} custom-skipped)."
+            )
+        else:
+            msg = (
+                f"{prefix}Lifepath seed: tables ({t_created} created, {t_updated} updated, {t_skipped} custom-skipped), "
+                f"entries ({e_created} created, {e_updated} updated, {e_skipped} custom-skipped)."
+            )
         if dry:
             self.stdout.write(msg)
         else:

@@ -16,10 +16,15 @@ Two scopes, and the difference is the whole point:
 Idempotent: re-running updates wording and ordering in place. ``--prune`` deactivates
 conditions that have left the list without deleting them, since sheets may still carry
 the slug and a deleted row would turn history into an error.
+
+``--create-only`` is the additive form: a condition that is absent is created and one that
+exists is never modified, so it is safe to run in a routine deploy. It cannot be combined
+with ``--prune`` -- "touch nothing that exists" and "deactivate what the list dropped" are
+opposites, and silently honouring one of them would be a surprise either way.
 """
 from __future__ import annotations
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from spacemarches.models import NarrativeCondition
@@ -209,28 +214,46 @@ class Command(BaseCommand):
             action="store_true",
             help="Deactivate conditions that are no longer in this list (never deletes).",
         )
+        parser.add_argument(
+            "--create-only",
+            action="store_true",
+            dest="create_only",
+            help=(
+                "Only create conditions that are missing; never modify one that already "
+                "exists. Safe to run on every deploy."
+            ),
+        )
 
     @transaction.atomic
     def handle(self, *args, **options):
-        created = updated = deactivated = 0
+        create_only = bool(options.get("create_only"))
+        if create_only and options["prune"]:
+            raise CommandError("--create-only and --prune cannot be combined.")
+        created = updated = kept = deactivated = 0
         slugs = []
         for slug, name, order, severity, is_default, terminal, description, note in CONDITIONS:
             slugs.append(slug)
-            _, was_created = NarrativeCondition.objects.update_or_create(
-                slug=slug,
-                defaults={
-                    "name": name,
-                    "description": description,
-                    "mechanical_note": note,
-                    "scope": SCOPES[slug],
-                    "severity": severity,
-                    "is_terminal": terminal,
-                    "order": order,
-                    "is_active": True,
-                },
+            defaults = {
+                "name": name,
+                "description": description,
+                "mechanical_note": note,
+                "scope": SCOPES[slug],
+                "severity": severity,
+                "is_terminal": terminal,
+                "order": order,
+                "is_active": True,
+            }
+            factory = (
+                NarrativeCondition.objects.get_or_create
+                if create_only
+                else NarrativeCondition.objects.update_or_create
             )
+            _, was_created = factory(slug=slug, defaults=defaults)
             created += int(was_created)
-            updated += int(not was_created)
+            if create_only:
+                kept += int(not was_created)
+            else:
+                updated += int(not was_created)
         if options["prune"]:
             deactivated = (
                 NarrativeCondition.objects.exclude(slug__in=slugs)
@@ -238,12 +261,17 @@ class Command(BaseCommand):
                 .update(is_active=False)
             )
         if options["verbosity"]:
-            self.stdout.write(
-                self.style.SUCCESS(
+            if create_only:
+                summary = (
+                    f"narrative conditions: {created} created, {kept} already present and "
+                    f"left untouched, {deactivated} deactivated"
+                )
+            else:
+                summary = (
                     f"narrative conditions: {created} created, {updated} updated, "
                     f"{deactivated} deactivated"
                 )
-            )
+            self.stdout.write(self.style.SUCCESS(summary))
         if not NarrativeCondition.objects.filter(slug="unscathed").exists():
             self.stderr.write(
                 "warning: no 'unscathed' condition exists; sheets that carry no condition "

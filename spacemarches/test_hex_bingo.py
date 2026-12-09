@@ -857,6 +857,94 @@ class HexDiscordIdentityTests(TestCase):
         self.assertEqual(participant.user_id, user.id)
 
 
+class HexSeedModeTests(TestCase):
+    """The seed's two modes: the default refreshes, `--create-only` only fills gaps
+    (docs/mesh-app.md D6). A deploy runs often and must not rewrite edited content."""
+
+    def test_create_only_loads_a_fresh_catalogue(self):
+        call_command("seed_hex_bingo", "--create-only", verbosity=0)
+        self.assertEqual(HexCategory.objects.count(), 4)
+        self.assertEqual(HexChallengeItem.objects.count(), 16)
+
+    def test_create_only_leaves_edited_rows_alone(self):
+        call_command("seed_hex_bingo", verbosity=0)
+        item = HexChallengeItem.objects.get(slug="mesh-handshake")
+        item.title = "Hand-edited title"
+        item.difficulty = 3
+        item.rez_value = 3
+        item.is_active = False
+        item.save()
+        category = HexCategory.objects.get(slug="infosec-intrusion")
+        category.name = "Hand-edited category"
+        category.description = "Hand-edited description"
+        category.save()
+
+        call_command("seed_hex_bingo", "--create-only", verbosity=0)
+
+        item.refresh_from_db()
+        category.refresh_from_db()
+        self.assertEqual(item.title, "Hand-edited title")
+        self.assertEqual(item.difficulty, 3)
+        self.assertEqual(item.rez_value, 3)
+        self.assertFalse(item.is_active)
+        self.assertEqual(category.name, "Hand-edited category")
+        self.assertEqual(category.description, "Hand-edited description")
+
+    def test_create_only_fills_a_gap_and_leaves_the_rest(self):
+        call_command("seed_hex_bingo", verbosity=0)
+        edited = HexChallengeItem.objects.get(slug="mesh-handshake")
+        edited.title = "Hand-edited title"
+        edited.save()
+        HexChallengeItem.objects.get(slug="black-ice-breach").delete()
+
+        call_command("seed_hex_bingo", "--create-only", verbosity=0)
+
+        self.assertEqual(HexChallengeItem.objects.count(), 16)
+        self.assertEqual(
+            HexChallengeItem.objects.get(slug="black-ice-breach").title,
+            "Survive Lethal Black ICE",
+        )
+        edited.refresh_from_db()
+        self.assertEqual(edited.title, "Hand-edited title")
+
+    def test_default_run_refreshes_edited_rows(self):
+        # The destructive default, pinned on purpose: forgetting --create-only is exactly how a
+        # deploy rewrites content, so that behaviour is asserted rather than left to a comment.
+        call_command("seed_hex_bingo", verbosity=0)
+        item = HexChallengeItem.objects.get(slug="mesh-handshake")
+        item.title = "Hand-edited title"
+        item.is_active = False
+        item.save()
+
+        call_command("seed_hex_bingo", verbosity=0)
+
+        item.refresh_from_db()
+        self.assertEqual(item.title, "Spoof a Public Mesh ID")
+        self.assertTrue(item.is_active)
+
+    def test_an_authored_challenge_is_never_touched_by_either_mode(self):
+        author = User.objects.create_user(username="seed-author")
+        category = make_category(slug="authored-cat", name="Authored", sort_order=9)
+        mine = HexChallengeItem.objects.create(
+            category=category,
+            slug="my-own-challenge",
+            title="Mine",
+            description_md="",
+            difficulty=2,
+            rez_value=2,
+            is_active=True,
+            created_by=author,
+        )
+
+        call_command("seed_hex_bingo", verbosity=0)
+        call_command("seed_hex_bingo", "--create-only", verbosity=0)
+
+        mine.refresh_from_db()
+        self.assertEqual(mine.title, "Mine")
+        self.assertEqual(mine.created_by_id, author.id)
+        self.assertTrue(HexCategory.objects.filter(slug="authored-cat").exists())
+
+
 def _tile(board, q, r):
     """The tile payload for (q, r) out of a session board payload."""
     for tile in board["tiles"]:

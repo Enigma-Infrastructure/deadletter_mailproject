@@ -1,12 +1,36 @@
 """Seed initial Hex-Bingo categories and the tiered Eclipse Phase challenges.
 
 Tiers are Green -> Orange -> Red -> White (EP Zone Stalkers sector surveillance); an item's
-tier is also its REZ value (1..4, single digits). Idempotent: `update_or_create` by slug, so a
-second run creates nothing and a re-run refreshes names/values on the existing rows.
+tier is also its REZ value (1..4, single digits). Keyed by slug, so a second run creates
+nothing.
+
+Two modes, because "idempotent" and "non-destructive" are not the same thing:
+
+- **default** — ``update_or_create``: refreshes the fields the seed owns on existing rows. This
+  is what you want while iterating on the catalogue, and it *will* overwrite a title or a tier
+  that was edited in the admin.
+- **``--create-only``** — fills gaps and touches nothing that already exists. Safe to run on
+  every deploy, which is how a fresh server gets a catalogue without a routine deploy ever
+  rewriting content someone edited.
+
+Neither mode ever looks at a row whose slug is not in ``SEED_DATA``: challenges authored in the
+app are never touched (`docs/mesh-app.md` D6).
 """
 from django.core.management.base import BaseCommand
 
 from spacemarches.models import HexCategory, HexChallengeItem
+
+
+def _apply(model, key: dict, defaults: dict, create_only: bool):
+    """Create the row, or update it in place -- unless `create_only`, which only fills gaps.
+
+    One place decides what "seeding" means, so the two modes cannot drift apart. Returns
+    ``(obj, created)``.
+    """
+    if create_only:
+        # get_or_create with defaults creates a missing row and never touches an existing one.
+        return model.objects.get_or_create(**key, defaults=defaults)
+    return model.objects.update_or_create(**key, defaults=defaults)
 
 # (difficulty/tier, slug, title, description). REZ is the tier.
 SEED_DATA = [
@@ -68,28 +92,47 @@ SEED_DATA = [
 class Command(BaseCommand):
     help = "Seed Hex-Bingo categories and the four tiered (Green/Orange/Red/White) challenge sets."
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--create-only",
+            action="store_true",
+            dest="create_only",
+            help=(
+                "Only create rows that are missing; never modify a row that already exists. "
+                "Safe to run on every deploy."
+            ),
+        )
+
     def handle(self, *args, **options):
+        create_only = bool(options.get("create_only"))
         created_cats = 0
         created_items = 0
+        kept_cats = 0
+        kept_items = 0
         for idx, cat_data in enumerate(SEED_DATA):
-            cat, c_created = HexCategory.objects.update_or_create(
-                slug=cat_data["slug"],
-                defaults={
+            cat, c_created = _apply(
+                HexCategory,
+                {"slug": cat_data["slug"]},
+                {
                     "name": cat_data["name"],
                     "icon": cat_data["icon"],
                     "color_hex": cat_data["color_hex"],
                     "description": cat_data["description"],
                     "sort_order": idx,
                 },
+                create_only,
             )
             if c_created:
                 created_cats += 1
+            else:
+                kept_cats += 1
 
             prev_item = None
             for diff, slug, title, desc in cat_data["items"]:
-                item, i_created = HexChallengeItem.objects.update_or_create(
-                    slug=slug,
-                    defaults={
+                item, i_created = _apply(
+                    HexChallengeItem,
+                    {"slug": slug},
+                    {
                         "category": cat,
                         "title": title,
                         "description_md": desc,
@@ -98,13 +141,24 @@ class Command(BaseCommand):
                         "prerequisite_item": prev_item,
                         "is_active": True,
                     },
+                    create_only,
                 )
                 prev_item = item
                 if i_created:
                     created_items += 1
+                else:
+                    kept_items += 1
 
-        self.stdout.write(
-            self.style.SUCCESS(
-                f"Hex-Bingo seed complete: {created_cats} categories created, {created_items} items created."
+        if create_only:
+            message = (
+                f"Hex-Bingo seed (create-only): {created_cats} categories created, "
+                f"{created_items} items created; "
+                f"{kept_cats} category/ies and {kept_items} item(s) already existed and were "
+                f"left untouched."
             )
-        )
+        else:
+            message = (
+                f"Hex-Bingo seed complete: {created_cats} categories created, "
+                f"{created_items} items created ({kept_cats + kept_items} existing row(s) refreshed)."
+            )
+        self.stdout.write(self.style.SUCCESS(message))

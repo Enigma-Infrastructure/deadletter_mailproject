@@ -79,6 +79,15 @@ class Command(BaseCommand):
                             help="Override the fixture path (default: spacemarches/fixtures/meshnet-pack-designs.json).")
         parser.add_argument("--dry-run", action="store_true",
                             help="Report what would be created/updated without writing.")
+        parser.add_argument(
+            "--create-only",
+            action="store_true",
+            dest="create_only",
+            help=(
+                "Only create rows that are missing; never modify a row that already exists. "
+                "Safe to run on every deploy."
+            ),
+        )
 
     def handle(self, *args, **options):
         fixture = Path(settings.BASE_DIR) / "spacemarches" / (options["fixture"] or FIXTURE_RELATIVE)
@@ -89,9 +98,10 @@ class Command(BaseCommand):
             data = json.load(fp)
 
         dry = options["dry_run"]
+        create_only = bool(options.get("create_only"))
         canonical = {} if dry else ensure_canonical_design_packs()
 
-        created = updated = skipped = 0
+        created = updated = kept = skipped = 0
         for row in data:
             pack_slug = (row.get("pack") or "").strip()
             design_pack_slug = CANONICAL_DESIGN_PACK_SLUG.get(pack_slug)
@@ -133,19 +143,33 @@ class Command(BaseCommand):
             if dry:
                 if not Ep2Entry.objects.filter(entry_id=entry_id).exists():
                     created += 1
+                elif create_only:
+                    kept += 1
                 else:
                     updated += 1
                 continue
-            _, created_flag = Ep2Entry.objects.update_or_create(entry_id=entry_id, defaults=payload)
+            # get_or_create under --create-only: an existing row is left exactly as it is.
+            factory = (
+                Ep2Entry.objects.get_or_create
+                if create_only
+                else Ep2Entry.objects.update_or_create
+            )
+            _, created_flag = factory(entry_id=entry_id, defaults=payload)
             if created_flag:
                 created += 1
+            elif create_only:
+                kept += 1
             else:
                 updated += 1
 
-        msg = f"{created} created, {updated} updated"
+        if create_only:
+            msg = f"{created} created, {kept} already present and left untouched"
+        else:
+            msg = f"{created} created, {updated} updated"
         if skipped:
             msg += f", {skipped} skipped (no entry_id, an unmapped design type, or a pack this build does not serve)"
         if dry:
-            self.stdout.write(f"[dry-run] would {msg} (no rows written)")
+            self.stdout.write(f"[dry-run] {msg} (no rows written)")
             return
-        self.stdout.write(self.style.SUCCESS(f"MeshNet seed complete: {msg}."))
+        label = "MeshNet seed (create-only)" if create_only else "MeshNet seed complete"
+        self.stdout.write(self.style.SUCCESS(f"{label}: {msg}."))

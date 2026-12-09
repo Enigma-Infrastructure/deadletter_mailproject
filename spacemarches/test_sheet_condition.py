@@ -13,6 +13,7 @@ from datetime import date
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase
 from django.urls import reverse
 
@@ -38,6 +39,36 @@ User = get_user_model()
 
 def seed():
     call_command("seed_narrative_conditions", verbosity=0)
+
+
+class ConditionSeedModeTests(TestCase):
+    """`--create-only` is the additive form of the seed: the one a routine deploy may run."""
+
+    def test_create_only_leaves_an_edited_condition_alone(self):
+        seed()
+        condition = NarrativeCondition.objects.get(slug=DEFAULT_CONDITION_SLUG)
+        condition.name = "Hand-edited name"
+        condition.save()
+
+        call_command("seed_narrative_conditions", "--create-only", verbosity=0)
+
+        condition.refresh_from_db()
+        self.assertEqual(condition.name, "Hand-edited name")
+
+    def test_create_only_still_fills_a_gap(self):
+        seed()
+        NarrativeCondition.objects.get(slug=DEFAULT_CONDITION_SLUG).delete()
+
+        call_command("seed_narrative_conditions", "--create-only", verbosity=0)
+
+        self.assertTrue(
+            NarrativeCondition.objects.filter(slug=DEFAULT_CONDITION_SLUG).exists()
+        )
+
+    def test_create_only_and_prune_are_refused_together(self):
+        # "Touch nothing that exists" and "deactivate what the list dropped" are opposites.
+        with self.assertRaises(CommandError):
+            call_command("seed_narrative_conditions", "--create-only", "--prune", verbosity=0)
 
 
 class ConditionVocabularyTestCase(TestCase):

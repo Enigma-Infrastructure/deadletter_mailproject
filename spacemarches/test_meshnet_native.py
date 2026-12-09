@@ -106,6 +106,27 @@ class MeshNetNativeSeedTests(TestCase):
         call_command("seed_meshnet_data", verbosity=0)
         self.assertEqual(Ep2Entry.objects.filter(source="meshnet").count(), first)
 
+    def test_create_only_leaves_an_edited_row_alone(self):
+        call_command("seed_meshnet_data", verbosity=0)
+        row = Ep2Entry.objects.filter(source="meshnet").first()
+        row.name = "Hand-edited name"
+        row.save()
+
+        call_command("seed_meshnet_data", "--create-only", verbosity=0)
+
+        row.refresh_from_db()
+        self.assertEqual(row.name, "Hand-edited name")
+
+    def test_create_only_still_fills_a_gap(self):
+        call_command("seed_meshnet_data", verbosity=0)
+        victim = Ep2Entry.objects.filter(source="meshnet").first()
+        entry_id, original_name = victim.entry_id, victim.name
+        victim.delete()
+
+        call_command("seed_meshnet_data", "--create-only", verbosity=0)
+
+        self.assertEqual(Ep2Entry.objects.get(entry_id=entry_id).name, original_name)
+
 
 class MeshNetNativeAdapterTests(TestCase):
     def setUp(self):

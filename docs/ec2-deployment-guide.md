@@ -69,21 +69,37 @@ python app/manage.py collectstatic --no-input --settings=deadletter_mailproject.
 
 # 3. Apply database migrations
 python app/manage.py migrate --settings=deadletter_mailproject.settings_production
+
+# 4. Load content that is *missing*, without touching content that exists.
+#    --create-only creates absent rows and never modifies a row that is present, so each of these
+#    is safe on every deploy. It is also how new content reaches a live server: a challenge, an
+#    EP2 entry, a lifepath table, a MeshNet design, a condition. A row edited in the admin is
+#    left exactly as it is.
+python app/manage.py seed_hex_bingo --create-only --settings=deadletter_mailproject.settings_production
+python app/manage.py seed_ep2_data --create-only --settings=deadletter_mailproject.settings_production
+python app/manage.py seed_lifepath_data --create-only --settings=deadletter_mailproject.settings_production
+python app/manage.py seed_meshnet_data --create-only --settings=deadletter_mailproject.settings_production
+python app/manage.py seed_narrative_conditions --create-only --settings=deadletter_mailproject.settings_production
 ```
 
-**Nothing else goes in this sequence.** In particular, do not add the content seed commands
-here — see §3.1.
+**Only non-destructive commands go in this sequence.** A command may be added above only if it
+*cannot* rewrite content that already exists. Every seed here has a `--create-only` form for
+exactly that reason, and the plain form of each — which *does* overwrite the fields it owns —
+stays out; see §3.1. The rule is about the flags written above, not about the command name: the
+same command is destructive without `--create-only`.
 
-### 3.1 Content bootstrap — once per environment, **never** a deploy step
+Five seeds run on every deploy, which costs a `get_or_create` per fixture row (about 3,600 rows
+in total, a few seconds on a small instance) and a handful of `INSERT`s on the first deploy. If
+you want to see the split before it writes anything, add `--dry-run` (available on
+`seed_ep2_data`, `seed_lifepath_data` and `seed_meshnet_data`).
 
-These commands load reference/content data that migrations do not carry. They are deliberately
-**not** part of the sequence above, because this script is run often (to bring the server up to
-date) and every one of these commands **overwrites the fields it owns**: each resolves rows with
-`update_or_create` keyed by slug / `entry_id`, so a hand-edited title, description, colour,
-`sort_order`, `difficulty`, `rez_value`, `prerequisite_item` or `is_active` is reset by the next
-run. A routine deploy must never rewrite content someone has edited in the admin.
+### 3.1 Deliberate loads — the destructive forms, **never** a deploy step
 
-Run these when standing up a server, and again only when you *mean* to (re)publish content:
+Each seed command has a non-destructive `--create-only` form (step 4). The plain form is a
+*publish*, not a bootstrap: it `update_or_create`s the fields it owns, keyed by slug or
+`entry_id`, so a hand-edited title, name, description, colour, `sort_order`, `severity`,
+`difficulty`, `rez_value`, `prerequisite_item` or `is_active` is reset by the next run. Run these
+only when you *mean* to (re)publish content:
 
 ```bash
 export DJANGO_SETTINGS_MODULE=deadletter_mailproject.settings_production
@@ -93,16 +109,24 @@ python app/manage.py seed_ep2_data --settings=deadletter_mailproject.settings_pr
 python app/manage.py seed_lifepath_data --settings=deadletter_mailproject.settings_production
 python app/manage.py seed_meshnet_data --settings=deadletter_mailproject.settings_production
 python app/manage.py seed_narrative_conditions --settings=deadletter_mailproject.settings_production
+
+# The Mesh App catalogue, refreshed in full. Only when you mean to: this form *will* overwrite
+# edits. The additive form — new items only, nothing touched — is step 4 above.
 python app/manage.py seed_hex_bingo --settings=deadletter_mailproject.settings_production
 ```
 
-> **Why a step and not a hook.** Content that lives only in a command is *empty* on any server
-> nobody ran it on — which is how the Mesh App's challenge catalogue shipped empty to
-> production (migrations `0025`/`0026` are schema-only). But the seeds overwrite, so the honest
-> fix is a recorded one-time load, not a deploy hook. If a seed ever needs to be re-runnable
-> without clobbering edits, give that command a `--create-only` flag (`seed_lifepath_data`
-> already carries `--overwrite-custom` and `--dry-run` in this spirit) rather than putting it
-> back in this script.
+Two more pairs of flags are worth knowing, because each refuses a combination that has no
+meaning: `seed_lifepath_data --create-only --overwrite-custom` and
+`seed_narrative_conditions --create-only --prune` are errors rather than a silent choice between
+two opposites. Note also that `seed_lifepath_data` preserves rows flagged `is_custom=True`
+without any flag at all; `--create-only` goes further and preserves *every* existing row.
+
+> **Why the split.** Content that lives only in a command is *empty* on any server nobody ran it
+> on — which is how the Mesh App's challenge catalogue shipped empty to production (migrations
+> `0025`/`0026` carry no data). `seed_hex_bingo --create-only` was the first fix; on 2026-12-08
+> the same flag was added to the other four, so all five can sit in the sequence and a
+> content-only change can ship with a deploy. The plain forms stay below because "fill the gaps"
+> and "republish everything" are different intentions and only one of them is safe unattended.
 
 ---
 

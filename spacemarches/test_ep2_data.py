@@ -76,6 +76,28 @@ class Ep2EntrySeedTests(TestCase):
         with self.assertRaises(CommandError):
             call_command("seed_ep2_data", "--fixture", "fixtures/does_not_exist.json", verbosity=0)
 
+    def test_create_only_leaves_an_edited_row_alone(self):
+        # The additive form is what a routine deploy runs, so it must not rewrite an edit.
+        call_command("seed_ep2_data", verbosity=0)
+        row = Ep2Entry.objects.filter(pack="armor").first()
+        row.name = "Hand-edited name"
+        row.save()
+
+        call_command("seed_ep2_data", "--create-only", verbosity=0)
+
+        row.refresh_from_db()
+        self.assertEqual(row.name, "Hand-edited name")
+
+    def test_create_only_still_fills_a_gap(self):
+        call_command("seed_ep2_data", verbosity=0)
+        victim = Ep2Entry.objects.filter(pack="armor").first()
+        entry_id, original_name = victim.entry_id, victim.name
+        victim.delete()
+
+        call_command("seed_ep2_data", "--create-only", verbosity=0)
+
+        self.assertEqual(Ep2Entry.objects.get(entry_id=entry_id).name, original_name)
+
 
 class Ep2ServiceTests(TestCase):
     def test_sanitize_ep2_html_strips_scripts_and_attributes(self):

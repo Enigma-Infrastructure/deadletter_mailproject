@@ -5,6 +5,9 @@ Bubz43/ep2e Foundry packs (Eclipse Phase content under CC BY-NC-SA 4.0, Copyrigh
 Posthuman Studios LLC -- see spacemarches/fixtures/ATTRIBUTION.md) and preserves
 the full pack `system` payload per entry. Safe to re-run: existing rows are updated in place keyed
 by entry_id, new rows are created, missing rows are left alone (no deletes).
+
+``--create-only`` makes it additive: absent rows are created and a row that already exists is
+never modified, so it can run in a routine deploy without rewriting anything edited here.
 """
 
 from __future__ import annotations
@@ -39,6 +42,15 @@ class Command(BaseCommand):
             action="store_true",
             help="Report what would be created/updated without writing to the database.",
         )
+        parser.add_argument(
+            "--create-only",
+            action="store_true",
+            dest="create_only",
+            help=(
+                "Only create rows that are missing; never modify a row that already exists. "
+                "Safe to run on every deploy."
+            ),
+        )
 
     def handle(self, *args, **options):
         fixture = Path(settings.BASE_DIR) / "spacemarches" / (options["fixture"] or FIXTURE_RELATIVE)
@@ -49,8 +61,9 @@ class Command(BaseCommand):
             data = json.load(fp)
 
         ids_in_fixture = set()
-        created = updated = 0
+        created = updated = kept = 0
         dry = options["dry_run"]
+        create_only = bool(options.get("create_only"))
         canonical_packs = {} if dry else ensure_canonical_design_packs()
 
         for row in data:
@@ -81,33 +94,48 @@ class Command(BaseCommand):
 
             exists = Ep2Entry.objects.filter(entry_id=entry_id).exists()
             if dry:
-                if exists:
-                    updated += 1
-                else:
+                if not exists:
                     created += 1
+                elif create_only:
+                    kept += 1
+                else:
+                    updated += 1
                 ids_in_fixture.add(entry_id)
                 continue
 
-            _, created_flag = Ep2Entry.objects.update_or_create(
-                entry_id=entry_id,
-                defaults=payload,
+            # get_or_create under --create-only: a row that already exists is left exactly as
+            # it is, which is what makes this form safe in a deploy.
+            factory = (
+                Ep2Entry.objects.get_or_create
+                if create_only
+                else Ep2Entry.objects.update_or_create
             )
+            _, created_flag = factory(entry_id=entry_id, defaults=payload)
             if created_flag:
                 created += 1
+            elif create_only:
+                kept += 1
             else:
                 updated += 1
             ids_in_fixture.add(entry_id)
 
         if dry:
             self.stdout.write(
-                f"[dry-run] would create {created}, update {updated} "
-                f"({len(ids_in_fixture)} rows in fixture; existing rows untouched)"
+                f"[dry-run] would create {created}, "
+                + (f"keep {kept}" if create_only else f"update {updated}")
+                + f" ({len(ids_in_fixture)} rows in fixture; existing rows untouched)"
             )
             return
 
-        self.stdout.write(
-            self.style.SUCCESS(
+        if create_only:
+            message = (
+                f"Ep2Entry seed (create-only): {created} created, "
+                f"{kept} already present and left untouched, "
+                f"{len(ids_in_fixture)} total in fixture."
+            )
+        else:
+            message = (
                 f"Ep2Entry seed complete: {created} created, {updated} updated, "
                 f"{len(ids_in_fixture)} total in fixture."
             )
-        )
+        self.stdout.write(self.style.SUCCESS(message))

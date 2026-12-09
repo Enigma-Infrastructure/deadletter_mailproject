@@ -111,6 +111,23 @@ Answers given by the user, kept here so the record carries them:
     in `list_editable`. All five now live in §3.1 of that guide as a **one-time content
     bootstrap, explicitly not a deploy step**, with the cost recorded: content loaded only by a
     command stays empty on a server nobody ran it on, so the load is a deliberate act.
+  - **Resolved in code, same day.** Documentation alone was the wrong fix: the user authorised a
+    code change, so `seed_hex_bingo` grew a **`--create-only`** flag — `get_or_create` with
+    defaults, so it creates absent rows and never modifies one that exists. That makes the call
+    safe in a routine deploy, and it is back there (step 4 of `docs/ec2-deployment-guide.md` §3),
+    so a new challenge reaches a live server on the next deploy while an edited title, tier or
+    `is_active` is never rewritten. The default mode stays destructive on purpose
+    (`update_or_create`), pinned by `test_default_run_refreshes_edited_rows`, because a
+    deliberate re-run *should* refresh the catalogue.
+  - **All five seeds now carry `--create-only` (2026-12-08c).** The other four
+    (`seed_ep2_data`, `seed_lifepath_data`, `seed_meshnet_data`, `seed_narrative_conditions`)
+    gained the same flag, so all five sit in the deploy sequence and a content-only change can
+    ship with a deploy instead of waiting for a deliberate load. Each is pinned twice in its own
+    test module — an edited row survives the additive run, and a deleted row is still restored —
+    plus a refusal for a flag pair that has no meaning (`--create-only` with
+    `--overwrite-custom`, `--create-only` with `--prune`). The plain forms stay in §3.1 of the
+    deploy guide, because "fill the gaps" and "republish everything" are different intentions
+    and only one of them is safe unattended.
 - **D7 — Non-knockout boards are shared.** `bingo_standard` and `goals_map` become
   per-participant boards: a tile is not owned, it is marked complete by each member *for
   themselves*. Knockout keeps its single `owner` — contention (contested / burned) is its whole

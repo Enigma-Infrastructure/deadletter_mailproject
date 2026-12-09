@@ -8,6 +8,7 @@ from asgiref.sync import async_to_sync
 import discord
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase
 
 from spacemarches.management.commands.run_discord_bot import (
@@ -94,6 +95,37 @@ class LifepathDatabaseAndSeedTests(TestCase):
         entry.refresh_from_db()
         self.assertEqual(entry.title, "English")
         self.assertFalse(entry.is_custom)
+
+    def test_create_only_never_modifies_an_existing_row(self):
+        # Not flagged custom, so the default mode would rewrite it -- only --create-only saves
+        # it. That is the whole point of the flag: a deploy runs the seed, an edit must survive.
+        call_command("seed_lifepath_data", stdout=StringIO())
+        entry = LifepathEntry.objects.get(table__slug="native-tongue", title="English")
+        entry.title = "Hand-edited, and not custom"
+        entry.save()
+
+        call_command("seed_lifepath_data", "--create-only", stdout=StringIO())
+
+        entry.refresh_from_db()
+        self.assertEqual(entry.title, "Hand-edited, and not custom")
+
+    def test_create_only_still_fills_a_gap(self):
+        call_command("seed_lifepath_data", stdout=StringIO())
+        entry = LifepathEntry.objects.get(table__slug="native-tongue", title="English")
+        code, title, table = entry.code, entry.title, entry.table
+        entry.delete()
+
+        call_command("seed_lifepath_data", "--create-only", stdout=StringIO())
+
+        self.assertTrue(
+            LifepathEntry.objects.filter(table=table, code=code, title=title).exists()
+        )
+
+    def test_create_only_and_overwrite_custom_are_refused_together(self):
+        with self.assertRaises(CommandError):
+            call_command(
+                "seed_lifepath_data", "--create-only", "--overwrite-custom", stdout=StringIO()
+            )
 
 
 class LifepathEngineTests(TestCase):
