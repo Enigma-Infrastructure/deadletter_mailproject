@@ -338,7 +338,7 @@ e.g. `Trace & / Counter-Hack / an Intruder`, `Survive a / Pandora Gate`.
 pushed to `production-readiness` and `main`, together with this checkpoint and the matching
 updates to `mesh-app.md`, the main handoff and `docs/README.md`.
 
-## 12. Checkpoint — 2026-12-10: a tile's name, a placement rule, a taller cap (slice 4)
+## 12. Checkpoint — 2026-12-10: a tile's name, a placement rule, a taller cap (slice 4, `8bbd60d`)
 
 Brief and decisions live in `docs/mesh-app.md` §13 (`D14`–`D18`, `Q7`–`Q12` closed, `Q18`/`Q19`
 opened); §13.8 there is the as-built record. This is the dated account of what landed and what went

@@ -501,7 +501,7 @@ are designed to be correct at any radius either way.
 - An empty tile reading `Unassigned`, and no renderer emitting `(q, r)` to a reader any more.
 - The existing JS-mirror test extended to the selector function, so the three renderers cannot drift.
 
-### 13.8 As built — 2026-12-10 (slice 4: a name, a placement rule, and a taller cap)
+### 13.8 As built — 2026-12-10 (slice 4, `8bbd60d`: a name, a placement rule, and a taller cap)
 
 All four decisions landed (D14–D18), with no migration: every part of the naming is derived at read
 time, and the one stored value the placement rule uses (`HexTile.target_difficulty`) already
