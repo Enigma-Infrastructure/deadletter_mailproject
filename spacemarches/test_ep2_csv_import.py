@@ -289,6 +289,38 @@ class ImportCsvCommandTests(CsvImportTestCase):
         self.assertIn("Nothing was written", output)
         self.assertEqual(self.count(), 0)
 
+    def test_dry_run_refuses_a_pack_the_caller_may_not_write(self):
+        """A --dry-run answers the question the real import answers.
+
+        Found by reading the dry run against its own promise (2026-12-09): the
+        report path validated rows and never asked who was asking, so an official
+        pack -- which nobody may write to, staff included -- reported "rows would
+        import" and the apply path then refused the same file.
+        """
+        staff = User.objects.create_user(username="csvstaff", password="pw", is_staff=True)
+        ensure_canonical_design_packs()
+        official = DesignPack.objects.get(slug="ep-crb")
+        path = self.temp_csv(csv_file(HEADER, ROW_OK))
+
+        def run(**extra):
+            return call_command(
+                "import_ep2_csv",
+                file=str(path),
+                pack=official.slug,
+                user=staff.username,
+                stdout=io.StringIO(),
+                **extra,
+            )
+
+        with self.assertRaises(CommandError) as report:
+            run(dry_run=True)
+        with self.assertRaises(CommandError) as applied:
+            run()
+        # One answer, not two: the report path refuses in the apply path's own words.
+        self.assertEqual(str(report.exception), str(applied.exception))
+        self.assertIn("permission", str(applied.exception).lower())
+        self.assertFalse(Ep2Entry.objects.filter(design_pack=official).exists())
+
     def test_command_create_only_refuses_an_existing_row(self):
         path = self.temp_csv(csv_file(HEADER, ROW_OK))
         self.run_command(path)

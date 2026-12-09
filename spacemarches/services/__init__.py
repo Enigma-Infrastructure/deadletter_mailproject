@@ -2,6 +2,7 @@ from .design_pack_service import (
     can_edit_design_pack,
     create_custom_design_pack,
     create_or_update_custom_entry,
+    ensure_can_edit_design_pack,
     ensure_canonical_design_packs,
     export_design_pack_payload,
     get_design_packs_with_counts,
@@ -40,6 +41,7 @@ from .meshnet_adapter_service import export_meshnet_pack_payload, get_meshnet_pa
 
 __all__ = [
     "can_edit_design_pack",
+    "ensure_can_edit_design_pack",
     "complete_discord_link",
     "compute_census_stats",
     "compute_dossier_stats",

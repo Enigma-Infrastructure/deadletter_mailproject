@@ -12,6 +12,12 @@ from django.utils.text import slugify
 from spacemarches.models import DesignPack, Ep2Entry
 from spacemarches.services import roles
 
+# The one voice the "may this user write in this pack" question refuses in.  Every door that asks
+# it -- the pack form, the CSV lane's dry run and apply -- refuses in these words, so a report path
+# cannot promise what an apply path refuses (found 2026-12-09: the CSV dry run promised exactly
+# that, because it asked nobody).
+EDIT_PACK_REFUSAL = "You do not have permission to edit this design pack."
+
 STORYTELLER_PACK_SLUGS = {"creatures", "psi-epsilon-sleights"}
 RESERVED_OFFICIAL_SLUGS = {"ep-crb", "ep-crb-storyteller", "ep-copt", "spacemarches"}
 VALID_ENTRY_CATEGORIES = {choice[0] for choice in Ep2Entry.CATEGORY_CHOICES}
@@ -184,6 +190,16 @@ def can_edit_design_pack(user, pack: DesignPack) -> bool:
     return pack.owner_id == user.id or bool(getattr(user, "is_staff", False))
 
 
+def ensure_can_edit_design_pack(user, pack: DesignPack) -> None:
+    """Ask the access question above and refuse in the one voice (``EDIT_PACK_REFUSAL``).
+
+    A door that asks it must ask *this*: the CSV dry run once reworded nothing and checked nothing,
+    so it reported rows it would refuse to write.  The rule stays in ``can_edit_design_pack``.
+    """
+    if not can_edit_design_pack(user, pack):
+        raise PermissionError(EDIT_PACK_REFUSAL)
+
+
 def _unique_pack_slug(base_text: str) -> str:
     base = slugify(base_text)[:54] or "custom-pack"
     if base in RESERVED_OFFICIAL_SLUGS:
@@ -353,8 +369,7 @@ def persist_custom_entry(
 
 def create_or_update_custom_entry(user, design_pack: DesignPack, data: dict[str, Any]) -> tuple[Ep2Entry, bool]:
     """Create or update a custom Ep2Entry inside an editable DesignPack."""
-    if not can_edit_design_pack(user, design_pack):
-        raise PermissionError("You do not have permission to edit this design pack.")
+    ensure_can_edit_design_pack(user, design_pack)
 
     fields = validated_entry_data(design_pack, data)
     return persist_custom_entry(user, design_pack, fields, is_update=fields["is_update"])

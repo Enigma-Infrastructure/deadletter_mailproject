@@ -175,21 +175,23 @@ mode: there is no `--skip-bad-rows`.
 
 | file | what |
 |---|---|
-| `spacemarches/services/design_pack_service.py` | the row write path split into three single-job functions: `validated_entry_data` (pure validation; returns the field dict, the resolved `entry_id`, and `is_update`), `persist_custom_entry` (the one write implementation; its caller owns permission + validation), `create_or_update_custom_entry` (permission + both — unchanged signature, so the form and JSON lanes behave as before). Validation now **refuses** an `entry_id` over 64 chars instead of truncating it. |
+| `spacemarches/services/design_pack_service.py` | the row write path split into three single-job functions: `validated_entry_data` (pure validation; returns the field dict, the resolved `entry_id`, and `is_update`), `persist_custom_entry` (the one write implementation; its caller owns permission + validation), `create_or_update_custom_entry` (permission + both — unchanged signature, so the form and JSON lanes behave as before). Validation now **refuses** an `entry_id` over 64 chars instead of truncating it. The rule's own refusal words and its gate live beside the rule (`EDIT_PACK_REFUSAL`, `ensure_can_edit_design_pack`), so a report path and an apply path cannot answer the access question differently (§8.7). |
 | `spacemarches/services/ep2_csv_service.py` | **new** — the one implementation of parse → validate → write, shared by both doors. |
-| `spacemarches/management/commands/import_ep2_csv.py` | **new** — `--file --pack --user [--dry-run] [--create-only]`; a refusal exits non-zero via `CommandError` and prints `row N, column X: message`. |
+| `spacemarches/management/commands/import_ep2_csv.py` | **new** — `--file --pack --user [--dry-run] [--create-only]`; a refusal exits non-zero via `CommandError` and prints `row N, column X: message`. It asks the access question through the shared gate **before** its report path, so `--dry-run` refuses a pack the caller may not write to (§8.7). |
 | `spacemarches/views.py` | `design_pack_detail` gains `action="import_pack_csv"` (2 MB cap, **strict** UTF-8, refusal re-renders the report at 200); **new** `ep2_csv_template` serves the template file with an `attachment` disposition. |
 | `spacemarches/urls.py` | `packs/ep2-import-template.csv`, declared **before** `packs/<slug:slug>/` so the slug route cannot swallow it. |
 | `spacemarches/templates/spacemarches/design_pack_detail.html` | a CSV card inside the existing `can_edit` grid: template link, file input, `sm-alert is-error` refusal, and the row/column/value/problem table (row `—` for file-level problems). |
 | `spacemarches/fixtures/ep2_import_template.csv` | **new** — header + three worked rows: two ware rows (`CHN`, `CH`, with a quoted comma in one description) and a `morph` row with `storyteller_only=yes`. |
-| `spacemarches/test_ep2_csv_import.py` | **new** — 37 tests in four classes (parse / service / command / web). |
+| `spacemarches/test_ep2_csv_import.py` | **new** — 38 tests in four classes (parse / service / command / web). |
 
 ### 8.2 Two doors, one service
 
 `import_csv(user, pack, text)` is the only function that writes. The command parses first only
 when it must *report* (`--dry-run`, `--create-only`) and otherwise defers to `import_csv`, which
 re-validates and writes inside one transaction; the view calls `import_csv` directly. Permission
-(`can_edit_design_pack`) is checked at the door and re-checked inside the transaction.
+is asked through one gate — `design_pack_service.ensure_can_edit_design_pack`, which owns the
+rule's words as well as the rule: `import_csv` asks it at the door and again inside the
+transaction, and the command asks it before its report path, because it once did not (§8.7).
 
 ### 8.3 What the refusal report promises
 
@@ -254,6 +256,32 @@ Scratch rows left standing in the shared dev DB for the user to try it: user **`
 entries. The user's own server on `127.0.0.1:8011` does **not** autoreload and needs a restart
 to show any of this; the check ran against a second server on **8012**.
 
+### 8.7 The dry run asked nobody (2026-12-09b, found by auditing the handoff)
+
+`--dry-run` promised an import the real run refuses. The report path called `parse_csv` +
+`validate_rows` and never asked who was asking, so against an **official** pack — which
+`can_edit_design_pack` refuses outright, staff included (`design_pack_service.py:182`) — the same
+command with the same arguments gave:
+
+| run | before | after |
+|---|---|---|
+| `manage.py import_ep2_csv --file …/ep2_import_template.csv --pack ep-copt --user Wizard-Admin --dry-run` | `OK: 3 rows would import into 'ep-copt' (3 new, 0 updated). Nothing was written (--dry-run).` (exit 0) | `CommandError: You do not have permission to edit this design pack.` (exit 1) |
+
+It was **not** found by the suite: no test asserted what a dry run answers about permission. It
+was found by reading the handoff's Next Action back against the code — the row said the CSV lane
+was the tool for `ep-copt`, and asking whether that was true found that the lane would refuse
+that pack and that the dry run would not have said so. The fix is one gate
+(`design_pack_service.ensure_can_edit_design_pack`, with `EDIT_PACK_REFUSAL` for its words) asked
+by the report path and by the apply path, pinned by
+`test_dry_run_refuses_a_pack_the_caller_may_not_write`, which asserts that the two paths refuse
+in **identical** words rather than merely that both refuse.
+
+Pins as run: `manage.py check` → 0 issues; `makemigrations --check --dry-run` → **No changes
+detected**; `spacemarches.test_ep2_csv_import` → **Ran 38 tests … OK**; neighbourhood
+(`test_ep2_csv_import` + `test_ep2_data` + `test_api_caching` + `test_meshnet_native` +
+`test_protection`) → **Ran 114 tests in 128.507s … OK**; full suite `manage.py test --parallel 4`
+→ **Ran 1537 tests in 362.484s … OK (skipped=1)**.
+
 ## 9. Mistakes made on the way
 
 1. **`is_update` was derived from "an id was asked for" instead of "a row exists".** A CSV file's
@@ -288,6 +316,18 @@ to show any of this; the check ran against a second server on **8012**.
 8. **That pin's own first draft put `ZZ` in the wrong column** — one comma short, so the value
    landed in `complexity` instead of `ware_type` and the assertion found no such error. The test
    was wrong, not the code; counting fields by hand is the fix.
+
+9. **The handoff said the CSV lane was the door for `ep-copt`.** It was written into the matrix row
+   and into this document's checkpoint before anyone asked whether it could be true: `ep-copt` is
+   an official pack, so `can_edit_design_pack` refuses it — for staff too — and the lane was never
+   the tool for it. Those 91 rows arrived by fixture (`seed_meshnet_data`; §9 of
+   `docs/sheet-and-roll-flow.md`). Corrected in the matrix, annotated in the checkpoint, kept here
+   because the mistake was *plausible*: the tool existed, the work existed, and nobody had put the
+   two together.
+10. **A report path must ask every question the apply path asks, in the same order.** The dry run
+   validated the file and skipped the permission check, so it promised writes the apply refused
+   (§8.7). The lesson is not "add a check" but "a report that answers a different set of questions
+   is a second opinion, not a preview".
 
 Not fixed, on purpose: the per-row collision reads (§8.4), `--create-only` being checked outside
 the transaction (a shell-only race between two concurrent imports of the same file — both are the

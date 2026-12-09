@@ -1,8 +1,11 @@
 """CSV ingestion for Ep2Entry: parse a file, validate every row, then write once.
 
 Two doors call this module — ``manage.py import_ep2_csv`` and the Storyteller
-upload on a design pack — and both call :func:`import_csv`, so they cannot
-disagree.  The contract, from the brief in ``docs/ep2-content-import.md``:
+upload on a design pack.  The apply path is :func:`import_csv` and the
+command's report path (``--dry-run``) asks
+``design_pack_service.ensure_can_edit_design_pack`` first, so the two cannot
+disagree about the file *or* about who may write it.  The contract, from the
+brief in ``docs/ep2-content-import.md``:
 
 * the whole file is validated before anything is written (C2);
 * any error refuses the whole file with a per-row report and zero writes (C2);
@@ -24,7 +27,7 @@ from django.db import transaction
 from django.utils.text import slugify
 
 from spacemarches.services.design_pack_service import (
-    can_edit_design_pack,
+    ensure_can_edit_design_pack,
     persist_custom_entry,
     validated_entry_data,
 )
@@ -341,8 +344,7 @@ def import_csv(user, design_pack, text: str) -> CsvImportResult:
     Permission is checked at the door and re-checked inside the transaction, so
     a refusal of any kind means nothing was written.
     """
-    if not can_edit_design_pack(user, design_pack):
-        raise PermissionError("You do not have permission to edit this design pack.")
+    ensure_can_edit_design_pack(user, design_pack)
 
     rows = parse_csv(text)
     prepared, errors = validate_rows(design_pack, rows)
@@ -353,8 +355,7 @@ def import_csv(user, design_pack, text: str) -> CsvImportResult:
     updated = 0
     with transaction.atomic():
         # re-check the access rule under the transaction, then write (C2)
-        if not can_edit_design_pack(user, design_pack):
-            raise PermissionError("You do not have permission to edit this design pack.")
+        ensure_can_edit_design_pack(user, design_pack)
         for payload in prepared:
             fields = validated_entry_data(design_pack, payload)
             if payload["_ware"]:

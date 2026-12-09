@@ -15,6 +15,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.contrib.auth import get_user_model
 
 from spacemarches.models import DesignPack, Ep2Entry
+from spacemarches.services.design_pack_service import ensure_can_edit_design_pack
 from spacemarches.services.ep2_csv_service import (
     CsvError,
     CsvImportRefused,
@@ -67,6 +68,14 @@ class Command(BaseCommand):
             raise CommandError(f"Cannot read {path}: {exc}") from exc
         except UnicodeDecodeError as exc:
             raise CommandError(f"{path} is not valid UTF-8 (C9): {exc}") from exc
+
+        # The same question the apply path asks, asked at the same point: a --dry-run that
+        # reported "rows would import" for a pack this user may not write to was answering a
+        # question it had not asked (2026-12-09).
+        try:
+            ensure_can_edit_design_pack(user, pack)
+        except PermissionError as exc:
+            raise CommandError(str(exc)) from exc
 
         if options["dry_run"] or options["create_only"]:
             # report path: same validation, no writes
