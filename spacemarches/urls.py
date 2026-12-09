@@ -16,6 +16,11 @@ urlpatterns = [
     path("compendium/", views.compendium_list, name="compendium_list"),
     path("compendium/<str:entry_id>/", views.compendium_detail, name="compendium_detail"),
     path("packs/", views.design_pack_list, name="design_pack_list"),
+    path(
+        "packs/ep2-import-template.csv",
+        views.ep2_csv_template,
+        name="ep2_csv_template",
+    ),
     path("packs/<slug:slug>/", views.design_pack_detail, name="design_pack_detail"),
     path("packs/<slug:slug>/export/", views.design_pack_export, name="design_pack_export"),
     path("forums/", views.forum_list, name="forum_list"),

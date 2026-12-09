@@ -1,0 +1,4 @@
+key,name,category,pack,entry_type,ware_type,complexity,gear_points,description,reference,storyteller_only
+cortical-stack,Cortical Stack,gear,physical-augmentations,physicalTech,CHN,major,3,Memory diamond storage unit for ego backups.,Eclipse Phase Second Edition p. 326,no
+access-jacks,Access Jacks,gear,physical-augmentations,physicalTech,CH,minor,1,"External sockets for direct interface with mesh inserts, cyberbrains, and other devices.",Eclipse Phase Second Edition p. 326,no
+alder-manse,Alder Manse,morph,spacemarches,morph-genome,,major,6,A quiet body kept for long winters.,Example source,yes

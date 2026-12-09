@@ -1,0 +1,373 @@
+"""CSV ingestion for Ep2Entry: parse a file, validate every row, then write once.
+
+Two doors call this module — ``manage.py import_ep2_csv`` and the Storyteller
+upload on a design pack — and both call :func:`import_csv`, so they cannot
+disagree.  The contract, from the brief in ``docs/ep2-content-import.md``:
+
+* the whole file is validated before anything is written (C2);
+* any error refuses the whole file with a per-row report and zero writes (C2);
+* the apply loop runs inside one transaction, so a failure cannot leave a
+  partial file behind;
+* rows land through the pack write path's own normalisation
+  (``design_pack_service.validated_entry_data``), so a CSV row, a form row and
+  a JSON pack row are the same kind of row (C4).
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+from dataclasses import dataclass
+from typing import Any
+
+from django.db import transaction
+from django.utils.text import slugify
+
+from spacemarches.services.design_pack_service import (
+    can_edit_design_pack,
+    persist_custom_entry,
+    validated_entry_data,
+)
+from spacemarches.services.ep2_service import format_pack_label
+
+# The template's columns, in order: the EP2e "Ware Type | Comp/GP | Description"
+# table plus the three the entry itself needs (C4).
+CSV_COLUMNS: tuple[str, ...] = (
+    "key",
+    "name",
+    "category",
+    "pack",
+    "entry_type",
+    "ware_type",
+    "complexity",
+    "gear_points",
+    "description",
+    "reference",
+    "storyteller_only",
+)
+REQUIRED_COLUMNS: tuple[str, ...] = ("key", "name", "category")
+
+MAX_ROWS = 500  # same ceiling as the JSON pack lane
+MAX_BYTES = 2 * 1024 * 1024  # same ceiling as the JSON pack lane's upload
+FORMULA_PREFIXES = ("=", "+", "@")  # a cell a spreadsheet would evaluate (C8)
+
+# The book's ware-type letters (EP2e, "Gear Rules"): the word the pack payloads
+# store for the same fact, so single-domain CSV rows read exactly like pack rows.
+WARE_CODES: dict[str, str] = {
+    "B": "bioware",
+    "C": "cyberware",
+    "H": "hardware",
+    "M": "meshware",
+    "N": "nanoware",
+}
+# Every top-level ``complexity`` value present in the shipped fixture (C4).
+COMPLEXITY_VALUES = ("minor", "moderate", "major", "rare")
+TRUTHY = {"1", "true", "yes", "y", "on"}
+FALSY = {"0", "false", "no", "n", "off", ""}
+
+
+@dataclass(frozen=True)
+class CsvError:
+    """One reason the file was refused.  ``row`` is the line in the file
+    (``0`` for a problem with the whole file, e.g. a bad header)."""
+
+    row: int
+    column: str
+    value: str
+    message: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "row": self.row,
+            "column": self.column,
+            "value": self.value,
+            "message": self.message,
+        }
+
+
+@dataclass(frozen=True)
+class CsvImportResult:
+    created: int
+    updated: int
+    rows: int
+
+
+class CsvImportRefused(ValueError):
+    """The file was refused as a whole; nothing was written (C2)."""
+
+    def __init__(self, errors: list[CsvError], rows: list[dict[str, str]]):
+        self.errors = errors
+        self.rows = rows
+        first = errors[0] if errors else None
+        where = f" (row {first.row})" if first and first.row > 0 else ""
+        super().__init__(
+            f"{len(errors)} problem{'' if len(errors) == 1 else 's'} found{where}; "
+            f"nothing was imported."
+        )
+
+
+def parse_csv(text: str) -> list[dict[str, str]]:
+    """Parse a CSV file into stripped row dicts, refusing bad files as a whole.
+
+    Raises :class:`CsvImportRefused` for an empty file, a missing/unknown/
+    duplicated header, a row with more cells than the header, or too many rows.
+    """
+    body = (text or "").lstrip("\ufeff")
+    if not body.strip():
+        raise CsvImportRefused([CsvError(0, "", "", "The file is empty.")], [])
+
+    reader = csv.DictReader(io.StringIO(body))
+    if not reader.fieldnames:
+        raise CsvImportRefused([CsvError(0, "", "", "The file has no header row.")], [])
+
+    header = [(name or "").strip() for name in reader.fieldnames]
+    errors: list[CsvError] = []
+    seen: set[str] = set()
+    for name in header:
+        if not name:
+            errors.append(CsvError(0, "", "", "The header has an empty column name."))
+        elif name in seen:
+            errors.append(CsvError(0, name, name, "The header repeats this column."))
+        seen.add(name)
+    unknown = [name for name in header if name and name not in CSV_COLUMNS]
+    if unknown:
+        errors.append(
+            CsvError(
+                0,
+                "",
+                ", ".join(unknown),
+                "Unknown column(s). Expected: " + ", ".join(CSV_COLUMNS) + ".",
+            )
+        )
+    missing = [name for name in REQUIRED_COLUMNS if name not in header]
+    if missing:
+        errors.append(
+            CsvError(0, "", "", "Missing required column(s): " + ", ".join(missing) + ".")
+        )
+    if errors:
+        raise CsvImportRefused(errors, [])
+
+    rows: list[dict[str, str]] = []
+    for raw in reader:
+        named = [value for key, value in raw.items() if key is not None]
+        if not any(str(value or "").strip() for value in named):
+            continue  # a blank line between rows
+        if None in raw:
+            raise CsvImportRefused(
+                [
+                    CsvError(
+                        reader.line_num,
+                        "",
+                        "",
+                        "Row has more cells than the header — check for a stray comma "
+                        "or an unquoted comma in a description.",
+                    )
+                ],
+                [],
+            )
+        row = {name: str(raw.get(name) or "").strip() for name in CSV_COLUMNS}
+        row["_row"] = str(reader.line_num)  # physical line, so a report points into the file
+        rows.append(row)
+        if len(rows) > MAX_ROWS:
+            raise CsvImportRefused(
+                [CsvError(0, "", "", f"A file may carry at most {MAX_ROWS} rows.")],
+                [],
+            )
+    if not rows:
+        raise CsvImportRefused(
+            [CsvError(0, "", "", "The file has a header but no rows.")], []
+        )
+    return rows
+
+
+def _checked(value: str, column: str, why: str) -> None:
+    """Refuse a short field that a spreadsheet would evaluate as a formula (C8)."""
+    if value[:1] in FORMULA_PREFIXES:
+        raise ValueError(f"{column} may not start with '{value[0]}': {why}")
+
+
+def _prepare_row(
+    design_pack, row: dict[str, str], row_no: int, errors: list[CsvError]
+) -> dict[str, Any]:
+    """Column-level checks for one row; appends errors, returns the payload."""
+    add = errors.append
+    row_no = int(row.get("_row") or row_no)  # the line in the file, not the row's index
+
+    key = slugify(row.get("key", ""))
+    if not key:
+        add(CsvError(row_no, "key", row.get("key", ""), "key is required (letters, digits, dashes)."))
+    else:
+        derived = f"{design_pack.slug}:{key}"
+        if len(derived) > 64:
+            limit = 64 - len(design_pack.slug) - 1
+            add(
+                CsvError(
+                    row_no,
+                    "key",
+                    key,
+                    f"key is too long with this pack's prefix — {limit} characters or fewer.",
+                )
+            )
+        else:
+            row["_entry_id"] = derived
+
+    for column in ("name", "category", "pack", "entry_type", "reference", "complexity", "gear_points"):
+        try:
+            _checked(row.get(column, ""), column, "it would be read as a formula.")
+        except ValueError as exc:
+            add(CsvError(row_no, column, row.get(column, ""), str(exc)))
+
+    codes: list[str] = []
+    raw_codes = row.get("ware_type", "").strip()
+    if raw_codes:
+        illegal = [
+            ch for ch in raw_codes.upper() if ch not in WARE_CODES and not ch.isspace()
+        ]
+        if illegal:
+            add(
+                CsvError(
+                    row_no,
+                    "ware_type",
+                    raw_codes,
+                    "use the book's letter codes only (e.g. BCH) — unexpected "
+                    + ", ".join(sorted(set(illegal)))
+                    + "; valid codes: "
+                    + ", ".join(sorted(WARE_CODES))
+                    + ".",
+                )
+            )
+        else:
+            # typed order, de-duplicated: the first letter is the primary domain
+            codes = list(dict.fromkeys(ch for ch in raw_codes.upper() if ch in WARE_CODES))
+
+    complexity = row.get("complexity", "").strip().lower()
+    if complexity and complexity not in COMPLEXITY_VALUES:
+        add(
+            CsvError(
+                row_no,
+                "complexity",
+                complexity,
+                "must be one of: " + ", ".join(COMPLEXITY_VALUES) + ".",
+            )
+        )
+
+    gear_points: int | None = None
+    raw_points = row.get("gear_points", "").strip()
+    if raw_points:
+        if raw_points.isdecimal():
+            gear_points = int(raw_points)
+        else:
+            add(
+                CsvError(
+                    row_no,
+                    "gear_points",
+                    raw_points,
+                    "whole number of gear points; put wording such as '+ Drug' in "
+                    "the description instead.",
+                )
+            )
+
+    flag = row.get("storyteller_only", "").strip().lower()
+    if flag not in TRUTHY | FALSY:
+        add(
+            CsvError(
+                row_no,
+                "storyteller_only",
+                flag,
+                "use yes/no (or 1/0).",
+            )
+        )
+
+    system: dict[str, Any] = {}
+    if codes:
+        system["wareCodes"] = codes
+        system["wareType"] = WARE_CODES[codes[0]]
+    if complexity:
+        system["complexity"] = complexity
+    if gear_points is not None:
+        # the pack payloads store morph points under morphPoints (41 rows) and gear
+        # points under gearPoints (46 rows); the column follows the row's category.
+        resource = "morphPoints" if row.get("category", "").strip().lower() == "morph" else "gearPoints"
+        system["acquisition"] = {"cost": gear_points, "resource": resource}
+
+    return {
+        "_row_no": int(row.get("_row") or row_no),
+        "_ware": bool(codes),
+        "name": row.get("name", ""),
+        "category": row.get("category", ""),
+        "pack": row.get("pack", ""),
+        "entry_type": row.get("entry_type", ""),
+        "reference": row.get("reference", ""),
+        "description": row.get("description", ""),
+        "entry_id": row.get("_entry_id", ""),
+        "is_storyteller_only": flag in TRUTHY,
+        "system": system,
+    }
+
+
+def validate_rows(design_pack, rows: list[dict[str, str]]) -> tuple[list[dict[str, Any]], list[CsvError]]:
+    """Validate every row (C6: all of them, not just the first).  Writes nothing."""
+    errors: list[CsvError] = []
+    prepared: list[dict[str, Any]] = []
+    key_rows: dict[str, int] = {}
+    for row_no, row in enumerate(rows, start=1):
+        payload = _prepare_row(design_pack, row, row_no, errors)
+        entry_id = payload.get("entry_id")
+        if entry_id:
+            if entry_id in key_rows:
+                errors.append(
+                    CsvError(
+                        payload["_row_no"],
+                        "key",
+                        row.get("key", ""),
+                        f"duplicate key — row {key_rows[entry_id]} uses it already.",
+                    )
+                )
+            else:
+                key_rows[entry_id] = payload["_row_no"]
+        try:
+            validated_entry_data(design_pack, payload)
+        except ValueError as exc:
+            errors.append(
+                CsvError(payload["_row_no"], "", payload.get("name", ""), str(exc))
+            )
+        prepared.append(payload)
+    return prepared, errors
+
+
+def import_csv(user, design_pack, text: str) -> CsvImportResult:
+    """Validate the whole file, then write it in one transaction.
+
+    Permission is checked at the door and re-checked inside the transaction, so
+    a refusal of any kind means nothing was written.
+    """
+    if not can_edit_design_pack(user, design_pack):
+        raise PermissionError("You do not have permission to edit this design pack.")
+
+    rows = parse_csv(text)
+    prepared, errors = validate_rows(design_pack, rows)
+    if errors:
+        raise CsvImportRefused(errors, rows)
+
+    created = 0
+    updated = 0
+    with transaction.atomic():
+        # re-check the access rule under the transaction, then write (C2)
+        if not can_edit_design_pack(user, design_pack):
+            raise PermissionError("You do not have permission to edit this design pack.")
+        for payload in prepared:
+            fields = validated_entry_data(design_pack, payload)
+            if payload["_ware"]:
+                # one home for the group label the "Ware" highlight reads (C4)
+                fields["system"] = {
+                    **fields["system"],
+                    "category": format_pack_label(fields["pack"]),
+                }
+            _, was_created = persist_custom_entry(
+                user, design_pack, fields, is_update=fields["is_update"]
+            )
+            if was_created:
+                created += 1
+            else:
+                updated += 1
+    return CsvImportResult(created=created, updated=updated, rows=len(prepared))

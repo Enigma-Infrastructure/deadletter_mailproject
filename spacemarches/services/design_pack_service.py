@@ -232,11 +232,13 @@ def create_custom_design_pack(
     )
 
 
-def create_or_update_custom_entry(user, design_pack: DesignPack, data: dict[str, Any]) -> tuple[Ep2Entry, bool]:
-    """Create or update a custom Ep2Entry inside an editable DesignPack."""
-    if not can_edit_design_pack(user, design_pack):
-        raise PermissionError("You do not have permission to edit this design pack.")
+def validated_entry_data(design_pack: DesignPack, data: dict[str, Any]) -> dict[str, Any]:
+    """Normalise one custom-entry payload and validate it. Reads only — no writes.
 
+    Returns the field dict the write path consumes (plus ``entry_id``, the resolved id).
+    Every caller must go through here, so a form, the JSON pack lane and the CSV lane
+    cannot disagree about what a legal entry is.
+    """
     name = (data.get("name") or "").strip()[:255]
     if not name:
         raise ValueError("Entry name is required.")
@@ -271,45 +273,91 @@ def create_or_update_custom_entry(user, design_pack: DesignPack, data: dict[str,
     else:
         raise ValueError("System payload must be a JSON object.")
 
-    requested_entry_id = (data.get("entry_id") or "").strip()[:64]
+    raw_entry_id = (data.get("entry_id") or "").strip()
+    if len(raw_entry_id) > 64:
+        raise ValueError(f"Entry ID '{raw_entry_id[:80]}' is longer than the 64-character limit.")
+    requested_entry_id = raw_entry_id
     source_name = "spacemarches" if design_pack.slug == DesignPack.TIER_SPACEMARCHES else "custom"
 
+    existing = None
     if requested_entry_id:
         existing = Ep2Entry.objects.filter(entry_id=requested_entry_id).first()
-        if existing:
-            if existing.design_pack_id != design_pack.id:
-                raise ValueError(f"Entry ID '{requested_entry_id}' already belongs to another pack.")
-            existing.name = name
-            existing.category = category
-            existing.pack = pack_group
-            existing.entry_type = entry_type
-            existing.reference = reference
-            existing.description = description
-            existing.is_storyteller_only = is_storyteller_only
-            existing.system = system_payload
-            existing.save()
-            return existing, False
+        if existing and existing.design_pack_id != design_pack.id:
+            raise ValueError(f"Entry ID '{requested_entry_id}' already belongs to another pack.")
         entry_id = requested_entry_id
     else:
         slug_part = slugify(name)[:24] or "entry"
         entry_id = f"{design_pack.slug[:20]}-{slug_part}-{uuid.uuid4().hex[:6]}"[:64]
 
+    return {
+        "source": source_name,
+        "pack": pack_group,
+        "entry_id": entry_id,
+        "name": name,
+        "entry_type": entry_type,
+        "category": category,
+        "description": description,
+        "reference": reference,
+        "is_storyteller_only": is_storyteller_only,
+        "system": system_payload,
+        "requested_entry_id": requested_entry_id,
+        # True only when a row with this id already exists in this pack: an id that
+        # was *asked for* has not been written yet (a CSV file's first import).
+        "is_update": existing is not None,
+    }
+
+
+def persist_custom_entry(
+    user,
+    design_pack: DesignPack,
+    fields: dict[str, Any],
+    *,
+    is_update: bool,
+) -> tuple[Ep2Entry, bool]:
+    """Write one *already validated* custom entry (the single write implementation).
+
+    Callers own both preconditions: permission (``can_edit_design_pack``) and
+    ``validated_entry_data``.  Nothing here validates, so it can be looped over a
+    file inside one transaction after the whole file has passed validation.
+    """
+    if is_update:
+        existing = Ep2Entry.objects.get(entry_id=fields["entry_id"])
+        existing.name = fields["name"]
+        existing.category = fields["category"]
+        existing.pack = fields["pack"]
+        existing.entry_type = fields["entry_type"]
+        existing.reference = fields["reference"]
+        existing.description = fields["description"]
+        existing.is_storyteller_only = fields["is_storyteller_only"]
+        existing.system = fields["system"]
+        existing.save()
+        return existing, False
+
     entry = Ep2Entry.objects.create(
         design_pack=design_pack,
-        source=source_name,
-        pack=pack_group,
-        entry_id=entry_id,
-        name=name,
-        entry_type=entry_type,
-        category=category,
-        description=description,
-        reference=reference,
-        is_storyteller_only=is_storyteller_only,
+        source=fields["source"],
+        pack=fields["pack"],
+        entry_id=fields["entry_id"],
+        name=fields["name"],
+        entry_type=fields["entry_type"],
+        category=fields["category"],
+        description=fields["description"],
+        reference=fields["reference"],
+        is_storyteller_only=fields["is_storyteller_only"],
         is_custom=True,
         created_by=user if (user and getattr(user, "is_authenticated", False)) else None,
-        system=system_payload,
+        system=fields["system"],
     )
     return entry, True
+
+
+def create_or_update_custom_entry(user, design_pack: DesignPack, data: dict[str, Any]) -> tuple[Ep2Entry, bool]:
+    """Create or update a custom Ep2Entry inside an editable DesignPack."""
+    if not can_edit_design_pack(user, design_pack):
+        raise PermissionError("You do not have permission to edit this design pack.")
+
+    fields = validated_entry_data(design_pack, data)
+    return persist_custom_entry(user, design_pack, fields, is_update=fields["is_update"])
 
 
 def serialize_design_pack(pack: DesignPack, *, entry_count: int | None = None) -> dict[str, Any]:

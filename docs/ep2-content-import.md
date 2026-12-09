@@ -1,0 +1,295 @@
+# EP2 content import — a CSV a human can edit, and a door for it
+
+Authoritative handoff: `docs/spacemarches-meshnet-handoff.md`. Index: `docs/README.md`.
+Register of decisions/questions for **this document only**: C1–Cn / Q1–Qn.
+(The mesh app's D/Q registers are separate — see `docs/mesh-app.md`.)
+
+Date note: this document is written on **2026-12-09 local** (git: `Wed Dec 9 2026`).
+The label series in `hex-bingo-handoff.md` / `mesh-app.md` for the same day's work reads
+"2026-12-10" — the labels there are one day ahead of the machine clock. Noted here rather
+than copied silently; correcting them is Q4.
+
+Brief first, then as-built (§8) and the mistakes made on the way (§9).
+
+---
+
+## 1. What exists (verified 2026-12-09)
+
+**Two ingestion lanes already exist, and they are not the same thing.**
+
+| lane | entry point | shape | audience |
+|---|---|---|---|
+| fixture | `seed_ep2_data --fixture` (`spacemarches/management/commands/seed_ep2_data.py`) | `spacemarches/fixtures/ep2_entries.json` — **1042 rows, 55 packs**, keyed on `entry_id`, `--create-only` / `--dry-run` / `--fixture` | a deploy |
+| pack JSON | `import_design_pack_payload(user, raw, target_pack=…)` (`spacemarches/services/design_pack_service.py:360`) | `spacemarches-design-pack/v1`, **≤ 500 entries**, re-keys an `entry_id` that belongs to another pack, then writes row by row | a staff/owner pasting an export |
+
+- **The one row write path** is `create_or_update_custom_entry(user, design_pack, data)`
+  (`design_pack_service.py:235`): permission `can_edit_design_pack` (owner or staff; official
+  packs refused), `name` required, `category` checked against
+  `VALID_ENTRY_CATEGORIES = {choice[0] for choice in Ep2Entry.CATEGORY_CHOICES}`
+  (`design_pack_service.py:17`, 18 choices), `system` accepted as dict or JSON string,
+  `entry_id` collision **across packs refused** ("Entry ID 'x' already belongs to another
+  pack."), in-place update inside the same pack otherwise. `source` becomes `"spacemarches"`
+  or `"custom"`, `is_custom=True`, `created_by` = the user.
+- **A web upload already exists for the JSON lane**: `design_pack_detail` handles
+  `action="import_into_pack"` with `request.FILES` (**2 MB** cap, `read().decode("utf-8",
+  errors="replace")`) and falls through to a 200 render when it fails
+  (`spacemarches/views.py:2640`). The block lives in
+  `spacemarches/templates/spacemarches/design_pack_detail.html:85`.
+- **The read side** (`compendium_detail`, `views.py:2442`) renders `extract_ep2_highlights(entry)`
+  (`spacemarches/services/ep2_service.py:106`). Its **gear branch already reads**:
+  `complexity` → "Complexity", `restricted`, `quality`, `armorValues`, `primaryAttack`, `range`,
+  `softwareType`, and **`system.category` → the highlight labelled "Ware"**. So a gear row with
+  `system.category` already displays its ware group with no read-side change.
+- **Pack payload keys, counted over the fixture** (this is the shape a CSV row must land in):
+
+  | pack key | values seen | book column it is |
+  |---|---|---|
+  | `system.wareType` | `hardware` 72, `cyberware` 56, `bioware` 43, `nanoware` 13, `""` 176 | Ware Type (single domain) |
+  | `system.category` | group labels ("Physical Augments", "Meshware", …) | the table's heading |
+  | `system.complexity` | `minor` 370, `moderate` 195, `major` 96, `rare` 8 | **Comp** (gear rows: 612) |
+  | `system.acquisition` | `{availability, complexity, cost:int, resource, restricted}` — `resource` = `gearPoints` (46) / `morphPoints` (41) | **GP** → `cost` |
+- **The current ware data is a mapping gap, not a data gap.** The 8 augmentation/meshware packs
+  (197 rows) all land as `category="gear"`, `entry_type="physicalTech"`; the ware identity lives
+  only in `system.wareType` / `system.category`.
+- **The source table** (EP2e ch. 16): columns `Ware Type | Comp/GP | Description`; rows may carry
+  several domains (`Grip Pads … BCH`), and GP is sometimes compound (`Min/R/1 + Drug`). The
+  ware-type letters are **B** bioware, **C** cyberware, **H** hardware, **M** meshware,
+  **N** nanoware — <https://eclipsephase.github.io/en/16/01-gear-rules.html> and
+  <https://eclipsephase.github.io/en/16/05-common-tech-and-ware.html>.
+- **No CSV exists anywhere in the ingest path** (verified: no `csv` reader in `seed_*`,
+  `design_pack_service.py`, or `ep2_service.py`).
+- Attribution for the shipped EP2e content: `spacemarches/fixtures/ATTRIBUTION.md` (CC BY-NC-SA 4.0).
+
+## 2. What is missing precisely
+
+1. A file a person can open in a spreadsheet, edit, save, and re-run — today only JSON or a
+   deploy.
+2. A **template** that names the columns and shows one worked row per kind (ware / gear / morph).
+3. A refusal story for a *half*-good file: report **every** bad row, and write **none** of them.
+4. The same importer behind **both** doors (shell command and the Storyteller page), so the two
+   can never disagree.
+5. A ware row that a reader can tell apart from a generic gear row *without* knowing which pack
+   it came from (today: filter by `pack`).
+
+## 3. What the data does not support
+
+- **No `system` column.** `system` is structured JSON; a cell cannot hold it without escaping and
+  multi-value conventions. Every mechanical fact the CSV carries must have its own column and a
+  single documented home in `system`.
+- **No `ware` category.** Adding one costs a model migration, updates every reader of
+  `VALID_ENTRY_CATEGORIES` (the pack form's `<select>`, the JSON lane), and reclassifies 197
+  fixture rows — while pack rows would still arrive as `gear`. Two answers to "what is a ware
+  row" is exactly the disagreement we avoid: classify at read time instead (C5).
+- **`entry_id` is global and ≤ 64 chars.** Fixture ids are plain (`app-lock`), so a CSV key must
+  be namespaced per pack or it would collide with rows it has never seen; and namespacing also
+  makes re-import stable (same key → same id → the row updates instead of duplicating).
+- **Two vocabularies for one key are not allowed.** `system.wareType` already holds pack words
+  (`cyberware`), so the book's letter codes go to a *different* key (C4), and the same key never
+  holds a word in one row and a code in another.
+- **`gear_points` is an integer here** (`acquisition.cost` is `int` in all 87 pack rows). The
+  book's compound cells (`R/1 + Drug`) have no precedent — refusal tells the user to put the rest
+  in `description` (Q2).
+
+## 4. Decisions (C1–C9)
+
+- **C1 — both surfaces, one pass.** *(user, 2026-12-09)* A shell command **and** a
+  Storyteller-only upload form, sharing **one** service function; they are two doors onto the
+  same code, not two implementations.
+- **C2 — a bad file writes nothing.** *(user, 2026-12-09)* Validate the whole file first; any
+  error refuses the import with a per-row report and **zero** rows written. The apply loop then
+  runs inside **one transaction**, so a failure late in the file cannot leave half of it behind.
+  The report's "row" is **the line in the file** (the reader keeps `DictReader.line_num`), so a
+  number in it points at the file you opened; for a file whose cells contain no line break that
+  is also the spreadsheet row.
+- **C3 — key namespacing replaces my proposed source convention.** My earlier proposal said
+  `source="user-import:<who>"`. Reading the actual write path changed this: `source` is the write
+  path's decision (`spacemarches` / `custom`), and fragmenting it would give the read side two
+  source vocabularies. Canonical-row protection comes from the **`entry_id` namespace**
+  (`<pack-slug>:<key>`) plus the existing cross-pack refusal — a user CSV cannot touch a fixture
+  row because it cannot name one.
+- **C4 — the book's columns, stored under the pack payload's own keys.** The template's columns
+  are the book's table plus our three: `key, name, category, pack, entry_type, ware_type,
+  complexity, gear_points, description, reference, storyteller_only`. Mapping (the only mapping
+  that exists):
+  `key` → `entry_id = "<slug>:<key>"` (normalised, ≤ 64 chars, refused not truncated);
+  `ware_type` (letters, several allowed) → `system.wareCodes = ["B","C","H"]`;
+  the **primary** (first) letter also → `system.wareType` as the pack's word (`cyberware`), so
+  single-domain rows are indistinguishable from pack rows;
+  `complexity` → `system.complexity` (validated against the fixture's vocabulary:
+  `minor | moderate | major | rare`);
+  `gear_points` → `system.acquisition = {"cost": <int>, "resource": …}` — the resource
+  follows the row's category (`morphPoints` on a `morph` row, `gearPoints` otherwise),
+  because that is what the pack payloads store for each (41 vs 46 rows);
+  `pack` → `system.category = format_pack_label(pack)` **only when `ware_type` is given**, so the
+  existing "Ware" highlight shows the group exactly as pack rows do.
+- **C5 — classify at read time.** Ware stays `category="gear"` (the pack lane already does
+  this); a future filter reads `system.wareType` / `system.wareCodes` rather than paying a
+  migration to rename a category. The helper that maps letters→words for both lanes is written
+  **when a consumer needs it** — not now (unused code is a defect here).
+- **C6 — refuse the file on an unknown column.** A misspelled header (`waretype`) would silently
+  drop a column of data. Unknown or missing headers are refused with the expected list.
+- **C7 — no multi-value cells, no `system` cell.** One row per thing; a row with several ware
+  types repeats the letters in `ware_type`, never a separator convention inside other columns.
+- **C8 — spreadsheet-formula guard on the short fields.** `key`, `name`, `reference`,
+  `category`, `entry_type`, `complexity`, `gear_points`, `storyteller_only`, `pack` are refused
+  if they start with `=`, `+` or `@`. `description` is prose and is not touched.
+- **C9 — limits mirror the JSON lane.** ≤ **500 rows**, ≤ **2 MB**, UTF-8 (a BOM is accepted,
+  CRLF is accepted; anything else is refused rather than `errors="replace"`-mangled).
+
+## 5. Open questions
+
+- **Q1 — should `system.wareType` exist at all** when `wareCodes` carries the truth, or should a
+  reader derive the word from the code? (Kept for now because it is what pack rows use.)
+- **Q2 — compound GP** (`Min/R/1 + Drug`): a `gear_notes` column, or prose in `description`?
+- **Q3 — does anything display `wareCodes` or a gear row's GP?** Today the highlight shows the
+  *group* (`system.category`) and the top-level `complexity`; neither `wareCodes` nor
+  `acquisition.cost` reaches a reader yet. If a compendium filter by ware domain (or a GP line)
+  is wanted, it is a read-side slice of its own.
+- **Q4 — the "2026-12-10" labels** in the sibling documents run one day ahead of the clock:
+  correct them, or leave the series consistent with itself?
+- **Q5 — should the upload be rate-limited?** It is gated by `can_edit_design_pack` (owner or
+  staff) and capped at 2 MB / 500 rows — the same limits as the JSON door, which has no rate
+  limit either. Making the two doors differ is a decision, not a default.
+
+## 6. Non-goals for this pass
+
+No CSV **export** (the round-trip pin is import → edit → re-import, not export). No `system`
+column. No new category. No change to the JSON lane's behaviour beyond what C2 forces (the
+shared validator). No read-side filter by ware domain (Q3). No Discord route. No partial-file
+mode: there is no `--skip-bad-rows`.
+
+## 7. What will pin it
+
+1. **The shipped template itself imports cleanly** — a test feeds
+   `spacemarches/fixtures/ep2_import_template.csv` through the service and gets 0 errors.
+2. **Nothing on refusal**: bad category, unknown column, duplicate key, cross-pack key, over-long
+   key, >500 rows, non-UTF-8, >2 MB — each asserts the entry count is unchanged.
+3. **Stable re-import**: import, edit a description, re-import → same count, edit applied, 0 new.
+4. **One transaction**: a failure injected on row 2 leaves **0** rows.
+5. **Permission**: a user who cannot edit the pack is refused by both doors, before any write.
+6. **Parity**: the command and the web door produce identical counts for the same file (one
+   service — asserted, not assumed).
+## 8. As built (2026-12-09)
+
+### 8.1 What changed
+
+| file | what |
+|---|---|
+| `spacemarches/services/design_pack_service.py` | the row write path split into three single-job functions: `validated_entry_data` (pure validation; returns the field dict, the resolved `entry_id`, and `is_update`), `persist_custom_entry` (the one write implementation; its caller owns permission + validation), `create_or_update_custom_entry` (permission + both — unchanged signature, so the form and JSON lanes behave as before). Validation now **refuses** an `entry_id` over 64 chars instead of truncating it. |
+| `spacemarches/services/ep2_csv_service.py` | **new** — the one implementation of parse → validate → write, shared by both doors. |
+| `spacemarches/management/commands/import_ep2_csv.py` | **new** — `--file --pack --user [--dry-run] [--create-only]`; a refusal exits non-zero via `CommandError` and prints `row N, column X: message`. |
+| `spacemarches/views.py` | `design_pack_detail` gains `action="import_pack_csv"` (2 MB cap, **strict** UTF-8, refusal re-renders the report at 200); **new** `ep2_csv_template` serves the template file with an `attachment` disposition. |
+| `spacemarches/urls.py` | `packs/ep2-import-template.csv`, declared **before** `packs/<slug:slug>/` so the slug route cannot swallow it. |
+| `spacemarches/templates/spacemarches/design_pack_detail.html` | a CSV card inside the existing `can_edit` grid: template link, file input, `sm-alert is-error` refusal, and the row/column/value/problem table (row `—` for file-level problems). |
+| `spacemarches/fixtures/ep2_import_template.csv` | **new** — header + three worked rows: two ware rows (`CHN`, `CH`, with a quoted comma in one description) and a `morph` row with `storyteller_only=yes`. |
+| `spacemarches/test_ep2_csv_import.py` | **new** — 37 tests in four classes (parse / service / command / web). |
+
+### 8.2 Two doors, one service
+
+`import_csv(user, pack, text)` is the only function that writes. The command parses first only
+when it must *report* (`--dry-run`, `--create-only`) and otherwise defers to `import_csv`, which
+re-validates and writes inside one transaction; the view calls `import_csv` directly. Permission
+(`can_edit_design_pack`) is checked at the door and re-checked inside the transaction.
+
+### 8.3 What the refusal report promises
+
+* every row is checked, not only the first — column-level problems (ware code, complexity, gear
+  points, formula prefix, duplicate key) all appear; a row-level failure stops at that
+  validator's first complaint, because `validated_entry_data` raises once;
+* the page re-renders (200) with the report **and** carries the parsed rows in the context;
+  nothing is written, and the file itself never left the uploader's machine;
+* file-level problems (bad/missing/duplicate header, stray comma, empty file, header-only file,
+  > 500 rows) carry row `—`.
+
+### 8.4 Query shape (not optimized — see §9)
+
+Per row: one `entry_id` collision read during pre-validation, one again inside the transaction,
+then one read + write (update) or one insert. That is the same per-row shape as `seed_ep2_data`
+(`get_or_create` × 1042) and the JSON lane. A batch fetch of the file's ids (one `entry_id__in`)
+would remove the reads, but only by teaching `validated_entry_data` an optional cache — a change
+to the validator both doors share, deferred deliberately.
+
+### 8.5 Pins (commands and counts as run)
+
+* `manage.py check` → **0 issues**; `manage.py makemigrations --check --dry-run` → **No changes
+  detected**.
+* `manage.py test spacemarches.test_ep2_data spacemarches.test_meshnet_native
+  spacemarches.test_templates spacemarches.test_ep2_csv_import` → **Ran 81 tests in 84.709s … OK**.
+* `manage.py test spacemarches.test_ep2_csv_import` → **Ran 37 tests … OK**.
+* Full suite `manage.py test --parallel 4` → **Ran 1536 tests in 296.907s … OK (skipped=1)**.
+
+The six brief pins map to tests as: template → `test_shipped_template_imports_cleanly`;
+refusals write nothing → `test_bad_category_refuses_the_whole_file`,
+`test_unknown_column_refuses_the_file`, `test_key_belonging_to_another_pack_is_refused`;
+stable re-import → `test_reimport_is_stable_and_applies_edits`; one transaction →
+`test_failure_on_a_later_row_leaves_nothing_written`; permission → `test_outsider_cannot_import`
++ `test_official_pack_is_refused_even_for_staff`; parity →
+`test_command_and_web_door_produce_the_same_counts`.
+
+### 8.6 Browser check (2026-12-09, `127.0.0.1:8012`, server restarted for the change)
+
+The page mounts, so the check is mandatory — and it found a bug the tests had missed.
+
+* **The card is there:** `input[name=csv_file]` with `accept=".csv,text/csv"`, `required`,
+  `input[name=action][value=import_pack_csv]`, the heading *Import from CSV*, and the template
+  link resolving to `/spacemarches/packs/ep2-import-template.csv` (a `GET` returns the file with
+  the header row; a `HEAD` is 405, as on the JSON export view).
+* **A good file imports through the form:** uploading the shipped template gives
+  `Imported into 'CSV Demo Pack' (3 created, 0 updated)` and the page reads **3 entries**; the
+  entry cards are *Cortical Stack*, *Access Jacks*, *Alder Manse*.
+* **The read side shows what was written:** `/spacemarches/compendium/csv-demo%3Aaccess-jacks/`
+  renders breadcrumb `GEAR / TECH / PHYSICAL AUGMENTATIONS`, `ID: csv-demo:access-jacks`, and
+  Extracted Stats `COMPLEXITY Minor` + `WARE Physical Augmentations` — the group label the
+  importer sets from `format_pack_label(pack)` reaching the highlight that already existed.
+* **A bad file refuses with a report:** uploading a two-row file whose second row has an empty
+  name and four bad columns renders (200, no redirect) `5 problems found (row 3); nothing was
+  imported.` and a table `Row | Column | Value | Problem` whose five rows are `3 / ware_type /
+  ZZ`, `3 / complexity / mega`, `3 / gear_points / several`, `3 / storyteller_only / maybe`,
+  `3 / — / (empty) / Entry name is required.` — with the entry count still **3**.
+  Those row numbers are the fix for mistake 7 in §9: they said `2` (the filtered index) before
+  this check.
+
+Scratch rows left standing in the shared dev DB for the user to try it: user **`csvdemo`**
+(password set locally) and pack **`/spacemarches/packs/csv-demo/`** with the three template
+entries. The user's own server on `127.0.0.1:8011` does **not** autoreload and needs a restart
+to show any of this; the check ran against a second server on **8012**.
+
+## 9. Mistakes made on the way
+
+1. **`is_update` was derived from "an id was asked for" instead of "a row exists".** A CSV file's
+   first import always asks for an id, so the first nine write tests died with
+   `Ep2Entry.DoesNotExist`. The flag now comes from validation's own lookup
+   (`existing is not None`). Instructive because the refactor *looked* behaviour-preserving.
+2. **`NameError: name 'entry_id' is not defined`** — the same refactor left one reference to a
+   local it had moved. `manage.py check` did not see it (a `NameError` is runtime); the test
+   suite did. Checking is not a substitute for running.
+3. **Row numbers counted the filtered rows**, so a blank line shifted every later number and the
+   report pointed at the wrong place. Now the reader keeps `DictReader.line_num` (the physical
+   line the row ends on).
+4. **A separator check that could never work** — `raw_codes.strip("".join(letters))` is
+   `str.strip(chars)`, not "strip these characters from inside". Replaced while re-reading the
+   new code, before it ever ran: `ch not in WARE_CODES and not ch.isspace()`.
+5. **`gear_points` wrote `resource: "gearPoints"` for every row** — the pack payloads store
+   `morphPoints` on morph rows (41) and `gearPoints` on gear rows (46). Caught while writing the
+   morph test, before it ran.
+6. **Test-side:** an expectation written for data-row ordinals after the row-numbering fix, a
+   parity test that forgot `force_login` (its 302 came from the login redirect, so the assertion
+   that should have caught it passed for the wrong reason), and `response.wsgi_request.messages`
+   (not an attribute — `django.contrib.messages.get_messages` is).
+
+7. **Column-level errors reported the wrong row.** `_prepare_row` used the enumerate index over
+   the *filtered* rows while the row-level validator used the file line, so a bad row's four
+   column errors pointed at row 2 while its name error pointed at row 3. Nothing in the unit
+   tests asserted the row number of a *column* error — only of row-level ones — so the suite was
+   green; the browser check printed the table and it was obvious at a glance. Fixed (one line:
+   `row_no = int(row.get("_row") or row_no)`) and pinned by
+   `test_column_error_carries_the_file_line_not_the_row_index`, which puts a blank line between
+   the rows so the two numbering schemes cannot agree by accident.
+8. **That pin's own first draft put `ZZ` in the wrong column** — one comma short, so the value
+   landed in `complexity` instead of `ware_type` and the assertion found no such error. The test
+   was wrong, not the code; counting fields by hand is the fix.
+
+Not fixed, on purpose: the per-row collision reads (§8.4), `--create-only` being checked outside
+the transaction (a shell-only race between two concurrent imports of the same file — both are the
+same owner, and the web door has no such flag), and no rate limit (Q5 — the JSON door has none
+either).

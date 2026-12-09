@@ -112,6 +112,56 @@
         </form>
       {% endif %}
     </section>
+
+    <section class="sm-card" style="display: flex; flex-direction: column; gap: 0.75rem;">
+      <div>
+        <h2 style="margin-top: 0; font-size: 1.1rem;">Import from CSV</h2>
+        <p class="text-muted" style="font-size: 0.85rem;">Bulk entries from a spreadsheet file. Every row is checked first: one bad row refuses the whole file and writes nothing.</p>
+        <p style="font-size: 0.85rem; margin: 0.35rem 0 0;">
+          <a href="{% url 'spacemarches:ep2_csv_template' %}">Download the CSV template</a>
+          <span class="text-muted">(columns: key, name, category, pack, entry_type, ware_type, complexity, gear_points, description, reference, storyteller_only)</span>
+        </p>
+      </div>
+      <form method="post" enctype="multipart/form-data" style="display: flex; flex-direction: column; gap: 0.65rem;">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="import_pack_csv">
+        <div>
+          <label for="id-csv-file">CSV File</label>
+          <input id="id-csv-file" type="file" name="csv_file" accept=".csv,text/csv" required>
+        </div>
+        <div>
+          <button type="submit" class="btn btn-sm">Import CSV</button>
+        </div>
+      </form>
+      {% if csv_error %}
+        <div class="sm-alert is-error" role="alert">{{ csv_error }}</div>
+      {% endif %}
+      {% if csv_errors %}
+        <div>
+          <p style="font-size: 0.85rem; margin: 0 0 0.4rem;"><strong>Parsed {{ csv_rows|length }} row{{ csv_rows|length|pluralize:"s" }}; none were imported.</strong> Fix these and upload again:</p>
+          <table style="width: 100%; border-collapse: collapse; font-size: 0.8rem;">
+            <thead>
+              <tr style="text-align: left; border-bottom: 1px solid var(--sm-outline-variant);">
+                <th style="padding: 0.25rem 0.4rem 0.25rem 0;">Row</th>
+                <th style="padding: 0.25rem 0.4rem;">Column</th>
+                <th style="padding: 0.25rem 0.4rem;">Value</th>
+                <th style="padding: 0.25rem 0.4rem;">Problem</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for err in csv_errors %}
+                <tr style="border-bottom: 1px solid var(--sm-outline-variant); vertical-align: top;">
+                  <td style="padding: 0.3rem 0.4rem 0.3rem 0;">{% if err.row %}{{ err.row }}{% else %}—{% endif %}</td>
+                  <td style="padding: 0.3rem 0.4rem;">{{ err.column|default:"—" }}</td>
+                  <td style="padding: 0.3rem 0.4rem; word-break: break-word;">{{ err.value|truncatechars:60 }}</td>
+                  <td style="padding: 0.3rem 0.4rem;">{{ err.message }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    </section>
   </div>
 {% endif %}
 

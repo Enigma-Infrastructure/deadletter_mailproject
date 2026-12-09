@@ -156,6 +156,8 @@ from .services.design_pack_service import (
     visible_design_packs_qs,
     visible_ep2_entries_qs,
 )
+from .services.ep2_csv_service import MAX_BYTES as MAX_CSV_BYTES
+from .services.ep2_csv_service import CsvImportRefused, import_csv
 from .services.ep2_service import (
     extract_ep2_highlights,
     format_ep2_system_json,
@@ -2608,6 +2610,12 @@ def design_pack_detail(request, slug: str):
     )
     can_edit = can_edit_design_pack(request.user, pack)
 
+    # CSV import state for the render below (C2: a refusal re-renders with the report
+    # and hands back the rows it parsed — nothing is written).
+    csv_errors: list[dict[str, Any]] = []
+    csv_rows: list[dict[str, str]] = []
+    csv_error = ""
+
     if request.method == "POST":
         if not request.user.is_authenticated:
             return redirect(f"{reverse('login')}?next={request.get_full_path()}")
@@ -2655,6 +2663,34 @@ def design_pack_detail(request, slug: str):
                 return redirect("spacemarches:design_pack_detail", slug=pack.slug)
             except (ValueError, PermissionError) as exc:
                 messages.error(request, str(exc))
+        elif action == "import_pack_csv":
+            upload = request.FILES.get("csv_file")
+            if upload is None:
+                csv_error = "Choose a CSV file to import."
+            elif upload.size > MAX_CSV_BYTES:
+                csv_error = f"CSV file exceeds {MAX_CSV_BYTES // (1024 * 1024)} MB limit."
+            else:
+                try:
+                    # strict UTF-8: a mangled byte would silently corrupt a row (C9)
+                    text = upload.read().decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    csv_error = f"The file is not valid UTF-8: {exc}"
+                else:
+                    try:
+                        result = import_csv(request.user, pack, text)
+                    except CsvImportRefused as exc:
+                        csv_errors = [err.as_dict() for err in exc.errors]
+                        csv_rows = exc.rows
+                        csv_error = str(exc)
+                    except (PermissionError, ValueError) as exc:
+                        csv_error = str(exc)
+                    else:
+                        messages.success(
+                            request,
+                            f"Imported into '{pack.name}' "
+                            f"({result.created} created, {result.updated} updated).",
+                        )
+                        return redirect("spacemarches:design_pack_detail", slug=pack.slug)
         elif action == "delete_entry":
             entry_id = (request.POST.get("entry_id") or "").strip()
             deleted, _ = pack.entries.filter(entry_id=entry_id, is_custom=True).delete()
@@ -2686,8 +2722,24 @@ def design_pack_detail(request, slug: str):
             "can_edit": can_edit,
             "can_delete_pack": can_edit and not pack.is_official,
             "category_choices": Ep2Entry.CATEGORY_CHOICES,
+            "csv_errors": csv_errors,
+            "csv_rows": csv_rows,
+            "csv_error": csv_error,
         },
     )
+
+
+@require_http_methods(["GET"])
+def ep2_csv_template(request) -> HttpResponse:
+    """Download the CSV template for the pack import (docs/ep2-content-import.md)."""
+    template_path = Path(__file__).resolve().parent / "fixtures" / "ep2_import_template.csv"
+    try:
+        text = template_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise Http404(f"CSV template is unavailable: {exc}") from exc
+    response = HttpResponse(text, content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="ep2_import_template.csv"'
+    return response
 
 
 @require_http_methods(["GET"])
