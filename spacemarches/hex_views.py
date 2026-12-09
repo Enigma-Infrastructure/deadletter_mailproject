@@ -19,7 +19,6 @@ Storyteller.
 from __future__ import annotations
 
 import json
-import re
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -63,7 +62,15 @@ def _viewer_pk(request):
     return user.pk if (user is not None and user.is_authenticated) else None
 
 
-def _tile_payload(tile, viewer_is_storyteller: bool, request, *, shared: bool = False, viewer_pid=None):
+def _tile_payload(
+    tile,
+    viewer_is_storyteller: bool,
+    request,
+    *,
+    shared: bool = False,
+    viewer_pid=None,
+    selector: str = "",
+):
     locked = tile.state == "locked" and not viewer_is_storyteller
     payload = {
         "id": tile.id,
@@ -75,6 +82,10 @@ def _tile_payload(tile, viewer_is_storyteller: bool, request, *, shared: bool = 
         "tier_name": tier_name(tile.target_difficulty),
         "clearance_required": tile.clearance_required,
         "locked": locked,
+        # What the reader sees in the cell: the name of the position (D14) and what sits on it.
+        # `q`/`r` stay in the payload because the edit and claim endpoints address a tile by them;
+        # they are an address, not a name, and nothing draws them.
+        "selector": selector,
         "label": "LOCKED" if locked else tile.label,
     }
     # A shared board has no owner: the cell carries who has cleared it, and whether that
@@ -153,17 +164,24 @@ def _session_payload(session, request, participant):
     viewer_is_storyteller = hex_access.is_storyteller(session, request)
     shared = hex_engine.is_shared_board(session)
     viewer_pid = participant.id if participant else None
-    tiles = []
-    for tile in (
+    tile_rows = list(
         session.tiles.select_related("challenge_item__category", "owner")
         .prefetch_related("claims__participant")
         .all()
-    ):
-        tiles.append(
-            _tile_payload(
-                tile, viewer_is_storyteller, request, shared=shared, viewer_pid=viewer_pid
-            )
+    )
+    # One read of the whole board, so every cell's name agrees with every other (D14).
+    selectors = hex_engine.selector_names(session, tile_rows)
+    tiles = [
+        _tile_payload(
+            tile,
+            viewer_is_storyteller,
+            request,
+            shared=shared,
+            viewer_pid=viewer_pid,
+            selector=selectors.get((tile.q, tile.r), ""),
         )
+        for tile in tile_rows
+    ]
     players = session.participants.all().order_by("joined_at")
     return {
         "code": session.code,
@@ -308,6 +326,9 @@ def _render_mesh_app(request, *, error=None, values=None, ac_values=None):
         "profiles": HexSession.RING_PROFILE_CHOICES,
         "tier_names": TIER_NAMES,
         "max_radius": MAX_RADIUS,
+        # Offered as a list rather than spelled out in the template: the cap has one home, and a
+        # builder that offers a radius the engine refuses is a bug nobody would notice until then.
+        "radius_choices": list(range(1, MAX_RADIUS + 1)),
         "error": error,
         "values": values or {},
         "ac_values": ac_values or {},
@@ -440,11 +461,17 @@ def _build_board(request):
 
     placed_n = getattr(session, "placed_selection_count", 0)
     unplaced = getattr(session, "unplaced_selection_count", 0)
+    blank = getattr(session, "unassigned_tile_count", 0)
     note = f"Board {session.code} is live."
     if placed_n:
         note += f" {placed_n} chosen challenge(s) placed."
     if unplaced:
         note += f" {unplaced} selection(s) did not fit and were left out."
+    if blank:
+        # Not a failure: a position with nothing on it is a position the reader can see and a
+        # later charting pass can fill (D16). The Storyteller still has to be told, or a board
+        # full of holes reads as a board that is finished.
+        note += f" {blank} position(s) are Unassigned — add challenges to fill them."
     messages.success(request, note)
     return redirect("spacemarches:hex_canvas", code=session.code)
 
@@ -542,9 +569,12 @@ def api_hex_tile_update(request, code: str):
     except hex_edit_service.HexEditRefused as exc:
         return _edit_refusal(exc)
 
+    selectors = hex_engine.selector_names(session)
     payload = {
         "ok": True,
-        "tile": _tile_payload(tile, True, request),
+        "tile": _tile_payload(
+            tile, True, request, selector=selectors.get((tile.q, tile.r), "")
+        ),
         "board": _board_payload(request, session),
     }
     return JsonResponse(payload)

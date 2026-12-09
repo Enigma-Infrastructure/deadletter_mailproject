@@ -409,7 +409,7 @@ the reason this one must not solve the shortfall with repeats.
 
 ### 13.4 The proposed rule (to settle, not built)
 
-- **D14 (proposal) — a selector id: `<Tier>-<Letter>`, e.g. `White-C`.** One function in
+- **D14 (decided 2026-12-09f, built in §13.8) — a selector id: `<Tier>-<Letter>`, e.g. `White-C`.** One function in
   `hex_layout.py`, derived at read time (never stored), read by the SVG, the PNG and the template's
   JS exactly as the label-fitting contract is. Letters begin at the **north-east corner of the
   band's innermost ring** — for a band that is one ring, that ring; the centre is its own single
@@ -418,23 +418,34 @@ the reason this one must not solve the shortfall with repeats.
   request's `A → Z → ZZ` reaches for. *Consequence to accept:* a grid resize re-tiers the surviving
   rings (already true) and therefore **re-letters them**, so a selector id is a position label, not
   an identity — a claim, a TestRecord or a `HexBingo` never references it.
-- **D15 (proposal) — the scarcest tier is placed, not sprayed.** Within a band, the tiles that get
+- **D15 (decided, built in §13.8) — the scarcest tier is placed, not sprayed.** Within a band, the tiles that get
   the band's own tier are chosen **corners first — the positions farthest from the centre — then the
   largest remaining gaps, recursively**, so a scarce tier is spread evenly and sits on the
   hardest-to-reach hexes rather than wherever the shuffle landed. When the tier's supply is spent the
   rest of the band **becomes the next tier down** (Red for a White band, Orange for a Red one), not
   an unlabelled hole. Generalised: every band boundary is placed by the same rule, which is what the
   request means by "the same strategy for the border between other colours".
-- **D16 — a tile with no content says so, and can be filled.** If no catalogue item is left, the
+- **D18 (decided, built in §13.8) — the degrade is one step, per border, not a fall to the bottom.** The first
+  draft of D15 cascaded a band's leftovers through every lower tier, and the arithmetic shows why
+  that is wrong: at R1 the outer ring would drop 4 → 3 → 2 → 1 and come out **Green at the farthest
+  corner of the board**, which is the opposite of what "fill with Reds once the Whites run out"
+  means. So a leftover of band *t* joins **band *t−1* only** — White → Red, Red → Orange, Orange →
+  Green — and if that band has nothing either, the tile keeps its own band and says
+  `Unassigned` (D16): an uncharted White position, not a Green one. *This also keeps
+  `test_create_session_reports_unplaced_selection` true on its own terms: a radius-1 board's
+  outer ring falls to Red, not into the single Green tile, so two Green selections still cannot
+  land.*
+- **D16 (built in §13.8) — a tile with no content says so, and can be filled.** If no catalogue item is left, the
   tile is named `Unassigned` beside its selector id — never a coordinate — and it is *fillable*:
   the content can be written into it by hand ("chart it", §14). Nothing emits `(q, r)` to a reader
   after this.
-- **D17 (proposal) — the cap rises, and the letters are sized for it.** `MAX_GRID_RADIUS` goes from
-  3 to **16** (the user's scope for Simulspace, hacking maps and TQZ rolltables), which is what makes
-  multi-ring bands real: R4 = Green over rings 0–1, R16 = the four bands in §13.1. The letter
-  sequence is **bijective base-26** — `A`…`Z`, `AA`…`ZZ`, `AAA`… — so a 330-tile band ends at
-  `Red-LR` and the request's "A → Z → ZZ" is exactly this sequence (its 702nd letter is `ZZ`). A
-  band that large also forces the rendering question below (Q11).
+- **D17 (decided 2026-12-09f, built in §13.8) — the cap rises to 5, and the letters are sized beyond it.**
+  `MAX_GRID_RADIUS` goes from 3 to **5**: R4 gives the first multi-ring band (Green over rings 0–1,
+  7 tiles) and R5 the first band needing two letters (Red rings 3–4 = 42 tiles → `Red-A`…
+  `Red-AP`; White is ring 5 = 30 → `White-A`…`White-AD`). The sequence itself is **bijective
+  base-26** — `A`…`Z`, `AA`…`ZZ`, `AAA`… — so the request's "A → Z → ZZ" is exactly this (its 702nd
+  letter is `ZZ`), and a 330-tile band would end at `Red-LR`. Nothing in the rule is tied to the
+  cap; raising it to 16 later is a constant plus its renderer (Q11).
 
 ### 13.5 Decisions to settle (options, and who decides)
 
@@ -448,23 +459,24 @@ the reason this one must not solve the shortfall with repeats.
   the name and what a tier bingo counts all agree. Consequence, on the record: `check_bingos` then
   counts a smaller White band and a Red band that the geometry alone would not have made, and a tier
   bingo already earned keeps the meaning it was earned with (`HexBingo` is append-only).
-- **Q9 — CLOSED 2026-12-09e: raise it to 16** (D17), because the cap is what makes multi-ring bands
-  real and the user's content scope is Simulspace, hacking maps and TQZ rolltables. Bound by Q11
-  below: a cap the canvas cannot draw is not a cap, it is a hang.
-- **Q11 — a 817-tile board must be renderable.** One SVG per tile puts ~8,000 elements in the page
-  and the Pillow PNG (which Discord posts as an attachment) would be roughly 6,000 × 5,000 px. (a)
-  draw the whole board and accept it (simplest, and wrong at R16); (b) draw by **band or viewport** —
-  the canvas renders the bands the viewer is looking at and the PNG is capped to a smaller radius
-  with a link; (c) keep the *editing and play* radius at 16 but generate the attachment PNG only for
-  R≤4, saying so on the board. *Decided by the user with the engineer; it is the gate on D17.*
+- **Q9 — CLOSED 2026-12-09f: the cap goes to 5 this slice, not 16.** (D17 amended below.) R4 is
+  the first multi-ring band and R5 the first board the current whole-board renderer still draws
+  honestly (91 tiles); the climb to 16 rides with the slice that builds band rendering. The naming
+  and placement rules are written radius-independent, so that raise changes a constant and nothing
+  else.
+- **Q11 — CLOSED 2026-12-09f: draw as-is, at R4–R5 only.** The ~8,000-element page and the ~6000×
+  5,000 px attachment stay a later problem because the cap keeps them out of reach. The trigger to
+  reopen it is the cap moving past 5: a cap the canvas cannot draw is not a cap, it is a hang, so
+  `MAX_GRID_RADIUS` above 5 must arrive with a band/viewport renderer or not at all.
 - **Q12 — the letter sequence: decided (engineer).** Bijective base-26 (`A`…`Z`, `AA`…`ZZ`, `AAA`…),
   starting at the band's innermost-ring north-east corner and running clockwise on screen, outward
   ring by ring. This is the request's own `A → Z → ZZ`; the alternative (restart per ring) would give
   two tiles the same name on a multi-ring band and cannot be what was asked for.
-- **Q10 — where the function lives.** (a) `hex_layout.py`, pure and derived, mirrored by the JS like
-  the label contract; (b) `HexTile.selector` property on the model, calling the layout function (the
-  model already owns `label`); (c) stored per tile (rejected: a rule change would need a migration
-  and a resize would have to rewrite rows). *Decided by the engineer, recorded here.*
+- **Q10 — CLOSED 2026-12-09f (engineer): `hex_layout.py`, derived.** A pure function next to the
+  geometry it sorts by, mirrored by the template's JS the way the label contract already is, so the
+  three renderers cannot drift without a test failing. The model-property route would put the
+  sorting rule in `models.py`, where no renderer can see it, and the stored route would need a
+  migration to change the rule and would make a resize rewrite rows.
 
 ### 13.6 Non-goals for this pass
 
@@ -488,6 +500,114 @@ are designed to be correct at any radius either way.
   that no tile is left carrying no tier at all.
 - An empty tile reading `Unassigned`, and no renderer emitting `(q, r)` to a reader any more.
 - The existing JS-mirror test extended to the selector function, so the three renderers cannot drift.
+
+### 13.8 As built — 2026-12-10 (slice 4: a name, a placement rule, and a taller cap)
+
+All four decisions landed (D14–D18), with no migration: every part of the naming is derived at read
+time, and the one stored value the placement rule uses (`HexTile.target_difficulty`) already
+changed meaning in slice 2.
+
+**The name (`hex_layout.py`, D14/Q10/Q12).** `letter_for` (bijective base-26), `clock_offset` (angle
+from the north-east corner, ascending clockwise *on screen* — the renderers' own y flip is what makes
+an increasing mathematical angle read clockwise), `selector_key` (ring, then that angle, then `q`,`r`
+as a total tiebreak) and `selector_map(entries)` → `{(q, r): "White-C"}`. Letters are grouped by the
+tier a tile **carries**, so the prefix and the letter always come from the same set and two tiles on a
+board cannot share a name. `fit_selector` shrinks the font first, then shortens `White-AP` → `W-AP`
+(the tier's initial is its name's first letter, so there is no second table), and only ellipsises if
+even that will not fit. Probed at every radius: at R5 (hex size 36.9) the longest name on the board is
+drawn at font 7 with nothing ellipsised.
+
+**Every place a reader could meet a coordinate.** The server SVG (`class="hex-selector"`, plus
+`data-selector`, the tooltip and the `aria-label`), the Pillow PNG, the template's JS (a mirror of the
+fit rule only — the letters arrive in the payload, because they take the whole board), the payload
+(`selector` beside `label`; `q`/`r` stay as the address the endpoints take), `HexTile.label`'s
+fallback (`Unassigned`, D16), the tile editor's log lines, and three the brief had not listed:
+`hex_engine`'s mark/unmark/knockout event lines, the bot's move message (`discord_bingo`), and the
+drawer's eyebrow, which now shows the cell's name where it used to say "Node". A bot call for a cell
+that is not on the board gets no name at all — the caller says "a cell that is not on this
+board" rather than printing a pair that reads like an address.
+
+**The placement rule (`hex_engine.placement_order` + `allocate_challenges`, D15/D18).** One function
+returns the order a scarce tier hands its items out in: the six corner cells of the set's outermost
+ring, clockwise from north-east, then repeatedly the cell farthest from its nearest already-chosen
+cell, ties inner-then-clockwise. `allocate_challenges` runs the bands from White down, gives each
+tier's candidates to its **own** positions first and only then to the positions that stepped down from
+the band above, and stops a tile from stepping twice (D18). Selection items are offered before the
+weighted pool and on the best positions; `_score_candidate` lost its tier delta with `_pick_challenge`
+(an item is only ever offered to its own tier now), keeping the focus-track and unearned-achievement
+weights.
+
+**The bug the browser found.** The first implementation ordered the whole demand — a band's own
+positions *and* the annex that stepped down into it — in one call. `placement_order` corner-picks the
+outermost ring of whatever set it is given, so on a five-ring board the four Green items landed on
+ring 2 and the Green band's own seven cells (rings 0–1) were left blank. Every unit test passed: the
+cases that pin the corners all had fewer items than positions, so the annex never won. The browser
+check read the built board's JSON and showed `Green MISSING: 7` with four Green items on Green-H…K,
+tiles that are not in the Green band. Fixed by filling `own` first and the annex only with the
+remainder, pinned by `test_a_bands_own_positions_are_filled_before_the_ones_that_stepped_down`, and
+re-verified in the browser (the Green items are on `Green-B`…`Green-E`, the band's first four corners).
+*This is the slice's most instructive mistake: a rule about "which positions" was tested only where
+the two sets could not compete.*
+
+**A resize re-deals, and says so.** `resize_grid` now re-reads each ring's band, releases every
+challenge that no longer belongs to the band it sits on, and fills the bands again by the same rule
+the board was built with (`allocate_challenges` is the one placement path). A challenge that *still*
+matches stays where it is — verified in the browser: growing R4 → R5 moved 4 challenges and left the
+inner band's four items on the same four cells. A tile that is a record keeps its challenge **and** its
+tier whatever the bands now say: marked, claimed, contested or burned, or carrying the Storyteller's
+own title. The report gained `reallocated` (challenges that moved — counted on the challenge, not on
+the band, so the number the log prints is not a lie), `unassigned`, and the log line reads
+"Grid is now R5 — 30 node(s) added, 0 removed. 4 challenge(s) re-dealt. 75 position(s) Unassigned."
+
+**The cap is 5, from one source.** `MAX_GRID_RADIUS = 5`; the builder's radius options are the view's
+`radius_choices` (the template used to spell them out as `"123"`, so the cap could move and the
+builder would keep offering the old one); `MAX_RADIUS` in `hex_views` still borrows the engine's
+constant. A board can be built and drawn at 91 tiles; the whole-board renderer is honest there and
+`Q11` keeps 6+ out of reach until a band/viewport renderer exists.
+
+**What the reader is told.** A board with holes says how many (`session.unassigned_tile_count`, ad-hoc
+like the selection counts): "Board XJ0ELF is live. … 75 position(s) are Unassigned — add challenges to
+fill them." A selection that no band can take is still reported rather than dropped — on a radius-1
+board an Orange pick now has no band to land in at all, because a band may only be filled by its own
+tier or by the one above stepping down (D18), and that is the honest answer.
+
+**Not built (deliberately).** The §10 reshuffle button stays un-built: the user's scope was naming,
+placement and the cap, and resize's re-deal is forced by Q8 rather than wanted for its own sake.
+Charting is §14. And a Storyteller can still re-tier a tile by hand while its challenge stays put —
+the tier badge, the name and the tier bingo all move together (they all read `target_difficulty`), but
+the drawer will show a challenge whose own tier differs. Recorded as **Q18** below rather than fixed.
+
+**Open questions added this slice.**
+
+- **Q18 — should re-tiering a tile bring a challenge with it?** (a) leave it: the Storyteller's tier is
+  the board's statement, and the drawer is the only place the two disagree; (b) let
+  `api_hex_tile_update` accept a `challenge_item` slug so a re-tier can swap the content in one write;
+  (c) warn in the drawer when the challenge's tier differs from the tile's. *Decided by the user.*
+- **Q19 — a board whose pool cannot fill it.** Today a 16-item catalogue over a 91-tile board reports
+  75 `Unassigned` positions after building. (a) leave it (content is §14's job); (b) cap the builder's
+  radius by available supply, or refuse a build the catalogue cannot fill; (c) offer "fill with
+  repeats" at build time, which Q7 closed. *Decided by the user.*
+
+**Verification (this change set).** `manage.py check` clean; `makemigrations --check --dry-run` →
+No changes; the three hex modules 167 tests OK (`test_hex_layout` 32, `test_hex_bingo` 93,
+`test_hex_edit` 42); full suite `manage.py test --parallel 4` — **Ran 1454 tests in 352s, OK
+(skipped=1)** (1419 at slice 3). Browser check (local SQLite, real login, dev server stopped and the
+probe boards deleted afterwards): an R4 board built from the Mesh App — the Green band's own seven
+cells all Green with its four items on `Green-B`…`Green-E`, and the drawer on a blank cell reading
+`Green-A` / "Unassigned"; grown to R5 — 91 tiles, 91 unique selectors, no cell drawing a coordinate,
+every selector inside its chord (font 7, none ellipsised), no console errors, and the band that did
+not have to move did not (the inner four items stayed on the same four cells, every challenge's tier
+still matching its tile); removed back to R4 — "Grid is now R4 — 0 node(s) added, 30 removed. 28
+challenge(s) re-dealt. 45 position(s) Unassigned.", where the 28 counted band changes and was fixed
+to count challenges (the grow-back then read "… 30 node(s) added, 0 removed. 4 challenge(s)
+re-dealt. 75 position(s) Unassigned."); the bot's message and the three event lines name the cell.
+*Two more finds came out of the same read-through after the suite was green: the bot's off-board
+fallback printed the raw axial pair at a reader (D16 forbids it — the helper now returns no name and
+the caller supplies its phrase), and `resize_grid`'s no-op branch returned four of the report's six
+keys (a caller reading `report["unassigned"]` would have raised `KeyError` on a request that changed
+nothing — and pressing "Add outer ring" at the cap answered "choose a radius between 1 and 5", so
+`edit_grid` now refuses at each end in the reader's own terms). Both are pinned.*
+
 
 ## 14. Brief — charting a hex: content a player can write, and rep for getting it wrong (2026-12-09e)
 

@@ -208,6 +208,17 @@ def _render_png_async(session_pk: int) -> bytes:
     return render_session_png(session).getvalue()
 
 
+@sync_to_async
+def _selector_async(session_pk: int, q: int, r: int) -> str:
+    """The name the board gives that cell — the same one the PNG draws in it (D14).
+
+    A pair that is not a cell on this board gets **no** name: `""` rather than the raw axial pair,
+    which a reader would read as an address (D16). The caller supplies its own phrase.
+    """
+    session = _session_queryset().get(pk=session_pk)
+    return hex_engine.selector_names(session).get((q, r), "")
+
+
 # ---------------------------------------------------------------------------
 # Embed builders
 # ---------------------------------------------------------------------------
@@ -411,8 +422,11 @@ async def handle_bingo_claim_command(
 
     png_bytes = await _render_png_async(session.pk)
     embed = _events_embed(result.get("events", []), result.get("progression"))
+    # Name the cell the way the board and the PNG name it (D14): a raw axial pair is an address
+    # for the API, not a name for the table.
+    where = await _selector_async(session.pk, q, r) or "a cell that is not on this board"
     await interaction.response.send_message(
-        content=f"**{session.code}** — move ({q},{r})",
+        content=f"**{session.code}** — move on to {where}",
         embed=embed,
         file=discord.File(io.BytesIO(png_bytes), filename=f"hex-{session.code}.png"),
     )

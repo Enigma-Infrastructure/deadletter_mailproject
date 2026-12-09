@@ -334,5 +334,82 @@ manage panel gone, board still rendered) and **restored** it (panel back, title 
 Every label on the rendered board wrapped to at most three lines with the coordinate above it —
 e.g. `Trace & / Counter-Hack / an Intruder`, `Survive a / Pandora Gate`.
 
-**Not committed yet** — these files sit on `production-readiness` uncommitted, together with this
-checkpoint and the matching updates to `mesh-app.md`, the main handoff and `docs/README.md`.
+**Committed as `98bf669`** ("A board you built must be editable, and a label must fit its hex"),
+pushed to `production-readiness` and `main`, together with this checkpoint and the matching
+updates to `mesh-app.md`, the main handoff and `docs/README.md`.
+
+## 12. Checkpoint — 2026-12-10: a tile's name, a placement rule, a taller cap (slice 4)
+
+Brief and decisions live in `docs/mesh-app.md` §13 (`D14`–`D18`, `Q7`–`Q12` closed, `Q18`/`Q19`
+opened); §13.8 there is the as-built record. This is the dated account of what landed and what went
+wrong.
+
+**Files (no migration).** `services/hex_layout.py` — `letter_for`, `clock_offset`, `selector_key`,
+`selector_map`, `selector_short`, `selector_char_budget`, `fit_selector`, `SELECTOR_SEP`.
+`services/hex_engine.py` — `selector_names`, `placement_order`, `allocate_challenges`, the R5 cap,
+`resize_grid`'s re-deal, `_score_candidate` without its tier delta, `_pick_challenge` deleted.
+`services/hex_svg.py`, `services/hex_renderer.py` — draw `hex-selector`, never `(q,r)`.
+`services/discord_bingo.py` — `_selector_async` for the move message. `hex_views.py` — `selector` in
+the tile payload, `radius_choices`, the Unassigned note in the builder message.
+`templates/spacemarches/simulspace_hex.html` — `selectorShort`/`selectorCharBudget`/`fitSelector`,
+`tileName`, the drawer eyebrow, the grid log. `templates/spacemarches/mesh_app.html` — radius options
+from the view. `models.py` — `HexTile.label` says `Unassigned`. Tests: `test_hex_layout` 20 → 32,
+`test_hex_bingo` 76 → 93, `test_hex_edit` 37 → 42 (placement and selector pins added, and the
+radius expectation rewritten for the new, clearer refusal at the cap).
+
+**Six bugs, in the order they were found.**
+
+1. *A shadowed function.* The new `_score_candidate` was inserted above the old one, so the old
+   four-argument version won and every board build raised `TypeError`. Fifteen seconds of test
+   output; worth recording because a `grep -c "def _score_candidate"` would have shown it.
+2. *The north-east corner sorted last.* Computing the angle with `atan2` gives `-60.00000000000001`
+   for a corner tile, so `(% 360)` produced **360** and the tile that should start the count was
+   lettered last in its ring. Found by probing the ring order, not by a test — the test that pins
+   the order came afterwards.
+3. *A tier's items went outward.* `placement_order` corner-picks the outermost ring of whatever set
+   it is handed, and the first implementation handed it a band's own positions *and* the annex that
+   had stepped down into it. On a five-ring board the four Green items landed on ring 2 and the
+   Green band's own seven cells were blank. **Every unit test passed**: each corners-first pin had
+   fewer items than positions, so the two sets could not compete. The browser check read the built
+   board's JSON (`Green MISSING: 7`, four Green items on `Green-H`…`Green-K`) and showed it; fixed
+   by filling `own` first, annex second, and pinned by
+   `test_a_bands_own_positions_are_filled_before_the_ones_that_stepped_down`.
+4. *A machine value to a reader, in the bot.* `discord_bingo._selector_async` fell back to the raw
+   axial pair (`(9,9)`) for a pair that is not a cell on the board, which reads as an address and is
+   exactly what D16 forbids. Found by re-reading the slice's own code after the suite was green (the
+   path is close to unreachable -- the engine refuses an off-board move first -- which is why no
+   test covered it). The helper now returns no name and the caller supplies its own phrase;
+   `test_the_bot_names_the_cell_it_moved_on` pins the empty string.
+5. *A report that was not the same shape twice.* `resize_grid`'s no-op branch (asking for the
+   radius the board already has) returned four of the report's six keys, so a caller reading
+   `report["unassigned"]` would have raised `KeyError` on a request that changed nothing. It now
+   returns all six, pinned by `test_a_resize_to_the_radius_it_already_has_reports_no_changes`.
+6. *A refusal that told the reader to choose something they were not choosing.* With the cap at 5
+   the "Add outer ring" button — which the manage panel shows at every radius — handed back the
+   engine's "Choose a radius between 1 and 5." Pressing a button is not choosing a radius, so
+   `hex_edit_service.edit_grid` now refuses at each end in the reader's own terms ("already at the
+   largest grid (R5)" / "already at its smallest grid (R1)"), and the engine's range guard stays
+   pinned on its own (`test_the_engine_refuses_a_radius_the_grid_does_not_allow`).
+
+**Decisions worth remembering.** A selector is a *position label*: derived at read time, never
+stored, and no claim, roll or bingo references one. The letters group by the tier a tile **carries**
+(`target_difficulty`), which is the single value the colour, the name and the tier bingo all read —
+a Storyteller's hand re-tier therefore moves all three together, and only the drawer can show a
+challenge whose own tier differs (Q18). A resize re-deals: challenges that still belong to their
+band stay put, marked/claimed/burned/hand-titled tiles keep their challenge *and* their tier
+whatever the bands now say, and the log says how many challenges moved. A band that runs out hands
+its leftover positions **one** tier down (D18) — cascading further would have painted the farthest
+corner of a board Green.
+
+**Verification (SQLite, conda env, 2026-12-10).** `manage.py check` clean;
+`makemigrations --check --dry-run` — **No changes detected**; the three hex modules — **Ran 167 tests, OK**
+(32 + 93 + 42); full suite `manage.py test --parallel 4` — **Ran 1454 tests in 352s, OK (skipped=1)**.
+
+**Browser check (local dev server, real login, server stopped and probe boards deleted afterwards):**
+built an R5 board from the public builder (radius options 1–5) — 91 tiles, 91 unique selectors, **no
+cell drawing a coordinate**, every selector inside its chord (font 7, none ellipsised, no console
+errors); the drawer on a blank cell read eyebrow `Green-A` / title `Unassigned`; removed the outer
+ring (R5 → R4: "Grid is now R4 — 0 node(s) added, 30 removed. 28 challenge(s) re-dealt. 45
+position(s) Unassigned." — the 28 was the counter counting band changes, fixed to count challenges);
+grew it back (R4 → R5: "… 4 challenge(s) re-dealt. 75 position(s) Unassigned.") with the inner band's
+four items on the same four cells as before, and every challenge's tier still matching its tile.

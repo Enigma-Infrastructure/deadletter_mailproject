@@ -16,8 +16,6 @@ from spacemarches.services.hex_layout import (
     BORDER_DIM,
     BURN_CROSS,
     CONTESTED_RING,
-    COORD_FONT_FLOOR,
-    COORD_FONT_FRACTION,
     COORD_OFFSET,
     DEFAULT_TIER_COLOR,
     LABEL_FONT_FLOOR,
@@ -32,8 +30,10 @@ from spacemarches.services.hex_layout import (
     TIER_FONT_FRACTION,
     TIER_OFFSET,
     axial_to_pixel,
+    fit_selector,
     hex_half_width,
     hex_vertices,
+    selector_map,
     tier_name,
 )
 
@@ -212,6 +212,8 @@ def render_session_png(
     """
     tiles = list(session.tiles.select_related("challenge_item", "challenge_item__category", "owner", "owner__session").all())
     tiles.sort(key=lambda t: (t.ring, t.q, t.r))
+    # Same reading of the selector as the SVG and the JS (services/hex_layout.py is the contract).
+    selectors = selector_map([(t.q, t.r, t.target_difficulty) for t in tiles])
 
     img = Image.new("RGBA", (pixel_size, pixel_size), BG)
     draw = ImageDraw.Draw(img)
@@ -325,10 +327,10 @@ def render_session_png(
 
         # Text — the same three blocks in the same places as the server SVG and the JS
         # (services/hex_layout.py is the contract; the PNG measures where they budget).
-        coord_font = _load_font(max(COORD_FONT_FLOOR, int(hsize * COORD_FONT_FRACTION)))
-        coord = f"({tile.q},{tile.r})"
-        coord_y = cy + hsize * COORD_OFFSET
-        draw.text((cx - _measure(draw, coord, coord_font) / 2, coord_y), coord, fill=TEXT_DIM, font=coord_font)
+        sel_text, sel_font = fit_selector(selectors.get((tile.q, tile.r), ""), hsize)
+        sel_font = _load_font(sel_font)
+        sel_y = cy + hsize * COORD_OFFSET
+        draw.text((cx - _measure(draw, sel_text, sel_font) / 2, sel_y), sel_text, fill=TEXT_DIM, font=sel_font)
 
         if state == "locked" and not include_locked:
             label = "LOCKED"
@@ -348,7 +350,7 @@ def render_session_png(
             draw.text((cx - line_w / 2, label_top + i * label_line_h), line, fill=label_color, font=label_font)
 
         # Tier badge — the colour's own name (Green/Orange/Red/White), under the top vertex
-        # where the coordinate line now sits below it.
+        # where the selector line now sits below it.
         tier_badge = tier_name(tier)
         tb_font = _load_font(max(TIER_FONT_FLOOR, int(hsize * TIER_FONT_FRACTION)))
         tb_w = _measure(draw, tier_badge, tb_font)

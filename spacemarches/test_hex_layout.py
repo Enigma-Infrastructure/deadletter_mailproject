@@ -30,18 +30,28 @@ from spacemarches.services.hex_layout import (
     LABEL_TOP_OFFSET,
     TIER_OFFSET,
     fit_label_lines,
+    fit_selector,
+    generate_axial_coords,
     hex_half_width,
     hex_ring,
     label_char_budget,
+    letter_for,
+    selector_key,
+    selector_map,
+    selector_short,
+    clock_offset,
     wrap_to_budgets,
 )
+from spacemarches.services.hex_engine import map_ring_to_difficulty
 from spacemarches.services.hex_renderer import _fit_label, _load_font, _measure
 from spacemarches.services.hex_svg import render_hex_svg
 
 TEMPLATE = Path(settings.BASE_DIR) / "spacemarches" / "templates" / "spacemarches" / "simulspace_hex.html"
 
 LONG = "Infosec & Mesh Intrusion & <the long tail of a title that will not fit>"
-SHORT = "Node (0,0)"
+# Two short words, which is what the ceiling-not-a-quota test needs. It used to be the fallback
+# label `Node (0,0)`; a tile with no content is `Unassigned` now (D16) and never a coordinate.
+SHORT = "Mesh Node"
 # Sizes a board actually renders at: a radius-2 board fills the 800x820 canvas (size ~79),
 # radius 3 is about 57, and the PNG uses the same geometry at the same sizes.
 REAL_SIZES = (91, 79, 57)
@@ -119,7 +129,7 @@ class LabelFittingTests(SimpleTestCase):
         lines, _font = fit_label_lines("Red", 26)
         self.assertEqual(lines, ["Red"])
         lines, _font = fit_label_lines(SHORT, 26)
-        self.assertEqual(lines, ["Node", "(0,0)"])
+        self.assertEqual(lines, ["Mesh", "Node"])
 
     def test_a_word_is_never_split(self):
         lines, _font = fit_label_lines("Requisition a morph and its ware", 57)
@@ -137,8 +147,10 @@ class SvgLabelTests(TestCase):
 
     def setUp(self):
         category = HexCategory.objects.create(slug="label-cat", name="Label")
+        # Difficulty 1, because a radius-1 board's only tier-1 tile is its centre: an Orange item
+        # has no band to land in at that radius and would leave the probe board empty (D18).
         item = HexChallengeItem.objects.create(
-            category=category, slug="label-item", title=LONG, difficulty=2, rez_value=2, is_active=True
+            category=category, slug="label-item", title=LONG, difficulty=1, rez_value=1, is_active=True
         )
         self.session = hex_engine.create_hex_session(
             title="Label probe", mode="bingo_standard", grid_radius=1, placed_items=[item]
@@ -168,9 +180,9 @@ class SvgLabelTests(TestCase):
         self.assertEqual(len(groups), self.session.tiles.count())
         checked = 0
         for group in groups:
-            coord = self._texts(group, "hex-coord")
-            self.assertEqual(len(coord), 1, group[:200])
-            centre_y = coord[0][0] - size * COORD_OFFSET
+            selector = self._texts(group, "hex-selector")
+            self.assertEqual(len(selector), 1, group[:200])
+            centre_y = selector[0][0] - size * COORD_OFFSET
             labels = self._texts(group, "hex-label")
             self.assertTrue(labels)
             self.assertLessEqual(len(labels), LABEL_MAX_LINES)
@@ -188,14 +200,37 @@ class SvgLabelTests(TestCase):
                 checked += 1
         self.assertGreater(checked, 0)
 
-    def test_the_coordinate_sits_under_the_tier_name_above_the_label(self):
-        # 2.1: the middle of the cell belongs to the label, so (q,r) moved up.
+    def test_the_selector_sits_under_the_tier_name_above_the_label(self):
+        # 2.1: the middle of the cell belongs to the label, so the selector moved up.
         svg = render_hex_svg(self.session)
         tier_y = min(y for y, _f, _c in self._texts(svg, "hex-tier"))
-        coord_y = min(y for y, _f, _c in self._texts(svg, "hex-coord"))
+        sel_y = min(y for y, _f, _c in self._texts(svg, "hex-selector"))
         label_y = min(y for y, _f, _c in self._texts(svg, "hex-label"))
-        self.assertLess(tier_y, coord_y)
-        self.assertLess(coord_y, label_y)
+        self.assertLess(tier_y, sel_y)
+        self.assertLess(sel_y, label_y)
+
+    def test_no_raw_coordinate_is_drawn_for_a_reader(self):
+        # `(q,r)` is an axial address — the API takes it, the reader never sees it (D14/D16).
+        svg = render_hex_svg(self.session)
+        self.assertNotRegex(svg, r"\(\s*-?\d+\s*,\s*-?\d+\s*\)")
+        self.assertIn("hex-selector", svg)
+
+    def test_every_cell_carries_its_own_name_and_no_two_share_one(self):
+        svg = render_hex_svg(self.session)
+        names = re.findall(r'data-selector="([^"]*)"', svg)
+        self.assertEqual(len(names), self.session.tiles.count())
+        self.assertTrue(all(names))
+        self.assertEqual(len(set(names)), len(names))
+
+    def test_a_cell_with_no_content_says_so(self):
+        session = hex_engine.create_hex_session(
+            title="Blank probe", mode="bingo_standard", grid_radius=1
+        )
+        blank = [t for t in session.tiles.all() if not t.challenge_item_id]
+        self.assertTrue(blank, "this probe needs a board with a hole in it")
+        for tile in blank:
+            self.assertEqual(tile.label, "Unassigned")
+        self.assertIn("Unassigned", render_hex_svg(session))
 
     def test_escaping_happens_after_wrapping_so_no_entity_is_cut(self):
         svg = render_hex_svg(self.session)
@@ -246,6 +281,89 @@ class PngLabelTests(TestCase):
         self.assertLess(COORD_OFFSET, LABEL_TOP_OFFSET)
 
 
+class SelectorTests(SimpleTestCase):
+    """The name of a position: `<Tier>-<Letter>`, derived at read time and never stored (D14).
+
+    The letters are a *position* label, not an identity: a resize re-letters, and no claim, roll
+    or bingo ever references one. What has to hold is that a reader can name a cell out loud and
+    that the name is unique on its board.
+    """
+
+    @staticmethod
+    def _board(radius):
+        return [
+            (q, r, map_ring_to_difficulty(hex_ring(q, r), radius, "outward"))
+            for q, r in generate_axial_coords(radius)
+        ]
+
+    def test_the_letters_run_a_to_z_and_then_aa(self):
+        self.assertEqual(
+            [letter_for(i) for i in (0, 1, 25, 26, 27, 51, 52)],
+            ["A", "B", "Z", "AA", "AB", "AZ", "BA"],
+        )
+        self.assertEqual(letter_for(701), "ZZ")
+        self.assertEqual(letter_for(702), "AAA")
+
+    def test_a_position_before_the_first_is_a_programming_error_not_a_name(self):
+        with self.assertRaises(ValueError):
+            letter_for(-1)
+
+    def test_ring_one_reads_clockwise_from_the_north_east_corner(self):
+        ring = [(1, -1), (1, 0), (0, 1), (-1, 1), (-1, 0), (0, -1)]
+        self.assertEqual(sorted(ring, key=lambda cell: selector_key(*cell)), ring)
+        self.assertEqual(
+            [clock_offset(*cell) for cell in ring],
+            [0.0, 60.0, 120.0, 180.0, 240.0, 300.0],
+        )
+
+    def test_the_inner_ring_is_counted_before_the_outer_one(self):
+        self.assertLess(selector_key(0, 0), selector_key(1, -1))
+        self.assertLess(selector_key(1, -1), selector_key(2, -2))
+
+    def test_a_band_that_spans_two_rings_is_lettered_inner_ring_first(self):
+        # R4 is why the cap went to 5 (D17): Green covers rings 0-1, so one continuous run of
+        # letters crosses two rings rather than restarting at A on each.
+        names = selector_map(self._board(4))
+        green = [cell for cell, name in names.items() if name.startswith("Green")]
+        self.assertEqual(len(green), 7)
+        self.assertEqual(names[(0, 0)], "Green-A")
+        ring_one = sorted(
+            (cell for cell in green if hex_ring(*cell) == 1), key=lambda cell: selector_key(*cell)
+        )
+        self.assertEqual(
+            [names[cell] for cell in ring_one],
+            ["Green-B", "Green-C", "Green-D", "Green-E", "Green-F", "Green-G"],
+        )
+
+    def test_every_position_on_a_board_has_a_name_of_its_own(self):
+        for radius in (1, 2, 3, 4, 5):
+            with self.subTest(radius=radius):
+                names = selector_map(self._board(radius))
+                self.assertEqual(len(names), len(generate_axial_coords(radius)))
+                self.assertEqual(len(set(names.values())), len(names))
+
+    def test_the_names_carry_the_band_sizes_the_cap_was_chosen_for(self):
+        names = selector_map(self._board(5))
+        letters: dict[str, list[str]] = {}
+        for name in names.values():
+            tier, _sep, letter = name.partition("-")
+            letters.setdefault(tier, []).append(letter)
+        self.assertEqual(sorted(letters["Green"]), ["A", "B", "C", "D", "E", "F", "G"])
+        # 42 Red positions are A..Z then AA..AP; 30 White are A..Z then AA..AD.
+        self.assertEqual(len(letters["Red"]), 42)
+        self.assertIn("AP", letters["Red"])
+        self.assertNotIn("AQ", letters["Red"])
+        self.assertEqual(len(letters["White"]), 30)
+        self.assertIn("AD", letters["White"])
+        self.assertNotIn("AE", letters["White"])
+
+    def test_a_name_shrinks_before_it_shortens_and_shortens_before_it_ellipsises(self):
+        self.assertEqual(fit_selector("White-AP", 79), ("White-AP", 15))
+        self.assertEqual(fit_selector("White-AP", 16), ("W-AP", 7))
+        self.assertEqual(selector_short("Green-A"), "G-A")
+        self.assertTrue(fit_selector("White-AP", 6)[0].endswith("\u2026"))
+
+
 class JavaScriptMirrorTests(SimpleTestCase):
     """The template cannot be imported, so its constants are read back out of the file."""
 
@@ -286,3 +404,14 @@ class JavaScriptMirrorTests(SimpleTestCase):
     def test_the_template_names_hex_layout_as_the_source(self):
         # A mirror without a pointer goes stale quietly; this one says where to look.
         self.assertIn("services/hex_layout.py", self.source)
+
+    def test_the_template_mirrors_the_selector_fit(self):
+        # The letters are computed on the server and shipped in the payload (D14/Q10); what the
+        # client mirrors is the fit, so a cell reads the same in the SVG and after a re-render.
+        self.assertIn("function fitSelector(", self.source)
+        self.assertIn("function selectorShort(", self.source)
+        self.assertIn("function selectorCharBudget(", self.source)
+        self.assertIn("class=\"hex-selector\"", self.source)
+        self.assertIn("fitSelector(selector, size)", self.source)
+        self.assertNotIn("hex-coord", self.source)
+        self.assertIn("tile.selector", self.source)

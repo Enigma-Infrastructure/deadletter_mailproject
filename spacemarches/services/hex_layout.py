@@ -186,6 +186,139 @@ def hex_ring(q: int, r: int) -> int:
     return max(abs(q), abs(r), abs(-q - r))
 
 
+# ---------------------------------------------------------------------------
+# Selector ids — a tile's name, for a reader
+# ---------------------------------------------------------------------------
+# A hex used to be identified to the reader by its raw axial pair, `(q,r)` — a server value the
+# player never asked for ("never emit a raw uid or server value to a reader"). The replacement is
+# `<Tier>-<Letter>`, e.g. `White-C`: the tier it carries, and its letter within the tiles that
+# share that tier, counted clockwise from the band's north-east corner and continuing outward
+# ring by ring. Derived from the board every time it is read — never stored — so a resize or a
+# re-tier re-letters, and a claim, a TestRecord or a HexBingo never references a letter.
+# One function here, called by the server SVG, the Pillow PNG and the payload the JS renders
+# (`docs/mesh-app.md` D14, Q10).
+SELECTOR_SEP = "-"
+# The short form is the tier's own initial plus the letters (`White-AP` -> `W-AP`), which is what
+# a cell falls back to when the full name will not fit inside its chord. Green / Orange / Red /
+# White have four different initials, so it is unambiguous, and taking it from the tier's name
+# rather than a second table is what keeps the client's mirror of this rule in step.
+
+
+def letter_for(index: int) -> str:
+    """0-based index as a spreadsheet letter: 0 -> `A`, 25 -> `Z`, 26 -> `AA`, 701 -> `ZZ`.
+
+    Bijective base-26 (no zero digit), which is the sequence the request named: `A -> Z -> ZZ`.
+    """
+    n = int(index)
+    if n < 0:
+        raise ValueError("letter_for() needs a position, not a negative offset")
+    letters = ""
+    n += 1
+    while n:
+        n, rem = divmod(n - 1, 26)
+        letters = chr(ord("A") + rem) + letters
+    return letters
+
+
+def clock_offset(q: int, r: int) -> float:
+    """Angle of a tile's centre from the north-east corner, ascending clockwise **on screen**.
+
+    `axial_to_pixel` is the mathematical orientation (y up: `y = 1.5 * r`), so atan2's angle runs
+    east (0°) → north (90°) → west (180°) — counter-clockwise — and it is the screen's own y flip
+    in the renderers that makes the same sequence read **clockwise** to a player. Rotating so the
+    north-east direction (`(k,-k)`, always -60°) lands on 0 makes "start at the north-east corner"
+    a modulo rather than a special case, and is what puts `(1,-1), (1,0), (0,1), (-1,1), (-1,0),
+    (0,-1)` in that order on ring 1 — the order `hex_neighbors` calls clockwise.
+    """
+    x, y = axial_to_pixel(q, r, 1.0)
+    angle = math.degrees(math.atan2(y, x))
+    offset = (angle + 60.0) % 360.0
+    # The north-east direction is exactly -60°, and floating point hands back -60.00000000000001
+    # for the corner tiles — whose offset then lands on 359.999… and wraps to **360**, i.e. after
+    # every other tile instead of first. A tile that sits exactly at the north-east corner starts
+    # the count, which is the whole point of the rotation.
+    if offset > 359.999999 or offset < 1e-9:
+        return 0.0
+    return offset
+
+
+def selector_key(q: int, r: int) -> tuple[float, float, int, int]:
+    """Order a tile's name is counted in: inner ring first, then clockwise from north-east.
+
+    The band's innermost ring starts the letters ("the closest in point") and the walk continues
+    outward, so a band that spans several rings has one continuous A…Z…ZZ run rather than one
+    alphabet per ring — which would name two tiles alike. `(q, r)` closes the key so the order is
+    total and a test can quote it exactly.
+    """
+    return (hex_ring(q, r), clock_offset(q, r), q, r)
+
+
+def selector_map(entries) -> dict[tuple[int, int], str]:
+    """`(q, r) -> "White-A"` for every tile of a board.
+
+    `entries` is an iterable of `(q, r, tier)`. Tiles are grouped by the tier they **carry**
+    (`target_difficulty`, which follows the challenge — `docs/mesh-app.md` Q8), and each group is
+    lettered from A. Grouping by carried tier is what keeps the name unique: the tier prefix and
+    the letter always come from the same set, so no two tiles on a board can share a name.
+    """
+    groups: dict[int, list[tuple[int, int]]] = {}
+    for q, r, tier in entries:
+        groups.setdefault(int(tier), []).append((int(q), int(r)))
+    out: dict[tuple[int, int], str] = {}
+    for tier, coords in groups.items():
+        coords.sort(key=lambda qr: selector_key(*qr))
+        prefix = f"{tier_name(tier)}{SELECTOR_SEP}"
+        for i, (q, r) in enumerate(coords):
+            out[(q, r)] = f"{prefix}{letter_for(i)}"
+    return out
+
+
+def selector_short(name: str) -> str:
+    """The cramped form of a selector: `White-AP` -> `W-AP`. Mirrored by `selectorShort` in the
+    board template, which reads the initial off the same tier name."""
+    tier_part, _, letters = name.partition(SELECTOR_SEP)
+    if not letters:
+        return name
+    return f"{tier_part[:1].upper()}{SELECTOR_SEP}{letters}"
+
+
+def selector_char_budget(size: float, font: int) -> int:
+    """How many characters the selector line may hold at its own height in the cell.
+
+    Same geometry as `label_char_budget`, measured at the selector's band (`COORD_OFFSET`) rather
+    than the label's, and at the line's lower edge too — the cell narrows towards its tips.
+    """
+    inner = size * 0.94
+    edge = abs(COORD_OFFSET) * size + 0.15 * font
+    half = hex_half_width(edge, inner)
+    available = 2.0 * half * LABEL_INSET
+    return max(1, int(available / max(font * GLYPH_WIDTH_RATIO, 1e-6)))
+
+
+def fit_selector(name: str, size: float) -> tuple[str, int]:
+    """`(text, font)` to draw a selector inside a hex of `size`.
+
+    Full name first, stepping the font down from `COORD_FONT_FRACTION * size` to
+    `COORD_FONT_FLOOR`; then the short form; only if even `W-AP` will not fit does the letters
+    line take an ellipsis. The tier name and the letter must both survive if either can: a
+    truncated letter is a name that no longer names anything.
+    """
+    name = (name or "").strip()
+    if not name:
+        return "", max(COORD_FONT_FLOOR, int(size * COORD_FONT_FRACTION))
+    biggest = max(COORD_FONT_FLOOR, int(size * COORD_FONT_FRACTION))
+    short = selector_short(name)
+    for font in range(biggest, COORD_FONT_FLOOR - 1, -1):
+        budget = selector_char_budget(size, font)
+        if len(name) <= budget:
+            return name, font
+        if len(short) <= budget:
+            return short, font
+    # Nothing fits at the floor: keep as much of the short form as the cell can hold.
+    budget = selector_char_budget(size, COORD_FONT_FLOOR)
+    return short[: max(1, budget - 1)] + "…", COORD_FONT_FLOOR
+
+
 def generate_axial_coords(radius: int) -> list[tuple[int, int]]:
     coords = []
     for q in range(-radius, radius + 1):

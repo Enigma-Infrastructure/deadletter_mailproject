@@ -79,7 +79,7 @@
           <div class="ma-field">
             <label for="ma-radius">Radius</label>
             <select id="ma-radius" name="grid_radius">
-              {% for r in "123"|make_list %}<option value="{{ r }}">{{ r }}</option>{% endfor %}
+              {% for r in radius_choices %}<option value="{{ r }}">{{ r }}</option>{% endfor %}
             </select>
           </div>
         </div>

@@ -7,15 +7,12 @@ wired up in the template/JS — this only draws the board.
 from __future__ import annotations
 
 import html
-import math
 import re
 
 from spacemarches.services.hex_layout import (
     BORDER_DIM,
     CONTESTED_RING,
     BURN_CROSS,
-    COORD_FONT_FLOOR,
-    COORD_FONT_FRACTION,
     COORD_OFFSET,
     DEFAULT_TIER_COLOR,
     LABEL_LINE_RATIO,
@@ -28,7 +25,9 @@ from spacemarches.services.hex_layout import (
     axial_to_pixel,
     fit_hex_size,
     fit_label_lines,
+    fit_selector,
     hex_vertices,
+    selector_map,
     tier_name,
 )
 
@@ -58,6 +57,9 @@ def render_hex_svg(
         session.tiles.select_related("challenge_item", "challenge_item__category", "owner").all()
     )
     tiles.sort(key=lambda t: (t.ring, t.q, t.r))
+    # A tile's name is read off the whole board every time it is drawn (D14/Q10): the selector is
+    # a position label, so nothing stores it and a resize re-letters it. One pass, no query.
+    selectors = selector_map([(t.q, t.r, t.target_difficulty) for t in tiles])
 
     coords = [(t.q, t.r) for t in tiles]
     board_w = SVG_WIDTH - 2 * BOARD_PADDING
@@ -127,11 +129,12 @@ def render_hex_svg(
         # Raw text, escaped only when it is drawn: escaping before wrapping is how a title ends
         # up truncated *inside* `&amp;` and prints as mojibake.
         title = "" if locked else (tile.label or "")
-        aria = html.escape(f"{state} hex ({tile.q},{tile.r})")
+        selector = selectors.get((tile.q, tile.r), "")
+        aria = html.escape(f"{state} hex {selector}")
 
-        parts.append(f'<g class="hex-tile hex-tile--{locked and "locked" or state}" data-q="{tile.q}" data-r="{tile.r}" data-state="{state}" data-tier="{tier}" data-claims="{claim_count}" data-mine="{"1" if mine else "0"}" role="button" tabindex="0" aria-label="{aria}">')
+        parts.append(f'<g class="hex-tile hex-tile--{locked and "locked" or state}" data-q="{tile.q}" data-r="{tile.r}" data-selector="{html.escape(selector)}" data-state="{state}" data-tier="{tier}" data-claims="{claim_count}" data-mine="{"1" if mine else "0"}" role="button" tabindex="0" aria-label="{aria}">')
         claim_note = f" · {claim_count} cleared" if claim_count else ""
-        parts.append(f'<title>{html.escape(f"({tile.q},{tile.r}) · Ring {tile.ring} · {tier_name(tier)} · {state}{claim_note}")}</title>')
+        parts.append(f'<title>{html.escape(f"{selector} · Ring {tile.ring} · {tier_name(tier)} · {state}{claim_note}")}</title>')
         if (state == "claimed" and tile.owner_id) or tint:
             parts.append(f'<polygon points="{points}" fill="{fill}" fill-opacity="0.22" stroke="{stroke}" stroke-width="3" {dash}/>')
         else:
@@ -144,9 +147,10 @@ def render_hex_svg(
         # tier badge — the colour's own name (Green / Orange / Red / White)
         tier_font = max(TIER_FONT_FLOOR, int(size * TIER_FONT_FRACTION))
         parts.append(f'<text x="{cx:.1f}" y="{cy + size * TIER_OFFSET:.1f}" text-anchor="middle" class="hex-tier" fill="{stroke if not locked else "#5A6878"}" font-size="{tier_font}">{html.escape(tier_name(tier))}</text>')
-        # coordinates — directly under the tier name, so the middle of the cell is the label's
-        coord_font = max(COORD_FONT_FLOOR, int(size * COORD_FONT_FRACTION))
-        parts.append(f'<text x="{cx:.1f}" y="{cy + size * COORD_OFFSET:.1f}" text-anchor="middle" class="hex-coord" fill="#7C8B9E" font-size="{coord_font}">({tile.q},{tile.r})</text>')
+        # selector — directly under the tier name, so the middle of the cell is the label's. It
+        # shrinks, then shortens (`White-AP` -> `W-AP`), rather than printing a raw axial pair.
+        sel_text, sel_font = fit_selector(selector, size)
+        parts.append(f'<text x="{cx:.1f}" y="{cy + size * COORD_OFFSET:.1f}" text-anchor="middle" class="hex-selector" fill="#7C8B9E" font-size="{sel_font}">{html.escape(sel_text)}</text>')
         # label — wrapped and shrunk to fit the cell (up to LABEL_MAX_LINES lines)
         label_lines, label_font = fit_label_lines("LOCKED" if locked else title, size)
         label_color = "#4A5568" if locked else ("#B9586A" if state == "burned" else "#E6EDF3")

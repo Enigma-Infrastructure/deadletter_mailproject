@@ -1,5 +1,6 @@
 """Tests for the Hex-Bingo / Simulspace Mesh App (engine, renderers, API, canvas)."""
 
+import re
 from io import BytesIO
 
 from django.contrib.auth import get_user_model
@@ -18,8 +19,14 @@ from spacemarches.models import (
     PlayerCategoryProgress,
 )
 from spacemarches.services import hex_access, hex_engine
-from spacemarches.services.hex_layout import TIER_COLORS, TIER_NAMES, generate_axial_coords
-from spacemarches.services.hex_engine import map_ring_to_difficulty
+from spacemarches.services.hex_layout import (
+    TIER_COLORS,
+    TIER_NAMES,
+    clock_offset,
+    generate_axial_coords,
+    hex_ring,
+)
+from spacemarches.services.hex_engine import MAX_GRID_RADIUS, map_ring_to_difficulty
 from spacemarches.services.hex_renderer import render_session_png
 from spacemarches.services.hex_svg import render_hex_svg
 
@@ -490,6 +497,34 @@ class HexMeshAppTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(HexSession.objects.exists())
 
+    def test_the_builder_offers_every_radius_the_engine_allows(self):
+        # The options used to be spelled out in the template as "123", so the cap could move and
+        # the builder would keep offering the old one (or refuse a radius it displayed).
+        resp = self.client.get(self.url("mesh_app"))
+        options = re.findall(r'<option value="(\d+)">', resp.content.decode())
+        for radius in range(1, MAX_GRID_RADIUS + 1):
+            self.assertIn(str(radius), options)
+        self.assertNotIn(str(MAX_GRID_RADIUS + 1), options)
+
+    def test_a_board_can_be_built_at_the_full_cap(self):
+        resp = self.client.post(self.url("mesh_app"), {
+            "action": "build_board", "title": "Wide", "mode": "bingo_standard",
+            "ring_profile": "outward", "grid_radius": str(MAX_GRID_RADIUS),
+        })
+        self.assertEqual(resp.status_code, 302)
+        session = HexSession.objects.get(title="Wide")
+        self.assertEqual(session.tiles.count(), 91)
+
+    def test_a_board_with_holes_says_how_many(self):
+        a = make_item(self.cat, "one-green", difficulty=1, rez_value=1)
+        resp = self.client.post(self.url("mesh_app"), {
+            "action": "build_board", "title": "Holes", "mode": "bingo_standard",
+            "ring_profile": "outward", "grid_radius": "1",
+            "items": [str(a.id)],
+        }, follow=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Unassigned")
+
     def test_builder_reports_selections_that_did_not_fit(self):
         a = make_item(self.cat, "g-a", difficulty=1, rez_value=1)
         b = make_item(self.cat, "g-b", difficulty=1, rez_value=1)
@@ -951,3 +986,201 @@ def _tile(board, q, r):
         if tile["q"] == q and tile["r"] == r:
             return tile
     raise AssertionError(f"no tile ({q},{r}) in payload")
+
+
+class SelectorInTheEventsTests(TestCase):
+    """Every line a move writes, and the bot's own message, name the cell (D14/D16)."""
+
+    def setUp(self):
+        self.session = make_session(mode="bingo_standard", grid_radius=1)
+        user = User.objects.create_user(username="namer-2")
+        self.participant = make_participant(self.session, user)
+
+    def test_marking_unmarking_and_burning_all_name_the_cell(self):
+        marked = hex_engine.claim_or_knockout_tile(self.session, self.participant, 1, -1)
+        self.assertIn("White-A", marked["events"][0])
+        cleared = hex_engine.unclaim_tile(self.session, self.participant, 1, -1)
+        self.assertIn("White-A", cleared["events"][0])
+
+        knockout = make_session(mode="bingo_knockout", grid_radius=1)
+        rival_user = User.objects.create_user(username="rival")
+        rival = make_participant(knockout, rival_user, "Rival")
+        mine = make_participant(knockout, self.participant.user, "Mine")
+        hex_engine.claim_or_knockout_tile(knockout, rival, 1, 0)
+        burned = hex_engine.claim_or_knockout_tile(knockout, mine, 1, 0)
+        self.assertTrue(burned["ok"], burned)
+        self.assertIn("White-", burned["events"][0])
+        self.assertNotRegex(burned["events"][0], r"\(\s*-?\d+\s*,\s*-?\d+\s*\)")
+
+    def test_the_bot_names_the_cell_it_moved_on(self):
+        from asgiref.sync import async_to_sync
+
+        from spacemarches.services import discord_bingo
+
+        selector = async_to_sync(discord_bingo._selector_async)
+        self.assertEqual(selector(self.session.pk, 1, 0), "White-B")
+        # A pair that is not a cell on this board gets no name at all -- a raw axial pair would
+        # read as an address, and the caller supplies its own phrase instead (D16).
+        self.assertEqual(selector(self.session.pk, 9, 9), "")
+
+
+class SelectorOnTheBoardTests(TestCase):
+    """A move names the cell it happened on, in the words the reader sees (D14/D16)."""
+
+    def test_a_move_is_reported_by_the_cells_name_and_never_by_its_coordinate(self):
+        session = make_session(mode="bingo_standard", grid_radius=1)
+        user = User.objects.create_user(username="namer")
+        participant = make_participant(session, user)
+        result = hex_engine.claim_or_knockout_tile(session, participant, 1, 0)
+        self.assertTrue(result["ok"], result)
+        line = result["events"][0]
+        self.assertRegex(line, r"White-[A-Z]+")
+        self.assertNotRegex(line, r"\(\s*-?\d+\s*,\s*-?\d+\s*\)")
+
+    def test_the_json_board_names_every_cell_and_never_hands_over_a_coordinate(self):
+        session = make_session(mode="bingo_standard", grid_radius=2)
+        payload = api_board_for(session)
+        names = [tile["selector"] for tile in payload["tiles"]]
+        self.assertEqual(len(set(names)), len(names))
+        self.assertTrue(all(names))
+        for tile in payload["tiles"]:
+            self.assertNotIn("(", tile["label"])
+            if not tile.get("challenge_item") and not tile.get("custom_title"):
+                self.assertEqual(tile["label"], "Unassigned")
+
+
+def api_board_for(session):
+    """The board JSON as the API renders it (the payload builder is pure, so no HTTP client)."""
+    from django.test import RequestFactory
+
+    from spacemarches.hex_views import _board_payload
+
+    request = RequestFactory().get("/spacemarches/")
+    request.session = {}  # a factory request has no session; the payload reads it for access
+    request.user = None
+    return _board_payload(request, session)
+
+
+class ThinSupplyTests(TestCase):
+    """A pool with one tier only: the bands above it have nothing to fill themselves with."""
+
+    def test_a_tile_nothing_can_fill_keeps_its_own_band_and_carries_no_item(self):
+        thin = make_category(slug="thin-supply", name="Thin")
+        make_item(thin, "only-green", difficulty=1, rez_value=1)
+        session = make_session(mode="bingo_standard", grid_radius=1)
+        blank = session.tiles.filter(challenge_item__isnull=True)
+        self.assertEqual(blank.count(), 6)
+        for tile in blank:
+            self.assertEqual(tile.target_difficulty, 4)  # its own band, never a lower one
+            self.assertEqual(tile.label, "Unassigned")
+
+
+class HexPlacementTests(TestCase):
+    """Where a scarce tier's items land, and what a band does when it runs out (D15-D18).
+
+    A board used to hand every tile whatever the weighted pool had nearest its tier, so the
+    rarest challenge could sit in the middle of the board and the outside could be full of
+    Green. The rule now: corners of a band first, then the biggest gaps, and a band that cannot
+    be filled passes its leftover *positions* one tier down — never two, or the farthest corner
+    of the board comes out Green.
+    """
+
+    def setUp(self):
+        self.cat = make_category(slug="placement", name="Placement")
+        # Four items per tier: the same 4 x 4 the dev seed carries (16 challenge items).
+        for tier in (1, 2, 3, 4):
+            for i in range(4):
+                make_item(self.cat, f"p{tier}-{i}", difficulty=tier, rez_value=tier)
+
+    def test_corners_come_first_clockwise_from_the_north_east(self):
+        ring = [(1, -1), (1, 0), (0, 1), (-1, 1), (-1, 0), (0, -1)]
+        self.assertEqual(hex_engine.placement_order(ring), ring)
+
+    def test_only_the_positions_there_are_items_for_are_ordered(self):
+        ring = [(1, -1), (1, 0), (0, 1), (-1, 1), (-1, 0), (0, -1)]
+        self.assertEqual(hex_engine.placement_order(ring, limit=2), ring[:2])
+
+    def test_past_the_corners_the_biggest_gaps_are_chosen(self):
+        # Ring 5 of a radius-5 board: 30 cells, six corners, then the gaps between them.
+        cells = [c for c in generate_axial_coords(5) if hex_ring(*c) == 5]
+        order = hex_engine.placement_order(cells, limit=12)
+        self.assertEqual(len(order), 12)
+        corners = order[:6]
+        self.assertEqual(
+            sorted(clock_offset(*c) for c in corners), [0.0, 60.0, 120.0, 180.0, 240.0, 300.0]
+        )
+        chosen = list(corners)
+        for cell in order[6:]:
+            # No clumping: every later pick keeps its distance from everything already chosen.
+            self.assertGreaterEqual(
+                min(hex_engine._hex_distance(cell, other) for other in chosen), 2, str(cell)
+            )
+            chosen.append(cell)
+
+    def test_a_band_that_runs_out_steps_down_one_tier_and_no_further(self):
+        # R1: the outer ring is tier 4 and there are four White items for six corners, so two
+        # step down to Red. Nothing steps to Orange or Green — that is what would paint the
+        # farthest corner of the board Green (D18).
+        session = make_session(mode="bingo_standard", grid_radius=1)
+        self.assertEqual(
+            {(t.q, t.r) for t in session.tiles.filter(target_difficulty=4)},
+            {(1, -1), (1, 0), (0, 1), (-1, 1)},
+        )
+        self.assertEqual(
+            {(t.q, t.r) for t in session.tiles.filter(target_difficulty=3)},
+            {(-1, 0), (0, -1)},
+        )
+        self.assertFalse(session.tiles.filter(target_difficulty=2).exists())
+        self.assertEqual(session.tiles.get(q=0, r=0).target_difficulty, 1)
+
+    def test_a_selection_no_band_can_take_is_reported_rather_than_dropped(self):
+        # An Orange pick on a radius-1 board: there is no Orange band, and the ring below has
+        # already stepped down as far as it may, so the item is honestly unplaced.
+        misfit = make_category(slug="misfit", name="Misfit")
+        orange = make_item(misfit, "orange-pick", difficulty=2, rez_value=2)
+        session = make_session(mode="bingo_standard", grid_radius=1, placed_items=[orange])
+        self.assertEqual(session.placed_selection_count, 0)
+        self.assertEqual(session.unplaced_selection_count, 1)
+        self.assertFalse(session.tiles.filter(challenge_item=orange).exists())
+
+    def test_a_bands_own_positions_are_filled_before_the_ones_that_stepped_down(self):
+        # The bug this pins was found in a browser, not here: with a five-ring board the four
+        # Green items went to ring 2 (cells that had stepped down from Orange) and the Green
+        # band's own seven cells — rings 0 and 1 — were left blank. `placement_order` corner-picks
+        # the outermost ring of whatever set it is handed, so ordering the whole demand at once
+        # sent a tier's items outward.
+        session = make_session(mode="bingo_standard", grid_radius=5)
+        inner = session.tiles.filter(ring__lte=1)
+        self.assertEqual(inner.count(), 7)
+        self.assertEqual(
+            sum(1 for tile in inner if tile.challenge_item_id), 4, "the Green band's own cells"
+        )
+        self.assertEqual(
+            {tile.target_difficulty for tile in inner if tile.challenge_item_id},
+            {1},
+            "and they carry Green items, not Orange ones stepping down",
+        )
+
+    def test_a_board_that_has_the_items_for_every_band_leaves_no_hole(self):
+        # Six per tier over a radius-2 board (19 tiles, 24 items): every band fills.
+        rich = make_category(slug="rich-supply", name="Rich")
+        for tier in (1, 2, 3, 4):
+            for i in range(6):
+                make_item(rich, f"rich-{tier}-{i}", difficulty=tier, rez_value=tier)
+        session = make_session(mode="bingo_standard", grid_radius=2)
+        self.assertFalse(session.tiles.filter(challenge_item__isnull=True).exists())
+
+    def test_the_challenge_on_a_tile_always_matches_the_tier_it_reads_as(self):
+        # The name, the colour and the tier bingo all come from `target_difficulty`, so nothing
+        # may leave an item of another tier sitting under one (D14/Q8).
+        session = make_session(mode="bingo_standard", grid_radius=2)
+        for tile in session.tiles.select_related("challenge_item"):
+            if tile.challenge_item_id is None:
+                continue
+            self.assertEqual(tile.challenge_item.difficulty, tile.target_difficulty)
+
+    def test_the_grid_cap_is_five_rings(self):
+        self.assertEqual(MAX_GRID_RADIUS, 5)
+        session = make_session(mode="bingo_standard", grid_radius=5)
+        self.assertEqual(session.tiles.count(), len(generate_axial_coords(5)))
+        self.assertEqual(session.tiles.count(), 91)

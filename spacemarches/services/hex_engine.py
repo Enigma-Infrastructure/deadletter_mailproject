@@ -24,8 +24,11 @@ from spacemarches.models import (
 # `generate_axial_coords` are re-exported here so callers that imported them from the
 # engine keep working. Do not redefine them — that is how two copies drift.
 from spacemarches.services.hex_layout import (
+    clock_offset,
     generate_axial_coords,
     hex_ring,
+    selector_key,
+    selector_map,
     tier_color,
     tier_name,
 )
@@ -57,7 +60,10 @@ def is_shared_board(session: HexSession) -> bool:
 
 # The builder's own cap (`MAX_RADIUS` in the views). Held here as well because a grid edit
 # goes through the engine, and a cap only one module knows about is a cap with two answers.
-MAX_GRID_RADIUS = 3
+# 5 (`docs/mesh-app.md` D17): R4 gives the first band that spans two rings (Green, rings 0-1),
+# which is the case the selector letters were designed for. Past 5 the cap must arrive with a
+# band/viewport renderer (Q11) — a cap the canvas cannot draw is not a cap, it is a hang.
+MAX_GRID_RADIUS = 5
 
 
 def move_refusal(session: HexSession) -> str | None:
@@ -92,31 +98,212 @@ def map_ring_to_difficulty(ring: int, radius: int, profile: str = "outward") -> 
     return 4
 
 
-def _pick_challenge(
-    target_tier: int,
-    pool: list[HexChallengeItem],
-    used_ids: set[int],
-    *,
+def _score_candidate(
+    item: HexChallengeItem,
     focus_category_ids: set[int],
     completed_item_ids: set[int],
-    selection: list[HexChallengeItem] | None = None,
-) -> tuple[HexChallengeItem | None, bool]:
-    """One tile's challenge, and whether it came from the Storyteller's own selection.
+) -> float:
+    """Weight one candidate against the others **of its own tier**.
 
-    Shared by `create_hex_session` and `resize_grid` so a board grown *after* it was built
-    chooses items by exactly the rule the fresh board was built with — a second placement rule
-    is how two boards in one campaign end up weighted differently.
+    The tier delta that used to be scored here went with `_pick_challenge`: an item is now only
+    ever offered to a tile of its own tier, and a band that cannot be filled hands its leftover
+    positions one tier down (D18) instead of quietly taking a near-miss item. What is left is the
+    choice *within* a tier — the Storyteller's focus tracks, and an achievement nobody has earned
+    yet. `random.choices` then picks, so a board is not the same board every time.
     """
-    if selection:
-        return selection.pop(0), True
-    available = [it for it in pool if it.id not in used_ids]
-    if not available:
-        return None, False
-    weights = [
-        _score_candidate(it, target_tier, focus_category_ids, completed_item_ids)
-        for it in available
-    ]
-    return random.choices(available, weights=weights, k=1)[0], False
+    weight = 1.0
+    if item.category_id in focus_category_ids:
+        weight *= 2.2
+    if item.id not in completed_item_ids:
+        weight *= 1.5
+    return weight
+
+
+CORNER_ANGLES = (0.0, 60.0, 120.0, 180.0, 240.0, 300.0)
+
+
+def selector_names(session: HexSession, tiles=None) -> dict[tuple[int, int], str]:
+    """`(q, r) -> "White-C"` for every tile of a board, as the rows are right now.
+
+    The name of a position is derived whenever it is needed and never stored (D14/Q10), and it
+    takes the whole board to compute, so a caller that has not already read the tiles pays one
+    query. Pass `tiles` when they are in hand — the payload and the two renderers all do.
+    """
+    if tiles is None:
+        return selector_map(session.tiles.values_list("q", "r", "target_difficulty"))
+    return selector_map((t.q, t.r, t.target_difficulty) for t in tiles)
+
+
+def _hex_distance(a: tuple[int, int], b: tuple[int, int]) -> int:
+    """Hex distance between two axial cells (steps, not Euclidean)."""
+    dq, dr = a[0] - b[0], a[1] - b[1]
+    return max(abs(dq), abs(dr), abs(dq + dr))
+
+
+def placement_order(coords, *, limit: int | None = None) -> list[tuple[int, int]]:
+    """The order a scarce tier hands its items out in (D15).
+
+    1. **Corners first** — the six cells of the set's outermost ring that sit on the corner
+       directions (`(k,-k)`, `(k,0)`, `(0,k)` and their opposites), clockwise from the north-east
+       corner. Those are the farthest points of the band, and the ones a player walks to last, so
+       the rarest tier is what they find there.
+    2. **Then the biggest gaps** — repeatedly the cell farthest from its nearest already-chosen
+       cell, so a tier spreads across its whole band instead of clumping where it began. Ties go
+       to the inner, then the clockwise cell, which makes the order total and quotable in a test.
+
+    `limit` stops the walk once the caller has as many positions as it has items; the rest of the
+    order is never read. With no corners in the set (a band sliver) the gap rule alone decides.
+    """
+    coords = list(dict.fromkeys(coords))
+    if not coords:
+        return []
+    if limit is not None and limit >= len(coords):
+        return coords
+    max_ring = max(hex_ring(q, r) for q, r in coords)
+    chosen: list[tuple[int, int]] = []
+    for angle in CORNER_ANGLES:
+        best = None
+        for cell in coords:
+            if hex_ring(*cell) != max_ring:
+                continue
+            off = clock_offset(*cell)
+            delta = min((off - angle) % 360.0, (angle - off) % 360.0)
+            if delta <= 0.5 and (best is None or selector_key(*cell) < selector_key(*best)):
+                best = cell
+        if best is not None and best not in chosen:
+            chosen.append(best)
+    chosen.sort(key=lambda cell: clock_offset(*cell))
+    remaining = [cell for cell in coords if cell not in chosen]
+    while remaining and (limit is None or len(chosen) < limit):
+        best, best_key = None, None
+        for cell in remaining:
+            gap = min((_hex_distance(cell, picked) for picked in chosen), default=0)
+            key = (-gap, selector_key(*cell))
+            if best_key is None or key < best_key:
+                best, best_key = cell, key
+        chosen.append(best)
+        remaining.remove(best)
+    return chosen[:limit] if limit is not None else chosen
+
+
+def allocate_challenges(
+    tiles: list[HexTile],
+    pool: list[HexChallengeItem],
+    *,
+    focus_category_ids=frozenset(),
+    completed_item_ids=frozenset(),
+    selection_by_tier: dict[int, list[HexChallengeItem]] | None = None,
+    frozen_coords=(),
+    keep_item_coords=(),
+) -> dict[str, int]:
+    """Give every tile an item of its own tier, one tier down, or nothing at all.
+
+    Bands are read from each tile's geometric tier (`map_ring_to_difficulty`), and a band that
+    cannot be filled hands its leftover positions to the band below it — **one step, per border**
+    (D18), so the farthest corner of a board never comes out Green. Positions come from
+    `placement_order`: corners first, then the biggest gaps. A tile nothing could fill keeps its
+    own band and carries no item, which the reader sees as `Unassigned` (D16) — a position the
+    Storyteller or a later charting can still write into.
+
+    `frozen_coords` are tiles that are a record — marked, claimed, or hand-titled — and keep both
+    their item and their tier whatever the bands now say. `keep_item_coords` keep their item
+    because it still belongs to their band, which is what stops a resize from shuffling every
+    challenge on the board; their items count as spent either way.
+
+    Mutates `target_difficulty` and `challenge_item` on the tiles in memory and writes nothing.
+    Returns `{placed, degraded, unassigned, selection_used, selection_unplaced}`.
+    """
+    tiles_by = {(t.q, t.r): t for t in tiles}
+    frozen = set(frozen_coords)
+    keep = set(keep_item_coords)
+    used_ids = {
+        t.challenge_item_id
+        for t in tiles
+        if t.challenge_item_id and (t.q, t.r) in frozen | keep
+    }
+    geo: dict[tuple[int, int], int] = {}
+    for coord, tile in tiles_by.items():
+        try:
+            band = int(tile.target_difficulty)
+        except (TypeError, ValueError):
+            band = 1
+        geo[coord] = min(4, max(1, band))
+
+    selection = {tier: list(items) for tier, items in (selection_by_tier or {}).items()}
+    for tier, items in selection.items():
+        selection[tier] = [it for it in items if it.id not in used_ids]
+    selection_total = sum(len(items) for items in selection.values())
+    pool_by_tier: dict[int, list[HexChallengeItem]] = {}
+    for item in pool:
+        if item.id in used_ids:
+            continue
+        pool_by_tier.setdefault(item.difficulty, []).append(item)
+
+    # A kept tile is already satisfied: seeded as assigned so no band competes for it, and the
+    # final sweep cannot take its item away for the crime of not being picked again.
+    assigned: dict[tuple[int, int], int] = {
+        coord: geo[coord] for coord in keep if coord in tiles_by
+    }
+    pending_above: list[tuple[int, int]] = []
+    placed = degraded = unassigned = selection_used = 0
+    for tier in (4, 3, 2, 1):
+        own = [
+            coord
+            for coord in tiles_by
+            if coord not in frozen and coord not in assigned and geo[coord] == tier
+        ]
+        # `pending_above` holds band `tier + 1`'s leftover positions: the one step down D18 allows.
+        down = [coord for coord in pending_above if coord not in assigned]
+        selected = selection.get(tier, [])
+        selected_ids = {it.id for it in selected}
+        rest = [it for it in pool_by_tier.get(tier, []) if it.id not in selected_ids]
+        candidates = len(selected) + len(rest)
+        if (own or down) and candidates:
+            # The band's **own** positions are filled first: a tier's items belong to the band it
+            # names, and only what it cannot place goes to the positions that stepped down. A
+            # single ordering over the whole demand looks right and is not — `placement_order`
+            # corner-picks the outermost ring *of whatever set it is given*, so at R5 the four
+            # Green items landed on ring 2 (cells that had stepped down from Orange) and the
+            # Green band's own seven cells were left blank, which is exactly what the browser
+            # check caught and no unit test had a case for.
+            steps = placement_order(own, limit=candidates)
+            if len(steps) < candidates:
+                steps += placement_order(down, limit=candidates - len(steps))
+            for coord in steps:
+                tile = tiles_by[coord]
+                if selected:
+                    item = selected.pop(0)
+                    selection_used += 1
+                else:
+                    weights = [
+                        _score_candidate(it, focus_category_ids, completed_item_ids)
+                        for it in rest
+                    ]
+                    item = random.choices(rest, weights=weights, k=1)[0]
+                    rest.remove(item)
+                tile.challenge_item = item
+                tile.target_difficulty = tier
+                assigned[coord] = tier
+                placed += 1
+                if geo[coord] != tier:
+                    degraded += 1
+        # Only a tile of band `tier` may step down again; a tile that has already stepped once is
+        # finished here and keeps its own band (D18), which is what makes the step one step.
+        pending_above = [coord for coord in own if coord not in assigned]
+
+    for coord, tile in tiles_by.items():
+        if coord in frozen or coord in assigned:
+            continue
+        tile.challenge_item = None
+        tile.target_difficulty = geo[coord]
+        unassigned += 1
+    return {
+        "placed": placed,
+        "degraded": degraded,
+        "unassigned": unassigned,
+        "selection_used": selection_used,
+        "selection_unplaced": selection_total - selection_used,
+    }
 
 
 def _initial_tile_state(mode: str, ring: int) -> str:
@@ -124,28 +311,6 @@ def _initial_tile_state(mode: str, ring: int) -> str:
     if mode == "goals_map" and ring > 0:
         return "locked"
     return "open"
-
-
-def _score_candidate(
-    item: HexChallengeItem,
-    target_tier: int,
-    focus_category_ids: set[int],
-    completed_item_ids: set[int],
-) -> float:
-    """Soft-weighted selection preferring exact ring difficulty tier and active focus tracks."""
-    diff_delta = abs(item.difficulty - target_tier)
-    if diff_delta == 0:
-        weight = 12.0
-    elif diff_delta == 1:
-        weight = 3.5
-    else:
-        weight = 0.5
-
-    if item.category_id in focus_category_ids:
-        weight *= 2.2
-    if item.id not in completed_item_ids:
-        weight *= 1.5  # Prefer uncompleted achievements for meta-progression
-    return weight
 
 
 @transaction.atomic
@@ -165,11 +330,18 @@ def create_hex_session(
 ) -> HexSession:
     """Instantiate a new HexSession and populate tiles by ring difficulty.
 
-    `placed_items` is a Storyteller's explicit selection from the Mesh App builder: each
-    item lands on a tile whose target tier matches its difficulty, in ring order. Tiles the
-    selection cannot fill fall back to the weighted pool; selections beyond the tile count
-    are not dropped silently — they are reported as `session.unplaced_selection_count`
-    (`placed_selection_count` for what landed).
+    Bands come from the ring, and the items that fill them come from `allocate_challenges`:
+    a scarce tier takes the corners first and spreads inward, a band that runs out hands its
+    positions one tier down, and anything still unfilled stays as an `Unassigned` position the
+    reader can see and a charting pass can write into (D15–D18).
+
+    `placed_items` is a Storyteller's explicit selection from the Mesh App builder: each item is
+    offered to a tile of its own tier, corners first, before the weighted pool is consulted. A
+    selection the board cannot take is never dropped silently — `session.placed_selection_count`
+    reports what landed and `session.unplaced_selection_count` what did not.
+
+    `session.unassigned_tile_count` (also ad-hoc) is how many positions came out with no content
+    at all: a board whose supply is thin says so rather than looking finished.
     """
     session = HexSession.objects.create(
         title=title,
@@ -183,7 +355,6 @@ def create_hex_session(
     )
 
     pool = list(HexChallengeItem.objects.filter(is_active=True).select_related("category"))
-    used_ids: set[int] = set()
     focus_ids = {c.id for c in (focus_categories or [])}
     completed_ids = completed_item_ids or set()
 
@@ -191,47 +362,33 @@ def create_hex_session(
     selection_by_tier: dict[int, list[HexChallengeItem]] = {}
     for item in (placed_items or []):
         selection_by_tier.setdefault(item.difficulty, []).append(item)
-    selection_total = sum(len(v) for v in selection_by_tier.values())
-    placed_selection = 0
-
-    coords = generate_axial_coords(grid_radius)
-    # Shuffle within rings so placement isn't predictable
-    random.shuffle(coords)
 
     tiles_to_create = []
-    for q, r in coords:
+    for q, r in generate_axial_coords(grid_radius):
         ring = hex_ring(q, r)
-        target_tier = map_ring_to_difficulty(ring, grid_radius, ring_profile)
-
-        chosen_item, from_selection = _pick_challenge(
-            target_tier,
-            pool,
-            used_ids,
-            focus_category_ids=focus_ids,
-            completed_item_ids=completed_ids,
-            selection=selection_by_tier.get(target_tier),
-        )
-        if from_selection:
-            placed_selection += 1
-        if chosen_item is not None:
-            used_ids.add(chosen_item.id)
-
         tiles_to_create.append(
             HexTile(
                 session=session,
                 q=q,
                 r=r,
                 ring=ring,
-                target_difficulty=target_tier,
-                challenge_item=chosen_item,
+                target_difficulty=map_ring_to_difficulty(ring, grid_radius, ring_profile),
                 state=_initial_tile_state(mode, ring),
             )
         )
+    report = allocate_challenges(
+        tiles_to_create,
+        pool,
+        focus_category_ids=focus_ids,
+        completed_item_ids=completed_ids,
+        selection_by_tier=selection_by_tier,
+    )
 
     HexTile.objects.bulk_create(tiles_to_create)
     # Ad-hoc (not persisted) so callers can report a selection that did not fit the board.
-    session.placed_selection_count = placed_selection
-    session.unplaced_selection_count = max(0, selection_total - placed_selection)
+    session.placed_selection_count = report["selection_used"]
+    session.unplaced_selection_count = report["selection_unplaced"]
+    session.unassigned_tile_count = report["unassigned"]
     return session
 
 
@@ -240,9 +397,15 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
     """Grow or shrink a board by whole rings, and re-read every ring's tier.
 
     Tiers are re-read because `map_ring_to_difficulty` normalises the ring by the *current*
-    radius: ring 1 of a radius-2 board is tier 2 and of a radius-3 board tier 1. Leaving the
-    old rings as they were would leave a board that reads as two different builds. Challenges
-    already on a tile, and the Storyteller's own text, survive the change untouched.
+    radius: ring 1 of a radius-2 board is tier 2 and of a radius-3 board tier 1. And because the
+    name of a tile follows the challenge on it (D14/Q8, the selector is `<Tier>-<Letter>`), the
+    re-read is followed by a re-deal: a challenge whose tier no longer matches the ring it sits
+    on is released to the pool and the bands are filled again by the same rule the board was
+    built with. A challenge that *still* belongs where it is stays there, so growing a board does
+    not shuffle the challenges a player has already walked past.
+
+    What a tile has as a record survives untouched: a marked or claimed tile, and the
+    Storyteller's own text, keep their challenge and their tier whatever the bands now say.
 
     A ring carrying anybody's mark is refused rather than dropped: a player's claim lives on
     its tile, and silently taking a player's mark away to satisfy a grid edit is a write nobody
@@ -250,7 +413,9 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
     allow or a ring that is not empty to remove — the caller has already refused an archived
     board (see `move_refusal`).
 
-    Returns a report: {added, removed, retiered, grid_radius}.
+    Returns a report: {added, removed, retiered, reallocated, unassigned, grid_radius}. Asking for
+    the radius the board already has is not an error and reports **no changes** — the same six keys
+    every time, so a caller may read any of them without asking which branch it is in.
     """
     if not (1 <= new_radius <= MAX_GRID_RADIUS):
         raise ValueError(
@@ -258,7 +423,14 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
         )
     old_radius = session.grid_radius
     if new_radius == old_radius:
-        return {"added": 0, "removed": 0, "retiered": 0, "grid_radius": old_radius}
+        return {
+            "added": 0,
+            "removed": 0,
+            "retiered": 0,
+            "reallocated": 0,
+            "unassigned": 0,
+            "grid_radius": old_radius,
+        }
 
     wanted = set(generate_axial_coords(new_radius))
     existing = {(t.q, t.r): t for t in session.tiles.all()}
@@ -270,45 +442,81 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
             raise ValueError("The outer ring has marks on it — clear those fields before removing it.")
 
     profile = session.ring_profile
+    kept = {(q, r): t for (q, r), t in existing.items() if (q, r) in wanted}
+
+    # Snapshot before anything is released: a tile whose challenge ends up unfilled must still
+    # be written, or the item it lost stays on it in the database for ever.
+    before = {
+        coord: (tile.target_difficulty, tile.challenge_item_id)
+        for coord, tile in kept.items()
+    }
+
+    # Which surviving tiles are a record, and which challenges still belong where they are. A
+    # dropped ring's items are not in `kept`, so releasing them costs nothing: the pool is read
+    # after the drop, and an item no tile holds is free again.
+    frozen: list[tuple[int, int]] = []
+    keep_item: list[tuple[int, int]] = []
+    for coord, tile in kept.items():
+        held = bool(
+            tile.owner_id
+            or tile.state in {"contested", "claimed", "burned"}
+            or (tile.custom_title or "").strip()
+        )
+        if held:
+            frozen.append(coord)
+        elif (
+            tile.challenge_item is not None
+            and tile.challenge_item.difficulty
+            == map_ring_to_difficulty(tile.ring, new_radius, profile)
+        ):
+            keep_item.append(coord)
+        elif tile.challenge_item_id:
+            tile.challenge_item = None
+
     retiered = 0
-    for (q, r), tile in existing.items():
-        if (q, r) not in wanted:
-            continue
-        tier = map_ring_to_difficulty(tile.ring, new_radius, profile)
+    for coord, tile in kept.items():
+        ring_tier = map_ring_to_difficulty(tile.ring, new_radius, profile)
+        if coord in frozen and tile.challenge_item is not None:
+            # A record keeps what it records; its tier follows its own challenge (Q8).
+            tier = tile.challenge_item.difficulty
+        else:
+            tier = ring_tier
         if tile.target_difficulty != tier:
             tile.target_difficulty = tier
-            tile.save(update_fields=["target_difficulty"])
             retiered += 1
 
-    # Tiles that survive the change are the ones whose challenges are "taken" — a dropped
-    # ring frees its items again before the new ring asks for one.
-    kept = {(q, r): t for (q, r), t in existing.items() if (q, r) in wanted}
-    pool = list(HexChallengeItem.objects.filter(is_active=True).select_related("category"))
-    used_ids = {t.challenge_item_id for t in kept.values() if t.challenge_item_id}
-    to_create = []
     for q, r in sorted(wanted - set(existing)):
         ring = hex_ring(q, r)
-        target_tier = map_ring_to_difficulty(ring, new_radius, profile)
-        chosen_item, _from_selection = _pick_challenge(
-            target_tier,
-            pool,
-            used_ids,
-            focus_category_ids=set(),
-            completed_item_ids=set(),
+        kept[(q, r)] = HexTile(
+            session=session,
+            q=q,
+            r=r,
+            ring=ring,
+            target_difficulty=map_ring_to_difficulty(ring, new_radius, profile),
+            state=_initial_tile_state(session.mode, ring),
         )
-        if chosen_item is not None:
-            used_ids.add(chosen_item.id)
-        to_create.append(
-            HexTile(
-                session=session,
-                q=q,
-                r=r,
-                ring=ring,
-                target_difficulty=target_tier,
-                challenge_item=chosen_item,
-                state=_initial_tile_state(session.mode, ring),
-            )
-        )
+
+    pool = list(HexChallengeItem.objects.filter(is_active=True).select_related("category"))
+    report = allocate_challenges(
+        list(kept.values()),
+        pool,
+        frozen_coords=frozen,
+        keep_item_coords=keep_item,
+    )
+
+    to_create = [tile for tile in kept.values() if tile.pk is None]
+    reallocated = 0
+    for coord, tile in kept.items():
+        if tile.pk is None:
+            continue
+        old_tier, old_item = before[coord]
+        if (tile.target_difficulty, tile.challenge_item_id) == (old_tier, old_item):
+            continue
+        tile.save(update_fields=["target_difficulty", "challenge_item"])
+        # `reallocated` counts **challenges** that moved: a tile with nothing on it that simply
+        # reads a different band is not a re-deal, and saying it was would make the report lie.
+        if tile.challenge_item_id != old_item:
+            reallocated += 1
     if dropped:
         HexTile.objects.filter(id__in=[t.id for t in dropped]).delete()
     if to_create:
@@ -319,6 +527,8 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
         "added": len(to_create),
         "removed": len(dropped),
         "retiered": retiered,
+        "reallocated": reallocated,
+        "unassigned": report["unassigned"],
         "grid_radius": new_radius,
     }
 
@@ -469,7 +679,8 @@ def _mark_shared_tile(session: HexSession, participant: HexParticipant, tile: He
         return {"ok": False, "error": "You have already marked this field complete."}
 
     HexTileClaim.objects.create(tile=tile, participant=participant)
-    events = [f"{participant.display_name} marked ({tile.q},{tile.r}): {tile.label}"]
+    where = selector_names(session).get((tile.q, tile.r)) or "a node"
+    events = [f"{participant.display_name} marked {where}: {tile.label}"]
 
     # Goals-Map: charting a field opens the fog around it (shared -- unlocking is idempotent).
     if session.mode == "goals_map":
@@ -519,9 +730,10 @@ def unclaim_tile(session: HexSession, participant: HexParticipant, q: int, r: in
     removed, _ = HexTileClaim.objects.filter(tile=tile, participant=participant).delete()
     if not removed:
         return {"ok": False, "error": "You have not marked this field."}
+    where = selector_names(session).get((q, r)) or "a node"
     return {
         "ok": True,
-        "events": [f"{participant.display_name} cleared their mark on ({q},{r})."],
+        "events": [f"{participant.display_name} cleared their mark on {where}."],
         "session_status": session.status,
     }
 
@@ -584,7 +796,8 @@ def _contested_move(session: HexSession, participant: HexParticipant, tile: HexT
         tile.owner = participant
         tile.claimed_at = timezone.now()
         tile.save()
-        events.append(f"{participant.display_name} claimed ({q},{r}): {tile.label}")
+        where = selector_names(session).get((q, r)) or "a node"
+        events.append(f"{participant.display_name} claimed {where}: {tile.label}")
 
         for nb in get_neighbors(session, q, r):
             if nb.state == "open":
@@ -603,8 +816,9 @@ def _contested_move(session: HexSession, participant: HexParticipant, tile: HexT
         tile.state = "burned"
         tile.owner = None
         tile.save()
+        where = selector_names(session).get((q, r)) or "a node"
         events.append(
-            f"KNOCKOUT! {participant.display_name} burned {defender.display_name}'s node ({q},{r})!"
+            f"KNOCKOUT! {participant.display_name} burned {defender.display_name}'s {where}!"
         )
 
         if defender:

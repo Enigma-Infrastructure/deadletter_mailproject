@@ -321,6 +321,41 @@
     return Math.max(1, Math.floor(2 * narrowest * LABEL_INSET / Math.max(font * GLYPH_WIDTH_RATIO, 1e-6)));
   }
 
+  // A selector (<Tier>-<Letter>, e.g. "White-C") is *named* by the server and shipped in the
+  // payload — the letters depend on the whole board, so only one place may compute them
+  // (services/hex_layout.py, D14/Q10). What is mirrored here is the fit: shrink the font, then
+  // shorten to the tier's initial ("White-AP" -> "W-AP"), so the client and the SVG agree on
+  // what the reader sees. Mirrors fit_selector / selector_char_budget in hex_layout.py.
+  function selectorShort(name) {
+    var sep = String(name || "").indexOf("-");
+    if (sep < 0) return String(name || "");
+    return name.charAt(0).toUpperCase() + "-" + name.slice(sep + 1);
+  }
+
+  function selectorCharBudget(size, font) {
+    var inner = size * 0.94;
+    var edge = Math.abs(COORD_OFFSET) * size + 0.15 * font;
+    return Math.max(1, Math.floor(2 * hexHalfWidth(edge, inner) * LABEL_INSET / Math.max(font * GLYPH_WIDTH_RATIO, 1e-6)));
+  }
+
+  function fitSelector(name, size) {
+    name = String(name == null ? "" : name).trim();
+    var biggest = Math.max(COORD_FONT_FLOOR, Math.floor(size * COORD_FONT_FRACTION));
+    if (!name) return { text: "", font: biggest };
+    var short = selectorShort(name);
+    for (var font = biggest; font >= COORD_FONT_FLOOR; font--) {
+      var budget = selectorCharBudget(size, font);
+      if (name.length <= budget) return { text: name, font: font };
+      if (short.length <= budget) return { text: short, font: font };
+    }
+    var floorBudget = selectorCharBudget(size, COORD_FONT_FLOOR);
+    return { text: short.slice(0, Math.max(1, floorBudget - 1)) + "\u2026", font: COORD_FONT_FLOOR };
+  }
+
+  function tileName(tile) {
+    return tile && tile.selector ? tile.selector : "this node";
+  }
+
   function wordsOf(text) {
     return String(text == null ? "" : text).split(/\s+/).filter(function (w) { return w; });
   }
@@ -435,10 +470,11 @@
         if (mine && isValidHex(VIEWER_COLOR)) { fill = VIEWER_COLOR; fillOpacity = ' fill-opacity="0.22"'; }
         else { fill = "#16202C"; }
       }
-      var aria = esc(state + " hex (" + tile.q + "," + tile.r + ")");
+      var selector = tile.selector || "";
+      var aria = esc(state + " hex " + selector);
       var ring = tile.ring != null ? tile.ring : 0;
-      parts.push('<g class="hex-tile hex-tile--' + (locked ? "locked" : state) + '" data-q="' + tile.q + '" data-r="' + tile.r + '" data-state="' + state + '" data-tier="' + tier + '" data-claims="' + claimCount + '" data-mine="' + (mine ? "1" : "0") + '" role="button" tabindex="0" aria-label="' + aria + '">');
-      parts.push('<title>' + esc("(" + tile.q + "," + tile.r + ") · Ring " + ring + " · " + (TIER_NAMES[tier] || ("T" + tier)) + " · " + state + (claimCount ? " · " + claimCount + " cleared" : "")) + '</title>');
+      parts.push('<g class="hex-tile hex-tile--' + (locked ? "locked" : state) + '" data-q="' + tile.q + '" data-r="' + tile.r + '" data-selector="' + esc(selector) + '" data-state="' + state + '" data-tier="' + tier + '" data-claims="' + claimCount + '" data-mine="' + (mine ? "1" : "0") + '" role="button" tabindex="0" aria-label="' + aria + '">');
+      parts.push('<title>' + esc(selector + " · Ring " + ring + " · " + (TIER_NAMES[tier] || ("T" + tier)) + " · " + state + (claimCount ? " · " + claimCount + " cleared" : "")) + '</title>');
       parts.push('<polygon points="' + points + '" fill="' + fill + '"' + fillOpacity + ' stroke="' + stroke + '" stroke-width="3"' + dash + '/>');
       if (state === "burned") {
         parts.push('<line x1="' + (cx - size * 0.55).toFixed(1) + '" y1="' + (cy - size * 0.55).toFixed(1) + '" x2="' + (cx + size * 0.55).toFixed(1) + '" y2="' + (cy + size * 0.55).toFixed(1) + '" stroke="' + BURN_CROSS + '" stroke-width="4" stroke-linecap="round" opacity="0.85"/>');
@@ -446,9 +482,9 @@
       }
       var tierFont = Math.max(TIER_FONT_FLOOR, Math.floor(size * TIER_FONT_FRACTION));
       parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy + size * TIER_OFFSET).toFixed(1) + '" text-anchor="middle" class="hex-tier" fill="' + (locked ? LOCKED_BADGE : stroke) + '" font-size="' + tierFont + '">' + esc(TIER_NAMES[tier] || ("T" + tier)) + '</text>');
-      // The coordinate sits directly under the tier name: the middle of the cell is the label's.
-      var coordFont = Math.max(COORD_FONT_FLOOR, Math.floor(size * COORD_FONT_FRACTION));
-      parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy + size * COORD_OFFSET).toFixed(1) + '" text-anchor="middle" class="hex-coord" fill="#7C8B9E" font-size="' + coordFont + '">(' + tile.q + ',' + tile.r + ')</text>');
+      // The selector sits directly under the tier name: the middle of the cell is the label's.
+      var sel = fitSelector(selector, size);
+      parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy + size * COORD_OFFSET).toFixed(1) + '" text-anchor="middle" class="hex-selector" fill="#7C8B9E" font-size="' + sel.font + '">' + esc(sel.text) + '</text>');
       var labelColor = locked ? LOCKED_LABEL : (state === "burned" ? "#B9586A" : "#E6EDF3");
       var fit = fitLabelLines(locked ? "LOCKED" : tile.label, size);
       var labelLineH = fit.font * LABEL_LINE_RATIO;
@@ -623,7 +659,7 @@
   function renderDrawer() {
     var tile = selectedQ == null || selectedR == null ? null : findTile(boardState, selectedQ, selectedR);
     if (!tile) return;
-    drawerEyebrow.textContent = tile.locked ? "Fog of War" : "Node";
+    drawerEyebrow.textContent = tile.locked ? "Fog of War" : (tile.selector || "Node");
     drawerEyebrow.classList.toggle("hex-drawer-eyebrow--fog", !!tile.locked);
     drawerTitle.textContent = tile.label;
 
@@ -711,7 +747,7 @@
         lastError = null;
         renderBoard(boardState);
         renderDrawer();
-        setLog("Node (" + q + "," + r + ") set to " + state + ".");
+        setLog(tileName(findTile(boardState, q, r)) + " set to " + state + ".");
       } else {
         lastError = data.error || "Update failed.";
         setLog(lastError);
@@ -780,8 +816,13 @@
         note.textContent = "R" + s.grid_radius + " · " + boardState.tiles.length + " nodes";
       }
       var report = data.report || {};
-      setLog("Grid is now R" + s.grid_radius + " — " + (report.added || 0) + " node(s) added, "
-        + (report.removed || 0) + " removed.");
+      var gridNote = "Grid is now R" + s.grid_radius + " — " + (report.added || 0) + " node(s) added, "
+        + (report.removed || 0) + " removed.";
+      // A resize re-reads the bands, so a challenge whose ring changed tier is re-dealt. Say so:
+      // a board whose contents moved without a word is a board the Storyteller cannot trust.
+      if (report.reallocated) gridNote += " " + report.reallocated + " challenge(s) re-dealt.";
+      if (report.unassigned) gridNote += " " + report.unassigned + " position(s) Unassigned.";
+      setLog(gridNote);
     }).catch(function () { busy = false; setLog("Request failed — network or server error."); });
   }
 
@@ -838,7 +879,7 @@
         lastError = null;
         renderBoard(boardState);
         renderDrawer();
-        setLog("Node (" + tile.q + "," + tile.r + ") saved.");
+        setLog(tileName(tile) + " saved.");
       } else {
         lastError = (res.ok && data.error) || "Save failed.";
         setLog(lastError);

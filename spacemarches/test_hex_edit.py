@@ -19,7 +19,7 @@ from django.utils import timezone
 
 from spacemarches.models import HexTileClaim, HexSteward
 from spacemarches.services import hex_engine
-from spacemarches.services.hex_engine import map_ring_to_difficulty
+from spacemarches.services.hex_engine import MAX_GRID_RADIUS, map_ring_to_difficulty
 from spacemarches.test_hex_bingo import make_category, make_item, make_participant, make_session
 
 User = get_user_model()
@@ -289,18 +289,120 @@ class HexGridEditTests(BoardEditTestCase):
         self.assertIn("moves", payload["error"])
         self.assertTrue(self.session.tiles.filter(pk=outer.pk).exists())
 
-    def test_the_radius_never_leaves_the_range_the_builder_allows(self):
-        self.session.grid_radius = 3
+    def test_growing_a_board_re_deals_the_bands_and_holds_what_still_fits(self):
+        # D14/Q8: a tile's name follows the challenge on it, so a resize that re-reads the rings
+        # must also re-read the challenges — otherwise a cell reads `Green-A` while carrying a
+        # White challenge. What still belongs where it is stays put, which is what stops growing
+        # a board from shuffling the challenges a player has already walked past.
+        pool = []
+        for tier in (1, 2, 3, 4):
+            for i in range(6):
+                pool.append(make_item(self.category, f"grow-{tier}-{i}", difficulty=tier, rez_value=tier))
+        session = make_session(
+            mode="bingo_standard", grid_radius=2, created_by=self.owner, placed_items=pool
+        )
+        # Ring 1 is tier 2 on a radius-2 board and still tier 2 at radius 3, so its challenge
+        # belongs where it is across the change.
+        kept = session.tiles.get(ring=1, q=1, r=0)
+        kept_item_id = kept.challenge_item_id
+
+        report = hex_engine.resize_grid(session, 3)
+
+        self.assertEqual(report["grid_radius"], 3)
+        self.assertEqual(report["added"], 18)
+        session.refresh_from_db()
+        for tile in session.tiles.all():
+            if tile.challenge_item_id is None:
+                continue
+            self.assertEqual(
+                tile.challenge_item.difficulty,
+                tile.target_difficulty,
+                f"({tile.q},{tile.r}) carries a {tile.challenge_item.difficulty} challenge "
+                f"but reads as tier {tile.target_difficulty}",
+            )
+        # A challenge that still belongs to its ring is not thrown away by the re-deal; one whose
+        # ring changed band is re-dealt (ring 2 was tier 4 and is tier 3 at radius 3).
+        self.assertEqual(session.tiles.get(pk=kept.pk).challenge_item_id, kept_item_id)
+        for tile in session.tiles.filter(ring=2):
+            self.assertNotEqual(tile.target_difficulty, 4)
+
+    def test_a_marked_tile_keeps_its_challenge_and_its_tier_through_a_resize(self):
+        player = User.objects.create_user(username="kept-player", password="pw")
+        participant = make_participant(self.session, player)
+        tile = self.session.tiles.filter(ring=1).first()
+        tile.owner = participant
+        tile.state = "claimed"
+        item = make_item(self.category, "kept-item", difficulty=4, rez_value=4)
+        tile.challenge_item = item
+        tile.target_difficulty = 4
+        tile.save()
+
+        hex_engine.resize_grid(self.session, 3)
+
+        tile.refresh_from_db()
+        self.assertEqual(tile.challenge_item_id, item.pk)
+        self.assertEqual(tile.target_difficulty, 4)  # the record's own tier, not ring 1's new band
+        self.assertEqual(tile.owner_id, participant.pk)
+
+    def test_hand_written_text_survives_a_resize_and_its_challenge_stays_with_it(self):
+        tile = self.session.tiles.filter(ring=1).first()
+        item = make_item(self.category, "authored-item", difficulty=1, rez_value=1)
+        tile.challenge_item = item
+        tile.target_difficulty = 1
+        tile.custom_title = "The long walk back"
+        tile.save()
+
+        hex_engine.resize_grid(self.session, 3)
+
+        tile.refresh_from_db()
+        self.assertEqual(tile.custom_title, "The long walk back")
+        self.assertEqual(tile.challenge_item_id, item.pk)
+
+    def test_the_button_at_the_top_of_the_range_says_what_the_board_is(self):
+        # The manage panel offers "Add outer ring" at every radius, so the reader who presses it
+        # at the cap is told the board is at its largest -- not handed a radius to choose.
+        self.session.grid_radius = MAX_GRID_RADIUS
         self.session.save(update_fields=["grid_radius"])
         status, payload = post_json(self.owner_client, self.url("api_hex_grid"), {"action": "add_ring"})
         self.assertEqual(status, 400)
-        self.assertIn("between 1 and 3", payload["error"])
+        self.assertIn(f"largest grid (R{MAX_GRID_RADIUS})", payload["error"])
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.grid_radius, MAX_GRID_RADIUS)
 
         session = make_session(mode="goals_map", grid_radius=1, created_by=self.owner)
         status, payload = post_json(
             self.owner_client, self.url("api_hex_grid", session=session), {"action": "remove_ring"}
         )
         self.assertEqual(status, 400)
+        self.assertIn("smallest grid (R1)", payload["error"])
+        session.refresh_from_db()
+        self.assertEqual(session.grid_radius, 1)
+        self.assertEqual(session.tiles.count(), 7)  # nothing was removed
+
+    def test_the_engine_refuses_a_radius_the_grid_does_not_allow(self):
+        # The service's two clear refusals sit in front of this guard; the guard itself is what a
+        # caller reaching the engine directly still meets, so it stays pinned on its own terms.
+        with self.assertRaises(ValueError) as caught:
+            hex_engine.resize_grid(self.session, MAX_GRID_RADIUS + 1)
+        self.assertIn(f"between 1 and {MAX_GRID_RADIUS}", str(caught.exception))
+        with self.assertRaises(ValueError):
+            hex_engine.resize_grid(self.session, 0)
+
+    def test_a_resize_to_the_radius_it_already_has_reports_no_changes(self):
+        # Every branch hands back the same six keys, so a caller may read any of them.
+        report = hex_engine.resize_grid(self.session, self.session.grid_radius)
+        self.assertEqual(
+            report,
+            {
+                "added": 0,
+                "removed": 0,
+                "retiered": 0,
+                "reallocated": 0,
+                "unassigned": 0,
+                "grid_radius": self.session.grid_radius,
+            },
+        )
+        self.assertEqual(self.session.tiles.count(), 19)
 
     def test_a_stranger_may_not_edit_the_grid(self):
         status, _payload = post_json(

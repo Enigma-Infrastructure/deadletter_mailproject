@@ -2029,11 +2029,18 @@ class HexTile(models.Model):
 
     @property
     def label(self):
+        """What is written *inside* the hex: the Storyteller's text, the challenge, or neither.
+
+        A tile with no content is named `Unassigned` (D16) — a position the reader can see and a
+        later charting pass can write into. It used to fall back to the raw axial pair; the tile's
+        name for a reader is its selector (`<Tier>-<Letter>`, drawn beside this label), which is
+        read off the whole board and so does not belong in a per-row property.
+        """
         if self.custom_title:
             return self.custom_title
         if self.challenge_item:
             return self.challenge_item.title
-        return f"Node ({self.q},{self.r})"
+        return "Unassigned"
 
     def __str__(self):
         return f"{self.session.code} ({self.q},{self.r}) [R{self.ring}/T{self.target_difficulty}]"
