@@ -1,0 +1,289 @@
+"""Editing a board — the one write path for every change a Storyteller makes to it.
+
+The views parse a request and translate a refusal into a status code. They do not decide what
+may change, and they do not decide *who* may: `hex_access.is_storyteller` answers that, asked
+**here** rather than in the view, so an endpoint that forgets to ask cannot be walked through
+(the house rule — access is decided where the caller cannot opt out of).
+
+Every function refuses before it writes. `HexEditRefused` carries a message fit for the reader
+and the status the view should answer with; nothing is written when it is raised.
+
+One write path per concern:
+  rename / status / archive / restore  -> `HexSession`
+  a tile's content, tier and state     -> `HexTile`
+  the shape of the grid                -> `hex_engine.resize_grid` (placement lives in the engine)
+  the steward list                     -> `HexSteward`, owner only
+"""
+from __future__ import annotations
+
+from django.contrib.auth import get_user_model
+from django.db.models import Q
+from django.utils import timezone
+
+from spacemarches.models import HexChallengeItem, HexSession, HexSteward, HexTile
+from spacemarches.services import hex_access, hex_engine
+
+# The board's own status machine. `archived_at` is deliberately *not* one of these values:
+# archiving must not say what the board was, or a completed board would come back active.
+EDITABLE_STATUSES = ("lobby", "active", "complete")
+
+MAX_TITLE = 160
+MAX_CUSTOM_TITLE = 140
+MAX_CUSTOM_BODY = 20_000  # a body is prose, not a dump: the drawer is a 430px panel
+MAX_STEWARDS = 20  # bounded lists are the house rule; a board is not a mailing list
+TIERS = (1, 2, 3, 4)
+TILE_FIELDS = ("custom_title", "custom_body_md", "state", "target_difficulty")
+TILE_STATES = {key for key, _label in HexTile.STATE_CHOICES}
+
+_UNSET = object()
+
+
+class HexEditRefused(Exception):
+    """A refusal, in words the reader can act on. Nothing was written."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
+class AccessRefused(HexEditRefused):
+    def __init__(self, message: str = "Only the board's Storyteller may do that."):
+        super().__init__(message, status=403)
+
+
+def _require_storyteller(request, session) -> None:
+    if not hex_access.is_storyteller(session, request):
+        raise AccessRefused()
+
+
+def _require_owner(request, session) -> None:
+    if not hex_access.is_owner(session, request):
+        raise AccessRefused("Only the board's creator may name co-Storytellers.")
+
+
+def _require_editable(session) -> None:
+    if session.is_archived:
+        raise HexEditRefused("This board is archived. Restore it before editing.")
+
+
+# --------------------------------------------------------------------------
+# The board itself
+# --------------------------------------------------------------------------
+
+
+def rename_board(request, session, *, title) -> HexSession:
+    _require_storyteller(request, session)
+    _require_editable(session)
+    title = (title or "").strip()
+    if not title:
+        raise HexEditRefused("A board needs a title.")
+    if len(title) > MAX_TITLE:
+        raise HexEditRefused(f"A board title may be {MAX_TITLE} characters.")
+    session.title = title
+    session.save(update_fields=["title", "updated_at"])
+    return session
+
+
+def set_status(request, session, *, status) -> HexSession:
+    """Move the board through its own status machine — archiving has its own verb."""
+    _require_storyteller(request, session)
+    _require_editable(session)
+    status = (status or "").strip()
+    if status not in EDITABLE_STATUSES:
+        raise HexEditRefused(
+            f"Status must be one of: {', '.join(EDITABLE_STATUSES)}."
+        )
+    session.status = status
+    session.save(update_fields=["status", "updated_at"])
+    return session
+
+
+def archive_board(request, session) -> HexSession:
+    """Delete, in the only form that keeps what is on it (D12).
+
+    Hides the board from the hub and freezes its moves (`hex_engine.move_refusal`); the tiles,
+    the marks and the REZ are all left exactly where they are.
+    """
+    _require_storyteller(request, session)
+    if session.is_archived:
+        raise HexEditRefused("This board is already archived.")
+    session.archived_at = timezone.now()
+    session.save(update_fields=["archived_at", "updated_at"])
+    return session
+
+
+def restore_board(request, session) -> HexSession:
+    """The one edit an archived board allows."""
+    _require_storyteller(request, session)
+    if not session.is_archived:
+        raise HexEditRefused("This board is not archived.")
+    session.archived_at = None
+    session.save(update_fields=["archived_at", "updated_at"])
+    return session
+
+
+# --------------------------------------------------------------------------
+# A tile's content, tier and state
+# --------------------------------------------------------------------------
+
+
+def update_tile(request, session, tile, *, fields) -> HexTile:
+    """Apply the tile fields the caller actually sent — no field they did not send moves.
+
+    Only the keys in `TILE_FIELDS` are accepted; anything else is a refusal naming the field,
+    not a silent drop. `clearance_required` is not editable: it is stored and serialized but
+    read by no rule on any surface yet (see `docs/mesh-app.md` D…), and a field nobody reads
+    is not a knob worth offering.
+    """
+    _require_storyteller(request, session)
+    _require_editable(session)
+    if tile.session_id != session.id:
+        raise HexEditRefused("That node is not on this board.")
+    if not isinstance(fields, dict) or not fields:
+        raise HexEditRefused("No change was sent.")
+
+    unknown = [k for k in fields if k not in TILE_FIELDS]
+    if unknown:
+        raise HexEditRefused(f"Unknown field(s): {', '.join(sorted(unknown))}.")
+
+    to_save: dict = {}
+
+    if "custom_title" in fields:
+        value = fields["custom_title"]
+        if not isinstance(value, str):
+            raise HexEditRefused("A node title must be text.")
+        value = value.strip()
+        if len(value) > MAX_CUSTOM_TITLE:
+            raise HexEditRefused(
+                f"A node title may be {MAX_CUSTOM_TITLE} characters."
+            )
+        to_save["custom_title"] = value
+
+    if "custom_body_md" in fields:
+        value = fields["custom_body_md"]
+        if not isinstance(value, str):
+            raise HexEditRefused("A node body must be text.")
+        if len(value) > MAX_CUSTOM_BODY:
+            raise HexEditRefused(f"A node body may be {MAX_CUSTOM_BODY} characters.")
+        to_save["custom_body_md"] = value
+
+    if "state" in fields:
+        value = fields["state"]
+        if value not in TILE_STATES:
+            raise HexEditRefused(
+                f"State must be one of: {', '.join(sorted(TILE_STATES))}."
+            )
+        to_save["state"] = value
+
+    if "target_difficulty" in fields:
+        value = fields["target_difficulty"]
+        if isinstance(value, bool) or not isinstance(value, int) or value not in TIERS:
+            raise HexEditRefused("Tier must be 1, 2, 3 or 4.")
+        to_save["target_difficulty"] = value
+
+    # Locking a node clears any move recorded on it — the same rule the old view spelled, now
+    # in the one place that writes a tile's state (it was previously only reached for
+    # goals_map, so this is a behaviour match, not a change).
+    if to_save.get("state") == "locked":
+        to_save["owner"] = None
+        to_save["claimed_at"] = None
+    if to_save.get("state") == "claimed" and tile.owner_id is None:
+        to_save["claimed_at"] = None
+
+    for key, value in to_save.items():
+        setattr(tile, key, value)
+    tile.save()
+    return tile
+
+
+# --------------------------------------------------------------------------
+# The grid
+# --------------------------------------------------------------------------
+
+
+def edit_grid(request, session, *, action) -> dict:
+    """Add or remove a whole ring of tiles.
+
+    Placement itself is the engine's (`resize_grid`) — this answers only whether the change
+    may happen at all. Both directions refuse an archived board, and the engine refuses a ring
+    that carries anybody's mark rather than dropping a player's work on the floor.
+    """
+    _require_storyteller(request, session)
+    _require_editable(session)
+    if action == "add_ring":
+        new_radius = session.grid_radius + 1
+    elif action == "remove_ring":
+        new_radius = session.grid_radius - 1
+    else:
+        raise HexEditRefused("Action must be add_ring or remove_ring.")
+    try:
+        return hex_engine.resize_grid(session, new_radius)
+    except ValueError as exc:
+        # The engine's refusal is already written for the reader (radius, or a marked ring).
+        raise HexEditRefused(str(exc)) from exc
+
+
+# --------------------------------------------------------------------------
+# Co-Storytellers (owner only)
+# --------------------------------------------------------------------------
+
+
+def list_stewards(session) -> list[dict]:
+    rows = (
+        HexSteward.objects.filter(session=session).select_related("user")
+    )
+    return [
+        {
+            "id": row.user_id,
+            "username": getattr(row.user, "username", str(row.user_id)),
+            "granted_at": row.granted_at.isoformat() if row.granted_at else None,
+        }
+        for row in rows
+    ]
+
+
+def add_steward(request, session, *, username) -> dict:
+    """Name a co-Storyteller. Owner only — stewardship cannot promote itself (D11).
+
+    The owner themselves is never a steward row: they hold the board by creation, so the
+    steward list cannot be edited into a way of removing them. An archived board allows only
+    one edit — restore — so stewardship is not granted while it is frozen.
+    """
+    _require_owner(request, session)
+    _require_editable(session)
+    handle = (username or "").strip()
+    if not handle:
+        raise HexEditRefused("Give an account name to add.")
+    match = (
+        get_user_model()
+        .objects.filter(Q(username__iexact=handle) | Q(email__iexact=handle))
+        .distinct()
+        .first()
+    )
+    if match is None:
+        raise HexEditRefused("No account matches that name.")
+    if session.created_by_id and match.pk == session.created_by_id:
+        raise HexEditRefused("That account created this board — they already hold it.")
+    if session.stewards.filter(user=match).exists():
+        raise HexEditRefused("That account is already a co-Storyteller.")
+    if session.stewards.count() >= MAX_STEWARDS:
+        raise HexEditRefused(
+            f"This board already has the maximum of {MAX_STEWARDS} co-Storytellers."
+        )
+    row = HexSteward.objects.create(session=session, user=match, granted_by=request.user)
+    return {
+        "id": match.pk,
+        "username": getattr(match, "username", str(match.pk)),
+        "granted_at": row.granted_at.isoformat() if row.granted_at else None,
+    }
+
+
+def remove_steward(request, session, *, user_id) -> None:
+    """Owner only. Removing the owner is not expressible — they are not in this list."""
+    _require_owner(request, session)
+    _require_editable(session)
+    row = HexSteward.objects.filter(session=session, user_id=user_id).first()
+    if row is None:
+        raise HexEditRefused("That account is not a co-Storyteller on this board.")
+    row.delete()

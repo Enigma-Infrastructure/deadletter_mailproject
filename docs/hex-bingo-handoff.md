@@ -267,3 +267,72 @@ was written to the dev DB (the additive runs insert nothing when nothing is miss
 
 **Landed in `4099122`** ("A seed that only fills gaps can run on every deploy"), pushed to
 `production-readiness` and `main`.
+
+---
+
+## 11. Checkpoint — 2026-12-09: editing a board after it exists, labels that fit (slice 3)
+
+Two things reported wrong with the Mesh App: **a board cannot be edited once it is built**, and
+**the text overflows the cell** (with 2.1 — raise the coordinate under the title). Brief and
+decisions D11–D13: `docs/mesh-app.md` §10, §11 and §12 (as built).
+
+- **D11 — a Storyteller and named co-Storytellers.** New `HexSteward(session, user)`
+  (`unique(session, user)`) and `services/hex_edit_service.py`. `hex_access.is_storyteller` is
+  still the one edit predicate and now answers for stewards too; **`is_owner` (the creator) is
+  asked separately** by every steward-list action, so a steward cannot promote another — one
+  predicate for *may edit*, one for *may name stewards*, no third spelling anywhere. An anonymous
+  creator keeps the session grant they already had and nothing more.
+- **D12 — deleting is archiving, and it is a timestamp.** `HexSession.archived_at` (not a status
+  value: archiving must not erase what the board *was*). The hub stops listing it, the URL still
+  renders it, `hex_engine.move_refusal()` freezes moves on an archived **or** complete board —
+  one answer to one question, asked by both claim paths. Edits are gated separately by the edit
+  service: archived allows exactly one edit, restore; a complete board may still be renamed and
+  archived. No cascade, nothing dropped, restore clears the timestamp.
+- **The grid can actually be reshaped.** `hex_engine.resize_grid()` (atomic, row-locked) adds or
+  drops whole rings; it **re-tiers every ring from the current radius** and refuses a ring that
+  carries any owner/claim/marked state (a player's claim lives on its tile), filling new tiles via
+  `_pick_challenge` — the same helper creation uses. The cap moved to `MAX_GRID_RADIUS` in the
+  engine, imported by the builder and the view. `reshuffle` from the plan was **not** built (Q2
+  said "add / remove tiles"); recorded in `mesh-app.md` §12.
+- **D13 — a label wraps and shrinks to fit.** `hex_layout.py` gained the whole contract
+  (`LABEL_MAX_LINES`, `LABEL_FONT_FRACTION`/`FLOOR`, `LABEL_INSET`, `GLYPH_WIDTH_RATIO`,
+  `hex_half_width` → `label_char_budget` → `wrap_to_budgets` → `fit_label_lines`): ≤3 lines, font
+  0.26×size → 7px floor, each line budgeted from the chord at that line's height, ellipsis only
+  at the floor with one line left. The old `trunc_text` is gone. The template's `truncText` and
+  the PNG's hand-rolled wrap became mirrors of it (the PNG one measured each glyph, so its own
+  maths was replaced rather than duplicated), and the **coordinate moved up under the tier**
+  (`COORD_OFFSET = -0.34`), leaving the middle band to the label.
+- **Three endpoints, all gated in the service:** `api/hex/<code>/update/`
+  (rename/status/archive/restore — one action per request so a body can never half-apply),
+  `api/hex/<code>/grid/` (add_ring/remove_ring, returns the redraw payload), `api/hex/<code>/stewards/`
+  (owner only). `api_hex_tile_update` grew from "`goals_map` + `custom_title` only" to every editable
+  field in every mode; `clearance_required` is refused by name — no rule reads it, so an editor for
+  it would promise a rule that does not exist.
+- **Files:** `models.py` + migration `0028`; `services/{hex_edit_service,hex_engine,hex_access,hex_layout,hex_svg,hex_renderer}.py`;
+  `hex_views.py`; `urls.py`; `templates/spacemarches/simulspace_hex.html`; new
+  `spacemarches/test_hex_edit.py` and `spacemarches/test_hex_layout.py`.
+- **Bug pass.** The interesting find was in the grid: `map_ring_to_difficulty` normalises the ring
+  by the board's *current* radius, so a ring-1 tile is tier 2 on an R2 board but tier 1 on R3 —
+  growing a board without re-reading the surviving rings would have left a board that reads as two
+  different builds in one campaign. Second, the plan's `status = "archived"` would have destroyed
+  what the board was (a completed board archived for tidiness must come back completed); that is
+  why §12 records `archived_at`. The label ceiling also had to be a *ceiling*, not a quota: an
+  eight-character title must stay on one line rather than be padded to three.
+
+**Verification (SQLite, conda env, 2026-12-09):** `manage.py check` clean;
+`makemigrations --check --dry-run` — **No changes detected** (migration `0028` already applied);
+neighbourhood run `test_hex_layout test_hex_edit test_hex_bingo` — **Ran 133 tests, OK** (20 + 37 +
+76); full suite `manage.py test --parallel 4` — **Ran 1419 tests, OK (skipped=1)**.
+
+**Browser check (2026-12-09, local dev server, real login):** a reader built a board through the
+public builder (`/spacemarches/meshapp/` → "Build board"), the canvas opened as Storyteller with the
+manage panel; **renamed** the board (header updated in place), **added an outer ring** (R1 → R2,
+7 → 19 nodes, "Grid is now R2 — 12 node(s) added, 0 removed.", zero console errors), opened a node
+and **saved its own title** ("Ghost in the ducting" → the cell redrew as `Ghost / in the / ducting`,
+three lines inside the hex), **archived** it (confirm dialog → "This board is archived." banner,
+manage panel gone, board still rendered) and **restored** it (panel back, title kept, grid kept).
+Every label on the rendered board wrapped to at most three lines with the coordinate above it —
+e.g. `Trace & / Counter-Hack / an Intruder`, `Survive a / Pandora Gate`.
+
+**Not committed yet** — these files sit on `production-readiness` uncommitted, together with this
+checkpoint and the matching updates to `mesh-app.md`, the main handoff and `docs/README.md`.

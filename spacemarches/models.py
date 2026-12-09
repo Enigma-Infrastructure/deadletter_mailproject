@@ -1857,6 +1857,9 @@ class HexSession(models.Model):
     status = models.CharField(
         max_length=16, choices=STATUS_CHOICES, default="active", db_index=True
     )
+    # Archiving is a timestamp, not a status: a board that was `complete` (or still in `lobby`)
+    # must come back as exactly what it was. Nothing else in the status machine moves for it.
+    archived_at = models.DateTimeField(null=True, blank=True, db_index=True)
     grid_radius = models.PositiveSmallIntegerField(
         default=2, help_text="2 = 19 hexes, 3 = 37 hexes"
     )
@@ -1893,6 +1896,11 @@ class HexSession(models.Model):
         from spacemarches.services.hex_engine import is_shared_board
 
         return is_shared_board(self)
+
+    @property
+    def is_archived(self) -> bool:
+        """True once the board has been archived: hidden from the hub, still readable."""
+        return self.archived_at is not None
 
 
 class HexParticipant(models.Model):
@@ -1934,6 +1942,41 @@ class HexParticipant(models.Model):
 
     def __str__(self):
         return f"{self.display_name} ({self.session.code})"
+
+
+class HexSteward(models.Model):
+    """A named co-Storyteller on a board: may edit it, may not name further stewards.
+
+    No powers live here. Who may edit is answered once, in `services/hex_access.is_storyteller`,
+    which reads ownership and this table; this table is only the name list. Only the owner writes
+    it (see `hex_edit_service`), so stewardship cannot promote itself.
+    """
+
+    session = models.ForeignKey(HexSession, on_delete=models.CASCADE, related_name="stewards")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="hex_stewardships",
+    )
+    granted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="hex_stewards_granted",
+    )
+    granted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["granted_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["session", "user"], name="uniq_hex_steward_session_user"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user} stewards {self.session.code}"
 
 
 class HexTile(models.Model):

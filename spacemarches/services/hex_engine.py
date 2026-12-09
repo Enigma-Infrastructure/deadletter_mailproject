@@ -55,6 +55,26 @@ def is_shared_board(session: HexSession) -> bool:
     return session.mode in SHARED_MODES
 
 
+# The builder's own cap (`MAX_RADIUS` in the views). Held here as well because a grid edit
+# goes through the engine, and a cap only one module knows about is a cap with two answers.
+MAX_GRID_RADIUS = 3
+
+
+def move_refusal(session: HexSession) -> str | None:
+    """Why no *move* may be made on this board right now — asked by every claim path.
+
+    Frozen for moves: archived (D12 — deleting a board hides it, and a hidden board is inert)
+    and complete. Board **edits** are gated separately by `hex_edit_service`, because a
+    completed board may still be renamed or archived while an archived one may only be
+    restored. One answer to each question, in one place.
+    """
+    if session.archived_at is not None:
+        return "This board is archived."
+    if session.status == "complete":
+        return "Session is already complete."
+    return None
+
+
 def map_ring_to_difficulty(ring: int, radius: int, profile: str = "outward") -> int:
     """Map ring index (0..radius) to difficulty tier (1..4)."""
     if radius <= 0:
@@ -70,6 +90,40 @@ def map_ring_to_difficulty(ring: int, radius: int, profile: str = "outward") -> 
     elif normalized <= 0.85:
         return 3
     return 4
+
+
+def _pick_challenge(
+    target_tier: int,
+    pool: list[HexChallengeItem],
+    used_ids: set[int],
+    *,
+    focus_category_ids: set[int],
+    completed_item_ids: set[int],
+    selection: list[HexChallengeItem] | None = None,
+) -> tuple[HexChallengeItem | None, bool]:
+    """One tile's challenge, and whether it came from the Storyteller's own selection.
+
+    Shared by `create_hex_session` and `resize_grid` so a board grown *after* it was built
+    chooses items by exactly the rule the fresh board was built with — a second placement rule
+    is how two boards in one campaign end up weighted differently.
+    """
+    if selection:
+        return selection.pop(0), True
+    available = [it for it in pool if it.id not in used_ids]
+    if not available:
+        return None, False
+    weights = [
+        _score_candidate(it, target_tier, focus_category_ids, completed_item_ids)
+        for it in available
+    ]
+    return random.choices(available, weights=weights, k=1)[0], False
+
+
+def _initial_tile_state(mode: str, ring: int) -> str:
+    """A brand-new tile's state: Fog of War opens only the entry ring(s), everywhere else open."""
+    if mode == "goals_map" and ring > 0:
+        return "locked"
+    return "open"
 
 
 def _score_candidate(
@@ -149,24 +203,18 @@ def create_hex_session(
         ring = hex_ring(q, r)
         target_tier = map_ring_to_difficulty(ring, grid_radius, ring_profile)
 
-        selected = selection_by_tier.get(target_tier, [])
-        chosen_item = selected.pop(0) if selected else None
-        if chosen_item is not None:
+        chosen_item, from_selection = _pick_challenge(
+            target_tier,
+            pool,
+            used_ids,
+            focus_category_ids=focus_ids,
+            completed_item_ids=completed_ids,
+            selection=selection_by_tier.get(target_tier),
+        )
+        if from_selection:
             placed_selection += 1
-        else:
-            available = [it for it in pool if it.id not in used_ids]
-            if available:
-                weights = [
-                    _score_candidate(it, target_tier, focus_ids, completed_ids)
-                    for it in available
-                ]
-                chosen_item = random.choices(available, weights=weights, k=1)[0]
         if chosen_item is not None:
             used_ids.add(chosen_item.id)
-
-        initial_state = "open"
-        if mode == "goals_map" and ring > 0:
-            initial_state = "locked"  # Fog of War: only entry node(s) start open
 
         tiles_to_create.append(
             HexTile(
@@ -176,7 +224,7 @@ def create_hex_session(
                 ring=ring,
                 target_difficulty=target_tier,
                 challenge_item=chosen_item,
-                state=initial_state,
+                state=_initial_tile_state(mode, ring),
             )
         )
 
@@ -185,6 +233,94 @@ def create_hex_session(
     session.placed_selection_count = placed_selection
     session.unplaced_selection_count = max(0, selection_total - placed_selection)
     return session
+
+
+@transaction.atomic
+def resize_grid(session: HexSession, new_radius: int) -> dict:
+    """Grow or shrink a board by whole rings, and re-read every ring's tier.
+
+    Tiers are re-read because `map_ring_to_difficulty` normalises the ring by the *current*
+    radius: ring 1 of a radius-2 board is tier 2 and of a radius-3 board tier 1. Leaving the
+    old rings as they were would leave a board that reads as two different builds. Challenges
+    already on a tile, and the Storyteller's own text, survive the change untouched.
+
+    A ring carrying anybody's mark is refused rather than dropped: a player's claim lives on
+    its tile, and silently taking a player's mark away to satisfy a grid edit is a write nobody
+    asked for. Raises `ValueError` with a reader-facing message for a radius the grid does not
+    allow or a ring that is not empty to remove — the caller has already refused an archived
+    board (see `move_refusal`).
+
+    Returns a report: {added, removed, retiered, grid_radius}.
+    """
+    if not (1 <= new_radius <= MAX_GRID_RADIUS):
+        raise ValueError(
+            f"Choose a radius between 1 and {MAX_GRID_RADIUS}."
+        )
+    old_radius = session.grid_radius
+    if new_radius == old_radius:
+        return {"added": 0, "removed": 0, "retiered": 0, "grid_radius": old_radius}
+
+    wanted = set(generate_axial_coords(new_radius))
+    existing = {(t.q, t.r): t for t in session.tiles.all()}
+    dropped = [t for (q, r), t in existing.items() if (q, r) not in wanted]
+    if dropped:
+        if any(t.owner_id or t.state in {"contested", "claimed", "burned"} for t in dropped):
+            raise ValueError("The outer ring has moves on it — clear those nodes before removing it.")
+        if HexTileClaim.objects.filter(tile__in=dropped).exists():
+            raise ValueError("The outer ring has marks on it — clear those fields before removing it.")
+
+    profile = session.ring_profile
+    retiered = 0
+    for (q, r), tile in existing.items():
+        if (q, r) not in wanted:
+            continue
+        tier = map_ring_to_difficulty(tile.ring, new_radius, profile)
+        if tile.target_difficulty != tier:
+            tile.target_difficulty = tier
+            tile.save(update_fields=["target_difficulty"])
+            retiered += 1
+
+    # Tiles that survive the change are the ones whose challenges are "taken" — a dropped
+    # ring frees its items again before the new ring asks for one.
+    kept = {(q, r): t for (q, r), t in existing.items() if (q, r) in wanted}
+    pool = list(HexChallengeItem.objects.filter(is_active=True).select_related("category"))
+    used_ids = {t.challenge_item_id for t in kept.values() if t.challenge_item_id}
+    to_create = []
+    for q, r in sorted(wanted - set(existing)):
+        ring = hex_ring(q, r)
+        target_tier = map_ring_to_difficulty(ring, new_radius, profile)
+        chosen_item, _from_selection = _pick_challenge(
+            target_tier,
+            pool,
+            used_ids,
+            focus_category_ids=set(),
+            completed_item_ids=set(),
+        )
+        if chosen_item is not None:
+            used_ids.add(chosen_item.id)
+        to_create.append(
+            HexTile(
+                session=session,
+                q=q,
+                r=r,
+                ring=ring,
+                target_difficulty=target_tier,
+                challenge_item=chosen_item,
+                state=_initial_tile_state(session.mode, ring),
+            )
+        )
+    if dropped:
+        HexTile.objects.filter(id__in=[t.id for t in dropped]).delete()
+    if to_create:
+        HexTile.objects.bulk_create(to_create)
+    session.grid_radius = new_radius
+    session.save(update_fields=["grid_radius", "updated_at"])
+    return {
+        "added": len(to_create),
+        "removed": len(dropped),
+        "retiered": retiered,
+        "grid_radius": new_radius,
+    }
 
 
 def get_neighbors(session: HexSession, q: int, r: int) -> list[HexTile]:
@@ -295,8 +431,9 @@ def claim_or_knockout_tile(
     - **Shared board** (standard / goals-map): mark the field complete for yourself.
     - **Contested board** (knockout): claim an open/contested tile, or burn a rival's.
     """
-    if session.status == "complete":
-        return {"ok": False, "error": "Session is already complete."}
+    refusal = move_refusal(session)
+    if refusal:
+        return {"ok": False, "error": refusal}
     if participant.is_eliminated:
         return {"ok": False, "error": "Your Mesh Integrity is depleted (eliminated)."}
 
@@ -371,6 +508,9 @@ def unclaim_tile(session: HexSession, participant: HexParticipant, q: int, r: in
     The REZ already awarded stays awarded: clearing a mark is a board fact, not a rewrite of
     what the participant has done (the rail's rule, applied here).
     """
+    refusal = move_refusal(session)
+    if refusal:
+        return {"ok": False, "error": refusal}
     if not is_shared_board(session):
         return {"ok": False, "error": "Only a shared board lets you take a mark back."}
     tile = HexTile.objects.filter(session=session, q=q, r=r).first()

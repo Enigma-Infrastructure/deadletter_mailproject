@@ -45,6 +45,142 @@ CONTESTED_RING = "#FFB300"
 BURN_CROSS = "#FF5252"
 BORDER_DIM = "#2E3A4E"
 
+# ---------------------------------------------------------------------------
+# Text inside a cell
+# ---------------------------------------------------------------------------
+# A hex is small and a title can be long, so a label is *wrapped and shrunk to fit the cell*
+# rather than clipped at a character count — a character count knows nothing about the hexagon,
+# which is why the old `trunc_text(label, 18)` at a fixed font-size spilled over the neighbouring
+# cells. These numbers are one contract, read by the server SVG, the Pillow PNG and the template's
+# JS re-render (the JS mirrors them; a test reads them back out of the template).
+LABEL_MAX_LINES = 3
+LABEL_FONT_FRACTION = 0.26  # of the hex size, the largest the label may start at
+LABEL_FONT_FLOOR = 7  # px — the smallest it may shrink to before an ellipsis is honest
+LABEL_LINE_RATIO = 1.06  # line height as a fraction of the font size
+LABEL_INSET = 0.90  # how much of the available chord a line of text may use
+GLYPH_WIDTH_RATIO = 0.60  # average advance width of the UI font, as a fraction of its size
+
+# Where the three text blocks sit, as a fraction of the hex size from its centre. The coordinate
+# line lives *directly under the tier name*: the middle of the cell belongs to the label, and the
+# old centre placement (`cy + size * 0.06`) was taking the room the label needed.
+TIER_OFFSET = -0.60
+TIER_FONT_FRACTION = 0.22
+TIER_FONT_FLOOR = 8
+COORD_OFFSET = -0.34
+COORD_FONT_FRACTION = 0.20
+COORD_FONT_FLOOR = 7
+LABEL_TOP_OFFSET = -0.10  # the top edge of the first label line
+
+
+def hex_half_width(dy: float, size: float) -> float:
+    """Half the width of a pointy-top hexagon at vertical offset `dy` from its centre.
+
+    Flat between the shoulders (|dy| <= size/2) and narrowing to a point above and below.
+    """
+    dy = abs(dy)
+    if size <= 0 or dy >= size:
+        return 0.0
+    if dy <= size / 2.0:
+        return math.sqrt(3) / 2.0 * size
+    return math.sqrt(3) * (size - dy)
+
+
+def _line_bands(size: float, font: int, max_lines: int) -> list[tuple[float, float]]:
+    """Each label line's (top, bottom) offset from the hex centre, in pixels."""
+    line_h = font * LABEL_LINE_RATIO
+    top = size * LABEL_TOP_OFFSET
+    return [(top + i * line_h, top + (i + 1) * line_h) for i in range(max_lines)]
+
+
+def label_char_budget(size: float, font: int, max_lines: int = LABEL_MAX_LINES) -> int:
+    """How many characters a label line may hold, from the hexagon's own chord width.
+
+    One budget for every line, taken from the *worst* line of the block: the cell narrows
+    towards its top and bottom tips, so a line low in the block has less room than one in the
+    middle. Levelling them keeps the label a rectangle the cell can actually hold — a per-line
+    budget looked thrifty and produced a 2-character third line.
+    """
+    inner = size * 0.94  # the drawn polygon, not the circumradius
+    narrowest = inner
+    for top, bottom in _line_bands(size, font, max_lines):
+        # Measure each line at its widest end, plus a little for glyph overshoot.
+        edge = max(abs(top), abs(bottom)) + 0.15 * font
+        narrowest = min(narrowest, hex_half_width(edge, inner))
+    available = 2.0 * narrowest * LABEL_INSET
+    return max(1, int(available / max(font * GLYPH_WIDTH_RATIO, 1e-6)))
+
+
+def wrap_to_budgets(text: str, budgets: list[int]) -> list[str] | None:
+    """Greedy word wrap into at most `len(budgets)` lines, each within its own budget.
+
+    Returns None when the words do not fit — the caller then either shrinks the font or
+    ellipsises the last line. Never splits a word.
+    """
+    words = (text or "").split()
+    if not words:
+        return []
+    lines: list[str] = []
+    i = 0
+    for budget in budgets:
+        if budget < 1:
+            return None
+        cur = ""
+        while i < len(words):
+            candidate = words[i] if not cur else f"{cur} {words[i]}"
+            if len(candidate) > budget:
+                break
+            cur, i = candidate, i + 1
+        if cur:
+            lines.append(cur)
+        if i >= len(words):
+            return lines
+    return None
+
+
+def fit_label_lines(text: str, size: float, *, max_lines: int = LABEL_MAX_LINES):
+    """Wrap `text` into at most `max_lines` lines that fit *inside* a hex of `size`.
+
+    Steps the font down from `LABEL_FONT_FRACTION * size` to `LABEL_FONT_FLOOR`; only at the
+    floor, and only when it still cannot fit, does the last line take an ellipsis. Returns
+    (lines, font_size).
+    """
+    text = (text or "").strip()
+    biggest = max(LABEL_FONT_FLOOR, int(size * LABEL_FONT_FRACTION))
+    if not text:
+        return [], biggest
+    # Largest font first; `max_lines` is a ceiling, not a quota, so a small cell gets two
+    # comfortable lines instead of three cramped ones (the tips of a hexagon are narrow).
+    for font in range(biggest, LABEL_FONT_FLOOR - 1, -1):
+        for allowed in range(max_lines, 0, -1):
+            budget = label_char_budget(size, font, allowed)
+            lines = wrap_to_budgets(text, [budget] * allowed)
+            if lines is not None:
+                return [line for line in lines if line], font
+
+    # The floor and a single line still cannot hold it: say so on that line.
+    font = LABEL_FONT_FLOOR
+    max_lines = 1
+    budget = label_char_budget(size, font, max_lines)
+    words = text.split()
+    lines: list[str] = []
+    i = 0
+    for idx in range(max_lines):
+        cur = ""
+        while i < len(words):
+            candidate = words[i] if not cur else f"{cur} {words[i]}"
+            if len(candidate) > budget:
+                break
+            cur, i = candidate, i + 1
+        if idx == max_lines - 1 and i < len(words):
+            rest = (f"{cur} " if cur else "") + " ".join(words[i:])
+            cur = rest[: max(1, budget - 1)].rstrip() + "…"
+            i = len(words)
+        if cur:
+            lines.append(cur)
+        if i >= len(words):
+            break
+    return lines, font
+
 
 def hex_ring(q: int, r: int) -> int:
     return max(abs(q), abs(r), abs(-q - r))
@@ -108,8 +244,4 @@ def pixel_of(q: int, r: int, size: float, origin_x: float, origin_y: float) -> t
     return (origin_x + ux * size, origin_y + uy * size)
 
 
-def trunc_text(text: str, max_chars: int) -> str:
-    text = (text or "").strip()
-    if len(text) <= max_chars:
-        return text
-    return text[: max(1, max_chars - 1)].rstrip() + "…"
+

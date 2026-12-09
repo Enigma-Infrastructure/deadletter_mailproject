@@ -63,6 +63,31 @@
   .hex-claim-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .hex-stg-toggles { display: grid; gap: 0.45rem; }
   .hex-stg-toggles p { margin: 0; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--sm-outline); }
+  /* Archived banner + the board's own manage panel (Storyteller). */
+  .hex-banner { display: grid; gap: 0.6rem; padding: 0.75rem 0.9rem; margin: 0 0 1rem; border-radius: 12px; border: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container-low); }
+  .hex-banner p { margin: 0; font-size: 0.84rem; line-height: 1.5; color: var(--sm-on-surface-variant); }
+  .hex-banner--archived { border-color: color-mix(in srgb, #FFB300 45%, transparent); background: color-mix(in srgb, #FFB300 10%, transparent); }
+  .hex-banner--archived strong { color: #FFB300; }
+  .hex-banner .sm-btn { justify-self: start; }
+  .hex-manage { display: grid; gap: 0.65rem; padding: 0.85rem 0.95rem; margin: 0 0 1.1rem; border: 1px solid var(--sm-outline-variant); border-radius: 12px; background: var(--sm-surface-container-low); }
+  .hex-manage-eyebrow { margin: 0; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--sm-outline); }
+  .hex-manage-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+  .hex-manage-field { display: grid; gap: 0.2rem; }
+  .hex-manage-field--title { flex: 1 1 16rem; }
+  .hex-manage-field span, .hex-manage-label { font-size: 0.64rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--sm-outline); }
+  .hex-manage input[type="text"], .hex-manage select { min-height: 2.1rem; padding: 0.3rem 0.55rem; border-radius: 8px; border: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container); color: var(--sm-on-surface); font: inherit; font-size: 0.86rem; }
+  .hex-manage-field--title input { width: 100%; }
+  .hex-manage-note { margin: 0; font-size: 0.76rem; color: var(--sm-outline); }
+  .hex-manage-stewards { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+  .hex-manage-stewards li { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.35rem 0.2rem 0.55rem; border: 1px solid var(--sm-outline-variant); border-radius: 999px; background: var(--sm-surface-container); font-size: 0.78rem; color: var(--sm-on-surface); }
+  .hex-manage-stewards li button { border: 0; background: none; color: var(--sm-outline); cursor: pointer; font-size: 0.9rem; line-height: 1; padding: 0; }
+  .hex-manage-stewards li button:hover { color: var(--sm-error); }
+  .hex-manage-stewards li.hex-manage-empty { border-style: dashed; color: var(--sm-outline); }
+  .hex-stg-edit { display: grid; gap: 0.5rem; }
+  .hex-stg-edit p { margin: 0; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--sm-outline); }
+  .hex-stg-edit label { display: grid; gap: 0.2rem; font-size: 0.72rem; font-weight: 600; color: var(--sm-outline); }
+  .hex-stg-edit input[type="text"], .hex-stg-edit textarea, .hex-stg-edit select { padding: 0.4rem 0.5rem; border-radius: 8px; border: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container); color: var(--sm-on-surface); font: inherit; font-size: 0.85rem; }
+  .hex-stg-edit textarea { resize: vertical; min-height: 5rem; }
   .hex-stg-toggle-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.45rem; }
   .hex-stg-toggle-row .sm-btn { padding: 0.4rem 0.5rem; font-size: 0.74rem; }
   @media (max-width: 640px) {
@@ -81,7 +106,7 @@
     <p class="hex-eyebrow">Simulspace Mesh App</p>
     <div class="hex-title-row">
       <h1 class="hex-title">{{ session.title }}</h1>
-      {% if is_storyteller and is_goals_map %}
+      {% if is_storyteller %}
         <span class="hex-st-badge">Storyteller</span>
       {% endif %}
     </div>
@@ -89,11 +114,62 @@
       <span class="hex-chip">Code <strong>{{ board.code }}</strong></span>
       <span class="hex-chip">Mode <strong>{{ board.mode_label }}</strong></span>
       <span class="hex-chip">Profile <strong>{% if session.ring_profile == 'inward' %}Inward{% else %}Outward{% endif %}</strong></span>
-      <span class="hex-chip">Radius <strong>R{{ session.grid_radius }}</strong></span>
-      <span class="hex-chip hex-chip--status-{{ session.status }}">Status <strong>{{ board.status_label }}</strong></span>
+      <span class="hex-chip" id="hex-radius-chip">Radius <strong>R{{ session.grid_radius }}</strong></span>
+      <span class="hex-chip hex-chip--status-{{ session.status }}" id="hex-status-chip">Status <strong>{{ board.status_label }}</strong></span>
       <span class="hex-chip">Players <strong>{{ board.participant_count }}</strong></span>
     </div>
   </header>
+
+  {% if is_archived %}
+  <div class="hex-banner hex-banner--archived" role="status">
+    <p><strong>This board is archived.</strong> It is hidden from the Mesh App hub and nothing on it can be marked or edited — but it is not gone: its nodes, marks and REZ are all still here.</p>
+    {% if is_storyteller %}
+      <button type="button" class="sm-btn" data-board-action="restore">Restore board</button>
+    {% endif %}
+  </div>
+  {% elif is_storyteller %}
+  <section class="hex-manage" aria-label="Board management">
+    <p class="hex-manage-eyebrow">Board · Storyteller</p>
+    <div class="hex-manage-row">
+      <label class="hex-manage-field hex-manage-field--title">
+        <span>Board title</span>
+        <input type="text" id="hex-manage-title" maxlength="160" value="{{ session.title }}">
+      </label>
+      <button type="button" class="sm-btn" data-board-action="rename">Rename</button>
+      <label class="hex-manage-field">
+        <span>Status</span>
+        <select id="hex-manage-status">
+          {% for key, label in status_choices %}
+          <option value="{{ key }}"{% if session.status == key %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="button" class="sm-btn" data-board-action="status">Set status</button>
+      <button type="button" class="sm-btn" data-board-action="archive">Archive board…</button>
+    </div>
+    <div class="hex-manage-row">
+      <span class="hex-manage-label">Grid</span>
+      <span class="hex-manage-note" id="hex-grid-note">R{{ session.grid_radius }} · {{ board.tiles|length }} node{{ board.tiles|length|pluralize }}</span>
+      <button type="button" class="sm-btn" data-grid-action="add_ring">Add outer ring</button>
+      <button type="button" class="sm-btn" data-grid-action="remove_ring">Remove outer ring</button>
+    </div>
+    {% if is_owner %}
+    <div class="hex-manage-row">
+      <span class="hex-manage-label">Co-Storytellers</span>
+      <ul class="hex-manage-stewards" id="hex-stewards">
+        {% for s in stewards %}
+        <li data-steward-id="{{ s.id }}">{{ s.username }} <button type="button" data-steward-remove="{{ s.id }}" title="Remove" aria-label="Remove {{ s.username }}">&times;</button></li>
+        {% empty %}
+        <li class="hex-manage-empty">None — you are the only Storyteller.</li>
+        {% endfor %}
+      </ul>
+      <input type="text" id="hex-steward-name" placeholder="username or email" aria-label="Account to add as co-Storyteller">
+      <button type="button" class="sm-btn" data-steward-add>Add</button>
+    </div>
+    <p class="hex-manage-note">A co-Storyteller may edit this board — rename it, change nodes, grow the grid. Only you may name them.</p>
+    {% endif %}
+  </section>
+  {% endif %}
 
   <div class="hex-bingos" id="hex-bingos"{% if not board.viewer_bingos %} hidden{% endif %}>
     <span class="hex-bingos-label">Your bingos</span>
@@ -141,9 +217,16 @@
 
   var CLAIM_URL = "{% url 'spacemarches:api_hex_claim' code=session.code %}";
   var TILE_URL = "{% url 'spacemarches:api_hex_tile_update' code=session.code %}";
+  var BOARD_URL = "{% url 'spacemarches:api_hex_board_update' code=session.code %}";
+  var GRID_URL = "{% url 'spacemarches:api_hex_grid' code=session.code %}";
+  var STEWARD_URL = "{% url 'spacemarches:api_hex_stewards' code=session.code %}";
   var IS_GOALS_MAP = {% if is_goals_map %}true{% else %}false{% endif %};
   var IS_STORYTELLER = {% if is_storyteller %}true{% else %}false{% endif %};
-  var CAN_CLAIM = {% if can_claim %}true{% else %}false{% endif %};
+  var IS_ARCHIVED = {% if is_archived %}true{% else %}false{% endif %};
+  // Editing is one question: Storyteller *and* not archived. The server refuses either way;
+  // this only decides whether the controls are worth showing.
+  var CAN_EDIT = IS_STORYTELLER && !IS_ARCHIVED;
+  var CAN_CLAIM = {% if can_claim %}true{% else %}false{% endif %} && !IS_ARCHIVED;
   var SHARED = !!boardData.shared_board;
   var VIEWER_COLOR = (boardData.viewer_participant && boardData.viewer_participant.faction_color) || "";
 
@@ -210,10 +293,82 @@
     return hexVerts(cx, cy, size).map(function (p) { return p[0].toFixed(1) + "," + p[1].toFixed(1); }).join(" ");
   }
 
-  function truncText(text, maxChars) {
+  // ---------------- text inside a cell: mirrors services/hex_layout.py ----------------
+  // A label is wrapped and shrunk to fit the cell rather than clipped at a character count.
+  // The constants below ARE the ones in hex_layout.py (LABEL_* / TIER_* / COORD_*), and a test
+  // reads them back out of this file — the browser is where this half of the contract is proved.
+  var LABEL_MAX_LINES = 3;
+  var LABEL_FONT_FRACTION = 0.26, LABEL_FONT_FLOOR = 7, LABEL_LINE_RATIO = 1.06;
+  var LABEL_INSET = 0.90, GLYPH_WIDTH_RATIO = 0.60;
+  var TIER_OFFSET = -0.60, TIER_FONT_FRACTION = 0.22, TIER_FONT_FLOOR = 8;
+  var COORD_OFFSET = -0.34, COORD_FONT_FRACTION = 0.20, COORD_FONT_FLOOR = 7;
+  var LABEL_TOP_OFFSET = -0.10;
+
+  function hexHalfWidth(dy, size) {
+    dy = Math.abs(dy);
+    if (size <= 0 || dy >= size) return 0;
+    if (dy <= size / 2) return Math.sqrt(3) / 2 * size;
+    return Math.sqrt(3) * (size - dy);
+  }
+
+  function labelCharBudget(size, font, maxLines) {
+    var inner = size * 0.94, narrowest = inner;
+    var lineH = font * LABEL_LINE_RATIO, top = size * LABEL_TOP_OFFSET;
+    for (var i = 0; i < maxLines; i++) {
+      var edge = Math.max(Math.abs(top + i * lineH), Math.abs(top + (i + 1) * lineH)) + 0.15 * font;
+      narrowest = Math.min(narrowest, hexHalfWidth(edge, inner));
+    }
+    return Math.max(1, Math.floor(2 * narrowest * LABEL_INSET / Math.max(font * GLYPH_WIDTH_RATIO, 1e-6)));
+  }
+
+  function wordsOf(text) {
+    return String(text == null ? "" : text).split(/\s+/).filter(function (w) { return w; });
+  }
+
+  function wrapToBudgets(text, budgets) {
+    var words = wordsOf(text);
+    if (!words.length) return [];
+    var lines = [], i = 0;
+    for (var b = 0; b < budgets.length; b++) {
+      if (budgets[b] < 1) return null;
+      var cur = "";
+      while (i < words.length) {
+        var candidate = cur ? cur + " " + words[i] : words[i];
+        if (candidate.length > budgets[b]) break;
+        cur = candidate; i++;
+      }
+      if (cur) lines.push(cur);
+      if (i >= words.length) return lines;
+    }
+    return null;
+  }
+
+  function fitLabelLines(text, size) {
     text = String(text == null ? "" : text).trim();
-    if (text.length <= maxChars) return text;
-    return text.slice(0, Math.max(1, maxChars - 1)).replace(/\s+$/, "") + "\u2026";
+    var biggest = Math.max(LABEL_FONT_FLOOR, Math.floor(size * LABEL_FONT_FRACTION));
+    if (!text) return { lines: [], font: biggest };
+    // Largest font first; maxLines is a ceiling, not a quota.
+    for (var font = biggest; font >= LABEL_FONT_FLOOR; font--) {
+      for (var allowed = LABEL_MAX_LINES; allowed >= 1; allowed--) {
+        var budgets = [], j;
+        var budget = labelCharBudget(size, font, allowed);
+        for (j = 0; j < allowed; j++) budgets.push(budget);
+        var lines = wrapToBudgets(text, budgets);
+        if (lines) {
+          return { lines: lines.filter(function (l) { return l; }), font: font };
+        }
+      }
+    }
+    // The floor and a single line still cannot hold it: say so on that line.
+    var floorFont = LABEL_FONT_FLOOR, floorBudget = labelCharBudget(size, floorFont, 1);
+    var words = wordsOf(text), k = 0, cur2 = "";
+    while (k < words.length) {
+      var cand = cur2 ? cur2 + " " + words[k] : words[k];
+      if (cand.length > floorBudget) break;
+      cur2 = cand; k++;
+    }
+    var rest = (cur2 ? cur2 + " " : "") + words.slice(k).join(" ");
+    return { lines: [rest.slice(0, Math.max(1, floorBudget - 1)).replace(/\s+$/, "") + "\u2026"], font: floorFont };
   }
 
   function fitHexSize(coords, boxW, boxH, margin) {
@@ -289,11 +444,18 @@
         parts.push('<line x1="' + (cx - size * 0.55).toFixed(1) + '" y1="' + (cy - size * 0.55).toFixed(1) + '" x2="' + (cx + size * 0.55).toFixed(1) + '" y2="' + (cy + size * 0.55).toFixed(1) + '" stroke="' + BURN_CROSS + '" stroke-width="4" stroke-linecap="round" opacity="0.85"/>');
         parts.push('<line x1="' + (cx + size * 0.55).toFixed(1) + '" y1="' + (cy - size * 0.55).toFixed(1) + '" x2="' + (cx - size * 0.55).toFixed(1) + '" y2="' + (cy + size * 0.55).toFixed(1) + '" stroke="' + BURN_CROSS + '" stroke-width="4" stroke-linecap="round" opacity="0.85"/>');
       }
-      parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy - size * 0.62).toFixed(1) + '" text-anchor="middle" class="hex-tier" fill="' + (locked ? LOCKED_BADGE : stroke) + '" font-size="' + Math.max(9, Math.floor(size * 0.22)) + '">' + esc(TIER_NAMES[tier] || ("T" + tier)) + '</text>');
-      parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy + size * 0.06).toFixed(1) + '" text-anchor="middle" class="hex-coord" fill="#7C8B9E" font-size="' + Math.max(9, Math.floor(size * 0.24)) + '">(' + tile.q + ',' + tile.r + ')</text>');
-      var label = locked ? "LOCKED" : truncText(tile.label, 18);
+      var tierFont = Math.max(TIER_FONT_FLOOR, Math.floor(size * TIER_FONT_FRACTION));
+      parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy + size * TIER_OFFSET).toFixed(1) + '" text-anchor="middle" class="hex-tier" fill="' + (locked ? LOCKED_BADGE : stroke) + '" font-size="' + tierFont + '">' + esc(TIER_NAMES[tier] || ("T" + tier)) + '</text>');
+      // The coordinate sits directly under the tier name: the middle of the cell is the label's.
+      var coordFont = Math.max(COORD_FONT_FLOOR, Math.floor(size * COORD_FONT_FRACTION));
+      parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy + size * COORD_OFFSET).toFixed(1) + '" text-anchor="middle" class="hex-coord" fill="#7C8B9E" font-size="' + coordFont + '">(' + tile.q + ',' + tile.r + ')</text>');
       var labelColor = locked ? LOCKED_LABEL : (state === "burned" ? "#B9586A" : "#E6EDF3");
-      parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy + size * 0.42).toFixed(1) + '" text-anchor="middle" class="hex-label" fill="' + labelColor + '" font-size="' + Math.max(10, Math.floor(size * 0.26)) + '">' + esc(label) + '</text>');
+      var fit = fitLabelLines(locked ? "LOCKED" : tile.label, size);
+      var labelLineH = fit.font * LABEL_LINE_RATIO;
+      var labelTop = cy + size * LABEL_TOP_OFFSET;
+      fit.lines.forEach(function (line, i) {
+        parts.push('<text x="' + cx.toFixed(1) + '" y="' + (labelTop + i * labelLineH + fit.font * 0.78).toFixed(1) + '" text-anchor="middle" class="hex-label" fill="' + labelColor + '" font-size="' + fit.font + '">' + esc(line) + '</text>');
+      });
       if (claimCount) {
         var bx = cx + size * 0.52, by = cy - size * 0.5;
         parts.push('<circle cx="' + bx.toFixed(1) + '" cy="' + by.toFixed(1) + '" r="' + (size * 0.2).toFixed(1) + '" fill="#0B0F17" stroke="' + stroke + '" stroke-width="1.5" opacity="0.9"/>');
@@ -404,6 +566,7 @@
   }
 
   function claimButtonHtml(tile) {
+    if (IS_ARCHIVED) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Board archived</button>';
     if (!CAN_CLAIM) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Sign in to mark</button>';
     if (tile.locked) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Locked - Fog of War</button>';
     var me = !!(tile.owner && tile.owner.is_me);
@@ -422,13 +585,39 @@
   }
 
   function storytellerTogglesHtml() {
-    if (!(IS_GOALS_MAP && IS_STORYTELLER)) return "";
+    if (!(IS_GOALS_MAP && CAN_EDIT)) return "";
     return '<div class="hex-stg-toggles"><p>Storyteller override</p>'
       + '<div class="hex-stg-toggle-row">'
       + '<button type="button" class="sm-btn" data-action="st-lock">Lock</button>'
       + '<button type="button" class="sm-btn" data-action="st-open">Open</button>'
       + '<button type="button" class="sm-btn" data-action="st-claim">Claim</button>'
       + '</div></div>';
+  }
+
+  function optionsHtml(values, selected) {
+    return values.map(function (v) {
+      var value = typeof v === "object" ? v.value : v;
+      var label = typeof v === "object" ? v.label : v;
+      return '<option value="' + esc(String(value)) + '"' + (String(value) === String(selected) ? " selected" : "") + '>'
+        + esc(label) + '</option>';
+    }).join("");
+  }
+
+  // The node editor: every mode, not just goals_map — the whole reason a board could not be
+  // edited after it was built (docs/mesh-app.md §10). It reads what the payload carries and
+  // sends back only the fields it owns.
+  function tileEditorHtml(tile) {
+    if (!CAN_EDIT) return "";
+    var states = ["open", "locked", "contested", "claimed", "burned"];
+    var tiers = [1, 2, 3, 4].map(function (t) { return { value: t, label: TIER_NAMES[t] }; });
+    return '<div class="hex-stg-edit"><p>Edit node</p>'
+      + '<label>Title<input type="text" id="hex-edit-title" maxlength="140" value="' + esc(tile.custom_title || "") + '"></label>'
+      + '<label>Body (markdown)<textarea id="hex-edit-body" rows="5">' + esc(tile.custom_body_md || "") + '</textarea></label>'
+      + '<label>Tier<select id="hex-edit-tier">' + optionsHtml(tiers, tile.target_difficulty) + '</select></label>'
+      + '<label>State<select id="hex-edit-state">' + optionsHtml(states, tile.state) + '</select></label>'
+      + '<button type="button" class="sm-btn" data-action="st-save">Save node</button>'
+      + '<p class="hex-manage-note">The title is what this node is called on the board; leave it empty to use the catalogue challenge.</p>'
+      + '</div>';
   }
 
   function renderDrawer() {
@@ -457,7 +646,7 @@
     body += claimsRosterHtml(tile) + eventsHtml() + progressionHtml() + errorHtml();
     drawerBody.innerHTML = body;
 
-    drawerFoot.innerHTML = claimButtonHtml(tile) + storytellerTogglesHtml();
+    drawerFoot.innerHTML = claimButtonHtml(tile) + storytellerTogglesHtml() + tileEditorHtml(tile);
   }
 
   function postJson(url, body) {
@@ -536,6 +725,133 @@
     });
   }
 
+  // ---------------- board / grid / steward edits ----------------
+
+  function editError(res) {
+    var data = (res && res.data) || {};
+    return data.error || "Update failed.";
+  }
+
+  function postBoard(action, extra, okMessage) {
+    if (busy) return;
+    busy = true;
+    var body = { action: action };
+    if (extra) Object.keys(extra).forEach(function (k) { body[k] = extra[k]; });
+    postJson(BOARD_URL, body).then(function (res) {
+      busy = false;
+      var data = res.data || {};
+      if (!(res.ok && data.ok)) { setLog(editError(res)); return; }
+      // Archiving swaps the page's own furniture (banner for manage panel): let the server
+      // render that, rather than have JS reimplement the difference.
+      if (action === "archive" || action === "restore") { window.location.reload(); return; }
+      var s = data.session || {};
+      if (s.title) {
+        var titleEl = document.querySelector(".hex-title");
+        if (titleEl) titleEl.textContent = s.title;
+        var input = document.getElementById("hex-manage-title");
+        if (input) input.value = s.title;
+      }
+      if (s.status_label) {
+        var chip = document.getElementById("hex-status-chip");
+        if (chip) {
+          chip.className = "hex-chip hex-chip--status-" + s.status;
+          chip.innerHTML = "Status <strong>" + esc(s.status_label) + "</strong>";
+        }
+      }
+      setLog(okMessage);
+    }).catch(function () { busy = false; setLog("Request failed — network or server error."); });
+  }
+
+  function postGrid(action) {
+    if (busy) return;
+    busy = true;
+    setLog(action === "add_ring" ? "Growing the grid…" : "Trimming the grid…");
+    postJson(GRID_URL, { action: action }).then(function (res) {
+      busy = false;
+      var data = res.data || {};
+      if (!(res.ok && data.ok)) { setLog(editError(res)); return; }
+      if (drawer.classList.contains("hex-open")) closeDrawer();
+      if (data.board) { boardState = data.board; renderBoard(boardState); renderBingos(); }
+      var s = data.session || {};
+      var radiusChip = document.getElementById("hex-radius-chip");
+      if (radiusChip && s.grid_radius) radiusChip.innerHTML = "Radius <strong>R" + esc(String(s.grid_radius)) + "</strong>";
+      var note = document.getElementById("hex-grid-note");
+      if (note && boardState) {
+        note.textContent = "R" + s.grid_radius + " · " + boardState.tiles.length + " nodes";
+      }
+      var report = data.report || {};
+      setLog("Grid is now R" + s.grid_radius + " — " + (report.added || 0) + " node(s) added, "
+        + (report.removed || 0) + " removed.");
+    }).catch(function () { busy = false; setLog("Request failed — network or server error."); });
+  }
+
+  function refreshStewards(session) {
+    var list = document.getElementById("hex-stewards");
+    if (!list || !session) return;
+    var rows = session.stewards || [];
+    if (!rows.length) {
+      list.innerHTML = '<li class="hex-manage-empty">None — you are the only Storyteller.</li>';
+      return;
+    }
+    list.innerHTML = rows.map(function (s) {
+      return '<li data-steward-id="' + esc(String(s.id)) + '">' + esc(s.username)
+        + ' <button type="button" data-steward-remove="' + esc(String(s.id)) + '" title="Remove" aria-label="Remove '
+        + esc(s.username) + '">&times;</button></li>';
+    }).join("");
+  }
+
+  function postSteward(action, extra) {
+    if (busy) return;
+    busy = true;
+    var body = { action: action };
+    if (extra) Object.keys(extra).forEach(function (k) { body[k] = extra[k]; });
+    postJson(STEWARD_URL, body).then(function (res) {
+      busy = false;
+      var data = res.data || {};
+      if (!(res.ok && data.ok)) { setLog(editError(res)); return; }
+      refreshStewards(data.session);
+      var input = document.getElementById("hex-steward-name");
+      if (input) input.value = "";
+      setLog(action === "add" ? "Co-Storyteller added." : "Co-Storyteller removed.");
+    }).catch(function () { busy = false; setLog("Request failed — network or server error."); });
+  }
+
+  function saveTile(tile) {
+    var title = document.getElementById("hex-edit-title");
+    var body = document.getElementById("hex-edit-body");
+    var tier = document.getElementById("hex-edit-tier");
+    var state = document.getElementById("hex-edit-state");
+    if (!title || !body || !tier || !state || busy) return;
+    busy = true;
+    setLog("Saving node…");
+    postJson(TILE_URL, {
+      q: tile.q, r: tile.r,
+      custom_title: title.value,
+      custom_body_md: body.value,
+      target_difficulty: parseInt(tier.value, 10),
+      state: state.value
+    }).then(function (res) {
+      busy = false;
+      var data = res.data || {};
+      if (res.ok && data.ok && data.board) {
+        boardState = data.board;
+        lastError = null;
+        renderBoard(boardState);
+        renderDrawer();
+        setLog("Node (" + tile.q + "," + tile.r + ") saved.");
+      } else {
+        lastError = (res.ok && data.error) || "Save failed.";
+        setLog(lastError);
+        renderDrawer();
+      }
+    }).catch(function () {
+      busy = false;
+      lastError = "Request failed — network or server error.";
+      setLog(lastError);
+      renderDrawer();
+    });
+  }
+
   // ---------------- wiring ----------------
 
   wrap.addEventListener("click", function (e) {
@@ -575,6 +891,49 @@
     else if (action === "st-lock") toggleTile(tile.q, tile.r, "locked");
     else if (action === "st-open") toggleTile(tile.q, tile.r, "open");
     else if (action === "st-claim") toggleTile(tile.q, tile.r, "claimed");
+    else if (action === "st-save") saveTile(tile);
+  });
+
+  // The manage panel sits outside the drawer, so it gets its own delegation.
+  document.addEventListener("click", function (e) {
+    if (!e.target || !e.target.closest) return;
+    var boardBtn = e.target.closest("[data-board-action]");
+    if (boardBtn) {
+      var boardAction = boardBtn.getAttribute("data-board-action");
+      if (boardAction === "rename") {
+        var input = document.getElementById("hex-manage-title");
+        postBoard("rename", { title: input ? input.value : "" }, "Board renamed.");
+      } else if (boardAction === "status") {
+        var select = document.getElementById("hex-manage-status");
+        postBoard("status", { status: select ? select.value : "" }, "Status updated.");
+      } else if (boardAction === "archive") {
+        var sure = window.confirm("Archive this board? It is hidden from the hub and nothing can be marked on it. "
+          + "Nothing is deleted — its nodes, marks and REZ stay, and you can restore it.");
+        if (sure) postBoard("archive", null, "Board archived.");
+      } else if (boardAction === "restore") {
+        postBoard("restore", null, "Board restored.");
+      }
+      return;
+    }
+    var gridBtn = e.target.closest("[data-grid-action]");
+    if (gridBtn) {
+      var gridAction = gridBtn.getAttribute("data-grid-action");
+      if (gridAction === "remove_ring") {
+        var sureRing = window.confirm("Remove the outer ring of nodes? The server refuses if any of them carry a mark.");
+        if (!sureRing) return;
+      }
+      postGrid(gridAction);
+      return;
+    }
+    if (e.target.closest("[data-steward-add]")) {
+      var name = document.getElementById("hex-steward-name");
+      postSteward("add", { username: name ? name.value : "" });
+      return;
+    }
+    var removeBtn = e.target.closest("[data-steward-remove]");
+    if (removeBtn) {
+      postSteward("remove", { user_id: parseInt(removeBtn.getAttribute("data-steward-remove"), 10) });
+    }
   });
 
   drawerClose.addEventListener("click", closeDrawer);

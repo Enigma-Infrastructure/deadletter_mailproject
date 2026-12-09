@@ -1,6 +1,6 @@
 # Spacemarches & MeshNet — Cross-Agent Status Tracker & Engineering Handoff
 
-**Last updated:** 2026-12-08  
+**Last updated:** 2026-12-09  
 **Repository:** `Enigma-Infrastructure/deadletter_mailproject`  
 **Active branch:** `main` — **merged from `production-readiness` on 2026-12-05** (a real merge, not the fast-forward it was planned as: `origin/main` moved to `d3f4e40` while the batch was in flight, and its one commit met ours inside `spacemarches-palette.js`). `production-readiness` stays the working branch; both are pushed, and production tracks `main` from here.  
 **Primary local environment:** Windows, Conda env `DeadletterMail` (`Python 3.13`), SQLite dev DB
@@ -19,7 +19,7 @@ This document is the single cross-agent tracking and handoff source for **Spacem
 | **Spacemarches Discord Bot (`run_discord_bot.py`)** | **PAUSED** | Persistent views, `/link`, `/dossier`, `/intake`, `/debrief`, and `start_discord.cmd` are implemented. Paused until character creator & EP2E content stabilize. One thing landed while it is paused: a general **`/dice`** (2026-12-06; renamed from `/roll` the same day), public by default, reading the notation players already know (keep/drop, exploding, reroll, advantage) through the MIT `d20` engine, with our own limits and refusals around it, plus optional **crit modes** (`crit:dnd\|exploding\|ep`, with `target:` for Eclipse Phase's ladder) that only *read* the dice, and since 2026-12-07 a **`source:`** option that reads the number off the caller's own linked sheet (`/dice 1d100 crit:ep source:Infosec`) through the *same* `sheet_stat_service.option_for` the web roller calls -- one selector, two surfaces. **Its registration is one bulk request**: any single description over Discord's 100-character cap gets the whole batch a 400, which is how a server can show no commands at all while the bot stays online -- two such descriptions were found and fixed on 2026-12-07c, and the caps are now pinned by `RegistrationLimitsTests`. It is deliberately not wired to anything: it writes no row (a `source:` *reads* a character; nothing about it is stored), so `roll_service` stays the only write path for tests. The one rule it consults is `success_test`, for the EP reading -- and the readings say so when they cannot read a roll, rather than staying quiet. Advantage is refused (not ignored) where it could not change the roll (`docs/discord-bot.md`, D1-D3). | Later: more read/sheet commands (`/dossier sheet` / stats lookup) pulling linked `GeneratedCharacter` summaries -- `/dice source:` now reads one, read-only (`docs/discord-bot.md` D2, Q3). |
 | **Misago Forum SSO (OAuth2 IdP)** | **PAUSED** | Phase 1 (Django `django-oauth-toolkit` IdP + `/accounts/oauth/userinfo/` + `docs/misago-oauth-setup.md`) is complete on `production-readiness`. Paused while user sets up Docker for Misago. | Later: register Misago OAuth2 app in `/admin/oauth2_provider/application/` and test end-to-end SSO login. |
 | **Deadletter Mail (Core Physical Mail App)** | **BACKBURNER** | Domain privacy, screening, rate limiting, and unwired `letters/staged_http.py` / `staged_urls.py` are implemented on `production-readiness` (see `deadletter_mail_engineering_handoff.md`). | Hold live route cutover and `docs/reputation-backlog.md` until Spacemarches focus shifts back. |
-| **Mesh App (Hex Bingo / Simulspace boards)** | **SHIPPED (2026-12-08)** | Public wiring, the shared board, and a deploy that may load content, in three commits pushed to `production-readiness` **and** `main`: `6d31ca9` (Mesh App tab + portal card, hub at `/spacemarches/meshapp/` with the catalogue by tier, public challenge creation and board building, tiers renamed to the EP Zone Stalkers colours **Green → Orange → Red → White**, XP → **REZ** — migration `0026`), `51590b8` (**shared boards**: `bingo_standard`/`goals_map` tiles are ownerless and each member marks their own with `HexTileClaim`, `HexBingo` records the lines/tiers/board each person finished — migration `0027`; knockout keeps its single owner; Discord marks adopted once at link time via `services/hex_service.attach_discord_identity`), and `4099122` (**all five seed commands take `--create-only`**, so content may be loaded on a routine deploy). Brief and decisions D1–D10: `docs/mesh-app.md`; dated record: `docs/hex-bingo-handoff.md`. Tests: `spacemarches/test_hex_bingo.py` = **76**. | Later: anonymous marking (**Q1**), the Incremental mode (**Q3**), admin for the two new tables. Browser check done 2026-12-08 (mark, badge, roster, bingo kept after unmark). |
+| **Mesh App (Hex Bingo / Simulspace boards)** | **SHIPPED (2026-12-08)** | Public wiring, the shared board, and a deploy that may load content, in three commits pushed to `production-readiness` **and** `main`: `6d31ca9` (Mesh App tab + portal card, hub at `/spacemarches/meshapp/` with the catalogue by tier, public challenge creation and board building, tiers renamed to the EP Zone Stalkers colours **Green → Orange → Red → White**, XP → **REZ** — migration `0026`), `51590b8` (**shared boards**: `bingo_standard`/`goals_map` tiles are ownerless and each member marks their own with `HexTileClaim`, `HexBingo` records the lines/tiers/board each person finished — migration `0027`; knockout keeps its single owner; Discord marks adopted once at link time via `services/hex_service.attach_discord_identity`), and `4099122` (**all five seed commands take `--create-only`**, so content may be loaded on a routine deploy). Brief and decisions D1–D10: `docs/mesh-app.md`; dated record: `docs/hex-bingo-handoff.md`. Tests: `spacemarches/test_hex_bingo.py` = **76**. **Slice 3 (2026-12-09, built and verified, not yet committed)**: a board can be edited after it exists -- rename, status, **archive/restore** (a timestamp, so archiving never erases what the board was), a per-node editor in every mode, grid add/remove rings through `hex_engine.resize_grid`, and named co-Storytellers (D11-D12) -- plus labels that wrap and shrink to fit the cell with the coordinate raised under the tier (D13). Brief and as-built record: `docs/mesh-app.md` §10-§12; dated record: `docs/hex-bingo-handoff.md` §11. Tests: `test_hex_edit.py` = **37**, `test_hex_layout.py` = **20**. | Later: anonymous marking (**Q1**), the Incremental mode (**Q3**), admin for the two new tables. Browser check done 2026-12-08 (mark, badge, roster, bingo kept after unmark). |
 | **Production Deployment (InMotion / EC2)** | **PAUSED** | `settings_production.py` (HSTS, secure cookies) and `docs/ec2-deployment-guide.md` are ready. Waiting for InMotion server migration to finish. | Provision server, then follow that guide's §3 as written — `check --deploy` → `collectstatic` → `migrate` → the **five seeds with `--create-only`** (a content-only change ships with a deploy; the plain forms are §3.1 and are a deliberate publish). Then move DB/media outside checkout, and switch cache from `LocMemCache` to Redis. |
 
 ---
@@ -1725,3 +1725,37 @@ python manage.py test accounts.test_oauth_idp
   decision to give all five seeds the flag, and the two open questions (anonymous marking = **Q1**,
   Incremental mode = **Q3**): `docs/hex-bingo-handoff.md` §8-§10. Tests:
   `spacemarches/test_hex_bingo.py` = **76**.
+
+- **The Mesh App: editing a board after it exists, and labels that fit (2026-12-09):** Two things
+  reported wrong with the Mesh App, both now built -- a board could not be edited once it was
+  created (no rename, no status change, no delete, no per-hex edit, no way to change the grid), and
+  the text overflowed its cell. Editing is D11-D12: a **Storyteller and named co-Storytellers**
+  (`HexSteward`, migration `0028`) whose one predicate is `hex_access.is_storyteller`, with
+  `is_owner` asked separately for the steward list so stewardship cannot promote itself; a new
+  `services/hex_edit_service.py` holds every board edit behind that predicate, so an endpoint that
+  forgets to ask cannot be walked through. **Deleting is archiving**, and it is an `archived_at`
+  timestamp rather than a status value -- archiving must not erase what the board was, so a
+  completed board archived for tidiness comes back completed; `hex_engine.move_refusal()` stays the
+  single answer to "may anything move on this board" (archived or complete), and the hub stops
+  listing it while the URL still renders everything on it. The grid grew `hex_engine.resize_grid()`,
+  which adds or drops whole rings under a lock, **re-tiers every surviving ring** (a ring's tier is
+  normalised by the board's current radius, so growth without that would leave a board reading as
+  two builds), refuses a ring carrying anyone's mark, and fills new tiles with the same
+  `_pick_challenge` creation uses. The label half is D13: `hex_layout.py` now holds the whole
+  fitting contract (wrap to at most 3 lines, font 0.26x size down to a 7px floor, each line
+  budgeted from the chord at its own height, ellipsis only at the floor), which the SVG, the PNG
+  and the template's JS all read from -- `trunc_text` is gone -- and the coordinate moved up under
+  the tier so the middle band belongs to the label. Verification, quoted (SQLite, conda env):
+  `manage.py check` -- no issues (0 silenced); `makemigrations --check --dry-run` -- **No changes
+  detected**; neighbourhood run `test_hex_layout test_hex_edit test_hex_bingo` -- **Ran 133 tests,
+  OK** (20 + 37 + 76); full suite `manage.py test --parallel 4` -- **Ran 1419 tests in 407s, OK
+  (skipped=1)** (1363 before). Browser check the same day on `127.0.0.1:8765` with a real login: a
+  reader built a board through the public builder, renamed it, grew R1 -> R2 (7 -> 19 nodes, zero
+  console errors), gave a node its own title and watched the cell redraw as three fitted lines,
+  then archived it (confirm -> banner, manage panel gone) and restored it.
+
+  Full brief, decisions D11-D13 and the as-built record -- including what was deliberately *not*
+  built (`reshuffle`, `clearance_required` editing) and the two open questions: `docs/mesh-app.md`
+  §10-§12. Dated record with file paths: `docs/hex-bingo-handoff.md` §11. Tests:
+  `spacemarches/test_hex_edit.py` = **37**, `spacemarches/test_hex_layout.py` = **20**,
+  `spacemarches/test_hex_bingo.py` = **76** (unchanged).

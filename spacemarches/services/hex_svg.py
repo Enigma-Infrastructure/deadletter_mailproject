@@ -14,14 +14,22 @@ from spacemarches.services.hex_layout import (
     BORDER_DIM,
     CONTESTED_RING,
     BURN_CROSS,
+    COORD_FONT_FLOOR,
+    COORD_FONT_FRACTION,
+    COORD_OFFSET,
     DEFAULT_TIER_COLOR,
+    LABEL_LINE_RATIO,
+    LABEL_TOP_OFFSET,
     STATE_FILL,
     TIER_COLORS,
+    TIER_FONT_FLOOR,
+    TIER_FONT_FRACTION,
+    TIER_OFFSET,
     axial_to_pixel,
-    hex_vertices,
     fit_hex_size,
+    fit_label_lines,
+    hex_vertices,
     tier_name,
-    trunc_text,
 )
 
 SVG_WIDTH = 800
@@ -116,7 +124,9 @@ def render_hex_svg(
 
         opacity = "0.92" if (state == "claimed" or tint) else "1"
         locked = state == "locked" and not include_locked
-        title = "" if locked else html.escape((tile.custom_title or (tile.challenge_item.title if tile.challenge_item else f"Node ({tile.q},{tile.r})")) or "")
+        # Raw text, escaped only when it is drawn: escaping before wrapping is how a title ends
+        # up truncated *inside* `&amp;` and prints as mojibake.
+        title = "" if locked else (tile.label or "")
         aria = html.escape(f"{state} hex ({tile.q},{tile.r})")
 
         parts.append(f'<g class="hex-tile hex-tile--{locked and "locked" or state}" data-q="{tile.q}" data-r="{tile.r}" data-state="{state}" data-tier="{tier}" data-claims="{claim_count}" data-mine="{"1" if mine else "0"}" role="button" tabindex="0" aria-label="{aria}">')
@@ -132,13 +142,19 @@ def render_hex_svg(
             parts.append(f'<line x1="{cx + size * 0.55:.1f}" y1="{cy - size * 0.55:.1f}" x2="{cx - size * 0.55:.1f}" y2="{cy + size * 0.55:.1f}" stroke="{BURN_CROSS}" stroke-width="4" stroke-linecap="round" opacity="0.85"/>')
 
         # tier badge — the colour's own name (Green / Orange / Red / White)
-        parts.append(f'<text x="{cx:.1f}" y="{cy - size * 0.62:.1f}" text-anchor="middle" class="hex-tier" fill="{stroke if not locked else "#5A6878"}" font-size="{max(9, int(size * 0.22))}">{html.escape(tier_name(tier))}</text>')
-        # coordinates
-        parts.append(f'<text x="{cx:.1f}" y="{cy + size * 0.06:.1f}" text-anchor="middle" class="hex-coord" fill="#7C8B9E" font-size="{max(9, int(size * 0.24))}">({tile.q},{tile.r})</text>')
-        # label
-        label = "LOCKED" if locked else trunc_text(title, 18)
+        tier_font = max(TIER_FONT_FLOOR, int(size * TIER_FONT_FRACTION))
+        parts.append(f'<text x="{cx:.1f}" y="{cy + size * TIER_OFFSET:.1f}" text-anchor="middle" class="hex-tier" fill="{stroke if not locked else "#5A6878"}" font-size="{tier_font}">{html.escape(tier_name(tier))}</text>')
+        # coordinates — directly under the tier name, so the middle of the cell is the label's
+        coord_font = max(COORD_FONT_FLOOR, int(size * COORD_FONT_FRACTION))
+        parts.append(f'<text x="{cx:.1f}" y="{cy + size * COORD_OFFSET:.1f}" text-anchor="middle" class="hex-coord" fill="#7C8B9E" font-size="{coord_font}">({tile.q},{tile.r})</text>')
+        # label — wrapped and shrunk to fit the cell (up to LABEL_MAX_LINES lines)
+        label_lines, label_font = fit_label_lines("LOCKED" if locked else title, size)
         label_color = "#4A5568" if locked else ("#B9586A" if state == "burned" else "#E6EDF3")
-        parts.append(f'<text x="{cx:.1f}" y="{cy + size * 0.42:.1f}" text-anchor="middle" class="hex-label" fill="{label_color}" font-size="{max(10, int(size * 0.26))}">{label if not locked else "LOCKED"}</text>')
+        label_line_h = label_font * LABEL_LINE_RATIO
+        label_top = cy + size * LABEL_TOP_OFFSET
+        for i, line in enumerate(label_lines):
+            line_y = label_top + i * label_line_h + label_font * 0.78
+            parts.append(f'<text x="{cx:.1f}" y="{line_y:.1f}" text-anchor="middle" class="hex-label" fill="{label_color}" font-size="{label_font}">{html.escape(line)}</text>')
         # shared-board completion count (one badge, not one avatar per member)
         if claim_count:
             bx = cx + size * 0.52

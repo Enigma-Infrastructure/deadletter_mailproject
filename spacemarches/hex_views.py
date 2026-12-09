@@ -41,14 +41,16 @@ from .models import (
     HexTile,
     PlayerCategoryProgress,
 )
-from .services import hex_access, hex_engine
+from .services import hex_access, hex_edit_service, hex_engine
+from .services.hex_engine import MAX_GRID_RADIUS
 from .services.hex_layout import TIER_NAMES, tier_color, tier_name
 from .services.hex_svg import render_hex_svg
 
-ST_TILE_STATES = ("locked", "open", "contested", "claimed", "burned")
+# The grid's cap lives in the engine (it owns the grid); the builder borrows it so a radius
+# the editor refuses cannot be the radius the builder offers.
+MAX_RADIUS = MAX_GRID_RADIUS
 MODE_KEYS = {key for key, _ in HexSession.MODE_CHOICES}
 PROFILE_KEYS = {key for key, _ in HexSession.RING_PROFILE_CHOICES}
-MAX_RADIUS = 3
 
 
 # ---------------------------------------------------------------------------
@@ -240,7 +242,28 @@ def _session_queryset():
         "tiles__owner",
         "tiles__claims__participant",
         "participants",
+        # Prefetched so `hex_access.is_storyteller` can answer for a steward without a query
+        # per board — the hub loop asks it for every row it lists.
+        "stewards",
     )
+
+
+def _edit_refusal(exc) -> JsonResponse:
+    """One translation of a refusal: the words the service wrote, the status it named."""
+    return JsonResponse({"ok": False, "error": exc.message}, status=exc.status)
+
+
+def _session_json(request, session) -> dict:
+    """The parts of the board the page header is rendered from, so an edit can be shown back."""
+    return {
+        "code": session.code,
+        "title": session.title,
+        "status": session.status,
+        "status_label": session.get_status_display(),
+        "archived_at": session.archived_at.isoformat() if session.archived_at else None,
+        "grid_radius": session.grid_radius,
+        "stewards": hex_edit_service.list_stewards(session),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -269,6 +292,9 @@ def _render_mesh_app(request, *, error=None, values=None, ac_values=None):
     # run a `.count()` per row.
     sessions = list(
         _session_queryset()
+        # An archived board is hidden from the hub (D12) — its URL still opens it, and the
+        # canvas says plainly that it is archived.
+        .filter(archived_at__isnull=True)
         .annotate(player_count=Count("participants"))
         .order_by("-created_at")[:12]
     )
@@ -492,31 +518,29 @@ def api_hex_claim(request, code: str):
 
 @require_POST
 def api_hex_tile_update(request, code: str):
-    """Storyteller-only: toggle a tile's state (goals_map live ops)."""
-    session = get_object_or_404(_session_queryset(), code=code.strip().upper())
-    if not hex_access.is_storyteller(session, request):
-        return JsonResponse({"ok": False, "error": "Only the board's Storyteller may toggle tiles."}, status=403)
+    """Storyteller: change a node's content, tier or state.
 
+    Every mode, not just goals_map — the old endpoint only accepted a state toggle and only
+    goals_map was offered a UI, which is why no other board could be edited after creation
+    (see `docs/mesh-app.md` §10). Fields the body does not send do not move.
+    """
+    session = get_object_or_404(_session_queryset(), code=code.strip().upper())
     try:
         body = json.loads(request.body.decode("utf-8") or "{}")
-        q = int(body.get("q"))
-        r = int(body.get("r"))
-        state = str(body.get("state") or "").strip()
-        if state not in ST_TILE_STATES:
-            raise ValueError("invalid state")
-    except (ValueError, TypeError):
-        return JsonResponse({"ok": False, "error": "Provide JSON body {'q','r','state'}."}, status=400)
+        q = int(body.pop("q"))
+        r = int(body.pop("r"))
+    except (ValueError, TypeError, KeyError):
+        return JsonResponse({"ok": False, "error": "Provide JSON body {'q','r',...fields}."}, status=400)
+    if not body:
+        return JsonResponse({"ok": False, "error": "No change was sent."}, status=400)
 
     tile = HexTile.objects.filter(session=session, q=q, r=r).first()
     if tile is None:
         return JsonResponse({"ok": False, "error": "No such tile on this board."}, status=400)
-    tile.state = state
-    if state == "locked":
-        tile.owner = None
-        tile.claimed_at = None
-    if state == "claimed" and tile.owner_id is None:
-        tile.claimed_at = None
-    tile.save()
+    try:
+        tile = hex_edit_service.update_tile(request, session, tile, fields=body)
+    except hex_edit_service.HexEditRefused as exc:
+        return _edit_refusal(exc)
 
     payload = {
         "ok": True,
@@ -524,6 +548,87 @@ def api_hex_tile_update(request, code: str):
         "board": _board_payload(request, session),
     }
     return JsonResponse(payload)
+
+
+@require_POST
+def api_hex_board_update(request, code: str):
+    """Storyteller: rename, move the status, archive or restore the board.
+
+    One endpoint, explicit `action` (the claim endpoint's shape) so a body with several
+    intentions can never half-apply: what was asked is what happens, or nothing does.
+    """
+    session = get_object_or_404(_session_queryset(), code=code.strip().upper())
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except (ValueError, TypeError):
+        return JsonResponse({"ok": False, "error": "Provide a JSON body."}, status=400)
+    action = str(body.get("action") or "").strip().lower()
+    try:
+        if action == "rename":
+            hex_edit_service.rename_board(request, session, title=body.get("title"))
+        elif action == "status":
+            hex_edit_service.set_status(request, session, status=body.get("status"))
+        elif action == "archive":
+            hex_edit_service.archive_board(request, session)
+        elif action == "restore":
+            hex_edit_service.restore_board(request, session)
+        else:
+            raise hex_edit_service.HexEditRefused(
+                "Action must be rename, status, archive or restore."
+            )
+    except hex_edit_service.HexEditRefused as exc:
+        return _edit_refusal(exc)
+    return JsonResponse({"ok": True, "session": _session_json(request, session)})
+
+
+@require_POST
+def api_hex_grid(request, code: str):
+    """Storyteller: add or remove a whole ring of tiles."""
+    session = get_object_or_404(_session_queryset(), code=code.strip().upper())
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except (ValueError, TypeError):
+        return JsonResponse({"ok": False, "error": "Provide a JSON body."}, status=400)
+    action = str(body.get("action") or "").strip().lower()
+    try:
+        report = hex_edit_service.edit_grid(request, session, action=action)
+    except hex_edit_service.HexEditRefused as exc:
+        return _edit_refusal(exc)
+    # The tile count changed shape: hand back a fresh board so the canvas can redraw it.
+    participant = _viewer_participant(request, session)
+    return JsonResponse(
+        {
+            "ok": True,
+            "report": report,
+            "session": _session_json(request, session),
+            "board": _session_payload(session, request, participant),
+        }
+    )
+
+
+@require_POST
+def api_hex_stewards(request, code: str):
+    """Owner only: name or remove a co-Storyteller (D11)."""
+    session = get_object_or_404(_session_queryset(), code=code.strip().upper())
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except (ValueError, TypeError):
+        return JsonResponse({"ok": False, "error": "Provide a JSON body."}, status=400)
+    action = str(body.get("action") or "").strip().lower()
+    try:
+        if action == "add":
+            hex_edit_service.add_steward(request, session, username=body.get("username"))
+        elif action == "remove":
+            try:
+                user_id = int(body.get("user_id"))
+            except (TypeError, ValueError):
+                raise hex_edit_service.HexEditRefused("Provide the account's user id.")
+            hex_edit_service.remove_steward(request, session, user_id=user_id)
+        else:
+            raise hex_edit_service.HexEditRefused("Action must be add or remove.")
+    except hex_edit_service.HexEditRefused as exc:
+        return _edit_refusal(exc)
+    return JsonResponse({"ok": True, "session": _session_json(request, session)})
 
 
 @login_required
@@ -591,7 +696,11 @@ def hex_canvas(request, code: str):
             )
         ),
         "is_storyteller": viewer_is_storyteller,
+        "is_owner": hex_access.is_owner(session, request),
         "is_goals_map": session.mode == "goals_map",
+        "is_archived": session.is_archived,
+        "status_choices": HexSession.STATUS_CHOICES,
+        "stewards": hex_edit_service.list_stewards(session),
         "can_claim": hex_access.can_claim(request),
         "viewer_participant": participant,
     })

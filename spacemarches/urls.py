@@ -171,5 +171,8 @@ urlpatterns = [
     path("api/hex/<str:code>/", hex_views.api_hex_session, name="api_hex_session"),
     path("api/hex/<str:code>/claim/", hex_views.api_hex_claim, name="api_hex_claim"),
     path("api/hex/<str:code>/tile/", hex_views.api_hex_tile_update, name="api_hex_tile_update"),
+    path("api/hex/<str:code>/update/", hex_views.api_hex_board_update, name="api_hex_board_update"),
+    path("api/hex/<str:code>/grid/", hex_views.api_hex_grid, name="api_hex_grid"),
+    path("api/hex/<str:code>/stewards/", hex_views.api_hex_stewards, name="api_hex_stewards"),
     path("hex/<str:code>/", hex_views.hex_canvas, name="hex_canvas"),
 ]

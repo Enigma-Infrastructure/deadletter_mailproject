@@ -16,12 +16,25 @@ from spacemarches.services.hex_layout import (
     BORDER_DIM,
     BURN_CROSS,
     CONTESTED_RING,
+    COORD_FONT_FLOOR,
+    COORD_FONT_FRACTION,
+    COORD_OFFSET,
     DEFAULT_TIER_COLOR,
+    LABEL_FONT_FLOOR,
+    LABEL_FONT_FRACTION,
+    LABEL_INSET,
+    LABEL_LINE_RATIO,
+    LABEL_MAX_LINES,
+    LABEL_TOP_OFFSET,
     STATE_FILL,
     TIER_COLORS,
+    TIER_FONT_FLOOR,
+    TIER_FONT_FRACTION,
+    TIER_OFFSET,
     axial_to_pixel,
-    tier_name,
+    hex_half_width,
     hex_vertices,
+    tier_name,
 )
 
 BG = "#0B0F17"
@@ -95,6 +108,62 @@ def _truncate(draw: ImageDraw.ImageDraw, text: str, font: Any, max_width: int) -
             hi = mid - 1
     out = text[:lo].rstrip() + ellipsis if lo > 0 else ellipsis
     return out
+
+
+def _wrap_to_width(draw: ImageDraw.ImageDraw, text: str, font: Any, max_width: int, max_lines: int):
+    """Greedy word wrap into at most `max_lines` lines; None when the words do not fit."""
+    words = (text or "").split()
+    if not words:
+        return []
+    lines: list[str] = []
+    i = 0
+    for _ in range(max_lines):
+        cur = ""
+        while i < len(words):
+            candidate = words[i] if not cur else f"{cur} {words[i]}"
+            if _measure(draw, candidate, font) > max_width:
+                break
+            cur, i = candidate, i + 1
+        if cur:
+            lines.append(cur)
+        if i >= len(words):
+            return lines
+    return None
+
+
+def _fit_label(draw: ImageDraw.ImageDraw, text: str, size: float, *, max_lines: int = LABEL_MAX_LINES):
+    """The PNG reading of `hex_layout.fit_label_lines`: (lines, font) that fit inside the cell.
+
+    The web renderers budget characters from the hexagon's chord; here the glyphs are measured,
+    which is exact — but the placement, the line ceiling and the font steps are the same
+    contract, so a Discord board and a web board read alike.
+    """
+    text = (text or "").strip()
+    inner = size * 0.94
+    biggest = max(LABEL_FONT_FLOOR, int(size * LABEL_FONT_FRACTION))
+    if not text:
+        return [], _load_font(biggest)
+
+    def block_width(px: int, allowed: int) -> float:
+        line_h = px * LABEL_LINE_RATIO
+        top = size * LABEL_TOP_OFFSET
+        width = inner * 2.0
+        for idx in range(allowed):
+            edge = max(abs(top + idx * line_h), abs(top + (idx + 1) * line_h)) + 0.15 * px
+            width = min(width, 2.0 * hex_half_width(edge, inner))
+        return width
+
+    for px in range(biggest, LABEL_FONT_FLOOR - 1, -1):
+        font = _load_font(px)
+        for allowed in range(max_lines, 0, -1):
+            width = int(block_width(px, allowed) * LABEL_INSET)
+            lines = _wrap_to_width(draw, text, font, width, allowed)
+            if lines is not None:
+                return [line for line in lines if line], font
+
+    font = _load_font(LABEL_FONT_FLOOR)
+    width = int(block_width(LABEL_FONT_FLOOR, 1) * LABEL_INSET)
+    return [_truncate(draw, text, font, width)], font
 
 
 def _dash_line(draw: ImageDraw.ImageDraw, p1: tuple[float, float], p2: tuple[float, float], dash: float, gap: float, fill: str, width: int):
@@ -254,15 +323,13 @@ def render_session_png(
         if state == "burned":
             _crosshatch(img, cx, cy, hsize)
 
-        # Text
-        coord_font = _load_font(max(8, int(hsize * 0.24)))
-        title_font = _load_font(max(9, int(hsize * 0.30)))
-
+        # Text — the same three blocks in the same places as the server SVG and the JS
+        # (services/hex_layout.py is the contract; the PNG measures where they budget).
+        coord_font = _load_font(max(COORD_FONT_FLOOR, int(hsize * COORD_FONT_FRACTION)))
         coord = f"({tile.q},{tile.r})"
-        coord_y = cy - hsize * 0.52
+        coord_y = cy + hsize * COORD_OFFSET
         draw.text((cx - _measure(draw, coord, coord_font) / 2, coord_y), coord, fill=TEXT_DIM, font=coord_font)
 
-        # Title
         if state == "locked" and not include_locked:
             label = "LOCKED"
             label_color = "#4A5568"
@@ -272,17 +339,20 @@ def render_session_png(
         else:
             label = tile.label
             label_color = TEXT
-        max_w = hsize * 1.72
-        title_line = _truncate(draw, label, title_font, max_w)
-        tw = _measure(draw, title_line, title_font)
-        title_y = cy + hsize * 0.04
-        draw.text((cx - tw / 2, title_y), title_line, fill=label_color, font=title_font)
+        label_lines, label_font = _fit_label(draw, label, hsize)
+        label_px = getattr(label_font, "size", LABEL_FONT_FLOOR)
+        label_line_h = label_px * LABEL_LINE_RATIO
+        label_top = cy + hsize * LABEL_TOP_OFFSET
+        for i, line in enumerate(label_lines):
+            line_w = _measure(draw, line, label_font)
+            draw.text((cx - line_w / 2, label_top + i * label_line_h), line, fill=label_color, font=label_font)
 
-        # Tier badge in the top corner of each hex — the colour's own name (Green/Orange/Red/White)
+        # Tier badge — the colour's own name (Green/Orange/Red/White), under the top vertex
+        # where the coordinate line now sits below it.
         tier_badge = tier_name(tier)
-        tb_font = _load_font(max(8, int(hsize * 0.2)))
+        tb_font = _load_font(max(TIER_FONT_FLOOR, int(hsize * TIER_FONT_FRACTION)))
         tb_w = _measure(draw, tier_badge, tb_font)
-        draw.text((cx - tb_w / 2, cy - hsize * 0.86), tier_badge, fill=border if border != BORDER_DIM else "#5A6878", font=tb_font)
+        draw.text((cx - tb_w / 2, cy + hsize * TIER_OFFSET), tier_badge, fill=border if border != BORDER_DIM else "#5A6878", font=tb_font)
 
     # Footer legend
     footer_y = pixel_size - FOOTER + 8
