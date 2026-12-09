@@ -151,7 +151,7 @@ def render_hex_svg(
         # shrinks, then shortens (`White-AP` -> `W-AP`), rather than printing a raw axial pair.
         sel_text, sel_font = fit_selector(selector, size)
         parts.append(f'<text x="{cx:.1f}" y="{cy + size * COORD_OFFSET:.1f}" text-anchor="middle" class="hex-selector" fill="#7C8B9E" font-size="{sel_font}">{html.escape(sel_text)}</text>')
-        # label — wrapped and shrunk to fit the cell (up to LABEL_MAX_LINES lines)
+        # label — wrapped and shrunk to fit the cell (as many lines as the cell has room for)
         label_lines, label_font = fit_label_lines("LOCKED" if locked else title, size)
         label_color = "#4A5568" if locked else ("#B9586A" if state == "burned" else "#E6EDF3")
         label_line_h = label_font * LABEL_LINE_RATIO

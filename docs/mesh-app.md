@@ -276,7 +276,8 @@ is sitting in the middle of the hex where the label needs the room.
   ring carries a mark, and is allowed once it is clean; `reshuffle` leaves claimed/contested/burned
   tiles exactly as they are. *(The reshuffle pin lapsed with the feature — it was not built; see
   "As built" below.)*
-- Label: ≤ 3 lines for any title, every line inside the hex's chord width at its own height, escaping
+- Label: as many lines as the cell has room for (D19/D23 — the ceiling is `label_line_ceiling`,
+  not a constant), every line inside the hex's chord width at its own height, escaping
   applied *after* wrapping (no `&am`), and the coordinate line above the label block. The JS mirror is
   pinned by a test that reads the constants out of the template next to a comment naming
   `hex_layout.py`, because the browser is where that half is verified.
@@ -760,8 +761,10 @@ title that is one long word; that stays ellipsised on the last line, which is th
 ### 15.4 Decisions (2026-12-10, user)
 
 - **D19 — every line is used before anything is cut off.** When the text cannot fit even at
-  `LABEL_FONT_FLOOR`, it is wrapped across up to `LABEL_MAX_LINES` (3) budgets and only the **last**
-  line takes the ellipsis. The floor font is the floor; the number of lines is not.
+  `LABEL_FONT_FLOOR`, it is wrapped across as many budgets as the cell has room for and only the
+  **last** line takes the ellipsis. The floor font is the floor; the number of lines is not.
+  *(As decided in this pass the count was still `LABEL_MAX_LINES` (3); **D23** replaced that
+  constant with the cell's own answer — §18 below.)*
 - **D20 — the buffer is 2px, measured, not a fraction.** Three changes, one intent (the text
   reaches the cell before it is cut):
   - `LABEL_SIDE_PAD = 2.0` px replaces `LABEL_INSET = 0.90` **and** the `0.15 * font` overshoot: a
@@ -776,13 +779,13 @@ title that is one long word; that stays ellipsised on the last line, which is th
 
 ### 15.5 Non-goals for this pass
 
-No change to the 3-line ceiling, to word-splitting (a hyphen-less long word stays a long word), to
+No change to the 3-line ceiling (lifted later by **D23**, §18), to word-splitting (a hyphen-less long word stays a long word), to
 the tier/selector sizes, or to the label's own colour and weight. Nothing about *what* the text says
 (that is D16's `Unassigned` and §14's charting).
 
 ### 15.6 What will pin it
 
-- A long title inside a small hex is drawn on `LABEL_MAX_LINES` lines with the ellipsis on the last
+- A long title inside a small hex is drawn on every line the cell has room for, with the ellipsis on the last
   one (a test that would fail under the old one-line fallback), and the lines it shows are the
   text's own words in order.
 - A line's budget is the band's chord less 2px per side: the same title yields strictly more
@@ -818,19 +821,24 @@ outside the hexagon instead of clamping to 1. A cell smaller than one line of th
 *no room*, which is a different answer from "room for one character"; `fit_label_lines` uses 0 to
 decide how many bands are usable before it takes the D19 last resort. So "every line" means *every
 line the hexagon has room for* — wrapping into a band drawn over the cell's neighbours would not be
-D19, it would be a leak. At R1–R5 that is always `LABEL_MAX_LINES`.
+D19, it would be a leak. At R1–R5 that is always `LABEL_MAX_LINES` *(superseded by D23's
+`label_line_ceiling(size, font)`, which is the same test expressed as a function rather than a
+constant — §18)*.
 
-**Pins (all in `spacemarches/test_hex_layout.py`, module now 36 tests):**
+**Pins (all in `spacemarches/test_hex_layout.py`; module was 36 after D19/D20, is 40 after D23):**
 
 | Test | Promise |
 |---|---|
-| `test_an_impossible_cell_uses_every_line_before_it_cuts_the_last` | At R3 a title the old rule ellipsised to 21 characters comes back as 3 lines; only the last ends `…`; the shown words are the title's own, in order (`LONG.startswith(head)`). |
+| `test_a_title_that_used_to_be_cut_now_uses_the_room_the_cell_has` (D23) | At every real size the 69-character title comes back whole — no `…` anywhere, more than three lines, and the reassembled text equals the title. Replaces D19's `…uses_every_line_before_it_cuts_the_last`, whose three-line expectation no longer holds. |
+| `test_where_the_cell_really_cannot_hold_it_the_cut_lands_on_the_last_line` (D19+D23c) | Size 26: font at the floor, `…` on the last line only, the lines before it exact prefixes of the title, the block chosen is the one whose `n × budget(n)` is largest (the argmax, recomputed in the test), and no band past the cell's tip. |
+| `test_the_line_ceiling_is_the_cell_s_answer_not_a_constant` (D23a) | Ceilings differ by cell (14px → 1, 57 < 91) and by font (a bigger font is fewer bands), and no cell ever claims zero. |
 | `test_a_cell_too_small_for_a_word_cuts_only_its_last_line` | Sizes 14 and 20: font at the floor, last line the only one cut, no line's band outside the cell. |
 | `test_the_buffer_is_two_pixels_of_cell_not_a_percentage` | Computes the old rule inline (`int(2·narrowest·0.90 / (font·0.60))`) and asserts the new budget beats it at every real size — the test *says why* the change was made. |
 | `test_the_label_starts_two_pixels_under_the_selector_line` | `label_top_offset(size) − (selector baseline + descent) == LABEL_TOP_GAP` exactly, at R1/R3/R5 and at 14px. |
 | `test_every_line_fits_the_chord_at_its_own_height` (SVG) | Each drawn line ≤ `2·half_width(edge) − 2·LABEL_SIDE_PAD`; the first line's band top equals `label_top_offset(size)` within the SVG's 0.1px rounding. |
-| `test_an_impossible_cell_uses_every_line_before_it_cuts_the_last` (PNG) | The Pillow reading wraps a doubly-long title across 3 lines and cuts only the last. |
+| `test_an_impossible_cell_uses_every_line_before_it_cuts_the_last` (PNG) | The Pillow reading wraps a quadruple-length title across the same widest block Python chooses (6 at R3) and cuts only the last. D23 added `…_the_png_draws_the_whole_title_when_the_cell_has_room`: the Discord attachment shows the whole title at R2 as well. |
 | `JavaScriptMirrorTests::test_the_computed_offsets_are_mirrored_as_functions` | The template has `labelTopOffset` and the three new names. |
+| `JavaScriptMirrorTests::test_the_line_ceiling_is_mirrored_as_a_function_not_a_constant` (D23) | The template computes the ceiling (`function labelLineCeiling(size, font)`) and carries no line count of its own — `var LABEL_MAX_LINES` is absent. |
 
 **Measured in the browser** (R5, size 36.9px, scratch board `XY8KOG`, see `docs/auth-surface.md` §7
 for the method): the JS-drawn board renders "Trace & Counter-Hack an Intruder" as
@@ -839,7 +847,8 @@ on one; a 68-character title takes three lines with `…` only on the third; the
 baseline to the first label line measures **3.74px** against the formula's `1.75 + 2.0`.
 
 **Not fixed here:** a single unbreakable word longer than a line budget still gets one ellipsised
-line (§15.3 — never split, by design), and the 3-line ceiling itself.
+line (§15.3 — never split, by design). *(The 3-line ceiling that this pass also left standing is
+**closed by D23** — §18.)*
 
 
 ## 16. Slice 5 — a difficulty layer with elites in it (2026-12-10, D21)
@@ -949,3 +958,266 @@ board `K4FR7A` was left standing as the demo.
 Hand-placed hotspots and a layer editor (**Q23**), a fourth tier, any change to the placement rule
 (D15/D18), the selector ids (D14) or `Unassigned` (D16), and everything in the roadmap's §2.3 items
 1–4 — the frontier, the submission window, the tile clock and Discord evidence.
+
+
+## 17. Brief — an empty tile shows the zone it is *next to* (2026-12-10f, user's design call)
+
+The user's rule, as given:
+
+> Unassigned tiles (the ones that will support submission) should have a **checkered border** (to
+> visually indicate them differently). And should **alter colour**. For instance, on the outer edge
+> — currently all the tiles are White. I think it is visually more clear if unassigned tiles are
+> *the colour of a neighboring filled tile*, picking the highest difficulty. (IE: A currently outer
+> white unassigned could be *red* — if the only whites next to it are unassigned.) To also robustly
+> build for Fog of War/discovery modes, make it so if *no* claimed tiles are next to an unassigned
+> (IE: an entire section/block) then it is *grey*/undiscovered.
+
+This is the reader's half of §14's charting loop, and it does not depend on Q13–Q17: it says what an
+empty cell *looks like* now, whatever eventually fills it.
+
+### 17.1 What exists (verified 2026-12-10)
+
+- **Rendering is two layers, already separated.** In `hex_svg.py`, the Pillow `hex_renderer.py` and
+  the template's JS (`simulspace_hex.html`), the **stroke** of a cell is the tier's colour
+  (`TIER_COLORS[target_difficulty]`) and the **fill** is the *state* (`STATE_FILL[state]`, an owner's
+  `faction_color`, or the viewer's colour plus a claim count on a shared board). So "the tile is
+  White" is the border, and the state/claim layer sits inside it.
+- **The tier badge text is the same band.** `tier_name(tier)` is drawn inside the cell ("White"), and
+  the cell's **name** is the selector `<Tier>-<Letter>` derived from `target_difficulty` (D14). One
+  band feeds the border, the badge and the name.
+- **"Unassigned" is a string, not a property.** `HexTile.label` returns `"Unassigned"` when a tile
+  has neither a `custom_title` nor a `challenge_item`; the renderers never ask the question, and the
+  engine derives it in two more places with the same meaning (the `unassigned` count in
+  `allocate_challenges`, and the `held` check in `resize_grid`). One notion, three spellings.
+- **The existing fog of war is board-level, not viewer-level.** `goals_map` opens ring 0 and sets
+  every other tile `locked` at *build* time (`_initial_tile_state`); the cell renders dim and dashed
+  with `BORDER_DIM`. Nothing about discovery is per-reader today.
+- **Claims are per-reader; the server's own renders are not.** On a shared board a claim belongs to a
+  `HexParticipant` (`HexTileClaim`), and the canvas payload carries `claims {count, mine}` per viewer
+  — but `render_hex_svg`/`render_session_png` take no viewer at all (they are the server's and
+  Discord's views of one board).
+- **A claim on an empty tile is allowed today** (`claim_or_knockout_tile` refuses burned, locked and
+  eliminated callers and nothing else), so *claimed but empty* is a reachable state.
+- **The bands are load-bearing.** `target_difficulty` is what a tier bingo is counted on
+  (`check_bingos`) and what a sizeable grid edit re-reads (D18); the selector letters are derived
+  from it every read and are never stored (D14: a claim never references a letter).
+
+### 17.2 What is missing precisely
+
+1. **A display band for a cell with no content.** Today a cell's tier is always its own; the rule
+   wants an empty cell to *read* the highest band next to it instead, and to fall back to grey when
+   nothing filled is next to it. That is a read-time derivation over the board (like the selectors),
+   never a stored value.
+2. **One answer to "is this cell empty".** It has to be named once and used by the engine, the
+   payload and all three renderers, or the border and the drawer will disagree at the edges.
+3. **A checkered border style** in all three renderers (a `stroke-dasharray`/dash pattern; the
+   contested state already uses one, so the mechanism exists, but the two must not be confusable).
+4. **A grey "undiscovered" reading** that is stable across surfaces.
+
+### 17.3 The forks (the user decides; these change the shape)
+
+- **F1 — does the cell's *name* follow the displayed band?** (a) **colour only**: the border paints
+  the inherited band while the badge and the selector keep the geometry's (`White-C` with a red
+  border — the cell contradicts itself); (b) **the name follows** the displayed band, so a cell
+  painted red is named `Red-…` and the band re-letters, while `target_difficulty`, placement and
+  tier bingos stay untouched — the consequence is that a cell's name can change when a chart lands
+  on a tile near it (names are derived every read and never stored, so nothing breaks, but a reader
+  would see letters move); (c) **an empty cell has no band at all**: no tier badge, a name that says
+  it is uncharted (e.g. `Uncharted-…`), and the inherited band shown **only** as colour — the most
+  honest reading of "this cell has no difficulty yet", and the biggest change to D14's naming.
+- **F2 — what makes a cell "known" for the grey reading?** (a) **filled** — no *content* next to it
+  means undiscovered (one answer for the whole board, identical for every viewer and for the server's
+  own SVG/PNG renders, and consistent with today's board-level `locked` fog); (b) **claimed** — as
+  written, no *mark* next to it means undiscovered, which is per-viewer on a shared board and has no
+  single answer for a server render (it would need "any claim" as a second rule); (c) both — the
+  *colour* comes from filled neighbours and the *grey* from claimed ones, which is the literal
+  reading of the note, at the cost of two notions of "known" in one picture.
+- **F3 — one hop or a whole region?** (a) **region**: a connected run of empty cells takes the
+  highest band touching *any* of it, and is grey only when nothing filled touches it anywhere — which
+  is what "an entire section/block" looks like (a bounded walk over at most 91 cells); (b) **one
+  hop**: each empty cell reads only its own six neighbours, so a big block gets a coloured rim and a
+  grey interior.
+
+### 17.4 What I would settle without asking (veto freely)
+
+- **The display band never changes data.** `target_difficulty` stays the geometry's (placement,
+  tiers, bingos, the resize re-deal); only what is *drawn* and (per F1) *named* reads the display
+  band. Anything else would make an empty cell's paint change what a bingo means.
+- **The rule applies in every mode**, not only `goals_map`: an empty cell is a thin catalogue (D16),
+  and a board should not have to be in a discovery mode to say "nothing here yet".
+- **A claimed-but-empty cell is still empty** for this rule — the mark keeps its own layer (fill/tint
+  and the count badge) while the border stays checkered and the band stays inherited.
+- **A `locked` tile is not an empty tile**: fog of war keeps its own dim dashed reading, unchanged.
+- **Nothing about the checkered border is content**: it is a stroke pattern, so it must survive a
+  plain server render with no viewer.
+
+### 17.5 Non-goals for this pass
+
+No submission or charting surface (§14/Q13–Q17), no per-viewer *fog* (that is Q3's Incremental
+mode), no change to `target_difficulty`, the placement rule (D15/D18), the selector letters' band
+derivation, the claim path, REZ, or the `locked` state.
+
+### 17.6 What will pin it
+
+- An empty cell next to filled cells of bands 3 and 1 renders band 3 (the highest), and an empty cell
+  with no filled neighbour renders grey — the same reading in the SVG, the PNG and the JS (a test per
+  renderer, per the house rule about mirrors drifting).
+- A cell with content is never affected: its border, badge and name are its own band's, at R1–R5.
+- The display band is derived at read time: re-reading the board after a tile gains content changes
+  what is drawn and **writes nothing** (`assertNumQueries(0)` on the derivation itself).
+- One named predicate answers "is this cell empty", and the engine's two older spellings of it go
+  through it (the seam test that stops a fourth spelling appearing).
+
+### 17.7 F1–F4 answered (2026-12-10f)
+
+- **F1 (does the name follow the paint?) — answered by deferral: "what is the least problematic for
+  allowing consistent user checking off (via command)?"** The consistency anchor is *the command*:
+  a reader must be able to check a tile off by name and get the same answer whether the tile is
+  assigned or empty, and whether they read it on the canvas, the SVG, the PNG or in a drawer. That
+  leaves (a) name-follows vs (b) colour-only as the live options — see **D22a**, settled in §17.8.
+- **F2 (what makes a cell undiscovered?) — both, with different names/types; the two notions are
+  separated explicitly.** The user's words: *unassigned* is a state of the **tile** (does it have a
+  challenge/bingo/encounter), *fog of war* is a state of the **user** ("can I see it"); tile colour
+  from neighbours reads as "exploring into dangerous territory", but sometimes it should also be
+  hidden by fog of war. And the open question they named themselves: *can a tile that is fully
+  separated from everything else be claimed — does it need an active neighbour?* Their instinct is
+  **yes, if it is seen by fog of war**, but they do not yet know how to resolve that where **no fog
+  of war is active** — recorded as an open decision, not answered here.
+- **F3 (block or cell) — one hop per cell.** Each empty cell reads its own six neighbours, so a big
+  block gets a coloured rim and a grey interior rather than one uniform wash.
+- **F4 (may it paint harder?) — "for now, use neighbours": no cap, the highest filled neighbour
+  wins even above the cell's own band.** The user flagged what this is for: they may later develop
+  **spread** and **incursion/excursion** models that let difficulty move out of its ring, so this
+  rule should stay the simple one until that exists.
+
+### 17.8 Settled: D22a — what an empty tile shows
+
+One rule, one place: a tile with **no content** (no `challenge_item`, no `custom_title`) draws its
+border, its tier badge and its **selector name** from a **display band**, read at draw time:
+
+1. **display band = the highest `target_difficulty` among the six neighbours that have content**
+   (one hop, F3; no cap against its own band, F4); **grey/undiscovered when there is none** (F2's
+   tile half).
+2. A **grey/undiscovered empty tile shows no band**: no tier badge, and a name that says so — a
+   cell that has no zone to inherit cannot be named `Green-…`, and naming it after the band it was
+   born with would be the colour-only contradiction the user chose to avoid (F1). The band a cell is
+   *born* with (`target_difficulty`) stays in the data untouched: placement, tier bingos, the
+   selector band for **assigned** cells, the resize re-deal and `REZ` are all unchanged.
+3. The **checkered border** marks an empty tile in every rendering (SVG, PNG, JS), including grey.
+4. `target_difficulty` is never written by any of this — the display band is a derivation, which is
+   what keeps command-driven checking off stable (F1's question): a reader who names a tile gets
+   the same answer on every surface, and the answer changes only when the board changes.
+
+
+## 18. Brief — more lines when the cell still has room (2026-12-10g, D23)
+
+The report: *"we should allow line-wrap of more than 3 lines, if there is bottom buffer. Some lines
+are still cut off when they don't have to be."* This is the rest of D19 ("every line before a cut"),
+which §13 of `hex-bingo-handoff.md` explicitly left open: *"the three-line ceiling is unchanged."*
+
+### 18.1 What exists (verified 2026-12-10)
+
+- **Three mirrors, one hard constant.** `LABEL_MAX_LINES = 3` in `services/hex_layout.py:56` is read
+  by `fit_label_lines` (line 163), by the Pillow renderer's `_fit_label`
+  (`services/hex_renderer.py:134`), and by the template's JS (`simulspace_hex.html:301`,
+  `fitLabelLines`). All three descend `font` from `LABEL_FONT_FRACTION·size` to
+  `LABEL_FONT_FLOOR`, and for each font descend `allowed` from 3 → 1, taking a **levelled** budget:
+  one character width for every line of the block, taken from the block's *narrowest* band
+  (`label_char_budget`).
+- **The geometry already knows how many lines fit.** `label_char_budget(size, font, n)` returns
+  **0** when the n-th band falls outside the hexagon or its chord there cannot hold a character
+  (D19). That is the bottom buffer, measured rather than named: a band passes only when the chord is
+  wider than `2·LABEL_SIDE_PAD` *plus a glyph*, which puts its far edge ~4–5px clear of the tip at
+  the floor font, more at larger fonts. The floor path already used "every n with budget > 0" — but
+  only up to `n ≤ 3`.
+- **Where the cut happens.** At the floor font, when the text still cannot fit in `allowed ≤ 3`
+  lines, the last line is ellipsised. Long titles lose their tail **even though bands 4, 5, 6 … have
+  room in the cell** — which is the report.
+- **The placement is already inside the cell:** all three draw line *i* at
+  `cy + label_top_offset(size) + i·font·LABEL_LINE_RATIO`, so every band that passes the budget test
+  is drawn on this cell, not on its neighbours.
+- **Tests pin the constant, not the property:** `test_hex_layout.py` asserts `≤ LABEL_MAX_LINES`
+  at lines 86, 242, 319 and `== LABEL_MAX_LINES` at 129, 335, and reads `LABEL_MAX_LINES` back out
+  of the template at line 437 (`JavaScriptMirrorTests.CONSTANTS`).
+
+### 18.2 What is missing precisely
+
+1. The ceiling is a **constant**, not the cell's answer: `label_line_ceiling(size, font)` does not
+   exist, so a roomy R5 cell and a cramped R1 cell are both cut at three.
+2. The **preference order** is descending (`allowed` 3 → 1), so a label is laid out against the
+   narrowest 3-line budget first even when it would sit on one or two wider lines — the mirror of
+   the report: text broken smaller than it needs to be.
+3. The floor path's `allowed` is the largest `n ≤ 3` with room, when it should be the `n` that
+   **carries the most characters** (a levelled budget shrinks as the block descends, so line count
+   and line width trade against each other — more lines is not automatically more text).
+
+### 18.3 Decisions
+
+- **D23a — the ceiling is the cell's.** `label_line_ceiling(size, font)` = the largest `n` whose
+  bands all sit inside the hexagon with room to hold text (the budget test above), bounded by
+  `top + n·line_h ≤ inner` so the walk is arithmetic, not open-ended. No new magic number: the
+  buffer is where the band stops passing, and that already scales with the font.
+- **D23b — fewest lines first.** For a font, try `allowed` **ascending**: the first count that holds
+  the text is the smallest block at the widest budget the cell allows. This never shows *fewer*
+  characters than the old order for the same font (the old order was a strict preference for the
+  3-line levelled budget, and the greedy pack is unchanged) — it changes where lines break, so the
+  browser check matters.
+- **D23c — the cut takes the widest floor.** The ellipsis path picks `n ≤ ceiling` maximising
+  `n × budget(n)` (character capacity), so it cuts when it must and never because it chose a block
+  that carries less text than a shorter one would.
+- **`LABEL_MAX_LINES` stops being a contract.** It becomes `label_line_ceiling()` everywhere —
+  Python, PNG, JS — and the template-constants test reads the function instead. The default argument
+  of `label_char_budget`/`fit_label_lines` stops naming a constant.
+
+### 18.4 Non-goals
+
+No per-line budgets (D19's rectangle decision stands), no change to `LABEL_SIDE_PAD`,
+`LABEL_TOP_GAP`, the font floors, the selector/tier blocks, the drawer, or anything about tiles.
+
+### 18.5 What will pin it
+
+- A title that today cuts at three shows **all** of its text at a size where the cell has room for
+  bands 4+ — in all three renderers (a test per mirror).
+- A label that fits in one or two lines still takes one or two — ascending never inflates a block.
+- Every drawn band's far edge is inside the polygon: no line is drawn on a neighbouring cell, at
+  R1–R5, in Python and JS alike.
+- The JS mirrors the Python ceiling **functionally**, not by name: a test computes both and compares
+  the numbers across sizes and fonts (the `test_templates` shape).
+
+### 18.6 As built (2026-12-10g)
+
+- **`label_line_ceiling(size, font)`** is the only line-count authority now: bands run down from
+  `label_top_offset(size)` by `font·LABEL_LINE_RATIO`, and a band counts while `label_char_budget`
+  says the hexagon is wide enough there for text — so the bottom buffer is *measured* (a band whose
+  chord cannot hold a character has no buffer left) rather than named with a new constant. The walk
+  is bounded arithmetically (`n_max = (inner − top) / line_h`) and stops at the first failure,
+  because the budgets are monotone in depth. `LABEL_MAX_LINES` is gone from `hex_layout.py`,
+  `hex_renderer.py` and the template.
+- **`fit_label_lines` tries `allowed` ascending** (D23b): the first count that holds the text is the
+  smallest block at the widest budget the cell allows for it. Measured: `"Mesh Node"` at size 26 now
+  takes **one** line where the old descending order laid it out against a three-line budget's
+  narrower one and split it; and `LONG` at 91/79/57 comes back as **five lines with no ellipsis at
+  all** (font 14/12/8 — above the floor), where the old order gave three lines plus a cut.
+- **The floor path picks the widest block** (D23c): `argmax n × max(1, label_char_budget(size, floor, n))`
+  over the cell's bands. Measured at size 57 / floor font the capacities are
+  `{1: 21, 2: 42, 3: 63, 4: 84, 5: 105, 6: 120, 7: 98, 8: 72, 9: 27}` → **6**, and both the Pillow
+  renderer and the Python fitting choose six for a title that cannot fit — the deeper blocks carry
+  less text, which is why "use every line" alone would have been the wrong rule.
+- Ceilings at the floor font: **91 → 15, 79 → 13, 57 → 9, 26 → 4, 14 → 1** — the number is the
+  cell's, and a cell that cannot hold a character of the floor font still says 1, never 0.
+- Files: `services/hex_layout.py` (ceiling + fit + floor path), `services/hex_renderer.py`
+  (`_fit_label`, same three changes), `templates/spacemarches/simulspace_hex.html`
+  (`labelLineCeiling` + the same loops), `services/hex_svg.py` (comment only — it calls
+  `fit_label_lines` and took the change for free), `spacemarches/test_hex_layout.py`.
+- **Verification:** `manage.py check` — no issues; `makemigrations --check --dry-run` — No changes
+  detected; `test_hex_layout` + `test_hex_edit` + `test_hex_bingo` + `test_templates` — **195 tests
+  OK**; full suite `manage.py test --parallel 4` — **1484 tests, OK (skipped=1)** (1480 → 1484, the
+  four new pins above).
+- **Browser check** (second server `127.0.0.1:8012`, scratch board `XY8KOG`, R5): 91 tiles, **126
+  label lines**, longest block **4 lines** (was hard-capped at 3) — `White-F` reads
+  `Execute an / Omega / Containment / Protocol` whole, `Red-W` reads `Purge a / Basilisk / / Memetic
+  / Vector`; the two remaining ellipsises are where the cell genuinely cannot hold the text
+  (`Orange-K`, a 69-character title, cut on line 4 of 4; `Orange-G`, a cell whose widest block
+  carries two lines). Re-measured in-page with the JS's own geometry: **126 of 126 lines fit their
+  band's chord, worst overhang 0.000px** — the report's complaint, and the leak the brief was
+  written to avoid (a line drawn over a neighbour), both checked against the live board.

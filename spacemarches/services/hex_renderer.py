@@ -21,7 +21,6 @@ from spacemarches.services.hex_layout import (
     LABEL_FONT_FLOOR,
     LABEL_FONT_FRACTION,
     LABEL_LINE_RATIO,
-    LABEL_MAX_LINES,
     LABEL_SIDE_PAD,
     STATE_FILL,
     TIER_COLORS,
@@ -32,6 +31,8 @@ from spacemarches.services.hex_layout import (
     fit_selector,
     hex_half_width,
     hex_vertices,
+    label_char_budget,
+    label_line_ceiling,
     label_top_offset,
     selector_map,
     tier_name,
@@ -131,12 +132,13 @@ def _wrap_to_width(draw: ImageDraw.ImageDraw, text: str, font: Any, max_width: i
     return None
 
 
-def _fit_label(draw: ImageDraw.ImageDraw, text: str, size: float, *, max_lines: int = LABEL_MAX_LINES):
+def _fit_label(draw: ImageDraw.ImageDraw, text: str, size: float):
     """The PNG reading of `hex_layout.fit_label_lines`: (lines, font) that fit inside the cell.
 
     The web renderers budget characters from the hexagon's chord; here the glyphs are measured,
     which is exact — but the placement, the line ceiling and the font steps are the same
-    contract, so a Discord board and a web board read alike.
+    contract, so a Discord board and a web board read alike. The ceiling is the cell's own
+    (`label_line_ceiling`), fewest lines first (D23b), and the cut takes the widest block (D23c).
     """
     text = (text or "").strip()
     inner = size * 0.94
@@ -156,7 +158,7 @@ def _fit_label(draw: ImageDraw.ImageDraw, text: str, size: float, *, max_lines: 
 
     for px in range(biggest, LABEL_FONT_FLOOR - 1, -1):
         font = _load_font(px)
-        for allowed in range(max_lines, 0, -1):
+        for allowed in range(1, label_line_ceiling(size, px) + 1):
             width = int(block_width(px, allowed))
             lines = _wrap_to_width(draw, text, font, width, allowed)
             if lines is not None:
@@ -164,11 +166,14 @@ def _fit_label(draw: ImageDraw.ImageDraw, text: str, size: float, *, max_lines: 
 
     # The floor font still cannot hold it: every line, and only the last one cut (D19) — the same
     # reading `hex_layout.fit_label_lines` takes, measured in pixels instead of characters.
-    # "Every line" still means every line with room in the hexagon below it.
-    floor_lines = 1
-    for n in range(1, max_lines + 1):
-        if block_width(LABEL_FONT_FLOOR, n) > 0:
-            floor_lines = n
+    # "Every line" means the block that carries the most characters (D23c), so a deep block whose
+    # levelled width has collapsed does not win by being the longest, and every band still sits
+    # inside the hexagon below it.
+    floor_lines, best = 1, 0
+    for n in range(1, label_line_ceiling(size, LABEL_FONT_FLOOR) + 1):
+        capacity = n * max(1, label_char_budget(size, LABEL_FONT_FLOOR, n))
+        if capacity > best:
+            floor_lines, best = n, capacity
     font = _load_font(LABEL_FONT_FLOOR)
     width = int(block_width(LABEL_FONT_FLOOR, floor_lines))
     words = text.split()

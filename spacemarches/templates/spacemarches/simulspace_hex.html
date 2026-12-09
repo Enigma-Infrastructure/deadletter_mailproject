@@ -298,7 +298,8 @@
   // A label is wrapped and shrunk to fit the cell rather than clipped at a character count.
   // The constants below ARE the ones in hex_layout.py (LABEL_* / TIER_* / COORD_*), and a test
   // reads them back out of this file — the browser is where this half of the contract is proved.
-  var LABEL_MAX_LINES = 3;
+  // There is deliberately no LABEL_MAX_LINES: how many lines a label may take is the cell's own
+  // answer, labelLineCeiling(size, font) (D23).
   var LABEL_FONT_FRACTION = 0.26, LABEL_FONT_FLOOR = 7, LABEL_LINE_RATIO = 1.00;
   var LABEL_SIDE_PAD = 2.0, LABEL_TOP_GAP = 2.0, SELECTOR_DESCENT_RATIO = 0.25, GLYPH_WIDTH_RATIO = 0.60;
   var TIER_OFFSET = -0.60, TIER_FONT_FRACTION = 0.22, TIER_FONT_FLOOR = 8;
@@ -328,6 +329,22 @@
     var available = 2 * (narrowest - LABEL_SIDE_PAD);
     if (available <= 0) return 0;
     return Math.max(1, Math.floor(available / Math.max(font * GLYPH_WIDTH_RATIO, 1e-6)));
+  }
+
+  // How many lines a cell of `size` can hold at `font` (D23) — mirrors label_line_ceiling() in
+  // hex_layout.py: bands run down from labelTopOffset(size), and a band counts while the hexagon
+  // is wide enough there for text. The bottom buffer is measured, not named.
+  function labelLineCeiling(size, font) {
+    if (font < 1 || size <= 0) return 1;
+    var inner = size * 0.94;
+    var lineH = Math.max(font * LABEL_LINE_RATIO, 1e-6);
+    var nMax = Math.max(1, Math.floor((inner - labelTopOffset(size)) / lineH));
+    var ceiling = 1;
+    for (var n = 1; n <= nMax; n++) {
+      if (labelCharBudget(size, font, n) <= 0) break;
+      ceiling = n;
+    }
+    return ceiling;
   }
 
   // A selector (<Tier>-<Letter>, e.g. "White-C") is *named* by the server and shipped in the
@@ -391,11 +408,13 @@
     text = String(text == null ? "" : text).trim();
     var biggest = Math.max(LABEL_FONT_FLOOR, Math.floor(size * LABEL_FONT_FRACTION));
     if (!text) return { lines: [], font: biggest };
-    // Largest font first; maxLines is a ceiling, not a quota.
+    // Largest font first, then **fewest lines first** (D23b): the first count that holds the
+    // text is the smallest block at the widest budget the cell allows for it, and the ceiling is
+    // the cell's own (labelLineCeiling) — a roomy cell has bands 4, 5 … a title used to be cut
+    // before it ever reached them.
     for (var font = biggest; font >= LABEL_FONT_FLOOR; font--) {
-      for (var allowed = LABEL_MAX_LINES; allowed >= 1; allowed--) {
-        var budgets = [], j;
-        var budget = labelCharBudget(size, font, allowed);
+      for (var allowed = 1; allowed <= labelLineCeiling(size, font); allowed++) {
+        var budget = labelCharBudget(size, font, allowed), budgets = [], j;
         for (j = 0; j < allowed; j++) budgets.push(budget);
         var lines = wrapToBudgets(text, budgets);
         if (lines) {
@@ -404,12 +423,14 @@
       }
     }
     // The floor font still cannot hold it: use every line with room in the cell, and cut only the
-    // last one (D19) — the same reading fit_label_lines takes in hex_layout.py.
-    var floorFont = LABEL_FONT_FLOOR, allowed = 0;
-    for (var n = 1; n <= LABEL_MAX_LINES; n++) {
-      if (labelCharBudget(size, floorFont, n) > 0) allowed = n;
+    // last one (D19) — the same reading fit_label_lines takes in hex_layout.py — with the block
+    // that carries the most characters (D23c), so a collapsed levelled budget does not win by
+    // being the longest.
+    var floorFont = LABEL_FONT_FLOOR, allowed = 1, best = 0;
+    for (var n = 1; n <= labelLineCeiling(size, floorFont); n++) {
+      var capacity = n * Math.max(1, labelCharBudget(size, floorFont, n));
+      if (capacity > best) { allowed = n; best = capacity; }
     }
-    if (allowed < 1) allowed = 1;
     var floorBudget = Math.max(1, labelCharBudget(size, floorFont, allowed));
     var words = wordsOf(text), k = 0, out = [];
     for (var idx = 0; idx < allowed; idx++) {

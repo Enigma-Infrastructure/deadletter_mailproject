@@ -544,3 +544,64 @@ only in the name the chip prints (`Outward Frontier`, `Inward Core Breach`). Scr
 left standing as the demo. **Note for the reader of this log:** the long-running dev server on
 `127.0.0.1:8011` was started before this pass and does not autoreload, so it serves the old builder
 until it is restarted (`8012` is the up-to-date one).
+
+## 15. Checkpoint — 2026-12-10g: more lines when the cell still has room (D23)
+
+A second browser report, and the one §13 closed with "the three-line ceiling is unchanged":
+*"we should allow line-wrap of more than 3 lines, if there is bottom buffer. Some lines are still
+cut off when they don't have to be."* Brief: `docs/mesh-app.md` §18 (D23a–D23c); as-built: §18.6.
+
+**The ceiling became the cell's (D23a).** `LABEL_MAX_LINES = 3` is gone; `label_line_ceiling(size,
+font)` returns the largest block whose bands all sit inside the hexagon with room for text — the
+same test `label_char_budget` already applies per band, so no new constant and no new magic number.
+Measured at the floor font: 91 → **15** bands, 79 → **13**, 57 → **9**, 26 → **4**, 14 → **1**. The
+walk is bounded by `(inner − top) / line_h` and stops at the first failure (budgets are monotone in
+depth).
+
+**Fewest lines first (D23b).** Each font now tries `allowed` **ascending** instead of 3 → 1, so a
+label is laid out against the widest budget that can hold it rather than the three-line levelled
+one. `"Mesh Node"` at size 26 now takes one line where the old order split it into two; the 69-character
+`LONG` at 91/79/57 comes back as **five lines with no ellipsis**, at font 14/12/8 (the old order cut
+it at three and walked the font down to 7).
+
+**The cut takes the widest block (D23c).** The floor path's `allowed` is `argmax n × budget(n)` over
+the cell's bands, because a levelled budget shrinks as the block descends: at size 57 / floor font
+the capacities peak at **n = 6** (`{1: 21, 2: 42, 3: 63, 4: 84, 5: 105, 6: 120, 7: 98, 8: 72, 9: 27}`)
+— "use every line there is" without this would have chosen nine lines that carry less text than six.
+
+**Mirrors:** `services/hex_layout.py`, `services/hex_renderer.py` (`_fit_label` — its own
+`block_width` already agrees with `label_char_budget > 0`, so one ceiling serves both), the
+template's `labelLineCeiling` (same formula, same order), and `services/hex_svg.py` (comment only:
+it calls `fit_label_lines` and took the change without touching its own code).
+
+**Pins:** `test_hex_layout.py` **36 → 40**. Two tests were rewritten because their *expectations*
+were the old bug: `…uses_every_line_before_it_cuts_the_last` became
+`test_a_title_that_used_to_be_cut_now_uses_the_room_the_cell_has` (no `…` at any real size, more
+than three lines, text reassembles exactly) plus
+`test_where_the_cell_really_cannot_hold_it_the_cut_lands_on_the_last_line` (size 26: the argmax
+block recomputed in the test, ellipsis last only, every band inside the cell); the PNG's equivalent
+gained `test_the_png_draws_the_whole_title_when_the_cell_has_room`. New:
+`test_the_line_ceiling_is_the_cell_s_answer_not_a_constant` and
+`JavaScriptMirrorTests::test_the_line_ceiling_is_mirrored_as_a_function_not_a_constant` (the
+template must *compute* it and must not still carry a `var LABEL_MAX_LINES`). One tolerance was
+widened 0.05 → 0.055: the SVG rounds `line_y` to 0.1px, so the drawn first line can sit exactly
+half a unit from the formula plus float noise — the previous font rounded the other way.
+
+**Verification:** `manage.py check` clean; `makemigrations --check --dry-run` — **No changes
+detected**; `test_hex_layout` + `test_hex_edit` + `test_hex_bingo` + `test_templates` — **195 tests
+OK**; full suite `manage.py test --parallel 4` — **1484 tests, OK (skipped=1)**.
+
+**Browser check** (second server `127.0.0.1:8012`, anonymous, scratch board `XY8KOG`): 91 tiles,
+**126 label lines**, longest block **4 lines** — `White-F` reads `Execute an / Omega / Containment /
+Protocol` whole and `Red-W` reads `Purge a / Basilisk / / Memetic / Vector`, where the old cap cut
+both; the two ellipsises left are honest (a 69-character title cut on line 4 of 4, and a cell whose
+widest block carries two lines). Re-measured in-page with the JS's own geometry: **126/126 lines fit
+their band's chord, worst overhang 0.000px**, i.e. no line is drawn on a neighbouring cell. A
+screenshot was captured but the model here cannot view images; the numeric checks are the evidence.
+
+**Not fixed here:** a single unbreakable word longer than a line budget still gets one ellipsised
+line (never split, by design), and the deepest blocks are *available* rather than *recommended* —
+a title that needs bands 6 and 7 at the floor font now uses them instead of being cut, which is
+what was asked for, but the block is drawn down to the cell's tip where the chords are narrow. If
+that reads as a thin column in practice, the next knob is a `LABEL_BOTTOM_MARGIN`, deliberately not
+added here.

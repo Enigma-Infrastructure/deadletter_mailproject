@@ -26,7 +26,6 @@ from spacemarches.services.hex_layout import (
     GLYPH_WIDTH_RATIO,
     LABEL_FONT_FLOOR,
     LABEL_FONT_FRACTION,
-    LABEL_MAX_LINES,
     LABEL_SIDE_PAD,
     LABEL_TOP_GAP,
     SELECTOR_DESCENT_RATIO,
@@ -37,6 +36,7 @@ from spacemarches.services.hex_layout import (
     hex_half_width,
     hex_ring,
     label_char_budget,
+    label_line_ceiling,
     label_top_offset,
     letter_for,
     selector_key,
@@ -83,7 +83,9 @@ class LabelFittingTests(SimpleTestCase):
         for size in REAL_SIZES:
             lines, font = fit_label_lines(LONG, size)
             self.assertTrue(lines, f"size {size} produced no lines")
-            self.assertLessEqual(len(lines), LABEL_MAX_LINES)
+            # The ceiling is the cell's own answer, not a constant (D23): bands 4, 5 … are as
+            # legal as bands 1, 2, 3.
+            self.assertLessEqual(len(lines), label_line_ceiling(size, font))
             self.assertGreaterEqual(font, LABEL_FONT_FLOOR)
             self.assertLessEqual(font, int(size * LABEL_FONT_FRACTION))
 
@@ -109,8 +111,8 @@ class LabelFittingTests(SimpleTestCase):
 
     def test_the_budget_comes_from_the_cell_not_from_a_constant(self):
         self.assertGreater(
-            label_char_budget(91, LABEL_FONT_FLOOR),
-            label_char_budget(57, LABEL_FONT_FLOOR),
+            label_char_budget(91, LABEL_FONT_FLOOR, 1),
+            label_char_budget(57, LABEL_FONT_FLOOR, 1),
         )
 
     def test_a_small_cell_shrinks_the_font_before_it_ellipsises(self):
@@ -121,22 +123,62 @@ class LabelFittingTests(SimpleTestCase):
         self.assertLess(font, int(57 * LABEL_FONT_FRACTION))
         self.assertEqual("".join(lines).replace(" ", ""), medium.replace(" ", ""))
 
-    def test_an_impossible_cell_uses_every_line_before_it_cuts_the_last(self):
-        # D19: the floor font is the floor; the *number of lines* is not. At R3 the old rule
-        # ellipsised a single 21-character line where three lines show 63 characters of the title.
-        lines, font = fit_label_lines(LONG, 57)
+    def test_a_title_that_used_to_be_cut_now_uses_the_room_the_cell_has(self):
+        # D23: the floor font is still the floor, but the *number of lines* is the cell's own
+        # answer. At every real size the old rule ellipsised this title at three lines while the
+        # bands below it sat empty; now the whole 69 characters are drawn, at a font above the
+        # floor, because a roomy cell holds four, five, six bands.
+        for size in REAL_SIZES:
+            lines, font = fit_label_lines(LONG, size)
+            self.assertFalse(any(line.endswith("…") for line in lines), (size, lines))
+            self.assertEqual(
+                "".join(line.replace(" ", "") for line in lines),
+                LONG.replace(" ", ""),
+                (size, lines),
+            )
+            self.assertGreater(len(lines), 3, f"size {size} still stops at three: {lines}")
+            self.assertLessEqual(len(lines), label_line_ceiling(size, font))
+
+    def test_where_the_cell_really_cannot_hold_it_the_cut_lands_on_the_last_line(self):
+        # D19 + D23c: a cell smaller than the title still answers honestly — the ellipsis on the
+        # last line only, the lines before it exact prefixes of the title, and the block chosen
+        # is the one whose levelled budget carries the most characters (not automatically the
+        # deepest one: at size 26 a third band narrows the level and carries no more text).
+        lines, font = fit_label_lines(LONG, 26)
         self.assertEqual(font, LABEL_FONT_FLOOR)
-        self.assertEqual(len(lines), LABEL_MAX_LINES)
         self.assertTrue(lines[-1].endswith("…"))
         self.assertFalse(any(line.endswith("…") for line in lines[:-1]))
-        self.assertGreater(sum(len(line) for line in lines[:-1]), label_char_budget(57, font, 1))
-        # What it does show is the title's own words, in order, with nothing invented: the lines
-        # before the last are exact prefixes of the title, and the last one starts where they stop.
+        ceiling = label_line_ceiling(26, font)
+        capacities = {
+            n: n * max(1, label_char_budget(26, font, n)) for n in range(1, ceiling + 1)
+        }
+        widest = min(n for n, c in capacities.items() if c == max(capacities.values()))
+        self.assertEqual(len(lines), widest, (ceiling, capacities))
         head = " ".join(lines[:-1])
         self.assertTrue(LONG.startswith(head), (head, lines))
-        tail = lines[-1][: -1].strip()  # drop the ellipsis
+        tail = lines[-1][:-1].strip()  # drop the ellipsis
         if tail:
             self.assertTrue(LONG.startswith(head + " " + tail), (head, tail))
+        # …and the block is inside the cell: a band past the tip would print on the neighbours.
+        line_h = font * hex_layout.LABEL_LINE_RATIO
+        top = label_top_offset(26)
+        for i in range(len(lines)):
+            edge = max(abs(top + i * line_h), abs(top + (i + 1) * line_h))
+            self.assertLess(edge, 26 * 0.94, f"line {i} at size 26 is outside the cell")
+
+    def test_the_line_ceiling_is_the_cell_s_answer_not_a_constant(self):
+        # D23a: the same font holds different numbers of lines in different cells, and no cell
+        # ever claims zero — the walk is bounded by the polygon, not by a number in the module.
+        self.assertEqual(label_line_ceiling(14.0, LABEL_FONT_FLOOR), 1)
+        self.assertGreater(label_line_ceiling(57, LABEL_FONT_FLOOR), 1)
+        self.assertGreater(
+            label_line_ceiling(91, LABEL_FONT_FLOOR), label_line_ceiling(57, LABEL_FONT_FLOOR)
+        )
+        # A bigger font is fewer bands: the same cell at the largest font still fits its lines.
+        self.assertGreater(label_line_ceiling(91, LABEL_FONT_FLOOR), label_line_ceiling(91, 23))
+        for size in REAL_SIZES + (14.0, 26.0):
+            for font in (LABEL_FONT_FLOOR, 16, 23):
+                self.assertGreaterEqual(label_line_ceiling(size, font), 1)
 
     def test_a_cell_too_small_for_a_word_cuts_only_its_last_line(self):
         # A cell smaller than one word still answers honestly: one ellipsised line, never text
@@ -157,13 +199,15 @@ class LabelFittingTests(SimpleTestCase):
         # (90% of the chord, less a margin proportional to the font) is computed here to show the
         # direction of the change: a wider budget at every real size, and it is the *2 px* doing it.
         for size in REAL_SIZES:
-            budget = label_char_budget(size, LABEL_FONT_FLOOR)
+            # A three-line block, for the arithmetic below: the point of this test is the 2 px
+            # side pad (D20), not the depth of the block.
+            budget = label_char_budget(size, LABEL_FONT_FLOOR, 3)
             inner = size * 0.94
             line_h = LABEL_FONT_FLOOR * hex_layout.LABEL_LINE_RATIO
             top = label_top_offset(size)
             narrowest = min(
                 hex_half_width(max(abs(top + i * line_h), abs(top + (i + 1) * line_h)), inner)
-                for i in range(LABEL_MAX_LINES)
+                for i in range(3)
             )
             old = int(2 * narrowest * 0.90 / (LABEL_FONT_FLOOR * GLYPH_WIDTH_RATIO))
             self.assertGreater(budget, old, f"size {size}: {budget} vs the old {old}")
@@ -179,11 +223,12 @@ class LabelFittingTests(SimpleTestCase):
             self.assertGreater(label_top_offset(size), size * hex_layout.COORD_OFFSET)
 
     def test_the_line_ceiling_is_a_ceiling_not_a_quota(self):
-        # A short label in a small cell takes one or two lines, not three cramped ones.
+        # A short label in a small cell takes as many lines as it needs — one, here — instead of
+        # being laid out against a deeper block's narrower budget (the old descending order).
         lines, _font = fit_label_lines("Red", 26)
         self.assertEqual(lines, ["Red"])
         lines, _font = fit_label_lines(SHORT, 26)
-        self.assertEqual(lines, ["Mesh", "Node"])
+        self.assertEqual(lines, ["Mesh Node"])
 
     def test_a_word_is_never_split(self):
         lines, _font = fit_label_lines("Requisition a morph and its ware", 57)
@@ -239,12 +284,14 @@ class SvgLabelTests(TestCase):
             centre_y = selector[0][0] - size * COORD_OFFSET
             labels = self._texts(group, "hex-label")
             self.assertTrue(labels)
-            self.assertLessEqual(len(labels), LABEL_MAX_LINES)
+            self.assertLessEqual(len(labels), label_line_ceiling(size, labels[0][1]))
             # The first label line is drawn LABEL_TOP_GAP under the selector's descent (D20).
             first_y, first_font, _first = labels[0]
-            # One decimal: the SVG rounds a coordinate to 0.1px on the way out.
+            # One decimal: the SVG rounds a coordinate to 0.1px on the way out, so the drawn
+            # line can sit half a unit (0.05px) from the formula — plus float noise. D20's 2px
+            # gap is two orders of magnitude larger than that.
             self.assertAlmostEqual(
-                first_y - first_font * 0.78 - centre_y, label_top_offset(size), delta=0.05
+                first_y - first_font * 0.78 - centre_y, label_top_offset(size), delta=0.055
             )
             for y, font, content in labels:
                 self.assertNotIn("\n", content)
@@ -316,7 +363,7 @@ class PngLabelTests(TestCase):
         size = 79.0
         lines, font = _fit_label(draw, LONG, size)
         self.assertTrue(lines)
-        self.assertLessEqual(len(lines), LABEL_MAX_LINES)
+        self.assertLessEqual(len(lines), label_line_ceiling(size, getattr(font, "size", LABEL_FONT_FLOOR)))
         line_h = getattr(font, "size", LABEL_FONT_FLOOR) * hex_layout.LABEL_LINE_RATIO
         top = label_top_offset(size)
         for i, line in enumerate(lines):
@@ -324,20 +371,38 @@ class PngLabelTests(TestCase):
             usable = 2 * hex_half_width(edge, size * 0.94) - 2 * LABEL_SIDE_PAD
             self.assertLessEqual(_measure(draw, line, font), usable + 1e-6, line)
 
-    def test_an_impossible_cell_uses_every_line_before_it_cuts_the_last(self):
-        # D19 in the Discord attachment too: measured in pixels, wrapped across every line. The
-        # string is longer than the cell because the PNG measures real glyph widths and can hold a
-        # little more than a character budget allows.
+    def test_the_png_draws_the_whole_title_when_the_cell_has_room(self):
+        # The Discord attachment takes the same room the web does: measured in pixels instead of
+        # characters, but the ceiling and the order are one contract (D23).
         from PIL import Image, ImageDraw
 
         draw = ImageDraw.Draw(Image.new("RGB", (10, 10)))
-        lines, font = _fit_label(draw, LONG + LONG, 57)
-        self.assertEqual(len(lines), LABEL_MAX_LINES)
+        lines, font = _fit_label(draw, LONG, 79)
+        self.assertFalse(any(line.endswith("…") for line in lines), lines)
+        self.assertEqual("".join(l.replace(" ", "") for l in lines), LONG.replace(" ", ""))
+        self.assertLessEqual(
+            len(lines), label_line_ceiling(79, getattr(font, "size", LABEL_FONT_FLOOR))
+        )
+
+    def test_an_impossible_cell_uses_every_line_before_it_cuts_the_last(self):
+        # D19 in the Discord attachment too: measured in pixels, wrapped across every line the
+        # cell has room for, and the block is the one that carries the most characters (D23c) —
+        # the same number Python chooses at this size and font.
+        from PIL import Image, ImageDraw
+
+        draw = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+        lines, font = _fit_label(draw, LONG + LONG + LONG + LONG, 57)
+        self.assertEqual(getattr(font, "size", None), LABEL_FONT_FLOOR)
         self.assertTrue(lines[-1].endswith("…"))
         self.assertFalse(any(line.endswith("…") for line in lines[:-1]))
-        self.assertEqual(getattr(font, "size", None), LABEL_FONT_FLOOR)
+        capacities = {
+            n: n * max(1, label_char_budget(57, LABEL_FONT_FLOOR, n))
+            for n in range(1, label_line_ceiling(57, LABEL_FONT_FLOOR) + 1)
+        }
+        widest = min(n for n, c in capacities.items() if c == max(capacities.values()))
+        self.assertEqual(len(lines), widest, (capacities, lines))
         head = " ".join(lines[:-1])
-        self.assertTrue((LONG + LONG).startswith(head), (head, lines))
+        self.assertTrue((LONG * 4).startswith(head), (head, lines))
 
     def test_the_png_places_the_coordinate_above_the_label(self):
         # Same three bands as the SVG, so a Discord board and a web board read alike. The label's
@@ -434,7 +499,6 @@ class JavaScriptMirrorTests(SimpleTestCase):
     """The template cannot be imported, so its constants are read back out of the file."""
 
     CONSTANTS = (
-        "LABEL_MAX_LINES",
         "LABEL_FONT_FRACTION",
         "LABEL_FONT_FLOOR",
         "LABEL_LINE_RATIO",
@@ -474,6 +538,14 @@ class JavaScriptMirrorTests(SimpleTestCase):
         self.assertIn("function labelTopOffset(size)", self.source)
         self.assertIn("SELECTOR_DESCENT_RATIO", self.source)
         self.assertIn("LABEL_SIDE_PAD", self.source)
+
+    def test_the_line_ceiling_is_mirrored_as_a_function_not_a_constant(self):
+        # D23: how many lines a label may take is the cell's answer, so the template must compute
+        # it the same way and must not still be carrying a fixed line count of its own.
+        self.assertIn("function labelLineCeiling(size, font)", self.source)
+        self.assertIn("labelLineCeiling(size, font)", self.source)
+        self.assertNotIn("var LABEL_MAX_LINES", self.source)
+        self.assertNotIn("for (var allowed = LABEL_MAX_LINES", self.source)
 
     def test_the_template_names_hex_layout_as_the_source(self):
         # A mirror without a pointer goes stale quietly; this one says where to look.

@@ -53,7 +53,9 @@ BORDER_DIM = "#2E3A4E"
 # which is why the old `trunc_text(label, 18)` at a fixed font-size spilled over the neighbouring
 # cells. These numbers are one contract, read by the server SVG, the Pillow PNG and the template's
 # JS re-render (the JS mirrors them; a test reads them back out of the template).
-LABEL_MAX_LINES = 3
+# There is deliberately no "max lines" number here: how many lines a label may take is the
+# cell's own answer (`label_line_ceiling`), because a band only counts while the hexagon is
+# wide enough to hold it. A constant 3 cut titles in cells that had room for 4, 5, 6 (D23).
 LABEL_FONT_FRACTION = 0.26  # of the hex size, the largest the label may start at
 LABEL_FONT_FLOOR = 7  # px — the smallest it may shrink to before an ellipsis is honest
 LABEL_LINE_RATIO = 1.00  # line height as a fraction of the font size (baseline to baseline)
@@ -105,7 +107,7 @@ def _line_bands(size: float, font: int, max_lines: int) -> list[tuple[float, flo
     return [(top + i * line_h, top + (i + 1) * line_h) for i in range(max_lines)]
 
 
-def label_char_budget(size: float, font: int, max_lines: int = LABEL_MAX_LINES) -> int:
+def label_char_budget(size: float, font: int, max_lines: int) -> int:
     """How many characters a label line may hold, from the hexagon's own chord width.
 
     One budget for every line, taken from the *worst* line of the block: the cell narrows
@@ -131,6 +133,30 @@ def label_char_budget(size: float, font: int, max_lines: int = LABEL_MAX_LINES) 
     if available <= 0:
         return 0
     return max(1, int(available / max(font * GLYPH_WIDTH_RATIO, 1e-6)))
+
+
+def label_line_ceiling(size: float, font: int) -> int:
+    """How many label lines a cell of `size` can hold at `font` (D23) — the bottom buffer.
+
+    The bands run down from `label_top_offset(size)` by `font * LABEL_LINE_RATIO` each, and a
+    band counts while the hexagon is wide enough there for text (`label_char_budget` returns 0
+    for a band that is not). So the answer is read from the cell, never from a constant: a
+    roomy R5 cell holds four or five lines where a cramped R1 one holds two.
+
+    The budgets are monotone in `max_lines` (a deeper block can only take a narrower level),
+    so the first failure ends the walk — bounded by arithmetic, not by a magic ceiling.
+    """
+    if font < 1 or size <= 0:
+        return 1
+    inner = size * 0.94  # the drawn polygon, not the circumradius
+    line_h = max(font * LABEL_LINE_RATIO, 1e-6)
+    n_max = max(1, int((inner - label_top_offset(size)) / line_h))
+    ceiling = 1
+    for n in range(1, n_max + 1):
+        if label_char_budget(size, font, n) <= 0:
+            break
+        ceiling = n
+    return ceiling
 
 
 def wrap_to_budgets(text: str, budgets: list[int]) -> list[str] | None:
@@ -160,35 +186,41 @@ def wrap_to_budgets(text: str, budgets: list[int]) -> list[str] | None:
     return None
 
 
-def fit_label_lines(text: str, size: float, *, max_lines: int = LABEL_MAX_LINES):
-    """Wrap `text` into at most `max_lines` lines that fit *inside* a hex of `size`.
+def fit_label_lines(text: str, size: float):
+    """Wrap `text` into lines that fit *inside* a hex of `size`. Returns (lines, font_size).
 
-    Steps the font down from `LABEL_FONT_FRACTION * size` to `LABEL_FONT_FLOOR`; only at the
-    floor, and only when it still cannot fit, does the last line take an ellipsis. Returns
-    (lines, font_size).
+    Steps the font down from `LABEL_FONT_FRACTION * size` to `LABEL_FONT_FLOOR`, and at each
+    font tries the line counts **ascending** (D23b): the first count that holds the text is the
+    smallest block at the widest budget the cell allows for it, so a title that fits on two
+    lines is never laid out against a three-line budget's narrower one. The ceiling is the
+    cell's own (`label_line_ceiling`), not a constant — bands 4, 5 … exist in a roomy cell and
+    a title used to be cut before they were reached (D23).
+
+    Only at the floor, and only when it still cannot fit, does the last line take an ellipsis
+    (D19) — and then the block is the one that carries the most characters, because a levelled
+    budget shrinks as the block descends: more lines is not automatically more text (D23c).
     """
     text = (text or "").strip()
     biggest = max(LABEL_FONT_FLOOR, int(size * LABEL_FONT_FRACTION))
     if not text:
         return [], biggest
-    # Largest font first; `max_lines` is a ceiling, not a quota, so a small cell gets two
-    # comfortable lines instead of three cramped ones (the tips of a hexagon are narrow).
     for font in range(biggest, LABEL_FONT_FLOOR - 1, -1):
-        for allowed in range(max_lines, 0, -1):
+        for allowed in range(1, label_line_ceiling(size, font) + 1):
             budget = label_char_budget(size, font, allowed)
             lines = wrap_to_budgets(text, [budget] * allowed)
             if lines is not None:
                 return [line for line in lines if line], font
 
-    # The floor font still cannot hold it: use **every line there is**, and cut only the last one
-    # (D19). One line at the floor showed a fifteenth of a long title where three lines show half
-    # of it — the font is the floor here, the number of lines is not. "Every line there is" still
-    # means every line that fits: a block reaching below the cell would be drawn on its neighbours.
+    # The floor font still cannot hold it: the font is the floor here, the number of lines is
+    # not — use every line the cell has room for and cut only the last one (D19). "Every line"
+    # means the block that carries the most characters (D23c), so a deep block whose levelled
+    # budget has collapsed to a couple of characters does not win by being the longest.
     font = LABEL_FONT_FLOOR
-    allowed = max(
-        (n for n in range(1, max_lines + 1) if label_char_budget(size, font, n) > 0),
-        default=1,
-    )
+    allowed, best = 1, 0
+    for n in range(1, label_line_ceiling(size, font) + 1):
+        capacity = n * max(1, label_char_budget(size, font, n))
+        if capacity > best:
+            allowed, best = n, capacity
     budget = max(1, label_char_budget(size, font, allowed))
     words = text.split()
     lines: list[str] = []
