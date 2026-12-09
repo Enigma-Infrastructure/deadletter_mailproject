@@ -36,7 +36,7 @@
               {% endif %}
               <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Log out</button></form>
             {% else %}
-              <a href="{% url 'register' %}">Register</a>
+              <a href="{% url 'account_signup' %}">Register</a>
               <a href="{% url 'login' %}">Log in</a>
             {% endif %}
           </div>

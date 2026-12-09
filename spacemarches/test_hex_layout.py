@@ -27,7 +27,9 @@ from spacemarches.services.hex_layout import (
     LABEL_FONT_FLOOR,
     LABEL_FONT_FRACTION,
     LABEL_MAX_LINES,
-    LABEL_TOP_OFFSET,
+    LABEL_SIDE_PAD,
+    LABEL_TOP_GAP,
+    SELECTOR_DESCENT_RATIO,
     TIER_OFFSET,
     fit_label_lines,
     fit_selector,
@@ -35,6 +37,7 @@ from spacemarches.services.hex_layout import (
     hex_half_width,
     hex_ring,
     label_char_budget,
+    label_top_offset,
     letter_for,
     selector_key,
     selector_map,
@@ -92,16 +95,16 @@ class LabelFittingTests(SimpleTestCase):
             for title in (LONG, SHORT, "SURVEILLANCE", "a b c d e f g h i j k l m n o p"):
                 lines, font = fit_label_lines(title, size)
                 line_h = font * hex_layout.LABEL_LINE_RATIO
-                top = size * LABEL_TOP_OFFSET
+                top = label_top_offset(size)
                 for i, line in enumerate(lines):
-                    edge = max(abs(top + i * line_h), abs(top + (i + 1) * line_h)) + 0.15 * font
-                    chord = 2 * hex_half_width(edge, inner_at(size))
+                    edge = max(abs(top + i * line_h), abs(top + (i + 1) * line_h))
+                    usable = 2 * hex_half_width(edge, inner_at(size)) - 2 * LABEL_SIDE_PAD
                     drawn = len(line) * font * GLYPH_WIDTH_RATIO
                     self.assertLessEqual(
                         drawn,
-                        chord,
+                        usable + 1e-9,
                         f"size {size} font {font} line {i} ({line!r}) is {drawn:.0f}px "
-                        f"wide in a {chord:.0f}px cell",
+                        f"wide in a {usable:.0f}px band",
                     )
 
     def test_the_budget_comes_from_the_cell_not_from_a_constant(self):
@@ -111,18 +114,69 @@ class LabelFittingTests(SimpleTestCase):
         )
 
     def test_a_small_cell_shrinks_the_font_before_it_ellipsises(self):
-        # 23 characters in a radius-3 cell (size ~57): small, but it fits at a smaller font.
-        medium = "Infosec & Mesh Intrusion"
+        # 38 characters in a radius-3 cell (size ~57): small, but it fits at a smaller font.
+        medium = "Infosec & Mesh Intrusion Response Team"
         lines, font = fit_label_lines(medium, 57)
         self.assertFalse(any(line.endswith("…") for line in lines))
         self.assertLess(font, int(57 * LABEL_FONT_FRACTION))
         self.assertEqual("".join(lines).replace(" ", ""), medium.replace(" ", ""))
 
-    def test_an_impossible_cell_ellipsises_exactly_one_line_at_the_floor(self):
-        lines, font = fit_label_lines(LONG, 14)
+    def test_an_impossible_cell_uses_every_line_before_it_cuts_the_last(self):
+        # D19: the floor font is the floor; the *number of lines* is not. At R3 the old rule
+        # ellipsised a single 21-character line where three lines show 63 characters of the title.
+        lines, font = fit_label_lines(LONG, 57)
         self.assertEqual(font, LABEL_FONT_FLOOR)
-        self.assertEqual(len(lines), 1)
-        self.assertTrue(lines[0].endswith("…"))
+        self.assertEqual(len(lines), LABEL_MAX_LINES)
+        self.assertTrue(lines[-1].endswith("…"))
+        self.assertFalse(any(line.endswith("…") for line in lines[:-1]))
+        self.assertGreater(sum(len(line) for line in lines[:-1]), label_char_budget(57, font, 1))
+        # What it does show is the title's own words, in order, with nothing invented: the lines
+        # before the last are exact prefixes of the title, and the last one starts where they stop.
+        head = " ".join(lines[:-1])
+        self.assertTrue(LONG.startswith(head), (head, lines))
+        tail = lines[-1][: -1].strip()  # drop the ellipsis
+        if tail:
+            self.assertTrue(LONG.startswith(head + " " + tail), (head, tail))
+
+    def test_a_cell_too_small_for_a_word_cuts_only_its_last_line(self):
+        # A cell smaller than one word still answers honestly: one ellipsised line, never text
+        # drawn outside the cell, and never a line count the hexagon has no room for.
+        for size in (14.0, 20.0):
+            lines, font = fit_label_lines(LONG, size)
+            self.assertEqual(font, LABEL_FONT_FLOOR)
+            self.assertTrue(lines[-1].endswith("…"))
+            self.assertFalse(any(line.endswith("…") for line in lines[:-1]))
+            line_h = font * hex_layout.LABEL_LINE_RATIO
+            top = label_top_offset(size)
+            for i in range(len(lines)):
+                edge = max(abs(top + i * line_h), abs(top + (i + 1) * line_h))
+                self.assertLess(edge, size, f"line {i} at size {size} is outside the cell")
+
+    def test_the_buffer_is_two_pixels_of_cell_not_a_percentage(self):
+        # D20: the line may use its band's chord less LABEL_SIDE_PAD on each side. The old rule
+        # (90% of the chord, less a margin proportional to the font) is computed here to show the
+        # direction of the change: a wider budget at every real size, and it is the *2 px* doing it.
+        for size in REAL_SIZES:
+            budget = label_char_budget(size, LABEL_FONT_FLOOR)
+            inner = size * 0.94
+            line_h = LABEL_FONT_FLOOR * hex_layout.LABEL_LINE_RATIO
+            top = label_top_offset(size)
+            narrowest = min(
+                hex_half_width(max(abs(top + i * line_h), abs(top + (i + 1) * line_h)), inner)
+                for i in range(LABEL_MAX_LINES)
+            )
+            old = int(2 * narrowest * 0.90 / (LABEL_FONT_FLOOR * GLYPH_WIDTH_RATIO))
+            self.assertGreater(budget, old, f"size {size}: {budget} vs the old {old}")
+            self.assertEqual(budget, int(2 * (narrowest - LABEL_SIDE_PAD) / (LABEL_FONT_FLOOR * GLYPH_WIDTH_RATIO)))
+
+    def test_the_label_starts_two_pixels_under_the_selector_line(self):
+        # D20: computed, not a fraction, so it holds at every size rather than only where it was
+        # eyeballed. The selector's own font and descent are what the gap is measured from.
+        for size in tuple(REAL_SIZES) + (14.0,):
+            selector_font = max(hex_layout.COORD_FONT_FLOOR, int(size * hex_layout.COORD_FONT_FRACTION))
+            selector_bottom = size * hex_layout.COORD_OFFSET + selector_font * SELECTOR_DESCENT_RATIO
+            self.assertAlmostEqual(label_top_offset(size) - selector_bottom, LABEL_TOP_GAP, places=6)
+            self.assertGreater(label_top_offset(size), size * hex_layout.COORD_OFFSET)
 
     def test_the_line_ceiling_is_a_ceiling_not_a_quota(self):
         # A short label in a small cell takes one or two lines, not three cramped ones.
@@ -186,16 +240,20 @@ class SvgLabelTests(TestCase):
             labels = self._texts(group, "hex-label")
             self.assertTrue(labels)
             self.assertLessEqual(len(labels), LABEL_MAX_LINES)
+            # The first label line is drawn LABEL_TOP_GAP under the selector's descent (D20).
+            first_y, first_font, _first = labels[0]
+            # One decimal: the SVG rounds a coordinate to 0.1px on the way out.
+            self.assertAlmostEqual(
+                first_y - first_font * 0.78 - centre_y, label_top_offset(size), delta=0.05
+            )
             for y, font, content in labels:
                 self.assertNotIn("\n", content)
                 band_top = y - font * 0.78 - centre_y
-                edge = max(
-                    abs(band_top), abs(band_top + font * hex_layout.LABEL_LINE_RATIO)
-                ) + 0.15 * font
-                chord = 2 * hex_half_width(edge, size * 0.94)
+                edge = max(abs(band_top), abs(band_top + font * hex_layout.LABEL_LINE_RATIO))
+                usable = 2 * hex_half_width(edge, size * 0.94) - 2 * LABEL_SIDE_PAD
                 drawn = len(html.unescape(content)) * font * GLYPH_WIDTH_RATIO
                 self.assertLessEqual(
-                    drawn, chord + 1e-6, f"{content!r} at {drawn:.0f}px in a {chord:.0f}px cell"
+                    drawn, usable + 1e-6, f"{content!r} at {drawn:.0f}px in a {usable:.0f}px band"
                 )
                 checked += 1
         self.assertGreater(checked, 0)
@@ -260,25 +318,33 @@ class PngLabelTests(TestCase):
         self.assertTrue(lines)
         self.assertLessEqual(len(lines), LABEL_MAX_LINES)
         line_h = getattr(font, "size", LABEL_FONT_FLOOR) * hex_layout.LABEL_LINE_RATIO
-        top = size * LABEL_TOP_OFFSET
+        top = label_top_offset(size)
         for i, line in enumerate(lines):
-            edge = max(abs(top + i * line_h), abs(top + (i + 1) * line_h)) + 0.15 * font.size
-            chord = 2 * hex_half_width(edge, size * 0.94)
-            self.assertLessEqual(_measure(draw, line, font), chord + 1e-6, line)
+            edge = max(abs(top + i * line_h), abs(top + (i + 1) * line_h))
+            usable = 2 * hex_half_width(edge, size * 0.94) - 2 * LABEL_SIDE_PAD
+            self.assertLessEqual(_measure(draw, line, font), usable + 1e-6, line)
 
-    def test_an_impossible_cell_ellipsises(self):
+    def test_an_impossible_cell_uses_every_line_before_it_cuts_the_last(self):
+        # D19 in the Discord attachment too: measured in pixels, wrapped across every line. The
+        # string is longer than the cell because the PNG measures real glyph widths and can hold a
+        # little more than a character budget allows.
         from PIL import Image, ImageDraw
 
         draw = ImageDraw.Draw(Image.new("RGB", (10, 10)))
-        lines, font = _fit_label(draw, LONG, 14)
-        self.assertEqual(len(lines), 1)
-        self.assertTrue(lines[0].endswith("…"))
+        lines, font = _fit_label(draw, LONG + LONG, 57)
+        self.assertEqual(len(lines), LABEL_MAX_LINES)
+        self.assertTrue(lines[-1].endswith("…"))
+        self.assertFalse(any(line.endswith("…") for line in lines[:-1]))
         self.assertEqual(getattr(font, "size", None), LABEL_FONT_FLOOR)
+        head = " ".join(lines[:-1])
+        self.assertTrue((LONG + LONG).startswith(head), (head, lines))
 
     def test_the_png_places_the_coordinate_above_the_label(self):
-        # Same three bands as the SVG, so a Discord board and a web board read alike.
-        self.assertLess(TIER_OFFSET, COORD_OFFSET)
-        self.assertLess(COORD_OFFSET, LABEL_TOP_OFFSET)
+        # Same three bands as the SVG, so a Discord board and a web board read alike. The label's
+        # band is computed from the selector line above it (D20), not a fixed fraction.
+        for size in (36.9, 57.3, 128.7):
+            self.assertLess(TIER_OFFSET * size, COORD_OFFSET * size)
+            self.assertLess(COORD_OFFSET * size, label_top_offset(size))
 
 
 class SelectorTests(SimpleTestCase):
@@ -372,7 +438,9 @@ class JavaScriptMirrorTests(SimpleTestCase):
         "LABEL_FONT_FRACTION",
         "LABEL_FONT_FLOOR",
         "LABEL_LINE_RATIO",
-        "LABEL_INSET",
+        "LABEL_SIDE_PAD",
+        "LABEL_TOP_GAP",
+        "SELECTOR_DESCENT_RATIO",
         "GLYPH_WIDTH_RATIO",
         "TIER_OFFSET",
         "TIER_FONT_FRACTION",
@@ -380,7 +448,6 @@ class JavaScriptMirrorTests(SimpleTestCase):
         "COORD_OFFSET",
         "COORD_FONT_FRACTION",
         "COORD_FONT_FLOOR",
-        "LABEL_TOP_OFFSET",
     )
 
     def setUp(self):
@@ -400,6 +467,13 @@ class JavaScriptMirrorTests(SimpleTestCase):
     def test_the_template_no_longer_clips_by_character_count(self):
         self.assertNotIn("truncText", self.source)
         self.assertIn("fitLabelLines", self.source)
+
+    def test_the_computed_offsets_are_mirrored_as_functions(self):
+        # Two of the contract's numbers are computed rather than fixed (D20), so the mirror test
+        # cannot be a constant lookup for them: the function has to exist and read the constants.
+        self.assertIn("function labelTopOffset(size)", self.source)
+        self.assertIn("SELECTOR_DESCENT_RATIO", self.source)
+        self.assertIn("LABEL_SIDE_PAD", self.source)
 
     def test_the_template_names_hex_layout_as_the_source(self):
         # A mirror without a pointer goes stale quietly; this one says where to look.

@@ -406,7 +406,10 @@ def _build_generator_boot_payload(request, *, route_url: str) -> dict[str, Any]:
         "authenticated": is_auth,
         "username": request.user.username if is_auth else "",
         "login_url": f"{reverse('login')}?next={route_url}",
-        "register_url": f"{reverse('register')}?next={route_url}",
+        # Register carries no ``next`` (A3): a new account lands on its own status page. The
+        # old path /accounts/register/ is kept resolving as a redirect, so a client that still
+        # has it works, but the payload points at the one registration surface.
+        "register_url": reverse('account_signup'),
         "portal_url": reverse("spacemarches:portal"),
         "roster_url": reverse("spacemarches:character_roster"),
         "dossier_list_url": reverse("spacemarches:dossier_list"),

@@ -56,9 +56,11 @@ BORDER_DIM = "#2E3A4E"
 LABEL_MAX_LINES = 3
 LABEL_FONT_FRACTION = 0.26  # of the hex size, the largest the label may start at
 LABEL_FONT_FLOOR = 7  # px — the smallest it may shrink to before an ellipsis is honest
-LABEL_LINE_RATIO = 1.06  # line height as a fraction of the font size
-LABEL_INSET = 0.90  # how much of the available chord a line of text may use
+LABEL_LINE_RATIO = 1.00  # line height as a fraction of the font size (baseline to baseline)
+LABEL_SIDE_PAD = 2.0  # px of cell a line of text may **not** use, on each side (D20)
+LABEL_TOP_GAP = 2.0  # px between the selector line's descent and the first label line (D20)
 GLYPH_WIDTH_RATIO = 0.60  # average advance width of the UI font, as a fraction of its size
+SELECTOR_DESCENT_RATIO = 0.25  # of the selector font: how far its glyphs hang below the baseline
 
 # Where the three text blocks sit, as a fraction of the hex size from its centre. The coordinate
 # line lives *directly under the tier name*: the middle of the cell belongs to the label, and the
@@ -69,7 +71,18 @@ TIER_FONT_FLOOR = 8
 COORD_OFFSET = -0.34
 COORD_FONT_FRACTION = 0.20
 COORD_FONT_FLOOR = 7
-LABEL_TOP_OFFSET = -0.10  # the top edge of the first label line
+
+
+def label_top_offset(size: float) -> float:
+    """Top edge of the first label line, as an offset from the cell's centre (D20).
+
+    The label starts `LABEL_TOP_GAP` px under the selector line's **own** descent, which is
+    computed rather than a fixed fraction of the cell: a fraction left about a quarter of the cell
+    height unused between the two lines, which on a small hex is a whole line of text the label
+    could not reach.
+    """
+    selector_font = max(COORD_FONT_FLOOR, int(size * COORD_FONT_FRACTION))
+    return size * COORD_OFFSET + selector_font * SELECTOR_DESCENT_RATIO + LABEL_TOP_GAP
 
 
 def hex_half_width(dy: float, size: float) -> float:
@@ -88,7 +101,7 @@ def hex_half_width(dy: float, size: float) -> float:
 def _line_bands(size: float, font: int, max_lines: int) -> list[tuple[float, float]]:
     """Each label line's (top, bottom) offset from the hex centre, in pixels."""
     line_h = font * LABEL_LINE_RATIO
-    top = size * LABEL_TOP_OFFSET
+    top = label_top_offset(size)
     return [(top + i * line_h, top + (i + 1) * line_h) for i in range(max_lines)]
 
 
@@ -99,14 +112,24 @@ def label_char_budget(size: float, font: int, max_lines: int = LABEL_MAX_LINES) 
     towards its top and bottom tips, so a line low in the block has less room than one in the
     middle. Levelling them keeps the label a rectangle the cell can actually hold — a per-line
     budget looked thrifty and produced a 2-character third line.
+
+    The line may use the chord it is drawn in less `LABEL_SIDE_PAD` on each side, and no more: a
+    percentage of the chord plus a margin proportional to the font grew with the very font it was
+    guarding, which is what left small cells short of room (D20).
+
+    Returns **0** when a band is outside the cell altogether, so a caller can tell "no room for a
+    line" (the block is lower than the hexagon is tall) from "room for one character" — the two
+    need different answers.
     """
     inner = size * 0.94  # the drawn polygon, not the circumradius
     narrowest = inner
     for top, bottom in _line_bands(size, font, max_lines):
-        # Measure each line at its widest end, plus a little for glyph overshoot.
-        edge = max(abs(top), abs(bottom)) + 0.15 * font
+        # Measured at the line's widest end: the band is a rectangle in a hexagon.
+        edge = max(abs(top), abs(bottom))
         narrowest = min(narrowest, hex_half_width(edge, inner))
-    available = 2.0 * narrowest * LABEL_INSET
+    available = 2.0 * (narrowest - LABEL_SIDE_PAD)
+    if available <= 0:
+        return 0
     return max(1, int(available / max(font * GLYPH_WIDTH_RATIO, 1e-6)))
 
 
@@ -157,21 +180,27 @@ def fit_label_lines(text: str, size: float, *, max_lines: int = LABEL_MAX_LINES)
             if lines is not None:
                 return [line for line in lines if line], font
 
-    # The floor and a single line still cannot hold it: say so on that line.
+    # The floor font still cannot hold it: use **every line there is**, and cut only the last one
+    # (D19). One line at the floor showed a fifteenth of a long title where three lines show half
+    # of it — the font is the floor here, the number of lines is not. "Every line there is" still
+    # means every line that fits: a block reaching below the cell would be drawn on its neighbours.
     font = LABEL_FONT_FLOOR
-    max_lines = 1
-    budget = label_char_budget(size, font, max_lines)
+    allowed = max(
+        (n for n in range(1, max_lines + 1) if label_char_budget(size, font, n) > 0),
+        default=1,
+    )
+    budget = max(1, label_char_budget(size, font, allowed))
     words = text.split()
     lines: list[str] = []
     i = 0
-    for idx in range(max_lines):
+    for idx in range(allowed):
         cur = ""
         while i < len(words):
             candidate = words[i] if not cur else f"{cur} {words[i]}"
             if len(candidate) > budget:
                 break
             cur, i = candidate, i + 1
-        if idx == max_lines - 1 and i < len(words):
+        if idx == allowed - 1 and i < len(words):
             rest = (f"{cur} " if cur else "") + " ".join(words[i:])
             cur = rest[: max(1, budget - 1)].rstrip() + "…"
             i = len(words)
@@ -289,9 +318,9 @@ def selector_char_budget(size: float, font: int) -> int:
     than the label's, and at the line's lower edge too — the cell narrows towards its tips.
     """
     inner = size * 0.94
-    edge = abs(COORD_OFFSET) * size + 0.15 * font
+    edge = abs(COORD_OFFSET) * size + SELECTOR_DESCENT_RATIO * font
     half = hex_half_width(edge, inner)
-    available = 2.0 * half * LABEL_INSET
+    available = 2.0 * (half - LABEL_SIDE_PAD)
     return max(1, int(available / max(font * GLYPH_WIDTH_RATIO, 1e-6)))
 
 

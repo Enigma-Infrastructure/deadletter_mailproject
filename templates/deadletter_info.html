@@ -23,7 +23,7 @@
   {% if user.is_authenticated %}
     <p>Visit your <a href="{% url 'participant_status' %}">account status</a> or <a href="{% url 'account_preferences' %}">future-submission preferences</a>.</p>
   {% else %}
-    <p><a href="{% url 'register' %}">Register for an account</a> or <a href="{% url 'login' %}">log in</a>.</p>
+    <p><a href="{% url 'account_signup' %}">Register for an account</a> or <a href="{% url 'login' %}">log in</a>.</p>
   {% endif %}
   <p>New accounts start pending organizer approval. Event source codes provide attribution only; they do not approve an account. Participant approval does not grant administrative access.</p>
   <p>Privacy controls are being introduced in stages. Account preferences currently save future-submission defaults; they do not change existing letters. Participant-only protection is not yet implemented across all pages, APIs, and media. Do not rely on registration or a preference setting to keep a submission private at this stage.</p>

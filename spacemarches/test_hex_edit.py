@@ -565,3 +565,35 @@ class HexManagePanelTests(BoardEditTestCase):
         page = self.owner_client.get(reverse("spacemarches:hex_canvas", kwargs={"code": session.code}))
         self.assertContains(page, "Board · Storyteller")
         self.assertContains(page, "var IS_STORYTELLER = true")
+
+class HexCanvasSignInDoorTests(BoardEditTestCase):
+    """A6 (docs/auth-surface.md): the anonymous reader is *offered* the door.
+
+    "Sign in to mark" used to be a button with `disabled` on it -- a control that could never
+    be pressed, on a page that otherwise invites you in. It is a link now, built by the view,
+    carrying `next=<this board>` so signing in brings the reader back to the field they were
+    reading.
+    """
+
+    def canvas_url(self):
+        return reverse("spacemarches:hex_canvas", kwargs={"code": self.session.code})
+
+    def test_the_door_is_the_views_url_and_nothing_replaces_it(self):
+        page = self.client.get(self.canvas_url())
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "var CAN_CLAIM = false")
+        # The dead control is gone from the page for good: there is no disabled sign-in button
+        # anywhere in it, only the link the drawer builds when it runs.
+        self.assertNotContains(page, "disabled>Sign in to mark")
+        sign_in_url = page.context["sign_in_url"]
+        self.assertTrue(sign_in_url.startswith("/accounts/login/?next="))
+        self.assertIn(self.session.code, sign_in_url)
+        # The value the template interpolates is exactly the value the view computed -- query
+        # string, next parameter and all. The JS adds nothing to it.
+        source = page.content.decode()
+        self.assertIn('href="' + sign_in_url + '"', source)
+
+    def test_a_signed_in_reader_is_offered_the_live_control_instead(self):
+        page = self.owner_client.get(self.canvas_url())
+        self.assertContains(page, "var CAN_CLAIM = true")
+        self.assertNotContains(page, "disabled>Sign in to mark")

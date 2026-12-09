@@ -1,5 +1,17 @@
 # Batch B: registration, review, preferences
 
+> **Retired page, living document (2026-12-10).** The registration *form* this batch describes is
+> gone: `/accounts/register/` is now a redirect to allauth's `/accounts/signup/`, and every account
+> is created there (`docs/auth-surface.md`, decision A1, which also lists what was lost in the move
+> and keeps this page's retired copy verbatim in its §5). What this document still gets right:
+> registration starts pending, signs the new account in, and lands it on `/accounts/status/`
+> (`ACCOUNT_SIGNUP_REDIRECT_URL`); defaults start Public; approval and administrative fields are
+> never registration inputs; and preferences, the status screen, and the admin review queue are
+> unchanged. What is no longer true of the running system: the form and its fields, the QR
+> `?source=` attribution, the source availability recheck inside a registration transaction, and the
+> view-level rate limit (allauth's `signup` budget, `10/h/ip`, is the limit now). The browser checks
+> below that name `/accounts/register/` or the old fields should be read against the new page.
+
 ## Status
 Implementation and tests supplied. Django checks, targeted tests, full suite, migration checks, and browser checks have NOT been executed by this change's author. Deployment is NOT validated. No migrations or schema changes are included. Do not merge to main or deploy to EC2 before integrated local validation passes.
 

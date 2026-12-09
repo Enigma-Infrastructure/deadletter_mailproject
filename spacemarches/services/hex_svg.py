@@ -16,7 +16,6 @@ from spacemarches.services.hex_layout import (
     COORD_OFFSET,
     DEFAULT_TIER_COLOR,
     LABEL_LINE_RATIO,
-    LABEL_TOP_OFFSET,
     STATE_FILL,
     TIER_COLORS,
     TIER_FONT_FLOOR,
@@ -26,6 +25,7 @@ from spacemarches.services.hex_layout import (
     fit_hex_size,
     fit_label_lines,
     fit_selector,
+    label_top_offset,
     hex_vertices,
     selector_map,
     tier_name,
@@ -155,7 +155,7 @@ def render_hex_svg(
         label_lines, label_font = fit_label_lines("LOCKED" if locked else title, size)
         label_color = "#4A5568" if locked else ("#B9586A" if state == "burned" else "#E6EDF3")
         label_line_h = label_font * LABEL_LINE_RATIO
-        label_top = cy + size * LABEL_TOP_OFFSET
+        label_top = cy + label_top_offset(size)
         for i, line in enumerate(label_lines):
             line_y = label_top + i * label_line_h + label_font * 0.78
             parts.append(f'<text x="{cx:.1f}" y="{line_y:.1f}" text-anchor="middle" class="hex-label" fill="{label_color}" font-size="{label_font}">{html.escape(line)}</text>')

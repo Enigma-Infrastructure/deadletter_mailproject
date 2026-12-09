@@ -27,6 +27,7 @@ from django.db.models import Count
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.http import urlencode
 from django.utils.safestring import mark_safe
 from django.utils.text import slugify
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
@@ -732,5 +733,8 @@ def hex_canvas(request, code: str):
         "status_choices": HexSession.STATUS_CHOICES,
         "stewards": hex_edit_service.list_stewards(session),
         "can_claim": hex_access.can_claim(request),
+        # A6 (docs/auth-surface.md): the sign-in door for this board is built here, once, so the
+        # template's JS never assembles a URL. Following it returns the reader to this canvas.
+        "sign_in_url": f"{reverse('account_login')}?{urlencode({'next': request.get_full_path()})}",
         "viewer_participant": participant,
     })

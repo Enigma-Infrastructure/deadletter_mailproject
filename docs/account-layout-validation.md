@@ -17,7 +17,7 @@ python manage.py test accounts.test_account_layout accounts.test_navigation acco
 python manage.py test
 ```
 
-Browser-check preferences and each participation status, login/register errors, admin hub sections, and every hub link at desktop and narrow widths. Review model list/add/change screens using local sample records, long values, validation errors, and filter controls. Check desk/carry/scan/request/leaderboard without changing their behavior. Browser coverage remains pending until results are recorded.
+Browser-check preferences and each participation status, login/sign-up errors, admin hub sections, and every hub link at desktop and narrow widths. Review model list/add/change screens using local sample records, long values, validation errors, and filter controls. Check desk/carry/scan/request/leaderboard without changing their behavior. Browser coverage remains pending until results are recorded.
 
 ## Roadmap addendum
 Read with docs/participant-roadmap.md; this addendum records the expanded layout scope. After this repair is locally validated, propose a separate email/intake foundation batch: reuse User.email, optional registration email and account-contact editing, email_verified default false, server-side invalidation when email changes, read-only admin verification display/filter, removal of new intake email collection, preservation of historical Person.email, and a truthful anonymous confirmation Register/Log in prompt. Do not auto-copy legacy emails, infer ownership, approve participation, claim email consent, or offer nonfunctional verification. Actual outbound verification and secure request linking remain separate workflows. Then continue A2, C, D, E, F, G per participant-roadmap.md.

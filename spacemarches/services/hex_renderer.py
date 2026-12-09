@@ -20,10 +20,9 @@ from spacemarches.services.hex_layout import (
     DEFAULT_TIER_COLOR,
     LABEL_FONT_FLOOR,
     LABEL_FONT_FRACTION,
-    LABEL_INSET,
     LABEL_LINE_RATIO,
     LABEL_MAX_LINES,
-    LABEL_TOP_OFFSET,
+    LABEL_SIDE_PAD,
     STATE_FILL,
     TIER_COLORS,
     TIER_FONT_FLOOR,
@@ -33,6 +32,7 @@ from spacemarches.services.hex_layout import (
     fit_selector,
     hex_half_width,
     hex_vertices,
+    label_top_offset,
     selector_map,
     tier_name,
 )
@@ -145,25 +145,51 @@ def _fit_label(draw: ImageDraw.ImageDraw, text: str, size: float, *, max_lines: 
         return [], _load_font(biggest)
 
     def block_width(px: int, allowed: int) -> float:
+        # The block's usable width: the narrowest band it would occupy, less the side pad (D20).
         line_h = px * LABEL_LINE_RATIO
-        top = size * LABEL_TOP_OFFSET
+        top = label_top_offset(size)
         width = inner * 2.0
         for idx in range(allowed):
-            edge = max(abs(top + idx * line_h), abs(top + (idx + 1) * line_h)) + 0.15 * px
+            edge = max(abs(top + idx * line_h), abs(top + (idx + 1) * line_h))
             width = min(width, 2.0 * hex_half_width(edge, inner))
-        return width
+        return width - 2.0 * LABEL_SIDE_PAD
 
     for px in range(biggest, LABEL_FONT_FLOOR - 1, -1):
         font = _load_font(px)
         for allowed in range(max_lines, 0, -1):
-            width = int(block_width(px, allowed) * LABEL_INSET)
+            width = int(block_width(px, allowed))
             lines = _wrap_to_width(draw, text, font, width, allowed)
             if lines is not None:
                 return [line for line in lines if line], font
 
+    # The floor font still cannot hold it: every line, and only the last one cut (D19) — the same
+    # reading `hex_layout.fit_label_lines` takes, measured in pixels instead of characters.
+    # "Every line" still means every line with room in the hexagon below it.
+    floor_lines = 1
+    for n in range(1, max_lines + 1):
+        if block_width(LABEL_FONT_FLOOR, n) > 0:
+            floor_lines = n
     font = _load_font(LABEL_FONT_FLOOR)
-    width = int(block_width(LABEL_FONT_FLOOR, 1) * LABEL_INSET)
-    return [_truncate(draw, text, font, width)], font
+    width = int(block_width(LABEL_FONT_FLOOR, floor_lines))
+    words = text.split()
+    lines = []
+    i = 0
+    for idx in range(floor_lines):
+        cur = ""
+        while i < len(words):
+            candidate = words[i] if not cur else f"{cur} {words[i]}"
+            if _measure(draw, candidate, font) > width:
+                break
+            cur, i = candidate, i + 1
+        if idx == floor_lines - 1 and i < len(words):
+            rest = (f"{cur} " if cur else "") + " ".join(words[i:])
+            cur = _truncate(draw, rest, font, width)
+            i = len(words)
+        if cur:
+            lines.append(cur)
+        if i >= len(words):
+            break
+    return lines, font
 
 
 def _dash_line(draw: ImageDraw.ImageDraw, p1: tuple[float, float], p2: tuple[float, float], dash: float, gap: float, fill: str, width: int):
@@ -344,7 +370,7 @@ def render_session_png(
         label_lines, label_font = _fit_label(draw, label, hsize)
         label_px = getattr(label_font, "size", LABEL_FONT_FLOOR)
         label_line_h = label_px * LABEL_LINE_RATIO
-        label_top = cy + hsize * LABEL_TOP_OFFSET
+        label_top = cy + label_top_offset(hsize)
         for i, line in enumerate(label_lines):
             line_w = _measure(draw, line, label_font)
             draw.text((cx - line_w / 2, label_top + i * label_line_h), line, fill=label_color, font=label_font)

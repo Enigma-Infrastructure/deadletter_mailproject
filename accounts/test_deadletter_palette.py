@@ -26,7 +26,9 @@ from .models import User
 CHROME_PAGES = ('home', 'request_a_letter')
 
 # `home`, `request_a_letter` and the auth pages -- every door into Deadletter Mail.
-PALETTE_PAGES = ('home', 'login', 'register', 'request_a_letter')
+# `account_signup` is the registration door (A1, docs/auth-surface.md): `/accounts/register/`
+# only redirects there, so the palette is asserted on the page that renders.
+PALETTE_PAGES = ('home', 'login', 'account_signup', 'request_a_letter')
 
 NAVIGATION = (
     ('/write/request/', 'Get a Letter'),
@@ -74,7 +76,7 @@ class DeadletterPaletteTests(TestCase):
         claimed = 'This page is wearing the <strong>Deadletter Mail</strong> palette'
         self.assertContains(self.client.get(reverse('login')), claimed)
         self.assertContains(self.client.get(reverse('account_signup')), claimed)
-        for name in ('login', 'register'):
+        for name in ('login', 'account_signup'):
             with self.subTest(page=name):
                 self.assertNotContains(self.client.get(reverse(name)), 'id="sm-palette-panel"')
 

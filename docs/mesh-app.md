@@ -719,3 +719,124 @@ dashboard. This brief exists so that §13's `Unassigned` tile is not designed as
 - A judged chart cannot be re-judged; a rejected chart leaves the tile exactly as it was.
 - Anonymous callers cannot chart (403 JSON, not a redirect), and a refusal writes nothing and hands
   back what was typed.
+
+## 15. Brief — a line of text that fills its cell (2026-12-10, reported from the browser)
+
+Two things reported against a board with real challenge titles on it ("Trace & Counter-Hack an
+Intruder"), which the label contract of D13 gets wrong in ways that only show up at R4–R5.
+
+### 15.1 What exists (verified)
+
+`hex_layout.fit_label_lines(text, size)` steps the font down from `LABEL_FONT_FRACTION * size`
+(0.26) to `LABEL_FONT_FLOOR` (7px) and, at each size, tries three lines, then two, then one. When
+none of those fit it has a **last-resort path that sets `max_lines = 1`** and ellipsises a single
+line, i.e. a long title becomes one line of whatever the narrowest chord holds. `label_char_budget`
+takes the block's **narrowest** band, measures it at its widest end **plus `0.15 * font`** "for
+glyph overshoot", and then spends only `LABEL_INSET = 0.90` of what is left. The three text blocks
+sit at fixed fractions of the cell: tier at `TIER_OFFSET = -0.60`, the selector at
+`COORD_OFFSET = -0.34`, the label block's first line at `LABEL_TOP_OFFSET = -0.10`, with
+`LABEL_LINE_RATIO = 1.06` between lines. The server SVG, the Pillow PNG and the template's JS all
+read these numbers, and `test_hex_layout.ConstantsTests` fails if the template's copy drifts.
+
+Measured at R5 (hex size 36.9px): the label may use 11 characters per line, so a 45-character title
+is ellipsised on **one** line ("Trace & Co…") although three lines of 11 would have shown 33 of the
+45 characters and one ellipsis.
+
+### 15.2 What is missing precisely
+
+- **The truncation path gives up two lines it could have used.** At the floor, a line count of 1 is
+  chosen by fiat rather than by arithmetic.
+- **The horizontal buffer is a percentage of the chord plus a font-proportional margin**, so it
+  grows with the font it is meant to be guarding and eats ~13% of the room at R5.
+- **~0.24 x size of dead space** sits between the selector line and the first label line — on a
+  small cell, a whole line's worth of vertical room that the label cannot reach.
+
+### 15.3 What the data does not support
+
+Nothing is missing from the data: a label is a string and the cell is a hexagon. The risk is the
+other way — a long word ("Counter-Hack") is never split, so making the budget larger cannot rescue a
+title that is one long word; that stays ellipsised on the last line, which is the honest answer.
+
+### 15.4 Decisions (2026-12-10, user)
+
+- **D19 — every line is used before anything is cut off.** When the text cannot fit even at
+  `LABEL_FONT_FLOOR`, it is wrapped across up to `LABEL_MAX_LINES` (3) budgets and only the **last**
+  line takes the ellipsis. The floor font is the floor; the number of lines is not.
+- **D20 — the buffer is 2px, measured, not a fraction.** Three changes, one intent (the text
+  reaches the cell before it is cut):
+  - `LABEL_SIDE_PAD = 2.0` px replaces `LABEL_INSET = 0.90` **and** the `0.15 * font` overshoot: a
+    line may use the narrowest band's chord less 2px on each side, at every size.
+  - the label block's first line starts `LABEL_TOP_GAP = 2.0` px under the **selector line's own
+    descent** (`label_top_offset(size)`, computed rather than fixed at `-0.10 * size`), so the dead
+    space under the cell's name belongs to the label.
+  - `LABEL_LINE_RATIO` drops from 1.06 to **1.00** — one font-size between baselines, the tightest
+    that does not overlap ascenders and descenders.
+  All three are mirrored by the template's JS and the Pillow PNG, which is what makes them one
+  contract rather than three opinions.
+
+### 15.5 Non-goals for this pass
+
+No change to the 3-line ceiling, to word-splitting (a hyphen-less long word stays a long word), to
+the tier/selector sizes, or to the label's own colour and weight. Nothing about *what* the text says
+(that is D16's `Unassigned` and §14's charting).
+
+### 15.6 What will pin it
+
+- A long title inside a small hex is drawn on `LABEL_MAX_LINES` lines with the ellipsis on the last
+  one (a test that would fail under the old one-line fallback), and the lines it shows are the
+  text's own words in order.
+- A line's budget is the band's chord less 2px per side: the same title yields strictly more
+  characters per line at R3–R5 than the old rule did (a table test, so a future change says why).
+- The label block's first line sits `LABEL_TOP_GAP` under the selector line's descent, at R1, R3 and
+  R5 alike — computed, not a fixed fraction, so it holds at every size.
+- The template's JS mirror carries the same three numbers and the same function (the existing
+  constants test extended, so the three renderers cannot drift).
+
+### 15.7 As built (2026-12-10)
+
+Landed with the sign-in surface in the same change set (`docs/auth-surface.md` §7).
+
+**Where the three numbers went.** `spacemarches/services/hex_layout.py` now defines
+`LABEL_SIDE_PAD = 2.0`, `LABEL_TOP_GAP = 2.0`, `SELECTOR_DESCENT_RATIO = 0.25` and
+`LABEL_LINE_RATIO = 1.00`, plus `label_top_offset(size) = size·COORD_OFFSET + selFont·0.25 + 2.0`
+(where `selFont = max(COORD_FONT_FLOOR, size·COORD_FONT_FRACTION)`, i.e. the selector's *own*
+font). `LABEL_INSET` and `LABEL_TOP_OFFSET` are gone from the module. The two renderers follow:
+
+- `services/hex_svg.py` — first line at `cy + label_top_offset(size)`; the inset and the overshoot
+  are no longer read anywhere.
+- `services/hex_renderer.py` — `_fit_label`'s `block_width` measures the band and subtracts
+  `2·LABEL_SIDE_PAD` (the `0.15·px` overshoot is gone), and its floor path wraps the way the
+  Python one does: every band with room, ellipsis on the last line only.
+- `templates/spacemarches/simulspace_hex.html` — the JS mirror declares the same constants, grows
+  `labelTopOffset(size)`, and `labelCharBudget` returns **0** when a band is outside the cell.
+  `ConstantsTests` reads `LABEL_SIDE_PAD`, `LABEL_TOP_GAP` and `SELECTOR_DESCENT_RATIO` back out of
+  the template, and a new test pins that `function labelTopOffset(size)` exists (a computed value
+  cannot be checked by a constant lookup).
+
+**One contract change worth writing down:** `label_char_budget` now returns **0** when a band falls
+outside the hexagon instead of clamping to 1. A cell smaller than one line of the floor font has
+*no room*, which is a different answer from "room for one character"; `fit_label_lines` uses 0 to
+decide how many bands are usable before it takes the D19 last resort. So "every line" means *every
+line the hexagon has room for* — wrapping into a band drawn over the cell's neighbours would not be
+D19, it would be a leak. At R1–R5 that is always `LABEL_MAX_LINES`.
+
+**Pins (all in `spacemarches/test_hex_layout.py`, module now 36 tests):**
+
+| Test | Promise |
+|---|---|
+| `test_an_impossible_cell_uses_every_line_before_it_cuts_the_last` | At R3 a title the old rule ellipsised to 21 characters comes back as 3 lines; only the last ends `…`; the shown words are the title's own, in order (`LONG.startswith(head)`). |
+| `test_a_cell_too_small_for_a_word_cuts_only_its_last_line` | Sizes 14 and 20: font at the floor, last line the only one cut, no line's band outside the cell. |
+| `test_the_buffer_is_two_pixels_of_cell_not_a_percentage` | Computes the old rule inline (`int(2·narrowest·0.90 / (font·0.60))`) and asserts the new budget beats it at every real size — the test *says why* the change was made. |
+| `test_the_label_starts_two_pixels_under_the_selector_line` | `label_top_offset(size) − (selector baseline + descent) == LABEL_TOP_GAP` exactly, at R1/R3/R5 and at 14px. |
+| `test_every_line_fits_the_chord_at_its_own_height` (SVG) | Each drawn line ≤ `2·half_width(edge) − 2·LABEL_SIDE_PAD`; the first line's band top equals `label_top_offset(size)` within the SVG's 0.1px rounding. |
+| `test_an_impossible_cell_uses_every_line_before_it_cuts_the_last` (PNG) | The Pillow reading wraps a doubly-long title across 3 lines and cuts only the last. |
+| `JavaScriptMirrorTests::test_the_computed_offsets_are_mirrored_as_functions` | The template has `labelTopOffset` and the three new names. |
+
+**Measured in the browser** (R5, size 36.9px, scratch board `XY8KOG`, see `docs/auth-surface.md` §7
+for the method): the JS-drawn board renders "Trace & Counter-Hack an Intruder" as
+**Trace & / Counter-Hack / an Intruder** (three lines, font 7) where the report showed `Trace & Co…`
+on one; a 68-character title takes three lines with `…` only on the third; the gap from the selector
+baseline to the first label line measures **3.74px** against the formula's `1.75 + 2.0`.
+
+**Not fixed here:** a single unbreakable word longer than a line budget still gets one ellipsised
+line (§15.3 — never split, by design), and the 3-line ceiling itself.

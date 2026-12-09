@@ -301,7 +301,10 @@ decisions D11–D13: `docs/mesh-app.md` §10, §11 and §12 (as built).
   at the floor with one line left. The old `trunc_text` is gone. The template's `truncText` and
   the PNG's hand-rolled wrap became mirrors of it (the PNG one measured each glyph, so its own
   maths was replaced rather than duplicated), and the **coordinate moved up under the tier**
-  (`COORD_OFFSET = -0.34`), leaving the middle band to the label.
+  (`COORD_OFFSET = -0.34`), leaving the middle band to the label. *(Two parts of this contract
+  were superseded the next day by **D20** and **D19** — see §13: `LABEL_INSET` and
+  `LABEL_TOP_OFFSET` are gone in favour of a 2px measured buffer and a computed first-line
+  offset, and the floor rule now uses every line that fits instead of one.)*
 - **Three endpoints, all gated in the service:** `api/hex/<code>/update/`
   (rename/status/archive/restore — one action per request so a body can never half-apply),
   `api/hex/<code>/grid/` (add_ring/remove_ring, returns the redraw payload), `api/hex/<code>/stewards/`
@@ -413,3 +416,62 @@ ring (R5 → R4: "Grid is now R4 — 0 node(s) added, 30 removed. 28 challenge(s
 position(s) Unassigned." — the 28 was the counter counting band changes, fixed to count challenges);
 grew it back (R4 → R5: "… 4 challenge(s) re-dealt. 75 position(s) Unassigned.") with the inner band's
 four items on the same four cells as before, and every challenge's tier still matching its tile.
+
+---
+
+## 13. Checkpoint — 2026-12-10: a line that fills its cell, and the door it was missing (D19/D20, A6)
+
+Two reports from the browser, one change set. The decisions live in `docs/mesh-app.md` §15.4
+(D19/D20) and `docs/auth-surface.md` §4 (A1–A6); this is the hex side of what landed.
+
+**D19 — every line before a cut.** `fit_label_lines`' last-resort path used to force
+`max_lines = 1` and ellipsise one line of whatever the narrowest chord held. It now wraps across
+the bands the cell actually has room for and puts the ellipsis on the **last** line only. To make
+that arithmetic rather than a guess, `label_char_budget` returns **0** when a band falls outside the
+hexagon (it used to clamp to 1): "no room for a line" and "room for one character" are different
+answers, and only the second one should invite a wrap. At R1–R5 all three bands have room, so this
+only bites in a cell smaller than one line of text — where drawing the block lower would put a label
+on the neighbouring tile.
+
+**D20 — 2px, measured, not a percentage.** `LABEL_INSET = 0.90` and the `0.15 * font` "overshoot"
+are gone: a line may use its band's chord less **`LABEL_SIDE_PAD = 2.0`** on each side, at every
+size. `LABEL_TOP_OFFSET = -0.10` is replaced by **`label_top_offset(size)`** = `size·COORD_OFFSET +
+selectorFont·SELECTOR_DESCENT_RATIO(0.25) + LABEL_TOP_GAP(2.0)` — the first line starts 2px under
+the cell's own name — and `LABEL_LINE_RATIO` drops 1.06 → **1.00**. The old rule grew *with the font*
+it was meant to be guarding, which is exactly why a small cell ran out of room first.
+
+Mirrored by all three readers: `services/hex_svg.py` (server SVG), `services/hex_renderer.py`
+(`_fit_label`, the Discord PNG — measured in pixels, and its floor path now wraps the same way), and
+the template's JS (`labelTopOffset`, `labelCharBudget`, the same last-resort tail). The JS mirror is
+the one a reader sees: the template's IIFE re-draws the board with `renderBoard(boardData)` at load.
+
+**Files:** `spacemarches/services/hex_layout.py`, `services/hex_svg.py`, `services/hex_renderer.py`,
+`templates/spacemarches/simulspace_hex.html` (labels **and** the sign-in link below), plus
+`spacemarches/static/spacemarches/spacemarches-theme.css` (`a.sm-btn` next to `button.sm-btn` — the
+shared button rule named only `button`, so a link styled as a button was unstyled).
+
+**The canvas door (A6).** `hex_canvas` now hands the template one value, `sign_in_url` =
+`/accounts/login/?next=<the board this page is>`, and `claimButtonHtml` returns an `<a>` for it
+instead of `<button disabled>Sign in to mark</button>`. The JS never assembles a URL; the pinned
+assertion is that the rendered HTML contains exactly `href="<sign_in_url>"`.
+
+**Pins:** `test_hex_layout.py` grew four (`…uses_every_line_before_it_cuts_the_last` ×2 for the SVG
+and PNG readings, `test_a_cell_too_small_for_a_word_cuts_only_its_last_line`,
+`test_the_buffer_is_two_pixels_of_cell_not_a_percentage`, `test_the_label_starts_two_pixels_under_the_selector_line`,
+`test_the_computed_offsets_are_mirrored_as_functions`) and its constants list swapped
+`LABEL_INSET`/`LABEL_TOP_OFFSET` for `LABEL_SIDE_PAD`/`LABEL_TOP_GAP`/`SELECTOR_DESCENT_RATIO`;
+`test_hex_edit.py` grew `HexCanvasSignInDoorTests` (2). Counts after the change: `test_hex_layout`
+**36**, `test_hex_bingo` **93**, `test_hex_edit` **44** — the three hex modules **173 tests OK**
+(the 171-run above was before the two door tests).
+
+**Verification:** `manage.py check` clean; `makemigrations --check --dry-run` — **No changes
+detected**; full suite `manage.py test --parallel 4` — **Ran 1466 tests in 296.462s, OK
+(skipped=1)**. Browser check (method and numbers in `docs/auth-surface.md` §7): on an R5 board the
+JS-drawn labels read **Trace & / Counter-Hack / an Intruder** across three lines where the report
+showed `Trace & Co…`, a 68-character title took three lines with the ellipsis only on the third, the
+label block sat 3.74px below the selector baseline against the formula's `1.75 + 2.0`, and the
+anonymous drawer offered one link and no buttons. Scratch board `XY8KOG` left standing as the demo;
+`127.0.0.1:8011` left running.
+
+**Not fixed here:** a single unbreakable word longer than a line budget still gets one ellipsised
+line (never split, by design), and the three-line ceiling is unchanged.

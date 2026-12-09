@@ -13,7 +13,7 @@
     {% if user.is_authenticated %}
       <p>You can manage your optional contact email in your <a href="{% url 'account_contact' %}">account contact settings</a>, or view your <a href="{% url 'participant_status' %}">participation status</a>.</p>
     {% else %}
-      <p>Your request is submitted. No account is required. Optionally <a href="{% url 'register' %}">create an account</a> or <a href="{% url 'login' %}">log in</a> to manage account preferences and an optional contact email.</p>
+      <p>Your request is submitted. No account is required. Optionally <a href="{% url 'account_signup' %}">create an account</a> or <a href="{% url 'login' %}">log in</a> to manage account preferences and an optional contact email.</p>
       <p>New registrations start pending organizer approval.</p>
     {% endif %}
     <p>Linking this request to an account is not available yet. Signing in or registering does not claim this request or enable delivery notifications.</p>

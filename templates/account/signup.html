@@ -1,5 +1,4 @@
 {% extends "account/_auth_shell.html" %}
-{% load socialaccount %}
 
 {% block title %}Sign Up — Enigma Infrastructure{% endblock %}
 
@@ -10,16 +9,16 @@
     This page is wearing the <strong>{{ auth_theme.label }}</strong> palette.
   </p>
 
-  {% if form.errors %}<div class="errorlist">{{ form.non_field_errors }}</div>{% endif %}
+  {% comment %}Same door as the sign-in page, in the same place (A4) -- one file, two pages.{% endcomment %}
+  {% include "account/_discord_door.html" %}
 
   <form method="post" action="{% url 'account_signup' %}">
     {% csrf_token %}
+    {% if form.errors %}<div class="errorlist">{{ form.non_field_errors }}</div>{% endif %}
     {{ form.as_p }}
     {% if redirect_field_value %}<input type="hidden" name="{{ redirect_field_name }}" value="{{ redirect_field_value }}">{% endif %}
     <button type="submit">Create Account</button>
   </form>
 
-  <hr>
-  <p><a href="{% provider_login_url 'discord' %}">Continue with Discord</a></p>
   <p class="muted">Already have an account? <a href="{% url 'account_login' %}">Sign in</a></p>
 {% endblock %}

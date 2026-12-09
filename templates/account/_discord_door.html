@@ -1,0 +1,12 @@
+{% load socialaccount %}{% comment %}
+The Discord door (A4, docs/auth-surface.md): a *button*, above the form, in Discord's own
+blurple with the official mark drawn inline as SVG. The repository therefore carries a path and
+not a file: no binary asset is committed, and the mark is neither recoloured, cropped nor
+animated -- that is what Discord's brand guidelines permit for a sign-in button without asking
+them. `provider_login_url` carries this request's `next` itself, so a reader sent here from a
+board or a sheet returns to it. Both auth pages include this file, so there is one door.
+{% endcomment %}<a class="ei-discord-btn" href="{% provider_login_url 'discord' %}">
+  <svg class="ei-discord-mark" viewBox="0 0 127.14 96.36" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M107.7,8.07A105.15,105.15,0,0,0,81.47,0a72.06,72.06,0,0,0-3.36,6.83A97.68,97.68,0,0,0,49,6.83,72.37,72.37,0,0,0,45.64,0,105.89,105.89,0,0,0,19.39,8.09C2.79,32.65-1.71,56.6.54,80.21H126.6c2.25-23.61-2.25-47.55-18.9-72.14ZM42.45,65.69C36.18,65.69,31,60,31,53s5-12.74,11.43-12.74S54,46,53.89,53,48.84,65.69,42.45,65.69Zm42.24,0C78.41,65.69,73.25,60,73.25,53s5-12.74,11.44-12.74S96.23,46,96.12,53,91.08,65.69,84.69,65.69Z"/></svg>
+  <span>Continue with Discord</span>
+</a>
+<div class="ei-auth-or" aria-hidden="true"><span>or</span></div>

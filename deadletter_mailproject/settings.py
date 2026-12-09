@@ -263,16 +263,20 @@ LOGOUT_REDIRECT_URL = "/"
 # form becomes passwordless, and every sign-in falls through to allauth's
 # "email me a login code" flow. That needs a live relay and returned a 500 on a
 # machine without one (see deadletter_mailproject/test_mail_delivery.py).
-# The participant signup lives in accounts.views.register with its own form;
-# this list governs allauth's own signup page at /accounts/signup/.
+# The participant signup *is* allauth's page at /accounts/signup/ (decision A1 in
+# docs/auth-surface.md): the old letters form at /accounts/register/ redirects there.
 ACCOUNT_SIGNUP_FIELDS = ["username*", "email*", "password1*"]
 ACCOUNT_LOGIN_METHODS = {"username", "email"}
 ACCOUNT_UNIQUE_EMAIL = True
+# A new account lands on its own status page, which is the promise the letters registration
+# page made ("registration starts pending, signs you in, and shows you where you stand").
+# Without this, signup falls through to LOGIN_REDIRECT_URL (/letters/desk/), a different promise.
+ACCOUNT_SIGNUP_REDIRECT_URL = "/accounts/status/"
 # Verification stays ``optional`` on purpose: most accounts arrive through Discord
-# (which verifies the address on its side) or through accounts.views.register,
-# which creates no allauth ``EmailAddress`` row at all. allauth's ``mandatory``
-# mode gates sign-in on an ``EmailAddress`` row being verified, so switching it on
-# without first backfilling those rows would lock every existing account out.
+# (which verifies the address on its side) or were created by the retired letters
+# registration view, which created no allauth ``EmailAddress`` row at all. allauth's
+# ``mandatory`` mode gates sign-in on an ``EmailAddress`` row being verified, so switching
+# it on without first backfilling those rows would lock every existing account out.
 ACCOUNT_EMAIL_VERIFICATION = "optional"
 ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
 

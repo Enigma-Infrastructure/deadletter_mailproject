@@ -37,7 +37,7 @@ class AccountLayoutTests(TestCase):
         self.assertIn('card', parser.children[0][1].get('class', '').split())
 
     def test_anonymous_auth_pages_have_one_card(self):
-        for name in ('login', 'register'):
+        for name in ('login', 'account_signup'):
             with self.subTest(page=name):
                 response = self.client.get(reverse(name))
                 self.assert_single_card(response)
@@ -70,7 +70,7 @@ class AccountLayoutTests(TestCase):
                 self.assertEqual(response.context['status'], status)
 
     def test_invalid_forms_keep_card_and_errors(self):
-        for name in ('login', 'register'):
+        for name in ('login', 'account_signup'):
             with self.subTest(page=name):
                 response = self.client.post(reverse(name), {})
                 self.assert_single_card(response)

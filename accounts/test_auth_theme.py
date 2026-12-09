@@ -117,8 +117,10 @@ class AuthPageRenderingTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Spacemarches palette")
 
-    def test_register_page_renders_inside_the_shared_shell(self):
-        response = self.client.get("/accounts/register/")
+    def test_the_registration_page_renders_inside_the_shared_shell(self):
+        # A1 (docs/auth-surface.md): the registration page *is* /accounts/signup/ now;
+        # /accounts/register/ only redirects there, and that is pinned in test_navigation.
+        response = self.client.get("/accounts/signup/")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Enigma Infrastructure")
 

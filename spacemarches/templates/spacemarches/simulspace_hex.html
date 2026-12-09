@@ -298,11 +298,10 @@
   // The constants below ARE the ones in hex_layout.py (LABEL_* / TIER_* / COORD_*), and a test
   // reads them back out of this file — the browser is where this half of the contract is proved.
   var LABEL_MAX_LINES = 3;
-  var LABEL_FONT_FRACTION = 0.26, LABEL_FONT_FLOOR = 7, LABEL_LINE_RATIO = 1.06;
-  var LABEL_INSET = 0.90, GLYPH_WIDTH_RATIO = 0.60;
+  var LABEL_FONT_FRACTION = 0.26, LABEL_FONT_FLOOR = 7, LABEL_LINE_RATIO = 1.00;
+  var LABEL_SIDE_PAD = 2.0, LABEL_TOP_GAP = 2.0, SELECTOR_DESCENT_RATIO = 0.25, GLYPH_WIDTH_RATIO = 0.60;
   var TIER_OFFSET = -0.60, TIER_FONT_FRACTION = 0.22, TIER_FONT_FLOOR = 8;
   var COORD_OFFSET = -0.34, COORD_FONT_FRACTION = 0.20, COORD_FONT_FLOOR = 7;
-  var LABEL_TOP_OFFSET = -0.10;
 
   function hexHalfWidth(dy, size) {
     dy = Math.abs(dy);
@@ -311,14 +310,23 @@
     return Math.sqrt(3) * (size - dy);
   }
 
+  // The first label line starts LABEL_TOP_GAP under the selector line's own descent (D20).
+  // Mirrors label_top_offset() in hex_layout.py — computed, not a fixed fraction of the cell.
+  function labelTopOffset(size) {
+    var selectorFont = Math.max(COORD_FONT_FLOOR, Math.floor(size * COORD_FONT_FRACTION));
+    return size * COORD_OFFSET + selectorFont * SELECTOR_DESCENT_RATIO + LABEL_TOP_GAP;
+  }
+
   function labelCharBudget(size, font, maxLines) {
     var inner = size * 0.94, narrowest = inner;
-    var lineH = font * LABEL_LINE_RATIO, top = size * LABEL_TOP_OFFSET;
+    var lineH = font * LABEL_LINE_RATIO, top = labelTopOffset(size);
     for (var i = 0; i < maxLines; i++) {
-      var edge = Math.max(Math.abs(top + i * lineH), Math.abs(top + (i + 1) * lineH)) + 0.15 * font;
+      var edge = Math.max(Math.abs(top + i * lineH), Math.abs(top + (i + 1) * lineH));
       narrowest = Math.min(narrowest, hexHalfWidth(edge, inner));
     }
-    return Math.max(1, Math.floor(2 * narrowest * LABEL_INSET / Math.max(font * GLYPH_WIDTH_RATIO, 1e-6)));
+    var available = 2 * (narrowest - LABEL_SIDE_PAD);
+    if (available <= 0) return 0;
+    return Math.max(1, Math.floor(available / Math.max(font * GLYPH_WIDTH_RATIO, 1e-6)));
   }
 
   // A selector (<Tier>-<Letter>, e.g. "White-C") is *named* by the server and shipped in the
@@ -334,8 +342,8 @@
 
   function selectorCharBudget(size, font) {
     var inner = size * 0.94;
-    var edge = Math.abs(COORD_OFFSET) * size + 0.15 * font;
-    return Math.max(1, Math.floor(2 * hexHalfWidth(edge, inner) * LABEL_INSET / Math.max(font * GLYPH_WIDTH_RATIO, 1e-6)));
+    var edge = Math.abs(COORD_OFFSET) * size + SELECTOR_DESCENT_RATIO * font;
+    return Math.max(1, Math.floor(2 * (hexHalfWidth(edge, inner) - LABEL_SIDE_PAD) / Math.max(font * GLYPH_WIDTH_RATIO, 1e-6)));
   }
 
   function fitSelector(name, size) {
@@ -394,16 +402,31 @@
         }
       }
     }
-    // The floor and a single line still cannot hold it: say so on that line.
-    var floorFont = LABEL_FONT_FLOOR, floorBudget = labelCharBudget(size, floorFont, 1);
-    var words = wordsOf(text), k = 0, cur2 = "";
-    while (k < words.length) {
-      var cand = cur2 ? cur2 + " " + words[k] : words[k];
-      if (cand.length > floorBudget) break;
-      cur2 = cand; k++;
+    // The floor font still cannot hold it: use every line with room in the cell, and cut only the
+    // last one (D19) — the same reading fit_label_lines takes in hex_layout.py.
+    var floorFont = LABEL_FONT_FLOOR, allowed = 0;
+    for (var n = 1; n <= LABEL_MAX_LINES; n++) {
+      if (labelCharBudget(size, floorFont, n) > 0) allowed = n;
     }
-    var rest = (cur2 ? cur2 + " " : "") + words.slice(k).join(" ");
-    return { lines: [rest.slice(0, Math.max(1, floorBudget - 1)).replace(/\s+$/, "") + "\u2026"], font: floorFont };
+    if (allowed < 1) allowed = 1;
+    var floorBudget = Math.max(1, labelCharBudget(size, floorFont, allowed));
+    var words = wordsOf(text), k = 0, out = [];
+    for (var idx = 0; idx < allowed; idx++) {
+      var cur2 = "";
+      while (k < words.length) {
+        var cand = cur2 ? cur2 + " " + words[k] : words[k];
+        if (cand.length > floorBudget) break;
+        cur2 = cand; k++;
+      }
+      if (idx === allowed - 1 && k < words.length) {
+        var rest = (cur2 ? cur2 + " " : "") + words.slice(k).join(" ");
+        cur2 = rest.slice(0, Math.max(1, floorBudget - 1)).replace(/\s+$/, "") + "\u2026";
+        k = words.length;
+      }
+      if (cur2) out.push(cur2);
+      if (k >= words.length) break;
+    }
+    return { lines: out, font: floorFont };
   }
 
   function fitHexSize(coords, boxW, boxH, margin) {
@@ -488,7 +511,7 @@
       var labelColor = locked ? LOCKED_LABEL : (state === "burned" ? "#B9586A" : "#E6EDF3");
       var fit = fitLabelLines(locked ? "LOCKED" : tile.label, size);
       var labelLineH = fit.font * LABEL_LINE_RATIO;
-      var labelTop = cy + size * LABEL_TOP_OFFSET;
+      var labelTop = cy + labelTopOffset(size);
       fit.lines.forEach(function (line, i) {
         parts.push('<text x="' + cx.toFixed(1) + '" y="' + (labelTop + i * labelLineH + fit.font * 0.78).toFixed(1) + '" text-anchor="middle" class="hex-label" fill="' + labelColor + '" font-size="' + fit.font + '">' + esc(line) + '</text>');
       });
@@ -603,7 +626,11 @@
 
   function claimButtonHtml(tile) {
     if (IS_ARCHIVED) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Board archived</button>';
-    if (!CAN_CLAIM) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Sign in to mark</button>';
+    if (!CAN_CLAIM) {
+      // A *link*, not a disabled button (A6): the door is built by the view (sign_in_url),
+      // carries `next=<this board>`, and sends an anonymous reader to sign in and back.
+      return '<a class="sm-btn hex-claim-btn" href="{{ sign_in_url|escape }}">Sign in to mark</a>';
+    }
     if (tile.locked) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Locked - Fog of War</button>';
     var me = !!(tile.owner && tile.owner.is_me);
     if (SHARED) {

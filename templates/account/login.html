@@ -1,5 +1,4 @@
 {% extends "account/_auth_shell.html" %}
-{% load socialaccount %}
 
 {% block title %}Sign In — Enigma Infrastructure{% endblock %}
 
@@ -10,16 +9,18 @@
     This page is wearing the <strong>{{ auth_theme.label }}</strong> palette.
   </p>
 
-  {% if form.errors %}<div class="errorlist">{{ form.non_field_errors }}</div>{% endif %}
+  {% comment %}The Discord door sits above the form (A4): most Spacemarches readers arrive with a
+  Discord identity, and a door below the form is a door they never reach. The include draws the
+  mark inline and carries `next` itself.{% endcomment %}
+  {% include "account/_discord_door.html" %}
 
   <form method="post" action="{% url 'account_login' %}">
     {% csrf_token %}
+    {% if form.errors %}<div class="errorlist">{{ form.non_field_errors }}</div>{% endif %}
     {{ form.as_p }}
     {% if redirect_field_value %}<input type="hidden" name="{{ redirect_field_name }}" value="{{ redirect_field_value }}">{% endif %}
     <button type="submit">Sign In</button>
   </form>
 
-  <hr>
-  <p><a href="{% provider_login_url 'discord' %}">Continue with Discord</a></p>
-  <p class="muted">Need an account? <a href="{% url 'account_signup' %}">Sign up</a> &middot; <a href="{% url 'register' %}">Legacy registration</a></p>
+  <p class="muted">Need an account? <a href="{% url 'account_signup' %}">Sign up</a></p>
 {% endblock %}

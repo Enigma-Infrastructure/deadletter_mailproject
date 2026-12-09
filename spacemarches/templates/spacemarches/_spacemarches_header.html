@@ -82,7 +82,10 @@
             <span id="sm-anon-draft-count" class="sm-anon-flag-count"></span>
           </span>
         {% endif %}
-        <a class="btn btn-secondary btn-sm" href="{% url 'register' %}?next={{ request.get_full_path|urlencode }}" rel="external">Register</a>
+        {% comment %}Register never carries `next`: a new account lands on its own status page
+        (A3 in docs/auth-surface.md). Sign-in doors are the ones that return a reader to the
+        page they were on.{% endcomment %}
+        <a class="btn btn-secondary btn-sm" href="{% url 'account_signup' %}" rel="external">Register</a>
         <a class="btn btn-sm" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}" rel="external">{% if is_meshnet_view %}Log in to claim{% else %}Log in{% endif %}</a>
       {% endif %}
     </div>

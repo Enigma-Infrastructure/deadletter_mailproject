@@ -686,6 +686,7 @@ html[data-sm-contrast="high"] .dossier-card {
 
 /* ---------- Buttons (Material Design 3 Pill & Tonal Styles) ---------- */
 .btn,
+a.sm-btn,
 button.sm-btn {
   display: inline-flex;
   align-items: center;
@@ -708,6 +709,7 @@ button.sm-btn {
 }
 
 .btn:hover,
+a.sm-btn:hover,
 button.sm-btn:hover {
   opacity: 0.92;
   color: var(--sm-on-primary);

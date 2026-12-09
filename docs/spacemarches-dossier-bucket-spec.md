@@ -198,8 +198,9 @@ surface, but the pages used to wear Deadletter's chrome regardless of where the 
 `accounts/theme.py` is the registry of surfaces, each mapping to a set of `--ei-*` CSS custom properties,
 plus `SurfaceMemoryMiddleware` (remembers the product from the path) and the `auth_theme` context
 processor. `templates/account/_auth_shell.html` renders the shared door; `account/login.html`,
-`account/signup.html`, `account/logout.html`, `socialaccount/login.html`, `registration/login.html` and
-`registration/register.html` extend it.
+`account/signup.html`, `account/logout.html` and `socialaccount/login.html` extend it (the
+`registration/login.html` and `registration/register.html` that also extended it were retired and
+deleted on 2026-12-10 — `docs/auth-surface.md`).
 
 Resolution order: `?src=`/`?surface=` → session memory → referer → `?next=` → default (`deadletter`).
 Unknown values fall back to the default; nothing unvalidated reaches a template.

@@ -78,14 +78,14 @@ class RecipientIntakeTests(TestCase):
 
     def test_anonymous_confirmation_prompts_without_claiming(self):
         response = self.submit()
-        self.assertContains(response, 'href="' + reverse('register') + '"')
+        self.assertContains(response, 'href="' + reverse('account_signup') + '"')
         self.assertContains(response, 'href="' + reverse('login') + '"')
         self.assertContains(response, 'Linking this request to an account is not available yet.')
         self.assertContains(response, 'does not claim this request or enable delivery notifications')
         concept = LetterConcept.objects.get()
         self.assertIsNone(concept.created_by_id)
         registration = {'username': 'post-submit-account', 'email': 'legacy@example.com', 'password1': 'Post-submit-password-79!', 'password2': 'Post-submit-password-79!', 'default_request_visibility': 'public', 'default_body_visibility': 'public'}
-        self.client.post(reverse('register'), registration)
+        self.client.post(reverse('account_signup'), registration)
         self.assertTrue(get_user_model().objects.filter(username='post-submit-account').exists())
         concept.refresh_from_db()
         self.assertIsNone(concept.created_by_id)
@@ -96,7 +96,7 @@ class RecipientIntakeTests(TestCase):
         self.client.force_login(user)
         response = self.submit(email='forged@example.org')
         self.assertContains(response, 'href="' + reverse('account_contact') + '"')
-        self.assertNotContains(response, 'href="' + reverse('register') + '"')
+        self.assertNotContains(response, 'href="' + reverse('account_signup') + '"')
         self.assertEqual(Person.objects.get().email, '')
         user.refresh_from_db()
         self.assertEqual(user.email, 'account@example.org')

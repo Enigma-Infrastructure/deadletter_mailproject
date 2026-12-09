@@ -138,7 +138,11 @@ claim in a document turned out to be false, correct it and keep the error on the
 - Subdirectories mirror the app: `templates/letters/`, `templates/people/`, `templates/desk/`, `templates/registration/`.
 - Base template: `templates/base.html` — extends `{% block content %}`.
 - Desk templates extend `templates/desk/desk_base.html`.
-- Login template: `templates/registration/login.html`.
+- Auth templates: `templates/account/login.html`, `templates/account/signup.html`, both extending
+  the shared shell `templates/account/_auth_shell.html` (allauth owns both pages). The Discord door
+  is one include, `templates/account/_discord_door.html`. The old
+  `templates/registration/login.html` and `templates/registration/register.html` were retired on
+  2026-12-10; their copy is kept in `docs/auth-surface.md` §5.
 
 ### URL patterns
 - Root: `deadletter_mailproject/urls.py` — `""` home, `admin/hub/`, `admin/`, `accounts/` (auth urls), `leaderboard/`, `scan/` + `scan/<str:number>/`, `write/` (people.urls), `letters/` (letters.urls).
