@@ -44,3 +44,27 @@ as the `ep-crb-storyteller` DesignPack) and, since 2026-12-06, `91` `ep-copt` tr
 > terms as the CRB pack and the census content already redistributed here. The licensing decision,
 > the row count and the verification are recorded in `docs/sheet-and-roll-flow.md` S6 / §9 and in
 > the commit that made the change.
+
+## Two binaries that came with `822b5b6` — decided (2026-12-09b)
+
+`822b5b6` ("local agentic work — needs review") brought two binary files into the repository
+without a stated licensing decision. They were registered as **finding 1 of §2** of
+`docs/spacemarches-meshnet-handoff.md` rather than quietly kept or quietly deleted, and the user
+has now decided both. Neither was referenced by any template, view or bundle.
+
+- **`spacemarches/static/spacemarches/assets/EP2_MultiplicityandSynthesis_Patreon.pdf`**
+  (986,108 bytes) — **stays served**, by the user's decision. It is not linked from anywhere, but
+  it *is* reachable: a `GET` against a running dev server answers `200` with all 986,108 bytes,
+  and production serves `STATIC_ROOT` the same way. **Its licence wording is the user's to state**;
+  this paragraph is the placeholder for that sentence and says so, rather than guessing a term.
+  When the wording arrives it belongs here, beside the file it covers.
+- **`Eclipse Phase Character Questionnaire_ [Case].docx`** (526,245 bytes) — **kept in git, no
+  longer served**: moved to `spacemarches/fixtures/eclipse-phase-character-questionnaire-case.docx`,
+  the directory that already holds these fixtures and this notice, because a served static file is
+  one the public can simply download. The original name survives in git's rename record. The form's
+  **credited source is already linked in the interface**, which is why serving a copy of it was
+  never needed: `about.html`, `ep_census_schema.json` and `ep_questionnaire_schema.json` all
+  attribute it as "Eclipse Phase Character Questionnaire — [Original By ShadowDragon8685]"
+  (https://docs.google.com/document/d/16xufvywcntUv75oW-LBOKab536s1vkZEq_fF8jXMe4g…).
+  The only code that reads the assets directory (`views._resolve_meshnet_bundle`) globs
+  `index-*.js` and `index-*.css`, so nothing noticed the file leaving.
