@@ -161,8 +161,9 @@ it. The user decides.
    be the harder**. The stated hole: a player could dodge the single-occurrence item until they
    meet the repeatable one. The proposed closure is a rep nuance ("allow, at 1/2 rep (technically
    accurate, but not unique)") — see Q24.
-7. **Rep networks** on Spacemarches, and two more mesh apps (Reputation, Exploit, SmartTarget) —
-   intentions, one line each, no design (§3, Q25/Q26).
+7. **Rep networks** on Spacemarches, more mesh apps (Reputation, Exploit, SmartTarget) and "a couple
+   games that represent/graph distributed network algorithms" — intentions, one line each, no design
+   (Q25/Q26).
 8. **The engine is the point.** "All the work going into Bingo is creating the core 'exploration'
    engine for Simulspace enviroments" — the hex engine is not only a bingo board; a TQZ/EQZ
    hexcrawl for the Simulspace canvases is the target. That is the reason to do this work in
@@ -182,6 +183,66 @@ it. The user decides.
   and forgets the id (`HexSession.discord_message_id` is the board's own announcement).
 - **No hotspot storage.** A layer is stored as its *name* (`ring_profile`); there is no field for
   hotspots, so S1 derives them (see §4.3).
+
+### 2.5 The questions this opens (Q20–Q26)
+
+One entry per number, options and who decides, never two numbers for one question — `mesh-app.md`
+holds Q1–Q19 and these continue that register, because the numbers are what commits cite and they
+have to survive in one sequence. A closed entry keeps its number and records the decision and the
+date.
+
+- **Q20 — what a submission window *is*.** The notes: a charted tile gets "a {duration} amount of
+  time where people can discuss, comment, +/- rep, determine difficulty", and the difficulty locks
+  when it closes. (a) a fixed duration per tier, held by the board or by the tier table;
+  (b) a duration the Storyteller sets on the board when the chart is proposed; (c) no clock at all —
+  the window closes when the Storyteller judges, and "48 hours" is a default rather than a rule;
+  (d) a duration *and* a minimum number of voices, whichever comes last (which is what "not enough
+  voices yet" needs, §14.3). *Decided by the user.*
+- **Q21 — the tile's clock.** Which timers exist, who starts one, what expiry does, and what "the
+  more recent the interaction to when the timer was started, the more it alters the outcome"
+  actually computes. The notes name four: *until it locks in place*, *until difficulty locks*,
+  *until reputation changes lock*, and *increased difficulty since the last solve*. (a) one generic
+  timer whose duration comes from the tier, with the four readings derived at read time;
+  (b) four timer kinds, each with its own row; (c) interactions scored by recency into one number
+  per tile, with thresholds rather than clocks. *Decided by the user;* the engineer proposes shapes
+  once Q17's first surface is chosen, because a clock needs something to count.
+- **Q22 — what confirms an entry, and what survives deletion.** The notes: user-submitted Discord
+  links and message ids confirm a bingo entry, the board becomes a "scoring catalogue" you can
+  scroll back through, and "to score, you've got to document it as well against deletion".
+  (a) evidence is a stored row — the link, who submitted it, who confirmed it, and the message's
+  own text captured at capture time (nh3-sanitised, like every other markdown path) so a deleted
+  message cannot unscore it; (b) the link alone, resolved live by the bot, accepting that a delete
+  or a channel tidy-up takes the point back — which contradicts "against deletion"; (c) the link
+  plus the bot's own snapshot of the message, verified against the message id at confirmation and
+  then independent of it. Also open: whether the *board* reads Discord at all, or only the bot does
+  on its behalf (today the bot reads and the board does not, §2.1). *Decided by the user.*
+- **Q23 — are hotspots derived or placed?** (a) derived from the board's own code, which is what S1
+  built: no field, no editor, and a resize re-derives the layer; (b) hand-placed by the builder on
+  the grid (a `hotspots` field and a click-the-cells editor, and a rule for a hotspot the grid
+  shrinks past); (c) both, with a placed layer overriding a derived one. *Decided by the user.*
+- **Q24 — the duplicate precept.** "If I have duplicates where one is single occurance, and one is
+  rescorable. The rescorable one should be a higher difficulty", with the stated hole (dodging the
+  single-occurrence item until the repeatable one is met) closed by "allow, at 1/2 rep (technically
+  accurate, but not unique)". This needs data `HexChallengeItem` does not have (§2.4): whether a
+  challenge is scored once or repeatedly, and by what — a second occurrence is a different entry.
+  (a) add the field and *enforce* the ordering when the catalogue is seeded or curated (refusing a
+  pair that breaks it); (b) add the field and only **report** a pair that breaks it, leaving the
+  call to the user; (c) no field — the precept stays editorial, in the user's own curation pass.
+  *Decided by the user;* the field's shape is the engineer's proposal once they choose. The rep
+  nuance itself belongs with Q15/Q16 (a 1/2-rep reading needs the second book to exist).
+- **Q25 — rep networks on Spacemarches.** What a *network* is here — in Eclipse Phase's fiction a
+  network is something a character belongs to and has standing in — as against the per-tile rep
+  §14.4 P2 proposes and against Deadletter's own deferred `docs/reputation-backlog.md`, which is a
+  different product's reputation and must not be conflated with this one. (a) a network model
+  (membership + standing) that rep events feed; (b) one rep ledger with a `network` tag on each
+  event; (c) defer until S2's `RepEvent` exists and read the networks off it. *Decided by the user.*
+- **Q26 — the other mesh apps, and "a couple games that represent/graph distributed network
+  algorithms".** Recorded as intentions with one line each — **Reputation**, **Exploit** (a node-based
+  hacking visualisation, which is exactly a distributed-network-algorithm game), **SmartTarget**
+  (smart-ballistics trajectories with fallout-adjacent probability reading) — plus the general want
+  for games that graph distributed algorithms. The spatial ones are the hex engine's own substrate
+  (the notes' point that bingo work is the Simulspace exploration engine, §2.3 item 8). No design,
+  no data, no slice number yet. *Scope decided by the user.*
 
 ---
 
