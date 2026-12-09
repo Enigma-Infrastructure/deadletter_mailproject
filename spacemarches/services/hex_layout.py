@@ -12,12 +12,20 @@ import math
 # deep-TQZ no-go, so it sits at the top as the prime tier. One source: the SVG builder,
 # the JS re-render, the legend and the seed all read from here.
 TIER_NAMES = {
+    0: "Uncharted",
     1: "Green",
     2: "Orange",
     3: "Red",
     4: "White",
 }
+# The bands a challenge can *be*: a stored `difficulty` is one of these and nothing else. Band 0
+# is the absence of a band — what a cell shows when it holds nothing and nothing beside it does
+# (D22a) — so it is a display value, never a data one: nothing stores it, and every form that
+# offers a band (the builder's catalogue, an item's difficulty) offers these four.
+CONTENT_BANDS = (1, 2, 3, 4)
+CONTENT_TIER_NAMES = {band: TIER_NAMES[band] for band in CONTENT_BANDS}
 TIER_COLORS = {
+    0: "#9AA5B1",  # Uncharted — grey: nothing filled touches this cell (D22a)
     1: "#69F0AE",  # Green — routine / entry
     2: "#FF8A65",  # Orange — escalated / operative
     3: "#FF5252",  # Red — hardened / specialist
@@ -25,9 +33,19 @@ TIER_COLORS = {
 }
 DEFAULT_TIER_COLOR = "#9AA5B1"
 
+# Band 0 is not a difficulty anyone can have: it is the *absence* of one, drawn for a cell with no
+# content whose neighbours have none either (`hex_engine.display_bands`, D22a). It rides in these
+# tables so naming, colour and the three renderers stay one rule, and because `target_difficulty`
+# can never be 0 (the model's default and every placement rule write 1..4), nothing in the data can
+# collide with it.
+UNCHARTED_BAND = 0
+# The checkered edge of a cell with no content (D22): an SVG/JS `stroke-dasharray` pair, and the
+# same two numbers for Pillow, which takes a dash and a gap rather than a string.
+CHECKER_DASH = (4, 4)
+
 
 def tier_name(tier: int) -> str:
-    """The EP colour name for a difficulty tier (1..4)."""
+    """The EP colour name for a difficulty band: 1..4, plus 0 = "Uncharted" (D22a)."""
     return TIER_NAMES.get(tier, f"T{tier}")
 
 

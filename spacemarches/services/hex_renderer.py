@@ -12,9 +12,11 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
+from spacemarches.services import hex_engine
 from spacemarches.services.hex_layout import (
     BORDER_DIM,
     BURN_CROSS,
+    CHECKER_DASH,
     CONTESTED_RING,
     COORD_OFFSET,
     DEFAULT_TIER_COLOR,
@@ -27,6 +29,7 @@ from spacemarches.services.hex_layout import (
     TIER_FONT_FLOOR,
     TIER_FONT_FRACTION,
     TIER_OFFSET,
+    UNCHARTED_BAND,
     axial_to_pixel,
     fit_selector,
     hex_half_width,
@@ -34,7 +37,6 @@ from spacemarches.services.hex_layout import (
     label_char_budget,
     label_line_ceiling,
     label_top_offset,
-    selector_map,
     tier_name,
 )
 
@@ -243,8 +245,10 @@ def render_session_png(
     """
     tiles = list(session.tiles.select_related("challenge_item", "challenge_item__category", "owner", "owner__session").all())
     tiles.sort(key=lambda t: (t.ring, t.q, t.r))
-    # Same reading of the selector as the SVG and the JS (services/hex_layout.py is the contract).
-    selectors = selector_map([(t.q, t.r, t.target_difficulty) for t in tiles])
+    # Same reading of the selector as the SVG and the JS — one path through the engine, so a
+    # Discord board and a web board name the same cell the same way (D14/D22a).
+    selectors = hex_engine.selector_names(session, tiles, include_locked=include_locked)
+    bands = hex_engine.display_bands(tiles, include_locked=include_locked)
 
     img = Image.new("RGBA", (pixel_size, pixel_size), BG)
     draw = ImageDraw.Draw(img)
@@ -313,12 +317,21 @@ def render_session_png(
         hsize = hex_size()
         verts = _hex_vertices(cx, cy, hsize)
         state = tile.state
-        tier = tile.target_difficulty or 1
-        border = TIER_COLORS.get(tier, DEFAULT_TIER_COLOR)
+        # The drawn band (D22a): the tile's own, the highest filled neighbour's when it has no
+        # content, grey when nothing filled touches it. Under fog of war the cell keeps the
+        # reading it had before any of this: dim, dashed, its own badge (§17.4).
+        fogged = state == "locked" and not include_locked
+        band = bands.get((tile.q, tile.r), tile.target_difficulty or 1)
+        border = TIER_COLORS.get(band, DEFAULT_TIER_COLOR)
+        empty = tile.is_empty and not fogged
 
-        if state == "locked":
+        if fogged:
             fill = STATE_FILL["locked"]
             border = BORDER_DIM
+        elif state == "locked":
+            # include_locked: the reader is told what sits behind the fog, so the border tells
+            # them which zone it is in — the same as the SVG does (this used to stay dim here).
+            fill = STATE_FILL["locked"]
         elif state == "burned":
             fill = STATE_FILL["burned"]
             border = BURN_CROSS
@@ -349,6 +362,19 @@ def render_session_png(
                 p1 = verts[i]
                 p2 = verts[(i + 1) % 6]
                 _dash_line(draw, p1, p2, dash=6, gap=4, fill=CONTESTED_RING, width=3)
+        elif empty and state != "burned":
+            # The checkered edge of a cell with no content (D22) — the SVG's stroke-dasharray,
+            # drawn here as the same dash/gap run, and never in place of a burned ring.
+            for i in range(6):
+                _dash_line(
+                    draw,
+                    verts[i],
+                    verts[(i + 1) % 6],
+                    dash=CHECKER_DASH[0],
+                    gap=CHECKER_DASH[1],
+                    fill=border,
+                    width=3,
+                )
         else:
             draw.polygon(verts, outline=border, width=3)
 
@@ -381,11 +407,13 @@ def render_session_png(
             draw.text((cx - line_w / 2, label_top + i * label_line_h), line, fill=label_color, font=label_font)
 
         # Tier badge — the colour's own name (Green/Orange/Red/White), under the top vertex
-        # where the selector line now sits below it.
-        tier_badge = tier_name(tier)
-        tb_font = _load_font(max(TIER_FONT_FLOOR, int(hsize * TIER_FONT_FRACTION)))
-        tb_w = _measure(draw, tier_badge, tb_font)
-        draw.text((cx - tb_w / 2, cy + hsize * TIER_OFFSET), tier_badge, fill=border if border != BORDER_DIM else "#5A6878", font=tb_font)
+        # where the selector line now sits below it. No zone to show (band 0) means no badge
+        # (D22a): the cell names itself through the selector instead.
+        if band != UNCHARTED_BAND:
+            tier_badge = tier_name(band)
+            tb_font = _load_font(max(TIER_FONT_FLOOR, int(hsize * TIER_FONT_FRACTION)))
+            tb_w = _measure(draw, tier_badge, tb_font)
+            draw.text((cx - tb_w / 2, cy + hsize * TIER_OFFSET), tier_badge, fill=border if border != BORDER_DIM else "#5A6878", font=tb_font)
 
     # Footer legend
     footer_y = pixel_size - FOOTER + 8

@@ -24,6 +24,8 @@ from spacemarches.models import (
 # `generate_axial_coords` are re-exported here so callers that imported them from the
 # engine keep working. Do not redefine them — that is how two copies drift.
 from spacemarches.services.hex_layout import (
+    CONTENT_BANDS,
+    UNCHARTED_BAND,
     clock_offset,
     generate_axial_coords,
     hex_ring,
@@ -46,8 +48,9 @@ RANK_TITLES = {
 # Difficulty tiers are 1..4 in the model, read from `hex_layout` (see `docs/mesh-app.md` D1);
 # their names/colours are Green -> Orange -> Red -> White. Which tier a cell *gets* is a **layer**
 # (D21): `layer_tiers` is the one answer, and `map_ring_to_difficulty` is the ring law that two of
-# the three layers are.
-TIERS = (1, 2, 3, 4)
+# the three layers are. The four bands live in `hex_layout.CONTENT_BANDS` — one home for "the
+# bands a challenge can be", so band 0 (Uncharted, D22a) cannot be handed out as a data value.
+TIERS = CONTENT_BANDS
 
 # A board is either a **contested** board (knockout: one owner per tile, strike a rival) or a
 # **shared** board (every non-knockout mode: a tile is a field everyone marks for themselves).
@@ -218,16 +221,76 @@ def _score_candidate(
 CORNER_ANGLES = (0.0, 60.0, 120.0, 180.0, 240.0, 300.0)
 
 
-def selector_names(session: HexSession, tiles=None) -> dict[tuple[int, int], str]:
+def display_bands(tiles, *, include_locked: bool = False) -> dict[tuple[int, int], int]:
+    """`(q, r) -> the band a reader *sees* on that cell (D22a).
+
+    A cell with content shows the band it was born with. A cell with none shows the **highest
+    band among its content-bearing neighbours** — one hop across `AXIAL_DIRECTIONS` (the user's
+    F3), with no cap against its own band (F4) — and `UNCHARTED_BAND` (grey) when nothing next to
+    it has content at all (F2's tile half: this is a fact about the *board*; fog of war, which is
+    the reader's state, stays its own `locked` reading).
+
+    `include_locked` is the fog switch, and it is here rather than in each renderer so the name,
+    the border and the badge cannot apply it differently: a cell the reader may not learn about
+    (`state == "locked"` and the caller has not lifted the fog) keeps **its own band**, which is
+    what it drew before the display band existed (§17.4). Neighbours still inherit *from* it —
+    its band is already drawn dimmed beside them under fog, so this leaks nothing new.
+
+    Pure over the tiles in hand: it writes nothing, queries nothing, never loads a challenge row,
+    and never touches `target_difficulty` — placement, tier bingos and the resize re-deal keep
+    reading that, which is what makes command-driven checking off stable (F1). Bounded by
+    construction: one pass over the board, six dictionary lookups per cell.
+    """
+    own: dict[tuple[int, int], int] = {}
+    empty: set[tuple[int, int]] = set()
+    fogged: set[tuple[int, int]] = set()
+    for tile in tiles:
+        coord = (tile.q, tile.r)
+        if tile.is_empty:
+            empty.add(coord)
+        else:
+            # The renderers' own reading of a null/0 data band: a cell shows band 1 (D1).
+            own[coord] = tile.target_difficulty or 1
+        if tile.state == "locked" and not include_locked:
+            fogged.add(coord)
+
+    out: dict[tuple[int, int], int] = {}
+    for tile in tiles:
+        coord = (tile.q, tile.r)
+        if coord in fogged:
+            # Fog keeps this cell's own badge and edge (§17.4): no inherited colour, no grey.
+            out[coord] = own.get(coord, tile.target_difficulty or 1)
+            continue
+        if coord not in empty:
+            out[coord] = own[coord]
+            continue
+        best = UNCHARTED_BAND
+        for dq, dr in AXIAL_DIRECTIONS:
+            band = own.get((tile.q + dq, tile.r + dr))
+            if band is not None and band > best:
+                best = band
+        out[coord] = best
+    return out
+
+
+def selector_names(session: HexSession, tiles=None, *, include_locked: bool = False) -> dict[tuple[int, int], str]:
     """`(q, r) -> "White-C"` for every tile of a board, as the rows are right now.
 
     The name of a position is derived whenever it is needed and never stored (D14/Q10), and it
     takes the whole board to compute, so a caller that has not already read the tiles pays one
     query. Pass `tiles` when they are in hand — the payload and the two renderers all do.
+
+    Tiles are lettered by the band a reader *sees* (`display_bands`, D22a), not by the band they
+    were born with: an empty cell is lettered in the band it inherits, an undiscovered one under
+    `Uncharted`, and a cell behind fog in its own band (so its name still matches the badge it
+    draws). Grouping by the drawn band is what keeps a name unique (prefix and letter from the
+    same set) and keeps "check this tile off by its name" one answer across the canvas, the SVG,
+    the PNG and a command (the user's F1).
     """
     if tiles is None:
-        return selector_map(session.tiles.values_list("q", "r", "target_difficulty"))
-    return selector_map((t.q, t.r, t.target_difficulty) for t in tiles)
+        tiles = list(session.tiles.all())
+    bands = display_bands(tiles, include_locked=include_locked)
+    return selector_map((q, r, band) for (q, r), band in bands.items())
 
 
 def _hex_distance(a: tuple[int, int], b: tuple[int, int]) -> int:
@@ -860,7 +923,7 @@ def check_bingos(session: HexSession, participant: HexParticipant) -> list[dict]
     earned: list[tuple[str, str]] = []
     if _has_axial_line(claimed, session.grid_radius):
         earned.append((HexBingo.KIND_LINE, ""))
-    for tier in TIERS:
+    for tier in CONTENT_BANDS:
         tier_coords = {(t.q, t.r) for t in tiles if t.target_difficulty == tier}
         if tier_coords and tier_coords <= claimed:
             earned.append((HexBingo.KIND_TIER, str(tier)))

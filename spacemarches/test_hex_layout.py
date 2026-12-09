@@ -499,6 +499,7 @@ class JavaScriptMirrorTests(SimpleTestCase):
     """The template cannot be imported, so its constants are read back out of the file."""
 
     CONSTANTS = (
+        "UNCHARTED_BAND",
         "LABEL_FONT_FRACTION",
         "LABEL_FONT_FLOOR",
         "LABEL_LINE_RATIO",
@@ -546,6 +547,27 @@ class JavaScriptMirrorTests(SimpleTestCase):
         self.assertIn("labelLineCeiling(size, font)", self.source)
         self.assertNotIn("var LABEL_MAX_LINES", self.source)
         self.assertNotIn("for (var allowed = LABEL_MAX_LINES", self.source)
+
+    def test_the_grey_band_and_the_checker_dash_are_mirrored(self):
+        # D22a: band 0 rides in the same two tables as the four EP colours, so the border, the
+        # badge and the name it prints cannot disagree — and the checkered edge is the same
+        # dash/gap pair the SVG and the Pillow renderer draw.
+        dash = re.search(r"var CHECKER_DASH\s*=\s*\[(\d+),\s*(\d+)\]", self.source)
+        self.assertIsNotNone(dash, "CHECKER_DASH is missing from the template")
+        self.assertEqual(
+            (int(dash.group(1)), int(dash.group(2))), tuple(hex_layout.CHECKER_DASH)
+        )
+        for name in ("TIER_NAMES", "TIER_COLORS"):
+            table = re.search(rf"var {name} = \{{([^}}]*)\}}", self.source)
+            self.assertIsNotNone(table, f"{name} is missing from the template")
+            pairs = re.findall(r"(\d+): \"([^\"]+)\"", table.group(1))
+            mirrored = {int(k): v for k, v in pairs}
+            self.assertEqual(
+                mirrored,
+                {k: v for k, v in getattr(hex_layout, name).items()},
+                f"{name} in the template does not match hex_layout.py",
+            )
+            self.assertIn(hex_layout.UNCHARTED_BAND, mirrored, f"{name} has no band 0")
 
     def test_the_template_names_hex_layout_as_the_source(self):
         # A mirror without a pointer goes stale quietly; this one says where to look.

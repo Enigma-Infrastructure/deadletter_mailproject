@@ -3,6 +3,8 @@
 import re
 from io import BytesIO
 
+from PIL import Image
+
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
@@ -20,11 +22,15 @@ from spacemarches.models import (
 )
 from spacemarches.services import hex_access, hex_engine
 from spacemarches.services.hex_layout import (
+    CHECKER_DASH,
+    CONTENT_BANDS,
     TIER_COLORS,
     TIER_NAMES,
+    UNCHARTED_BAND,
     clock_offset,
     generate_axial_coords,
     hex_ring,
+    tier_name,
 )
 from spacemarches.services.hex_engine import MAX_GRID_RADIUS, map_ring_to_difficulty
 from spacemarches.services.hex_renderer import render_session_png
@@ -404,8 +410,19 @@ class HexTierAndRezTests(TestCase):
     """The EP colour ladder and the single-digit REZ rule (docs/mesh-app.md D1, D2)."""
 
     def test_tier_names_are_the_ep_colour_ladder(self):
-        self.assertEqual(TIER_NAMES, {1: "Green", 2: "Orange", 3: "Red", 4: "White"})
-        self.assertEqual(len(set(TIER_COLORS.values())), 4)
+        # The four EP tiers, in order — and band 0 beside them: the grey a cell with nothing in it
+        # shows when nothing filled is next to it (D22a). It has a name and a colour but it is not
+        # a fifth tier: `CONTENT_BANDS` is every band a challenge or a tile may *carry*, so band 0
+        # is a display value only, cannot be stored, and is offered by no form.
+        self.assertEqual(
+            {band: TIER_NAMES[band] for band in CONTENT_BANDS},
+            {1: "Green", 2: "Orange", 3: "Red", 4: "White"},
+        )
+        self.assertEqual(TIER_NAMES[UNCHARTED_BAND], "Uncharted")
+        self.assertNotIn(UNCHARTED_BAND, CONTENT_BANDS)
+        # Five bands, five colours: grey is distinct from all four EP tiers, so no two readings
+        # of the board share an edge colour.
+        self.assertEqual(len(set(TIER_COLORS.values())), 5)
 
     def test_seed_uses_the_tier_as_the_rez_value(self):
         call_command("seed_hex_bingo", verbosity=0)
@@ -426,7 +443,15 @@ class HexTierAndRezTests(TestCase):
             self.assertLessEqual(result["rez_gained"], 5)
 
     def test_svg_badge_shows_the_tier_name(self):
-        session = make_session(mode="bingo_standard", grid_radius=1)
+        # A cell shows the band it was born with, and a cell with nothing in it shows the highest
+        # one beside it (D22a) — so on this little board both names are drawn, and the badge is
+        # still the tier's own name off the EP ladder.
+        category = make_category()
+        green = make_item(category, "green-one", difficulty=1, rez_value=1)
+        white = make_item(category, "white-one", difficulty=4, rez_value=4)
+        session = make_session(
+            mode="bingo_standard", grid_radius=1, placed_items=[green, white]
+        )
         svg = render_hex_svg(session, include_locked=False)
         self.assertIn("Green", svg)
         self.assertIn("White", svg)
@@ -1034,6 +1059,226 @@ def _tile(board, q, r):
     raise AssertionError(f"no tile ({q},{r}) in payload")
 
 
+class DisplayBandTests(TestCase):
+    """A cell with nothing in it says what it is next to (D22a; docs/mesh-app.md §17).
+
+    The band a cell *draws* is read off the whole board every time it is drawn — the tile's own
+    band when it holds something, the strongest band beside it when it does not, grey when
+    nothing beside it does — and it is never written back: `target_difficulty` keeps the ring
+    law's number, which is what placement, tier bingos and a name in a command keep reading.
+    """
+
+    def setUp(self):
+        self.category = make_category()
+
+    def _board(self, *, radius=2):
+        session = make_session(mode="bingo_standard", grid_radius=radius)
+        # A bare board has nothing placed on it; start from a clear field so the band under test
+        # is this test's own.
+        session.tiles.update(challenge_item=None, custom_title="")
+        return session
+
+    def _fill(self, session, q, r, difficulty):
+        item = make_item(
+            self.category, f"item-{q}-{r}", difficulty=difficulty, rez_value=difficulty
+        )
+        HexTile.objects.filter(session=session, q=q, r=r).update(
+            challenge_item=item, target_difficulty=difficulty
+        )
+        return item
+
+    def _bands(self, session):
+        return hex_engine.display_bands(list(session.tiles.all()))
+
+    def _group(self, svg, q, r):
+        match = re.search(rf'<g[^>]*data-q="{q}" data-r="{r}"[^>]*>.*?</g>', svg, re.DOTALL)
+        self.assertIsNotNone(match, f"no tile group for ({q},{r})")
+        return match.group(0)
+
+    def test_an_empty_cell_shows_the_strongest_band_beside_it(self):
+        session = self._board()
+        self._fill(session, 0, 0, 3)
+        self._fill(session, 1, 0, 1)
+        bands = self._bands(session)
+        # (1,-1) touches both of them. The stronger reading wins — the user's F4, no cap against
+        # its own number — so a pocket of difficulty spreads into the gap beside it.
+        self.assertEqual(bands[(1, -1)], 3)
+        self.assertEqual(bands[(0, -1)], 3)
+        self.assertEqual(bands[(0, 0)], 3)
+        self.assertEqual(bands[(1, 0)], 1)
+
+    def test_the_band_stops_at_one_hop(self):
+        session = self._board()
+        self._fill(session, 0, 0, 4)
+        bands = self._bands(session)
+        # One hop out the cell reads White; two hops out — past a cell that holds nothing, which
+        # is not a source — it is Uncharted. The user's F3: one hop per cell, not a flood fill.
+        self.assertEqual(bands[(1, 0)], 4)
+        self.assertEqual(bands[(2, 0)], UNCHARTED_BAND)
+
+    def test_nothing_filled_beside_it_is_grey_and_named_uncharted(self):
+        session = self._board()
+        self._fill(session, 0, 0, 1)
+        self.assertEqual(self._bands(session)[(2, -2)], UNCHARTED_BAND)
+        names = hex_engine.selector_names(session)
+        self.assertTrue(names[(2, -2)].startswith("Uncharted"))
+        # A grey cell still has a name of its own: every cell does, or a command could not name
+        # the cell it acted on.
+        self.assertEqual(len(set(names.values())), session.tiles.count())
+
+    def test_the_name_is_lettered_by_the_band_that_is_drawn(self):
+        session = self._board(radius=1)
+        self._fill(session, 0, 0, 4)
+        bands = self._bands(session)
+        names = hex_engine.selector_names(session)
+        for coord, band in bands.items():
+            # The user's F1: the name follows the paint, so what a reader checks off by name is
+            # the colour they are looking at — one rule, both halves read from `display_bands`.
+            self.assertTrue(
+                names[coord].startswith(tier_name(band)),
+                f"{coord} draws band {band} and is named {names[coord]}",
+            )
+
+    def test_reading_the_bands_writes_nothing(self):
+        session = self._board()
+        self._fill(session, 0, 0, 2)
+        tiles = list(session.tiles.all())
+        before = {tile.id: tile.target_difficulty for tile in tiles}
+        with self.assertNumQueries(0):
+            bands = hex_engine.display_bands(tiles)
+            names = hex_engine.selector_names(session, tiles)
+        self.assertTrue(bands and names)
+        after = {
+            tile.id: tile.target_difficulty
+            for tile in HexTile.objects.filter(session=session)
+        }
+        self.assertEqual(before, after)
+
+    def test_the_svg_checkers_the_empty_cells_and_badges_the_filled_one(self):
+        session = self._board(radius=1)
+        self._fill(session, 0, 0, 3)
+        svg = render_hex_svg(session, include_locked=False)
+        self.assertIn('stroke-dasharray="4 4"', svg)
+        self.assertIn('data-empty="1"', svg)
+        self.assertIn('data-empty="0"', svg)
+        # Every cell on this board draws band 3 — the filled one and its six neighbours — and each
+        # names that band with its badge, empty or not: the display band is what the cell shows,
+        # so a gap beside a Red objective reads as Red. Only an Uncharted cell draws no badge.
+        self.assertEqual(svg.count('data-tier="3"'), session.tiles.count())
+        self.assertEqual(svg.count('class="hex-tier"'), session.tiles.count())
+        self.assertIn(">Red<", svg)
+        bare = render_hex_svg(self._board(radius=1), include_locked=False)
+        self.assertNotIn('class="hex-tier"', bare)
+        self.assertIn(">Unassigned<", bare)
+
+    def test_a_burned_or_contested_empty_cell_keeps_its_own_edge(self):
+        session = self._board(radius=1)
+        HexTile.objects.filter(session=session, q=1, r=0).update(state="burned")
+        HexTile.objects.filter(session=session, q=1, r=-1).update(state="contested")
+        svg = render_hex_svg(session, include_locked=False)
+        burned = self._group(svg, 1, 0)
+        contested = self._group(svg, 1, -1)
+        # §17.4: the checkered edge never talks over a state that already speaks. A burned ring
+        # and a contested dash are stronger readings than "nothing here yet".
+        self.assertNotIn("4 4", burned)
+        self.assertNotIn("stroke-dasharray", burned)
+        self.assertIn('stroke-dasharray="7 5"', contested)
+        self.assertNotIn("4 4", contested)
+
+    def test_a_marked_cell_that_holds_nothing_stays_checkered(self):
+        session = self._board(radius=1)
+        user = User.objects.create_user(username="marker")
+        participant = make_participant(session, user)
+        result = hex_engine.claim_or_knockout_tile(session, participant, 1, 0)
+        self.assertTrue(result["ok"], result)
+        # The SVG is handed the mark map (the canvas page builds it from `HexTileClaim`), so the
+        # mark and the cell's own emptiness meet in the renderer, which is what this pins.
+        svg = render_hex_svg(
+            session,
+            include_locked=False,
+            claims={(1, 0): {"count": 1, "mine": True}},
+            viewer_color="#00E5FF",
+        )
+        marked = self._group(svg, 1, 0)
+        # Claimed-but-empty is still empty: the mark keeps its own layer without clearing the
+        # cell's reading.
+        self.assertIn('stroke-dasharray="4 4"', marked)
+        self.assertIn('data-empty="1"', marked)
+        self.assertIn('data-claims="1"', marked)
+
+    def test_the_png_paints_the_same_grey_the_svg_strokes(self):
+        session = self._board(radius=1)
+        buffer = render_session_png(session, include_locked=False)
+        image = Image.open(BytesIO(buffer.getvalue())).convert("RGB")
+        grey = tuple(int(TIER_COLORS[UNCHARTED_BAND][i : i + 2], 16) for i in (1, 3, 5))
+        self.assertGreater(list(image.getdata()).count(grey), 0)
+        svg = render_hex_svg(session, include_locked=False)
+        self.assertIn(TIER_COLORS[UNCHARTED_BAND], svg)
+
+    def test_the_canvas_payload_carries_the_band_it_draws(self):
+        session = self._board()
+        self._fill(session, 0, 0, 3)
+        payload = api_board_for(session)
+
+        def tile(q, r):
+            return next(t for t in payload["tiles"] if t["q"] == q and t["r"] == r)
+
+        filled, empty = tile(0, 0), tile(1, -1)
+        self.assertEqual(filled["display_tier"], 3)
+        self.assertFalse(filled["empty"])
+        self.assertEqual(empty["display_tier"], 3)
+        self.assertTrue(empty["empty"])
+        # The data band is untouched, so the editor and a re-deal still see the ring law's own
+        # number on the empty cell (the user's F1).
+        self.assertEqual(
+            empty["target_difficulty"],
+            map_ring_to_difficulty(hex_ring(1, -1), 2, "outward"),
+        )
+
+    def test_fog_keeps_its_own_badge_and_never_checkers(self):
+        session = self._board(radius=1)
+        self._fill(session, 0, 0, 4)
+        own_band = HexTile.objects.get(session=session, q=1, r=0).target_difficulty
+        HexTile.objects.filter(session=session, q=1, r=0).update(state="locked")
+        svg = render_hex_svg(session, include_locked=False)
+        locked = self._group(svg, 1, 0)
+        # §17.4: under fog the cell renders exactly as it did before the display band existed —
+        # its own badge, a solid dim edge, no checker — and it is named in its own band, so the
+        # name still matches the badge on the cell.
+        self.assertNotIn("stroke-dasharray", locked)
+        self.assertIn("hex-tile--locked", locked)
+        self.assertEqual(locked.count('class="hex-tier"'), 1)
+        names = hex_engine.selector_names(session)
+        self.assertTrue(names[(1, 0)].startswith(tier_name(own_band)))
+        # With the fog lifted the cell is read like any other empty one: the band beside it.
+        st_view = self._group(render_hex_svg(session, include_locked=True), 1, 0)
+        self.assertIn('data-tier="4"', st_view)
+        self.assertIn('stroke-dasharray="4 4"', st_view)
+
+    def test_the_hub_offers_four_bands_and_never_uncharted(self):
+        resp = self.client.get(reverse("spacemarches:mesh_app"))
+        self.assertEqual(
+            [group["tier"] for group in resp.context["challenge_groups"]],
+            list(CONTENT_BANDS),
+        )
+        self.assertEqual(sorted(resp.context["tier_names"]), list(CONTENT_BANDS))
+        # Band 0 is a display value: it is nowhere on the page a challenge is written on.
+        self.assertNotIn("Uncharted", resp.content.decode())
+
+    def test_a_challenge_cannot_be_given_band_zero(self):
+        resp = self.client.post(
+            reverse("spacemarches:mesh_app"),
+            {
+                "action": "add_challenge",
+                "title": "Grey Objective",
+                "difficulty": "0",
+                "category": self.category.slug,
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(HexChallengeItem.objects.filter(title="Grey Objective").exists())
+
+
 class SelectorInTheEventsTests(TestCase):
     """Every line a move writes, and the bot's own message, name the cell (D14/D16)."""
 
@@ -1043,10 +1288,13 @@ class SelectorInTheEventsTests(TestCase):
         self.participant = make_participant(self.session, user)
 
     def test_marking_unmarking_and_burning_all_name_the_cell(self):
+        # A board nobody has placed anything on yet is Uncharted everywhere (D22a): the name is
+        # still a name — the cell shows grey, so its name is grey's. (1,-1) is the board's second
+        # cell by ring/lattice order, hence B.
         marked = hex_engine.claim_or_knockout_tile(self.session, self.participant, 1, -1)
-        self.assertIn("White-A", marked["events"][0])
+        self.assertIn("Uncharted-B", marked["events"][0])
         cleared = hex_engine.unclaim_tile(self.session, self.participant, 1, -1)
-        self.assertIn("White-A", cleared["events"][0])
+        self.assertIn("Uncharted-B", cleared["events"][0])
 
         knockout = make_session(mode="bingo_knockout", grid_radius=1)
         rival_user = User.objects.create_user(username="rival")
@@ -1055,7 +1303,7 @@ class SelectorInTheEventsTests(TestCase):
         hex_engine.claim_or_knockout_tile(knockout, rival, 1, 0)
         burned = hex_engine.claim_or_knockout_tile(knockout, mine, 1, 0)
         self.assertTrue(burned["ok"], burned)
-        self.assertIn("White-", burned["events"][0])
+        self.assertIn("Uncharted-", burned["events"][0])
         self.assertNotRegex(burned["events"][0], r"\(\s*-?\d+\s*,\s*-?\d+\s*\)")
 
     def test_the_bot_names_the_cell_it_moved_on(self):
@@ -1064,7 +1312,7 @@ class SelectorInTheEventsTests(TestCase):
         from spacemarches.services import discord_bingo
 
         selector = async_to_sync(discord_bingo._selector_async)
-        self.assertEqual(selector(self.session.pk, 1, 0), "White-B")
+        self.assertEqual(selector(self.session.pk, 1, 0), "Uncharted-C")
         # A pair that is not a cell on this board gets no name at all -- a raw axial pair would
         # read as an address, and the caller supplies its own phrase instead (D16).
         self.assertEqual(selector(self.session.pk, 9, 9), "")
@@ -1080,7 +1328,7 @@ class SelectorOnTheBoardTests(TestCase):
         result = hex_engine.claim_or_knockout_tile(session, participant, 1, 0)
         self.assertTrue(result["ok"], result)
         line = result["events"][0]
-        self.assertRegex(line, r"White-[A-Z]+")
+        self.assertRegex(line, r"Uncharted-[A-Z]+")
         self.assertNotRegex(line, r"\(\s*-?\d+\s*,\s*-?\d+\s*\)")
 
     def test_the_json_board_names_every_cell_and_never_hands_over_a_coordinate(self):

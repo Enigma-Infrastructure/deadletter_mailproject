@@ -43,7 +43,12 @@ from .models import (
 )
 from .services import hex_access, hex_edit_service, hex_engine
 from .services.hex_engine import MAX_GRID_RADIUS
-from .services.hex_layout import TIER_NAMES, tier_color, tier_name
+from .services.hex_layout import (
+    CONTENT_BANDS,
+    CONTENT_TIER_NAMES,
+    tier_color,
+    tier_name,
+)
 from .services.hex_svg import render_hex_svg
 
 # The grid's cap lives in the engine (it owns the grid); the builder borrows it so a radius
@@ -71,6 +76,7 @@ def _tile_payload(
     shared: bool = False,
     viewer_pid=None,
     selector: str = "",
+    display_tier: int = 1,
 ):
     locked = tile.state == "locked" and not viewer_is_storyteller
     payload = {
@@ -79,8 +85,16 @@ def _tile_payload(
         "r": tile.r,
         "ring": tile.ring,
         "state": tile.state,
+        # Two bands, two jobs (D22a). `target_difficulty`/`tier_name` are the band the cell was
+        # *born* with — the data the editor writes, placement reads and tier bingos count. What is
+        # *drawn* is `display_tier`: the cell's own band when it has content, the highest filled
+        # neighbour's when it does not, 0 (Uncharted/grey) when nothing filled touches it — with
+        # fog applied here, next to `label`, using this viewer's flag. `empty` says whether the
+        # checkered edge belongs on it (fog hides it exactly where it hides the label).
         "target_difficulty": tile.target_difficulty,
         "tier_name": tier_name(tile.target_difficulty),
+        "display_tier": display_tier,
+        "empty": tile.is_empty and not locked,
         "clearance_required": tile.clearance_required,
         "locked": locked,
         # What the reader sees in the cell: the name of the position (D14) and what sits on it.
@@ -170,8 +184,13 @@ def _session_payload(session, request, participant):
         .prefetch_related("claims__participant")
         .all()
     )
-    # One read of the whole board, so every cell's name agrees with every other (D14).
-    selectors = hex_engine.selector_names(session, tile_rows)
+    # One read of the whole board, so every cell's name agrees with every other (D14) and every
+    # cell's painted band agrees with its name (D22a). Fog is applied with this viewer's flag,
+    # exactly as `label` is applied one tile at a time below.
+    selectors = hex_engine.selector_names(
+        session, tile_rows, include_locked=viewer_is_storyteller
+    )
+    bands = hex_engine.display_bands(tile_rows, include_locked=viewer_is_storyteller)
     tiles = [
         _tile_payload(
             tile,
@@ -180,6 +199,7 @@ def _session_payload(session, request, participant):
             shared=shared,
             viewer_pid=viewer_pid,
             selector=selectors.get((tile.q, tile.r), ""),
+            display_tier=bands.get((tile.q, tile.r), tile.target_difficulty or 1),
         )
         for tile in tile_rows
     ]
@@ -296,7 +316,9 @@ def _challenge_groups():
         HexChallengeItem.objects.filter(is_active=True).select_related("category")
     )
     groups = []
-    for tier in sorted(TIER_NAMES):
+    # Content bands only: band 0 is what a cell shows when it holds nothing (D22a), so the
+    # catalogue has no Uncharted bucket to fill and no grey option to pick for an item.
+    for tier in CONTENT_BANDS:
         groups.append({
             "tier": tier,
             "name": tier_name(tier),
@@ -325,7 +347,7 @@ def _render_mesh_app(request, *, error=None, values=None, ac_values=None):
         "sessions": sessions,
         "modes": HexSession.MODE_CHOICES,
         "profiles": HexSession.RING_PROFILE_CHOICES,
-        "tier_names": TIER_NAMES,
+        "tier_names": CONTENT_TIER_NAMES,
         "max_radius": MAX_RADIUS,
         # Offered as a list rather than spelled out in the template: the cap has one home, and a
         # builder that offers a radius the engine refuses is a bug nobody would notice until then.
@@ -379,7 +401,9 @@ def _add_challenge(request):
 
     if not title:
         return refuse("A challenge needs a title.")
-    if difficulty not in TIER_NAMES:
+    if difficulty not in CONTENT_BANDS:
+        # Band 0 is a *display* value (D22a): a challenge is one of the four EP tiers or nothing.
+        # Punched by test_add_challenge_needs_a_tier, which posts no tier at all.
         return refuse("Choose a tier (Green, Orange, Red or White).")
 
     category = HexCategory.objects.filter(slug=category_slug).first()
@@ -570,11 +594,19 @@ def api_hex_tile_update(request, code: str):
     except hex_edit_service.HexEditRefused as exc:
         return _edit_refusal(exc)
 
-    selectors = hex_engine.selector_names(session)
+    # This endpoint answers the Storyteller who just edited the row, so the fog is off: names and
+    # painted bands are read with `include_locked=True`, the way `_board_payload` reads them.
+    board_tiles = list(session.tiles.all())
+    selectors = hex_engine.selector_names(session, board_tiles, include_locked=True)
+    bands = hex_engine.display_bands(board_tiles, include_locked=True)
     payload = {
         "ok": True,
         "tile": _tile_payload(
-            tile, True, request, selector=selectors.get((tile.q, tile.r), "")
+            tile,
+            True,
+            request,
+            selector=selectors.get((tile.q, tile.r), ""),
+            display_tier=bands.get((tile.q, tile.r), tile.target_difficulty or 1),
         ),
         "board": _board_payload(request, session),
     }

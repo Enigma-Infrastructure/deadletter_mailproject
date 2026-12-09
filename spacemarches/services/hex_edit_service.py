@@ -22,6 +22,7 @@ from django.utils import timezone
 
 from spacemarches.models import HexChallengeItem, HexSession, HexSteward, HexTile
 from spacemarches.services import hex_access, hex_engine
+from spacemarches.services.hex_layout import CONTENT_BANDS
 
 # The board's own status machine. `archived_at` is deliberately *not* one of these values:
 # archiving must not say what the board was, or a completed board would come back active.
@@ -31,7 +32,6 @@ MAX_TITLE = 160
 MAX_CUSTOM_TITLE = 140
 MAX_CUSTOM_BODY = 20_000  # a body is prose, not a dump: the drawer is a 430px panel
 MAX_STEWARDS = 20  # bounded lists are the house rule; a board is not a mailing list
-TIERS = (1, 2, 3, 4)
 TILE_FIELDS = ("custom_title", "custom_body_md", "state", "target_difficulty")
 TILE_STATES = {key for key, _label in HexTile.STATE_CHOICES}
 
@@ -178,7 +178,7 @@ def update_tile(request, session, tile, *, fields) -> HexTile:
 
     if "target_difficulty" in fields:
         value = fields["target_difficulty"]
-        if isinstance(value, bool) or not isinstance(value, int) or value not in TIERS:
+        if isinstance(value, bool) or not isinstance(value, int) or value not in CONTENT_BANDS:
             raise HexEditRefused("Tier must be 1, 2, 3 or 4.")
         to_save["target_difficulty"] = value
 

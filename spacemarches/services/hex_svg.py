@@ -9,8 +9,10 @@ from __future__ import annotations
 import html
 import re
 
+from spacemarches.services import hex_engine
 from spacemarches.services.hex_layout import (
     BORDER_DIM,
+    CHECKER_DASH,
     CONTESTED_RING,
     BURN_CROSS,
     COORD_OFFSET,
@@ -21,13 +23,13 @@ from spacemarches.services.hex_layout import (
     TIER_FONT_FLOOR,
     TIER_FONT_FRACTION,
     TIER_OFFSET,
+    UNCHARTED_BAND,
     axial_to_pixel,
     fit_hex_size,
     fit_label_lines,
     fit_selector,
     label_top_offset,
     hex_vertices,
-    selector_map,
     tier_name,
 )
 
@@ -52,14 +54,23 @@ def render_hex_svg(
     `claims` (a shared board only) maps `(q, r)` to `{"count", "mine"}`: a cell shows how many
     members have cleared it, and tints in `viewer_color` when the viewer is one of them. On a
     contested board `claims` is None and ownership drives the fill, as before.
+
+    Each cell draws the band it *shows* rather than the band it was born with — its own when it
+    holds content, the highest filled neighbour's when it does not, grey when nothing filled is
+    beside it (`hex_engine.display_bands`, D22a) — and a cell holding nothing wears a checkered
+    edge, except under fog of war or where the state (burned, contested) already speaks. The name
+    beside the badge is lettered by that same band, so the two can never disagree.
     """
     tiles = list(
         session.tiles.select_related("challenge_item", "challenge_item__category", "owner").all()
     )
     tiles.sort(key=lambda t: (t.ring, t.q, t.r))
     # A tile's name is read off the whole board every time it is drawn (D14/Q10): the selector is
-    # a position label, so nothing stores it and a resize re-letters it. One pass, no query.
-    selectors = selector_map([(t.q, t.r, t.target_difficulty) for t in tiles])
+    # a position label, so nothing stores it and a resize re-letters it. One pass, no query — and
+    # the name and the border both come from the engine's display bands (D22a), so the two cannot
+    # drift apart.
+    selectors = hex_engine.selector_names(session, tiles, include_locked=include_locked)
+    bands = hex_engine.display_bands(tiles, include_locked=include_locked)
 
     coords = [(t.q, t.r) for t in tiles]
     board_w = SVG_WIDTH - 2 * BOARD_PADDING
@@ -82,8 +93,20 @@ def render_hex_svg(
     for tile in tiles:
         cx, cy = pixel_of(tile)
         state = tile.state
-        tier = tile.target_difficulty or 1
-        border = TIER_COLORS.get(tier, DEFAULT_TIER_COLOR)
+        # Under fog of war the cell renders exactly as it did before the display band existed
+        # (docs/mesh-app.md §17.4): dim, dashed, its own badge, and the label says LOCKED. The
+        # drawn band — own, inherited, or grey — is what a reader who *can* see the cell gets.
+        fogged = state == "locked" and not include_locked
+        band = bands.get((tile.q, tile.r), tile.target_difficulty or 1)
+        border = TIER_COLORS.get(band, DEFAULT_TIER_COLOR)
+        # A cell with no content marks itself with a checkered edge (D22), except where the state
+        # already speaks: a burned or contested ring is a stronger reading than "nothing here".
+        empty = tile.is_empty and not fogged
+        checker = (
+            ' stroke-dasharray="' + " ".join(str(v) for v in CHECKER_DASH) + '"'
+            if empty and state not in ("burned", "contested")
+            else ""
+        )
         verts = hex_vertices(cx, cy, size * 0.94)
         points = " ".join(f"{x:.1f},{y:.1f}" for x, y in verts)
 
@@ -103,11 +126,11 @@ def render_hex_svg(
             fc = tile.owner.faction_color or ""
             fill = fc if re.fullmatch(r"#[0-9a-fA-F]{6}", fc) else "#10161F"
             stroke = border
-            dash = ""
+            dash = checker
         else:
             fill = STATE_FILL.get(state, STATE_FILL["open"])
             stroke = border
-            dash = ""
+            dash = checker
 
         claim = (claims or {}).get((tile.q, tile.r))
         claim_count = claim["count"] if claim else 0
@@ -116,8 +139,11 @@ def render_hex_svg(
         # Shared board: a cleared field marks itself by *count* on top of the state fill.
         tint = False
         if claim_count and state not in ("burned", "locked"):
+            # The mark keeps its own layer (fill/tint + the count badge) without clearing the
+            # cell's own reading: an empty cell stays checkered even when someone marked it
+            # (§17.4 — claimed-but-empty is still empty).
             stroke = border
-            dash = ""
+            dash = checker
             if mine and _is_hex_color(viewer_color):
                 fill = viewer_color
                 tint = True
@@ -125,16 +151,16 @@ def render_hex_svg(
                 fill = "#16202C"
 
         opacity = "0.92" if (state == "claimed" or tint) else "1"
-        locked = state == "locked" and not include_locked
+        locked = fogged
         # Raw text, escaped only when it is drawn: escaping before wrapping is how a title ends
         # up truncated *inside* `&amp;` and prints as mojibake.
         title = "" if locked else (tile.label or "")
         selector = selectors.get((tile.q, tile.r), "")
         aria = html.escape(f"{state} hex {selector}")
 
-        parts.append(f'<g class="hex-tile hex-tile--{locked and "locked" or state}" data-q="{tile.q}" data-r="{tile.r}" data-selector="{html.escape(selector)}" data-state="{state}" data-tier="{tier}" data-claims="{claim_count}" data-mine="{"1" if mine else "0"}" role="button" tabindex="0" aria-label="{aria}">')
+        parts.append(f'<g class="hex-tile hex-tile--{locked and "locked" or state}" data-q="{tile.q}" data-r="{tile.r}" data-selector="{html.escape(selector)}" data-state="{state}" data-tier="{band}" data-empty="{1 if empty else 0}" data-claims="{claim_count}" data-mine="{"1" if mine else "0"}" role="button" tabindex="0" aria-label="{aria}">')
         claim_note = f" · {claim_count} cleared" if claim_count else ""
-        parts.append(f'<title>{html.escape(f"{selector} · Ring {tile.ring} · {tier_name(tier)} · {state}{claim_note}")}</title>')
+        parts.append(f'<title>{html.escape(f"{selector} · Ring {tile.ring} · {tier_name(band)} · {state}{claim_note}")}</title>')
         if (state == "claimed" and tile.owner_id) or tint:
             parts.append(f'<polygon points="{points}" fill="{fill}" fill-opacity="0.22" stroke="{stroke}" stroke-width="3" {dash}/>')
         else:
@@ -144,9 +170,11 @@ def render_hex_svg(
             parts.append(f'<line x1="{cx - size * 0.55:.1f}" y1="{cy - size * 0.55:.1f}" x2="{cx + size * 0.55:.1f}" y2="{cy + size * 0.55:.1f}" stroke="{BURN_CROSS}" stroke-width="4" stroke-linecap="round" opacity="0.85"/>')
             parts.append(f'<line x1="{cx + size * 0.55:.1f}" y1="{cy - size * 0.55:.1f}" x2="{cx - size * 0.55:.1f}" y2="{cy + size * 0.55:.1f}" stroke="{BURN_CROSS}" stroke-width="4" stroke-linecap="round" opacity="0.85"/>')
 
-        # tier badge — the colour's own name (Green / Orange / Red / White)
-        tier_font = max(TIER_FONT_FLOOR, int(size * TIER_FONT_FRACTION))
-        parts.append(f'<text x="{cx:.1f}" y="{cy + size * TIER_OFFSET:.1f}" text-anchor="middle" class="hex-tier" fill="{stroke if not locked else "#5A6878"}" font-size="{tier_font}">{html.escape(tier_name(tier))}</text>')
+        # tier badge — the colour's own name (Green / Orange / Red / White). A cell with no zone
+        # to show (band 0) draws no badge: it has nothing to name itself after (D22a).
+        if band != UNCHARTED_BAND:
+            tier_font = max(TIER_FONT_FLOOR, int(size * TIER_FONT_FRACTION))
+            parts.append(f'<text x="{cx:.1f}" y="{cy + size * TIER_OFFSET:.1f}" text-anchor="middle" class="hex-tier" fill="{stroke if not locked else "#5A6878"}" font-size="{tier_font}">{html.escape(tier_name(band))}</text>')
         # selector — directly under the tier name, so the middle of the cell is the label's. It
         # shrinks, then shortens (`White-AP` -> `W-AP`), rather than printing a raw axial pair.
         sel_text, sel_font = fit_selector(selector, size)

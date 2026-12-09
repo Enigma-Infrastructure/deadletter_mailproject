@@ -1770,7 +1770,10 @@ class HexChallengeItem(models.Model):
     # Tier names follow Eclipse Phase's Zone Stalkers sector-surveillance colours, in the
     # sector table's escalating order: Green -> Orange -> Red -> White (White is the deep-TQZ
     # no-go, so it is the prime tier). `hex_layout.TIER_NAMES` is the single source; these
-    # labels are what a form shows.
+    # labels are what a form shows. There is deliberately no choice for band 0:
+    # `hex_layout.UNCHARTED_BAND` is what a *drawn* cell shows when it holds nothing and has
+    # nothing beside it (D22a) — not a difficulty an item may carry. `hex_layout.CONTENT_BANDS`
+    # is the four that an item may.
     DIFFICULTY_CHOICES = [
         (1, "Green — Routine / Entry"),
         (2, "Orange — Escalated / Operative"),
@@ -2040,6 +2043,19 @@ class HexTile(models.Model):
         return -self.q - self.r
 
     @property
+    def is_empty(self) -> bool:
+        """This cell carries nothing authored: no challenge and no hand-written title (D22).
+
+        The one spelling of "empty". `label` reads it, the display band asks the neighbours of it
+        (`hex_engine.display_bands`), and the payload ships it to the canvas, so the border the
+        reader sees and the drawer that names it cannot disagree at the edges. It never loads the
+        `challenge_item` row — an empty cell is exactly the case where there is none to load.
+        A tile someone has *marked* is still empty: the mark (`HexTileClaim` / `owner`) is its own
+        layer, not content.
+        """
+        return self.challenge_item_id is None and not (self.custom_title or "").strip()
+
+    @property
     def label(self):
         """What is written *inside* the hex: the Storyteller's text, the challenge, or neither.
 
@@ -2048,11 +2064,11 @@ class HexTile(models.Model):
         name for a reader is its selector (`<Tier>-<Letter>`, drawn beside this label), which is
         read off the whole board and so does not belong in a per-row property.
         """
-        if self.custom_title:
+        if self.is_empty:
+            return "Unassigned"
+        if (self.custom_title or "").strip():
             return self.custom_title
-        if self.challenge_item:
-            return self.challenge_item.title
-        return "Unassigned"
+        return self.challenge_item.title
 
     def __str__(self):
         return f"{self.session.code} ({self.q},{self.r}) [R{self.ring}/T{self.target_difficulty}]"

@@ -184,6 +184,7 @@
     <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#FF8A65"></span>Orange</span>
     <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#FF5252"></span>Red</span>
     <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#FFFFFF;border-color:#7C8B9E"></span>White</span>
+    <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#10161F;border-color:#9AA5B1;border-style:dashed"></span>Uncharted</span>
     <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#17130C;border-color:#FFB300"></span>Contested</span>
     <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#241014;border-color:#FF5252"></span>Burned</span>
     <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#0C1119;border-color:#2E3A4E"></span>Fog of War</span>
@@ -239,8 +240,16 @@
   var LOCKED_BADGE = "#5A6878";
   // Tiers are Green -> Orange -> Red -> White (EP Zone Stalkers sector surveillance);
   // keep in step with services/hex_layout.py, the one server-side source.
-  var TIER_COLORS = { 1: "#69F0AE", 2: "#FF8A65", 3: "#FF5252", 4: "#FFFFFF" };
-  var TIER_NAMES = { 1: "Green", 2: "Orange", 3: "Red", 4: "White" };
+  // Band 0 is the absence of a band: a cell with nothing in it whose neighbours have nothing in
+  // them either — grey, named "Uncharted" (D22a). It rides in the two tables so the border, the
+  // badge and the name stay one rule, and `target_difficulty` can never be 0, so no stored value
+  // can collide with it. Mirrors services/hex_layout.py.
+  var TIER_COLORS = { 0: "#9AA5B1", 1: "#69F0AE", 2: "#FF8A65", 3: "#FF5252", 4: "#FFFFFF" };
+  var TIER_NAMES = { 0: "Uncharted", 1: "Green", 2: "Orange", 3: "Red", 4: "White" };
+  var UNCHARTED_BAND = 0;
+  // The checkered edge of a cell with no content (D22) — the same dash/gap pair as CHECKER_DASH
+  // in services/hex_layout.py, which the SVG and the Pillow renderer draw.
+  var CHECKER_DASH = [4, 4];
   var DEFAULT_TIER_COLOR = "#9AA5B1";
   var STATE_FILL = { open: "#10161F", locked: "#0C1119", contested: "#17130C", claimed: "#10161F", burned: "#241014" };
 
@@ -493,14 +502,22 @@
       var u = axialToPixel(tile.q, tile.r, 1.0);
       var cx = originX + u[0] * size, cy = originY + u[1] * size;
       var state = tile.state;
-      var tier = tile.target_difficulty || 1;
+      // What the cell *shows*: `display_tier` is the drawn band (D22a) and comes from the server
+      // already fog-applied, exactly as `label` does — so the canvas never re-derives a band, and
+      // the paint, the badge, the aria label and the name it prints cannot disagree.
+      var tier = tile.display_tier != null ? tile.display_tier : (tile.target_difficulty || 1);
       var border = TIER_COLORS[tier] || DEFAULT_TIER_COLOR;
       var locked = !!tile.locked;
+      // A cell with no content carries the checkered edge (D22) — never over a state that speaks
+      // for itself: a burned ring or a contested dash keeps its own reading (§17.4).
+      var empty = !!tile.empty;
+      var checker = (empty && state !== "burned" && state !== "contested")
+        ? ' stroke-dasharray="' + CHECKER_DASH.join(" ") + '"' : "";
       var points = hexPoints(cx, cy, size * 0.94);
       var claim = tile.claims || null;
       var claimCount = claim ? (claim.count || 0) : 0;
       var mine = !!(claim && claim.mine);
-      var fill, stroke, dash = "", fillOpacity = "";
+      var fill, stroke, dash = checker, fillOpacity = "";
       if (locked) { fill = "#0C1119"; stroke = BORDER_DIM; }
       else if (state === "burned") { fill = "#241014"; stroke = BURN_CROSS; }
       else if (state === "contested") { fill = "#17130C"; stroke = CONTESTED_RING; dash = ' stroke-dasharray="7 5"'; }
@@ -511,14 +528,16 @@
       // Shared board: a cleared field marks itself by count, tinted in the viewer's colour when
       // they are one of the members who cleared it (mirrors services/hex_svg.py).
       if (claimCount && !locked && state !== "burned") {
-        stroke = border; dash = "";
+        // The mark keeps its own layer without clearing the cell's: a cleared cell that holds
+        // nothing stays checkered (§17.4 — claimed-but-empty is still empty).
+        stroke = border; dash = checker;
         if (mine && isValidHex(VIEWER_COLOR)) { fill = VIEWER_COLOR; fillOpacity = ' fill-opacity="0.22"'; }
         else { fill = "#16202C"; }
       }
       var selector = tile.selector || "";
       var aria = esc(state + " hex " + selector);
       var ring = tile.ring != null ? tile.ring : 0;
-      parts.push('<g class="hex-tile hex-tile--' + (locked ? "locked" : state) + '" data-q="' + tile.q + '" data-r="' + tile.r + '" data-selector="' + esc(selector) + '" data-state="' + state + '" data-tier="' + tier + '" data-claims="' + claimCount + '" data-mine="' + (mine ? "1" : "0") + '" role="button" tabindex="0" aria-label="' + aria + '">');
+      parts.push('<g class="hex-tile hex-tile--' + (locked ? "locked" : state) + '" data-q="' + tile.q + '" data-r="' + tile.r + '" data-selector="' + esc(selector) + '" data-state="' + state + '" data-tier="' + tier + '" data-empty="' + (empty ? "1" : "0") + '" data-claims="' + claimCount + '" data-mine="' + (mine ? "1" : "0") + '" role="button" tabindex="0" aria-label="' + aria + '">');
       parts.push('<title>' + esc(selector + " · Ring " + ring + " · " + (TIER_NAMES[tier] || ("T" + tier)) + " · " + state + (claimCount ? " · " + claimCount + " cleared" : "")) + '</title>');
       parts.push('<polygon points="' + points + '" fill="' + fill + '"' + fillOpacity + ' stroke="' + stroke + '" stroke-width="3"' + dash + '/>');
       if (state === "burned") {
@@ -526,7 +545,10 @@
         parts.push('<line x1="' + (cx + size * 0.55).toFixed(1) + '" y1="' + (cy - size * 0.55).toFixed(1) + '" x2="' + (cx - size * 0.55).toFixed(1) + '" y2="' + (cy + size * 0.55).toFixed(1) + '" stroke="' + BURN_CROSS + '" stroke-width="4" stroke-linecap="round" opacity="0.85"/>');
       }
       var tierFont = Math.max(TIER_FONT_FLOOR, Math.floor(size * TIER_FONT_FRACTION));
-      parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy + size * TIER_OFFSET).toFixed(1) + '" text-anchor="middle" class="hex-tier" fill="' + (locked ? LOCKED_BADGE : stroke) + '" font-size="' + tierFont + '">' + esc(TIER_NAMES[tier] || ("T" + tier)) + '</text>');
+      // No band means nothing to name: an Uncharted cell draws its selector and no badge (D22a).
+      if (tier !== UNCHARTED_BAND) {
+        parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy + size * TIER_OFFSET).toFixed(1) + '" text-anchor="middle" class="hex-tier" fill="' + (locked ? LOCKED_BADGE : stroke) + '" font-size="' + tierFont + '">' + esc(TIER_NAMES[tier] || ("T" + tier)) + '</text>');
+      }
       // The selector sits directly under the tier name: the middle of the cell is the label's.
       var sel = fitSelector(selector, size);
       parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy + size * COORD_OFFSET).toFixed(1) + '" text-anchor="middle" class="hex-selector" fill="#7C8B9E" font-size="' + sel.font + '">' + esc(sel.text) + '</text>');
@@ -713,7 +735,10 @@
     drawerTitle.textContent = tile.label;
 
     var chips = [];
-    chips.push(chipHtml("Tier", tierLabel(tile.target_difficulty)));
+    // The chip says what the cell *shows* (D22a) — an empty position is read in its inherited
+    // band, the tile's own band being the same thing whenever it has content. The Storyteller's
+    // editor further down edits `target_difficulty`, which is the data, not the paint.
+    chips.push(chipHtml("Tier", tierLabel(tile.display_tier != null ? tile.display_tier : tile.target_difficulty)));
     chips.push(chipHtml("State", tile.state));
     if (tile.challenge_item && tile.challenge_item.category) {
       var cat = tile.challenge_item.category;

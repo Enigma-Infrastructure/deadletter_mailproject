@@ -200,6 +200,15 @@ class HexTileEditTests(BoardEditTestCase):
         self.assertEqual(status, 400)
         self.assertIn("Tier", payload["error"])
 
+    def test_band_zero_is_refused_like_any_other_impossible_tier(self):
+        # Band 0 is what a cell *shows* when it holds nothing and has nothing beside it (D22a):
+        # a display value, never a stored one — the editor may no more write it than write 7.
+        status, payload = self.send({"q": self.tile.q, "r": self.tile.r, "target_difficulty": 0})
+        self.assertEqual(status, 400)
+        self.assertIn("Tier", payload["error"])
+        self.tile.refresh_from_db()
+        self.assertNotEqual(self.tile.target_difficulty, 0)
+
     def test_empty_body_is_a_refusal(self):
         status, _payload = self.send({"q": self.tile.q, "r": self.tile.r})
         self.assertEqual(status, 400)

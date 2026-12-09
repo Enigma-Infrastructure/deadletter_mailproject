@@ -1109,6 +1109,69 @@ border, its tier badge and its **selector name** from a **display band**, read a
    the same answer on every surface, and the answer changes only when the board changes.
 
 
+### 17.9 As built (2026-12-10h, D22a)
+
+- **One derivation.** `hex_engine.display_bands(tiles, *, include_locked=False)` is the only place a
+  *drawn* band is decided: a tile with content draws the band it was born with, one without draws
+  the highest band among its six content-bearing neighbours, `UNCHARTED_BAND` (0) when none is.
+  `selector_names` letters by it (`selector_map` is unchanged — one pass, no query, sorted within
+  each group, so every surface letters the same cell the same way). The **fog switch lives inside
+  it**, which is the point: a name, a border and a badge cannot apply fog differently. A fogged cell
+  keeps its own band — exactly what it drew before D22 (§17.4) — and is still *named* in that band,
+  so its name matches the dim badge on the cell; neighbours may inherit from it, which leaks nothing
+  since that badge was already drawn.
+- **One predicate.** `HexTile.is_empty` (`challenge_item_id is None and not custom_title.strip()`) —
+  `label`, the derivation, the payload and all three renderers ask it and nothing else.
+- **Band 0** is `UNCHARTED_BAND`, named `Uncharted`, drawn grey `#9AA5B1`, and it draws **no badge**:
+  a cell with no zone to inherit has nothing to name itself after. Its name says so instead
+  (`Uncharted-C`). The checkered edge is `CHECKER_DASH = (4, 4)` — one pair in `hex_layout.py`, drawn
+  by the SVG (`stroke-dasharray`), the Pillow renderer (its own dash run) and the template. A state
+  that already speaks wins over it (burned keeps its ring, contested keeps `7 5`), and a
+  claimed-but-empty cell stays checkered: the mark is a layer, not a state (§17.4).
+- **`CONTENT_BANDS = (1, 2, 3, 4)`** is the bands a challenge may *be*: `hex_engine.TIERS`, the edit
+  door's refusal, the builder's catalogue buckets and its item-difficulty options all read it now, so
+  band 0 can be neither stored nor offered. **This is where the pass made its mistake:** the first
+  draft left `_add_challenge` checking `difficulty not in TIER_NAMES`, which — once 0 joined that
+  table — accepted a blank tier and created a grey challenge. `test_add_challenge_needs_a_tier`
+  caught it before the commit; the two older spellings of the four bands (`hex_engine.TIERS`,
+  `hex_edit_service.TIERS`) were folded into `CONTENT_BANDS` in the same change.
+- **The payload** carries `display_tier` and `empty` beside the untouched `target_difficulty` /
+  `tier_name`, fog-applied exactly where `label` is; the canvas draws from them and never re-derives
+  a band. The reader's drawer chip reads the **display** band while the Storyteller's editor still
+  writes `target_difficulty` — data and paint, said out loud in the code so the next reader knows
+  which is which.
+- **Files:** `services/hex_engine.py` (`display_bands`, `selector_names`, `TIERS`),
+  `services/hex_layout.py` (`UNCHARTED_BAND`, `CHECKER_DASH`, band 0, `CONTENT_BANDS`),
+  `models.py` (`HexTile.is_empty`), `services/hex_svg.py`, `services/hex_renderer.py`,
+  `hex_views.py` (`_tile_payload`, both call sites, `_challenge_groups`, the tier refusal),
+  `services/hex_edit_service.py`, `templates/spacemarches/simulspace_hex.html` (constants, the tile
+  loop, the legend, the drawer chip), `spacemarches/test_hex_bingo.py` (+13),
+  `test_hex_layout.py` (+1 mirror), `test_hex_edit.py` (+1).
+- **One pre-existing divergence fixed on the way:** with `include_locked=True` the Pillow renderer
+  kept the dim border where the SVG drew the cell's own band. Both now draw the band.
+- **Measured** (probe board `3WFYUI`, R2, standard, stripped to one filled cell): 19 cells — one
+  filled (born 4, draws 4, `White-A`, badge) · six neighbours drawing **4** though born 1–2 (F4, no
+  cap) and named `White-*` (F1) · one locked drawing its own **2** (`Orange-A`, dim, no checker) ·
+  one contested keeping `7 5` · twelve grey `Uncharted-A…L` with **no badge**. The server SVG and the
+  client's own JS render agreed cell for cell: tiers 4×6 / 2×1 / 0×12, 16 checkered, 1 contested
+  dash, 7 badges and **0 badges on grey**. The drawer on a grey cell reads `Uncharted-C` /
+  `Unassigned` / `Tier Uncharted` / “No objective recorded for this node.”, and the hub page contains
+  no “Uncharted” at all — band 0 is not a value any form offers.
+- **Verification:** `manage.py check` — no issues; `makemigrations --check --dry-run` — No changes;
+  neighbourhood (`test_hex_layout` + `test_hex_bingo` + `test_hex_edit` + `test_templates`) —
+  **210 tests OK** (195 → 210); full suite `manage.py test --parallel 4` — **1499 tests, OK
+  (skipped=1)** (1484 → 1499). Per module: `test_hex_bingo` **120** (was 107), `test_hex_layout`
+  **41** (40), `test_hex_edit` **45** (44).
+- **Found, deliberately not fixed:** `tier_name(None)` prints `TNone`, which reaches two payloads
+  (a tile with no `target_difficulty`, and `hex_engine`'s progress row). No surface renders either
+  today, so it is recorded rather than papered over with a guess about what an absent band should
+  read as.
+- **A name can now change when the board's content changes.** An empty cell's band — hence its
+  letter group — follows the paint, so placing or clearing a neighbour's objective can re-letter a
+  band. This is the price of F1 (the name follows what the reader sees) and the user chose it
+  knowingly; the coordinates in the data never move, and no renderer invents a name — they read one.
+
+
 ## 18. Brief — more lines when the cell still has room (2026-12-10g, D23)
 
 The report: *"we should allow line-wrap of more than 3 lines, if there is bottom buffer. Some lines

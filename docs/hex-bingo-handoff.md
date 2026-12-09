@@ -605,3 +605,71 @@ a title that needs bands 6 and 7 at the floor font now uses them instead of bein
 what was asked for, but the block is drawn down to the cell's tip where the chords are narrow. If
 that reads as a thin column in practice, the next knob is a `LABEL_BOTTOM_MARGIN`, deliberately not
 added here.
+
+## 16. Checkpoint — 2026-12-10h: what a cell shows when it holds nothing (D22a)
+
+The last of the four forks the user answered on 2026-12-10f (F1–F4, `docs/mesh-app.md` §17.7) is
+built. Brief: §17; settled decision: §17.8 (**D22a**); as-built: §17.9.
+
+**One derivation, one predicate, three renderers.** `hex_engine.display_bands(tiles, *,
+include_locked=False)` is the only place a *drawn* band is decided — a cell with content draws the
+band it was born with, one without draws the highest band among its six content-bearing neighbours
+(F3/F4: one hop, no cap), grey (`UNCHARTED_BAND = 0`) when none is. `selector_names` letters by it,
+so the name follows the paint (F1) and the prefix, letter and badge always come from one band.
+`HexTile.is_empty` is the only spelling of "this cell holds nothing"; the fog switch lives *inside*
+`display_bands`, so the SVG, the PNG and the canvas payload cannot apply fog to a name and a colour
+differently. A fogged cell keeps the reading it had before D22 (own band, dim, LOCKED, no checker).
+
+**The grey band rides in the same tables.** `TIER_NAMES[0] = "Uncharted"`,
+`TIER_COLORS[0] = "#9AA5B1"`; a grey cell draws **no badge** (nothing to name) and is named
+`Uncharted-C` instead. The checkered edge is `CHECKER_DASH = (4, 4)` — one pair, drawn as
+`stroke-dasharray` by the SVG, as its own dash run by Pillow, and as `CHECKER_DASH.join(" ")` by the
+template. Burned and contested keep their own edges; a claimed-but-empty cell stays checkered.
+
+**`CONTENT_BANDS = (1, 2, 3, 4)`** is now the single answer to "which bands may a challenge be":
+`hex_engine.TIERS`, `hex_edit_service`'s refusal, `_challenge_groups` and the builder's
+item-difficulty options all read it. **The mistake this pass made:** the first draft left
+`_add_challenge` on `difficulty not in TIER_NAMES`, so once 0 joined that table a blank tier was
+accepted and a grey challenge was created — `test_add_challenge_needs_a_tier` caught it before the
+commit, and `test_band_zero_is_refused_like_any_other_impossible_tier` now pins the edit door too.
+
+**Pins.** `test_hex_bingo.py` **107 → 120** (a new `DisplayBandTests`: the highest neighbour wins,
+one hop only, grey where nothing filled touches, the name is lettered by the drawn band, the
+derivation writes nothing under `assertNumQueries(0)`, the SVG checkers the empty cells and badges
+the neighbours, burned/contested keep their edges, a marked empty cell stays checkered, the PNG
+paints the same grey the SVG strokes, the payload carries `display_tier`/`empty` beside an untouched
+`target_difficulty`, fog keeps its own badge, the hub offers four bands and no "Uncharted", and a
+challenge cannot be given band 0). `test_hex_layout.py` **40 → 41**
+(`JavaScriptMirrorTests::test_the_grey_band_and_the_checker_dash_are_mirrored`, plus
+`UNCHARTED_BAND` in the constant table). `test_hex_edit.py` **44 → 45**. Four tests were rewritten
+because their expectations *were* the old rule: `White-B`/`White-A`/`White-C` are now
+`Uncharted-B`/`Uncharted-C` on a board nobody has placed anything on, and the SVG badge test now
+places a Green and a White objective so both names exist to be found.
+
+**Verification:** `manage.py check` — no issues; `makemigrations --check --dry-run` — **No changes
+detected**; neighbourhood (`test_hex_layout` + `test_hex_bingo` + `test_hex_edit` + `test_templates`)
+— **210 tests OK** (195 → 210); full suite `manage.py test --parallel 4` — **1499 tests, OK
+(skipped=1)** (1484 → 1499).
+
+**Browser check** (second server `127.0.0.1:8012`, restarted — `--noreload` had been serving the
+pre-pass template *and* code, so the first probe read the old page and every attribute came back
+missing; the probe board `3WFYUI` is R2/standard, stripped to one filled cell). Server SVG and the
+client's own JS render agreed cell for cell: tiers **4×6 / 2×1 / 0×12**, **16** checkered cells,
+**1** contested `7 5`, **7** badges, **0** badges on grey; one filled cell (`White-A`), six
+neighbours drawing 4 though born 1–2 and named `White-*`, one locked `Orange-A` (own band, no
+checker), twelve `Uncharted-A…L`. The drawer on a grey cell: `Uncharted-C` / `Unassigned` /
+`Tier Uncharted` / "No objective recorded for this node." — and the hub page contains no
+"Uncharted" at all.
+
+**Found, not fixed:** `tier_name(None)` prints `TNone` in two payloads (a tile with no
+`target_difficulty`; `hex_engine`'s progress row). No surface renders either today.
+
+**A consequence worth knowing:** an empty cell's band — and therefore its letter group — follows the
+paint, so **placing or clearing a neighbour's objective can re-letter a band**. The letters are
+sorted within each group (`selector_map`), so every surface letters a board identically; the
+coordinates in the data never move. That trade is the user's F1 answer ("least problematic for
+consistent user checking off (via command)"), taken knowingly.
+
+**The user's 8011 needs a restart to show this**: that server runs `--noreload` and is serving the
+pre-pass code, exactly as §15 warned. `8012` is the second origin, anonymous, restarted for this
+check.
