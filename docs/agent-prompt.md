@@ -155,3 +155,5 @@ These are the rules that carry to any codebase; take them when you leave.
 13. After the tests pass, read your own code against its own promises — the suite only proves it did
     what it was written to do.
 14. Record what you built, what you refused, and what you got wrong, in the same commit.
+15. A value a law decides is read from the object, never re-derived by the reader — a test that
+    re-derives it goes on passing while asserting a record nobody wrote. (§4 rule 27 in `AGENTS.md`.)

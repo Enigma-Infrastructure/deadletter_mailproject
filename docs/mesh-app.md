@@ -2262,11 +2262,13 @@ to help curate/update the compendiums first with official content, then with hom
   *Options:* the seed *pattern* — (a) ring/corner anchors graded inward (smooth and predictable),
   (b) a coarse anchor lattice with the gradient between anchors (between the two), (c) the ring law's
   own anchors with per-seed jitter. *Decided by the user; (b) is the recommendation, because it keeps
-  a measurable share of every band without pretending to be random.*
+  a measurable share of every band without pretending to be random.* *Built 2026-12-10m (§24.8) — and
+  all three options are shipped as selectable patterns, `coarse` being the default.*
 - **D35 — the elites' randomness is the placement, not the values.** *Recommended:* `hotspot_coords`
   keeps choosing the pockets (seeded, spaced, inner half) and the gradient is generated from them —
   rather than each cell rolling its own value, which is what a reader sees today as speckle. *Decided
-  by the user.*
+  by the user.* *Built 2026-12-10m (§24.8): `hotspot_coords` supplies the seeds and the one gradient
+  does the rest — `max(map_ring_to_difficulty, hotspot law)` is gone.*
 - **D36 — the rail is also the content door.** *Recommended:* the same flow (propose with a reason →
   a curator accepts or refuses → refusal writes nothing), with the subject changed: a **single**
   entry proposal for a pack, accepted through `validated_entry_data` + `persist_custom_entry` (the
@@ -2276,8 +2278,10 @@ to help curate/update the compendiums first with official content, then with hom
   `can_edit_design_pack` refuses them (staff-only acceptance is the D26c precedent); (b) proposals
   into official packs are allowed but land as a *correction* queued for staff only, while a pack you
   own is accepted by you; (c) proposals only into packs you own (which answers nothing the user asked
-  for). *Decided by the user; (b) is the reading of "first with official content, then with
-  homebrew".*
+  for). *Decided by the user 2026-12-10: **(b)** — "Official = correction for staff": any
+  signed-in user may propose an entry, a pack's own editor accepts into the pack they may write,
+  and a proposal into an official pack queues for staff — read as curating official content first,
+  then opening homebrew.*
 
 ### 24.4 What the data does not support
 
@@ -2343,3 +2347,118 @@ to help curate/update the compendiums first with official content, then with hom
 - **Not in this commit:** D34/D35 (generation as a gradient from placed seeds, with the three
   selectable algorithms and a shareable seed) and D36 (the entry rail) are still to be built;
   §24.3 already records their answers.
+
+### 24.8 As built — D34/D35 (2026-12-10m) — the law is a gradient, and the seeds are placed
+
+**The change.** Creation no longer cuts bands out of a lattice (§22/D27). It **places anchors**
+and grades every cell outward from them. `hex_engine.bands_from_seeds(cells, seeds)` is the whole
+law: a cell reads
+
+```
+max(floor, band - max(0, steps - 1))     # floor = 1, steps = hex distance to the nearest anchor
+```
+
+which is **1-Lipschitz by construction** — a neighbour can never differ by two bands, so the
+defect §24.1 was written about (44 pairs jumping three bands on `C3RU7P`) is not *reduced*, it
+cannot happen. A cell *beside* a White anchor **is** White ground; the fall-off starts one ring
+out, which is the same sentence D33 taught `display_bands` to read.
+
+**Three selectable patterns** (`GENERATION_ALGORITHMS`, `DEFAULT_ALGORITHM = "coarse"`), all of
+them *ring-first from the profile's hard end* — that is what makes the profile mean something
+guaranteed rather than likely — and each differing in how a ring is walked and how the dial thins
+it:
+
+| key | label | anchors |
+| --- | --- | --- |
+| `rimcore` | Rim & Core Anchors | rings from the hard end; each ring from a seeded start angle |
+| `coarse` | Coarse Anchor Grid | rings from the hard end; each ring ordered by `spec.value` + a seeded phase |
+| `jitter` | Ring Anchors with Jitter | rings ordered by `map_ring_to_difficulty`; each ring shuffled by the seed |
+
+`ANCHOR_SPACING = 4` thins the ranking (a White anchor lights seven cells; at spacing 1 a
+radius-4 inward board came out 53 of 61 White against a mix asking for 18). **D35 is honoured
+literally:** the randomness is *placement*, never a per-cell value, and the hotspot profile is no
+longer a second law — `hotspot_coords` supplies the seeds and the one gradient does the rest, so
+`max(map_ring_to_difficulty, hotspot law)` is gone. Both keep a caller (`jitter` reads the ring
+law's ranking; `coarse` reads `spec.value`), which is why `map_ring_to_difficulty`'s R1–R5 table
+pin and the `GridSpec`/`brief`-vs-`grid` seam stay honest rather than orphaned.
+
+**Measured, over every algorithm × profile(3) × radius(1–5) × integrity(1–9) = 405 boards:**
+
+- three-band neighbour pairs: **0** (the lattice era: 28–44 per board).
+- all four bands present: **405/405**.
+- minimum same-band adjacency: **0.417 at R1** (its ceiling, see below) and **0.38 at R2**, rising
+to 0.47–0.52 at R4/R5. The lattice era measured 0.26.
+- the centre: band **4** for `inward` and **1** for `outward` at R4 under **all three** patterns.
+- the dial: the nine integrity levels make **2 / 2 / 2 / 4 / 7** distinct boards at R1…R5.
+
+**The honest costs, recorded rather than swept up.**
+
+1. *The dial is coarser on a small board.* D27's test said “no two levels agree”; under a gradient
+the dial moves *how many anchors survive and which bands they take*, and a five-anchor board has
+fewer pictures in it than a lattice had. It is now pinned as “the dial really moves” (≥ 4 distinct
+at R4/R5) with the counts recorded, not as nine distinct boards. Filed as **Q35** (§24.9).
+2. *R1 cannot be smooth.* Seven cells over two rings is twelve edges and four values; measured
+0.17–0.42 depending on the seed, so the adjacency floor is asserted **at R2 and above** with the
+reason written beside it, and R1 is still held to all four bands and no jumps.
+3. *The smoothing pass exists and was removed.* A local hill-climb that relabels a cell when it
+agrees with more neighbours afterwards (without ever buying a colour with a jump) was written and
+measured: adjacency rose to 0.60–0.70, and the **mix collapsed** — 59% Orange and Green down to 2%
+at R4/integrity 3, because the pass eats the smallest band one cell at a time. That is D27's own
+complaint arriving in a new form, so the pass was deleted rather than tuned. It is kept on the
+record here because “make it look smoother” is the obvious next idea and this is what it costs.
+4. *A set too small to carry four bands is not a board.* With one to three cells the pipeline
+answers with the ring law rather than a percentile over one anchor — a radius-0 board is **Green**,
+which is what it was before D34 (`test_full_tier_and_full_board_are_bingos` caught the regression
+when the percentile made it Red at band 3).
+
+**The wiring (`e4b9980` + this commit).** `HexSession.generation_algorithm` and
+`generation_seed` (migration `0031`), the builder offering the pattern and keeping a seed the
+player may hand to someone else, and two chips on the board header — **Generation** and **Seed** —
+because a seed that is not shown is not shareable. Tests read a board's bands from **the board's own
+recipe** (`test_hex_bingo.board_bands`) rather than from a recipe the test invents: since D34 the
+seed is part of what a board *is*, and reading it from anywhere else is how a test starts
+asserting a board nobody built.
+
+**Verification (2026-12-10m):**
+
+```
+manage.py check                          System check identified no issues (0 silenced).
+makemigrations --check --dry-run         No changes detected
+manage.py test spacemarches.test_hex_bingo            137 tests OK
+manage.py test spacemarches.test_hex_layout            41 tests OK
+manage.py test spacemarches.test_hex_submission        61 tests OK
+manage.py test --parallel 4              Ran 1662 tests in 427.487s — OK (skipped=1)
+```
+
+`test_hex_submission` (D28–D32, a *different* pass's file) failed 16 of 61 under the new law — all
+of them the same cause: its fixture charted the node at `(0,0)` claiming tier 3, which the lattice
+put at the centre and a gradient puts wherever the seed says. It is fixed by **pinning the seed**
+(`generation_seed="SUBMISSIONS"`, which does put the centre at tier 3) plus an assertion in
+`setUp` that says so once, rather than as a `KeyError: 'submission'` in whichever test charts first.
+`test_hex_layout`'s label probe got the same pin for the same reason (how much ground carries a band
+decides how many badges are drawn, and that test reads the topmost one).
+
+**Browser check (`/spacemarches/hex/XST4FQ/`, a radius-4 inward board built under the new law):**
+61 badges drawn, **no console errors**, chips reading `Layer Inward Core Breach · Generation Coarse
+Anchor Grid · Seed XST4FQ`. Stored bands on that board: 6 Green / 22 Orange / 21 Red / 12 White of
+61. The first check was made against a **stale server**: two `runserver` processes were bound to
+127.0.0.1:8012 (one from an earlier session, without this template), so the page rendered the old
+header — the same trap §24.7 records, and the second reason to check the *port* and not just the
+code. Re-run on a fresh port (8013).
+
+**Not in this commit:** D36 (the entry rail). §24.3 records its answers.
+
+### 24.9 Open questions this pass opens (Q35–Q36)
+
+* **Q35 — how fine should the integrity dial be on a small board?** The dial moves *how many anchors
+  survive the thinning and which bands they take*, so the number of pictures it can make is bounded
+  by the anchor count: the nine levels make 2/2/2/4/7 distinct boards at R1…R5. The options are to
+  let the dial move the anchor **spacing** as well as the bands (more pictures, fewer anchors of hard
+  ground), to accept the coarse dial and say so in the builder (the honest cheap one), or to mix into
+  the *cut* line as well as the count. *Decided by: the user* — currently the middle one, asserted as
+  a move rather than a count.
+* **Q36 — is a smoothing pass worth having at a price the mix can survive?** The pass that was
+  written and deleted (§24.8, cost 3) bought adjacency 0.38 → 0.60 and paid 59% Orange with 2% Green.
+  A version that reserves a floor per band, or that only smooths cells *inside* a band's own region,
+  might keep both. Worth doing only if a real board still reads as speckle — which is Q30's question,
+  asked of the eye. *Decided by: the user, by looking.*

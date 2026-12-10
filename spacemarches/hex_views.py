@@ -57,6 +57,10 @@ from .services.hex_svg import render_hex_svg
 MAX_RADIUS = MAX_GRID_RADIUS
 MODE_KEYS = {key for key, _ in HexSession.MODE_CHOICES}
 PROFILE_KEYS = {key for key, _ in HexSession.RING_PROFILE_CHOICES}
+ALGORITHM_KEYS = {key for key, _ in HexSession.GENERATION_ALGORITHM_CHOICES}
+# The seed is a shareable string, not a number: bounded here so a pasted paragraph cannot become
+# a column value, and any character is safe because it only ever seeds a random.Random string key.
+GENERATION_SEED_MAX = 40
 
 
 # ---------------------------------------------------------------------------
@@ -363,6 +367,7 @@ def _render_mesh_app(request, *, error=None, values=None, ac_values=None):
         "sessions": sessions,
         "modes": HexSession.MODE_CHOICES,
         "profiles": HexSession.RING_PROFILE_CHOICES,
+        "algorithms": HexSession.GENERATION_ALGORITHM_CHOICES,
         "tier_names": CONTENT_TIER_NAMES,
         "max_radius": MAX_RADIUS,
         # Offered as a list rather than spelled out in the template: the cap has one home, and a
@@ -460,6 +465,11 @@ def _parse_builder(request):
         integrity = 3
     integrity = max(1, min(9, integrity))
 
+    algorithm = (request.POST.get("generation_algorithm") or "").strip()
+    if algorithm not in ALGORITHM_KEYS:
+        algorithm = "coarse"  # the shipped default, not an error (D34: a board must still build)
+    seed = (request.POST.get("generation_seed") or "").strip()[:GENERATION_SEED_MAX]
+
     if mode not in MODE_KEYS:
         return None, None, "Choose a game mode."
     if profile not in PROFILE_KEYS:
@@ -485,6 +495,8 @@ def _parse_builder(request):
         "ring_profile": profile,
         "grid_radius": radius,
         "starting_integrity": integrity,
+        "generation_algorithm": algorithm,
+        "generation_seed": seed,
     }, placed, None
 
 

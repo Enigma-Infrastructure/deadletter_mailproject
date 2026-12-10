@@ -45,10 +45,24 @@ class SubmissionTestCase(TestCase):
         self.stranger = User.objects.create_user(username="stranger", password="pw")
         self.category = make_category()
         self.item = make_item(self.category, "chart-item", 3, 3, "Chart item")
+        # The seed is pinned because it decides the band of the node every test here charts, and
+        # a chart has to claim the node's own tier (D29). Since D34 the seed *is* part of the
+        # board's recipe — the palette is a gradient grown from placed anchors, so the centre of a
+        # radius-2 outward board is band 3 under this seed and something else under another. These
+        # tests are about the rail, not the layer, so they pin the recipe rather than assert a
+        # shape: `SUBMISSIONS` puts the centre at band 3, which is the tier every `claimed_difficulty`
+        # below reads.
         self.session = make_session(
-            mode="bingo_standard", grid_radius=2, created_by=self.owner, title="Submissions"
+            mode="bingo_standard", grid_radius=2, created_by=self.owner, title="Submissions",
+            generation_seed="SUBMISSIONS",
         )
         self.tile = HexTile.objects.get(session=self.session, q=0, r=0)
+        # The tripwire for the pin above: if the law moves again, this says so once, here, rather
+        # than as a `KeyError: 'submission'` in whichever test happens to chart first.
+        self.assertEqual(
+            self.tile.target_difficulty, 3,
+            "the pinned seed no longer puts the centre of this board at tier 3",
+        )
         self.owner_client = self.client_for(self.owner)
         self.charter_client = self.client_for(self.charter)
         self.other_client = self.client_for(self.other)

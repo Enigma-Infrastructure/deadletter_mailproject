@@ -272,86 +272,401 @@ def grid_value(q: int, r: int, *, spec: GridSpec = None, seed: str = "") -> floa
     return (spec or GRID_SPEC).value(q, r, seed)
 
 
-def generate_bands(
-    cells, *, profile: str, integrity, spec: GridSpec = None, seed: str = ""
-) -> dict[tuple[int, int], int]:
-    """**The one generation pipeline**: a set of cells in, a band for each out, under one mode.
+# ---------------------------------------------------------------------------
+# The seed gradient (D34/D35) — creation's law for every profile
+# ---------------------------------------------------------------------------
+# The difficulty grid (D27) cut bands *out of* a pattern: its areas were right and its adjacency
+# was noise — measured on the boards left in the dev DB, **26%** of neighbouring cells sharing a
+# band and **44** pairs jumping three bands. The user's report asked for the other construction,
+# in their words: *"it's chosen every spot randomly, instead of choosing and placing the 'white'
+# (hardest) spots, and generating the gradient from there"* (`docs/mesh-app.md` §24). So creation
+# now **places the hard spots and grades outward from them**, and the lattice is no longer
+# creation's law — it survives as `GridSpec`, which the `coarse` pattern still reads for its
+# ordering (§24.3 D34).
+#
+# Three numbers decide a board, and each has exactly one home:
+#   the pattern   which cells are *candidate* anchors, hardest-position first (the algorithm)
+#   the dial      how many anchors there are, and what each one carries (integrity)
+#   the gradient  every cell reads the strongest anchor that reaches it, one band down per ring
+#
+# `bands_from_seeds` is the gradient, and it is **1-Lipschitz by construction**: an anchor of band
+# `b` reads `b` on its own cell and on the ring beside it, `b - 1` two steps out, and so on, floored
+# at Green. A maximum over anchors of a function that can fall at most one band per step can only
+# rise or fall at most one band across an edge — which is *why* no generated board has a three-band
+# neighbour. The guarantee pass below therefore moves single cells and re-checks the same invariant
+# rather than re-deriving it, and smoothing can never introduce a jump for the same reason it never
+# accepts one.
+#
+# An anchor only ever speaks for `anchor` rings of ground: further out than that it has said
+# nothing and the floor (Green) stands. Which is also why the anchors are **thinned** before they
+# become seeds: a seed reads its own band on the cell beside it (D33), so a White anchor lights
+# seven cells, and a board whose anchors sit closer together than that comes out nearly all White —
+# measured at R4 inward, spacing 1 gave 53 of 61 cells White against a mix asking for 18. Four steps
+# is the brief's own number for the same reason the module comment gives: it is the reach of the
+# hardest band, so one anchor's ground is its own ring rather than its neighbour's.
+ANCHOR_SPACING = 4
 
-    `profile` decides which end of the ladder is hard and nothing else — `inward` puts the hard end
-    at the core (a low lattice value is White), any other profile at the rim — `integrity` picks the
-    shares, `spec` is the mode and `seed` is read only by a mode that randomises. A guarantee pass
-    gives every board all four bands. Pure over its arguments: it reads no database, writes nothing
-    and is bounded by the cells it was handed.
+
+def bands_from_seeds(cells, seeds, *, floor: int = 1) -> dict[tuple[int, int], int]:
+    """**The gradient**: every cell's band given the hard spots that were placed (D34).
+
+    `seeds` is an iterable of `(cell, band)`. A cell reads the strongest seed that still reaches it:
+    `max(floor, band - max(0, steps - 1))` over the seeds within `band` rings of it, and `floor`
+    where nothing reaches — so a cell standing beside a White *is* White ground and the fall-off
+    begins one ring out, which is the same reading `display_bands` gives an empty cell (D33). Born
+    ground and read ground therefore agree by construction, rather than by two laws that agree by
+    accident.
+
+    Pure over its arguments: no database, no clock, no randomness, bounded by `len(cells) *
+    len(seeds)`.
     """
-    spec = spec or GRID_SPEC
-    cuts = spec.cuts(integrity)
-    # The same convention `map_ring_to_difficulty` keeps: **any** profile that is not `inward`
-    # reads outward, because the model's choices are not enforced by the database and a board must
-    # still be buildable from a value this module has never heard of.
-    hard_at_low = profile == "inward"
-    tiers: dict[tuple[int, int], int] = {}
-    for q, r in cells:
-        value = spec.value(q, r, seed)
-        u = value if hard_at_low else 1.0 - value
-        if u < cuts[0]:
-            band = 4
-        elif u < cuts[1]:
-            band = 3
-        elif u < cuts[2]:
-            band = 2
-        else:
-            band = 1
-        tiers[(q, r)] = band
-    if spec.guarantee and len(tiers) >= len(CONTENT_BANDS):
-        _guarantee_all_bands(tiers, spec=spec, seed=seed)
-    return tiers
+    cells = list(cells)
+    out: dict[tuple[int, int], int] = {cell: floor for cell in cells}
+    for source, band in seeds:
+        for target in cells:
+            steps = _hex_distance(target, source)
+            if steps > band:  # a band's reach comes from the band table, never from the board
+                continue
+            reading = max(floor, band - max(0, steps - 1))
+            if reading > out[target]:
+                out[target] = reading
+    return out
 
 
-def grid_bands(
-    cells, *, profile: str, integrity, spec: GridSpec = None, seed: str = ""
-) -> dict[tuple[int, int], int]:
-    """The pattern **before** the guarantee pass — `generate_bands` with the guarantee switched off.
+# ---------------------------------------------------------------------------
+# The three anchor patterns (D34) — where the hard spots are placed
+# ---------------------------------------------------------------------------
+# Each pattern returns **candidate cells hardest-position first**. The dial then thins the list to
+# `anchor_spacing(integrity)` apart and gives the survivors their bands by the mix's cumulative
+# shares over their rank — so the pattern decides the *shape* of the difficulty and the dial its
+# *areas*, and neither has to know about the other.
+#
+# The model's choices are not enforced by the database, so every pattern is handed any `profile`
+# this module has never heard of as an outward one — the one convention `map_ring_to_difficulty`
+# already keeps — and `resolve_algorithm` falls back to the default rather than raising.
 
-    Kept as its own name because a caller measuring the lattice (or a test pinning the raw shares)
-    wants the pattern itself, not the pattern after it was helped.
+
+def _rings_from_hard_end(radius: int, profile: str) -> list[int]:
+    """Ring indices, the profile's hard end first — the one reading of *which end is hard*."""
+    if profile == "inward":
+        return list(range(0, radius + 1))
+    return list(range(radius, -1, -1))
+
+
+def _ring_cells(cells, ring: int) -> list[tuple[int, int]]:
+    """One ring's cells, clockwise from the north-east corner — a total, quotable order."""
+    return sorted((c for c in cells if hex_ring(*c) == ring), key=lambda c: clock_offset(*c))
+
+
+def _rotated(ring_cells, rng):
+    """A ring's cells from a seeded start angle — a rotation moves every anchor on the ring."""
+    if not ring_cells:
+        return ring_cells
+    pivot = rng.randrange(len(ring_cells))
+    return ring_cells[pivot:] + ring_cells[:pivot]
+
+
+def _pattern_rimcore(cells, *, radius, profile, spec, seed) -> list[tuple[int, int]]:
+    """Rim & Core Anchors: rings from the hard end, each ring walked from a seeded angle.
+
+    The smooth and predictable pattern: the profile's own rim or core first, then each ring inward,
+    and the seed decides only where on the ring the walk begins.
     """
-    spec = spec or GRID_SPEC
-    bare = GridSpec(
-        period=spec.period,
-        basis=spec.basis,
-        phase=spec.phase,
-        lean=spec.lean,
-        lean_rings=spec.lean_rings,
-        mix=spec.mix,
-        guarantee=False,
-        salt=spec.salt,
+    rng = random.Random(f"{seed}:rimcore")
+    out: list[tuple[int, int]] = []
+    for ring in _rings_from_hard_end(radius, profile):
+        out.extend(_rotated(_ring_cells(cells, ring), rng))
+    return out
+
+
+def _pattern_coarse(cells, *, radius, profile, spec, seed) -> list[tuple[int, int]]:
+    """Coarse Anchor Grid: rings from the hard end, each ring ordered by the grid's own value.
+
+    Where the other two walk a ring by angle, this one walks it by the lattice — `spec.value` with
+    the spec's phase rotated by a seeded shift — which is what keeps `GridSpec`, `grid_value` and
+    the `brief`/`grid` modes a caller's decision rather than dead code. The anchors therefore land
+    on a *grid* rather than a spoke, and the seed moves the whole grid.
+    """
+    shift = random.Random(f"{seed}:coarse").random()
+    out: list[tuple[int, int]] = []
+    for ring in _rings_from_hard_end(radius, profile):
+        out.extend(
+            sorted(
+                _ring_cells(cells, ring),
+                key=lambda cell: ((spec.value(*cell) + shift) % 1.0, clock_offset(*cell)),
+            )
+        )
+    return out
+
+
+def _pattern_jitter(cells, *, radius, profile, spec, seed) -> list[tuple[int, int]]:
+    """Ring Anchors with Jitter: rings ordered by the ring law, each ring shuffled by the seed.
+
+    The pattern that keeps `map_ring_to_difficulty` a caller: the ring law still decides *which
+    ring* is the hardest (its R1-R5 table pin stays honest), and the seed scatters the anchors that
+    survive the thinning round that ring. This is D35's answer made literal — the randomness is
+    **placement**, never a per-cell value.
+    """
+    rng = random.Random(f"{seed}:jitter")
+    out: list[tuple[int, int]] = []
+    for ring in sorted(
+        range(radius + 1),
+        key=lambda r: (map_ring_to_difficulty(r, radius, profile), r),
+        reverse=True,
+    ):
+        ring_cells = _ring_cells(cells, ring)
+        rng.shuffle(ring_cells)
+        out.extend(ring_cells)
+    return out
+
+
+# The register a caller names an algorithm from — a new pattern is one entry here, one key in
+# `HexSession.GENERATION_ALGORITHM_CHOICES` and nothing else changes (the builder's own seam,
+# `test_the_engine_offers_every_algorithm_the_builder_offers`).
+GENERATION_ALGORITHMS = {
+    "rimcore": _pattern_rimcore,
+    "coarse": _pattern_coarse,
+    "jitter": _pattern_jitter,
+}
+DEFAULT_ALGORITHM = "coarse"
+
+
+def resolve_algorithm(algorithm=None):
+    """A pattern function by name, falling back to the default rather than raising.
+
+    The model's choices are not enforced by the database and the builder already falls back to the
+    default for an algorithm it does not know; the engine keeps the same convention, so an
+    algorithm the builder offers and the engine has never heard of is impossible rather than a 500.
+    """
+    if callable(algorithm):
+        return algorithm
+    if isinstance(algorithm, str) and algorithm:
+        return GENERATION_ALGORITHMS.get(algorithm, GENERATION_ALGORITHMS[DEFAULT_ALGORITHM])
+    return GENERATION_ALGORITHMS[DEFAULT_ALGORITHM]
+
+
+def _anchors(
+    cells,
+    *,
+    radius: int,
+    profile: str,
+    spec: GridSpec,
+    seed: str,
+    algorithm=None,
+) -> list[tuple[int, int]]:
+    """The anchors of a profile, thinned to `ANCHOR_SPACING` and ordered hardest end first.
+
+    Two steps, and they answer two different questions. The **pattern** decides which cells are
+    anchors at all — that is what makes three algorithms three boards — and the thinning keeps them
+    far enough apart that each one's reach is its own ground. Then the survivors are ordered by
+    **how far they stand from the profile's hard end**, which is the only thing that decides which
+    of them is White: an anchor on the rim gets the hardest band on an `outward` board and the
+    softest on an `inward` one, so the profile keeps its one meaning ("the core is the hard end") no
+    matter which pattern placed the anchor. The pattern's own order is the tie-break, so two anchors
+    on the same ring keep the pattern's choice between them.
+    """
+    ordered = resolve_algorithm(algorithm)(
+        cells, radius=radius, profile=profile, spec=spec, seed=seed
     )
-    return generate_bands(cells, profile=profile, integrity=integrity, spec=bare, seed=seed)
+    chosen: list[tuple[int, int]] = []
+    for cell in ordered:
+        if all(_hex_distance(cell, other) >= ANCHOR_SPACING for other in chosen):
+            chosen.append(cell)
+    inward = profile == "inward"
+    return [
+        cell
+        for _, _, cell in sorted(
+            (
+                # steps from the profile's hard end: 0 at the core for `inward`, 0 at the rim
+                # for everything else (the one convention `map_ring_to_difficulty` keeps)
+                ((hex_ring(*cell) if inward else radius - hex_ring(*cell)), index, cell)
+                for index, cell in enumerate(chosen)
+            )
+        )
+    ]
 
 
-def _guarantee_all_bands(tiers, *, spec: GridSpec, seed: str = "") -> list[tuple]:
-    """Move the least-committed cell into any band the lattice missed, so every board has all four.
+def _seed_bands(
+    anchors: list[tuple[int, int]], *, integrity, spec: GridSpec
+) -> list[tuple[tuple[int, int], int]]:
+    """What each anchor carries: the mix's cumulative shares cut over the anchor's rank.
 
-    A lattice alone cannot promise R1 (seven cells) four bands, and a mode that shows one colour on
-    the smallest board is the defect this change exists to fix. The cell chosen is the one whose
-    lattice value sits nearest the pattern's midpoint — ground the lattice never committed to either
-    end — so the move is the smallest rewrite available and, unlike a re-roll, identical on every
-    board of that shape under the same mode. Returns the moves `(cell, old, new)`, empty when the
-    pattern already carried every band.
+    No spacing skips: every anchor takes its band from its own position in the ranking, so thinning
+    the list moves every band with it. (Skipping an anchor that sat too close to one already chosen
+    is what pushed a White onto an inward board's rim corner in the third prototype.)
     """
-    missing = [band for band in CONTENT_BANDS if band not in tiers.values()]
-    if not missing:
-        return []
-    ranked = sorted(tiers, key=lambda cell: abs(spec.value(*cell, seed=seed) - 0.5))
-    moved: list[tuple] = []
-    for band in missing:
-        for cell in ranked:
-            if tiers[cell] in missing:
-                continue  # never rob a band that is itself missing — two faults are not one fix
-            moved.append((cell, tiers[cell], band))
-            tiers[cell] = band
-            break
-    return moved
+    cuts = spec.cuts(integrity)
+    count = len(anchors)
+    seeds: list[tuple[tuple[int, int], int]] = []
+    for index, cell in enumerate(anchors):
+        percentile = (index + 0.5) / count
+        band = (
+            4
+            if percentile < cuts[0]
+            else 3
+            if percentile < cuts[1]
+            else 2
+            if percentile < cuts[2]
+            else 1
+        )
+        seeds.append((cell, band))
+    return seeds
+
+
+def _adjacent_pairs(cells) -> list[tuple[tuple[int, int], tuple[int, int]]]:
+    """Every unordered pair of neighbours, each once — the probe every adjacency number here uses."""
+    cells = set(cells)
+    pairs: set[tuple[tuple[int, int], tuple[int, int]]] = set()
+    for cell in cells:
+        for dq, dr in AXIAL_DIRECTIONS:
+            other = (cell[0] + dq, cell[1] + dr)
+            if other in cells:
+                pairs.add(tuple(sorted((cell, other))))
+    return sorted(pairs)
+
+
+def _relax(bands, cells, edges=None):
+    """Take the jump out of an edge by lowering the higher side — never raising the lower one.
+
+    Lowering the harder cell is the only direction that cannot invent hard ground: the board was
+    placed and graded, and a repair may soften what the placement over-reached, not sharpen what the
+    gradient deliberately left easy. Bounded by construction — every move lowers the band of exactly
+    one cell, and bands are positive integers.
+
+    `edges` is the board's adjacency list, passed in by a caller that is testing many cells against
+    the same board: recomputing it here made the guarantee pass quadratic in the board's edges, and
+    the D34 sweep went from 4s to over 150s on that alone.
+    """
+    bands = dict(bands)
+    edges = _adjacent_pairs(cells) if edges is None else edges
+    for _ in range(len(cells) * len(CONTENT_BANDS) + 1):
+        hit = False
+        for a, b in edges:
+            delta = bands[a] - bands[b]
+            if delta >= 3:
+                bands[a] = bands[b] + 2
+                hit = True
+                break
+            if delta <= -3:
+                bands[b] = bands[a] + 2
+                hit = True
+                break
+        if not hit:
+            return bands
+    return bands
+
+
+def _guarantee_all_bands(bands, cells, *, wanted=None):
+    """Give a board every band it is meant to show, in **cell space** (D27e kept).
+
+    `bands_from_seeds` cannot express a band the anchors cannot hold: one White anchor covers all
+    seven cells of R1, so the colder bands are unreachable from seeds alone and the board would come
+    out a single colour — which turns a tier bingo into a demand nobody can meet. So the missing
+    bands are *demoted in* one at a time, coldest cell first, and every candidate is checked against
+    the two promises the board still owes: the band must survive, and no band the cell was carrying
+    may be robbed. A cell already tried for a band is never tried for it again, which is what stops
+    two missing bands from trading the same cell forever (they did, in the first draft).
+    """
+    bands = dict(bands)
+    cells = list(cells)
+    wanted = wanted if wanted is not None else CONTENT_BANDS
+    edges = _adjacent_pairs(cells)
+    tried: dict[int, set] = {}
+    for _ in range(len(cells) + 8):
+        missing = [band for band in wanted if band not in bands.values()]
+        if not missing:
+            return bands
+        moved = False
+        for band in missing:
+            order = sorted(cells, key=lambda cell: (bands[cell], hex_ring(*cell), cell))
+            seen = tried.setdefault(band, set())
+            for cell in order:
+                if cell in seen or bands[cell] == band:
+                    continue
+                seen.add(cell)
+                trial = dict(bands)
+                trial[cell] = band
+                relaxed = _relax(trial, cells, edges)
+                if band not in relaxed.values():
+                    continue
+                if not (set(bands.values()) - {bands[cell]}) <= set(relaxed.values()):
+                    continue  # a repair that eats a band is a new defect, not a fix
+                bands = relaxed
+                moved = True
+                break
+            if moved:
+                break
+        if not moved:
+            return bands
+    return bands
+
+
+def generate_bands(
+    cells,
+    *,
+    profile: str,
+    integrity,
+    spec: GridSpec = None,
+    seed: str = "",
+    algorithm: str | None = None,
+    radius: int | None = None,
+) -> dict[tuple[int, int], int]:
+    """**The one generation pipeline**: a set of cells in, a band for each out (D34).
+
+    1. the profile picks the pattern's hard end (`hotspot` picks its pockets instead — D35);
+    2. the pattern ranks the cells, the dial thins the ranking and gives the survivors bands;
+    3. `bands_from_seeds` grades every cell from those anchors;
+    4. the guarantee pass supplies what seeds cannot express, re-checking the one invariant the
+       gradient already guarantees.
+
+    `profile` still decides which end of the ladder is hard and nothing else — `inward` puts the
+    hard end at the core, any other profile at the rim. `integrity` picks the shares, `spec` is the
+    mode and `seed` is read by the pattern. The guarantee pass is a *board* property and needs a
+    board, so it is skipped for a set too small to carry four bands — `layer_tier`'s one-cell
+    question then answers the ring law rather than inventing a band for a cell that is nobody's
+    board.
+
+    Pure over its arguments: it reads no database, writes nothing and is bounded by the cells it was
+    handed.
+    """
+    cells = list(cells)
+    if not cells:
+        return {}
+    radius = max(radius or 0, max(hex_ring(*cell) for cell in cells))
+    spec = spec or GRID_SPEC
+    if len(cells) < len(CONTENT_BANDS):
+        # A set too small to carry a gradient is not a board — it is one question about one cell
+        # (`layer_tier`), and the ring law is the only rule that can answer it without inventing
+        # ground: a percentile over one anchor reads whatever the dial's first cut happens to be
+        # (band 3 at integrity 3), which made a radius-0 board Red. §24.6 keeps the guarantee a
+        # *board* property, and this is the same line drawn for the corners of a real board.
+        return {
+            cell: map_ring_to_difficulty(hex_ring(*cell), radius, profile) for cell in cells
+        }
+    if profile == HOTSPOT_PROFILE:
+        # D35: the randomness is the *placement* — `hotspot_coords` chooses the pockets and the
+        # gradient is generated from them, exactly like every other profile. The algorithm is not
+        # consulted (Q23 keeps the pockets' base open); what it looks like is one law, not two.
+        seeds: list[tuple[tuple[int, int], int]] = [
+            (cell, HOTSPOT_TIER) for cell in hotspot_coords(radius, seed)
+        ]
+    else:
+        seeds = _seed_bands(
+            _anchors(
+                cells,
+                radius=radius,
+                profile=profile,
+                spec=spec,
+                seed=seed,
+                algorithm=algorithm,
+            ),
+            integrity=integrity,
+            spec=spec,
+        )
+    bands = bands_from_seeds(cells, seeds)
+    if len(cells) >= len(CONTENT_BANDS):
+        bands = _guarantee_all_bands(bands, cells)
+    return bands
 
 
 # ---------------------------------------------------------------------------
@@ -418,6 +733,7 @@ def layer_tiers(
     seed: str = "",
     integrity=DEFAULT_INTEGRITY,
     mode=None,
+    algorithm: str | None = None,
 ) -> dict[tuple[int, int], int]:
     """Every cell's tier under one layer, in one pass — the single entry point (D21).
 
@@ -425,40 +741,35 @@ def layer_tiers(
     not read the layer at all since D25), so a board's bands have one author and no second caller
     can disagree about them.
 
-    The two ring profiles answer the **difficulty grid** (D27): a lattice cut by the integrity mix's
-    thresholds, with the profile deciding only which end of the ladder is hard and a guarantee pass
-    giving every board all four bands. This replaces the ring ladder as *creation's* law — until
-    2026-12-09 `layer_tiers` was `map_ring_to_difficulty` cell for cell, and the table test that
-    pinned that promise is now `map_ring_to_difficulty`'s own (the pin moved with the law; a board
-    built before D27 keeps the bands it stored, which is the no-migration promise in §22.9).
+    **All three profiles are now one law** (D34/D35): `generate_bands` places the hard spots and
+    grades outward from them. The two ring profiles and the hotspot profile differ only in where the
+    spots come from — the rim, the core, or the elites' own pockets (`hotspot_coords`, D35) — which
+    is what the user asked for: *"it's chosen every spot randomly, instead of choosing and placing
+    the 'white' (hardest) spots, and generating the gradient from there"*.
 
-    A hotspot layer is unchanged: the **maximum** of the ring law and the hotspot law
-    (`HOTSPOT_TIER` less the hex distance to the nearest elite), so the edge keeps scaling and the
-    interior gains pockets. `map_ring_to_difficulty` therefore keeps a caller and its R1–R5 table
-    pin (D27f); whether a hotspot should sit on the grid's base instead is Q23, left open.
+    Until 2026-12-10 this was two constructions: the ring profiles read the **difficulty grid**
+    (D27, a lattice cut by the integrity mix) and the hotspot profile was the **maximum** of the
+    ring law and the hotspot law. The lattice's areas were right and its adjacency was noise; the
+    hotspot law was the gradient the user wanted and the two plain profiles read as the random one —
+    exactly backwards (§24.1). Both are gone from creation. `map_ring_to_difficulty` keeps a caller
+    (the `jitter` pattern's ordering) and its R1–R5 table pin, and `GridSpec` keeps one (the
+    `coarse` pattern reads `spec.value`), so neither is dead code.
 
-    `mode` names a generation mode (`GENERATION_MODES`) for the ring profiles; the default is
-    `DEFAULT_MODE`, and a caller may pass a `GridSpec` directly. The hotspot profile ignores it —
-    the hotspot law is its own construction (Q23).
+    `mode` names a generation mode (`GENERATION_MODES`) for the algorithms that read a lattice; the
+    default is `DEFAULT_MODE`, and a caller may pass a `GridSpec` directly. The hotspot profile does
+    not consult it (Q23 keeps the pockets' base open).
 
-    The guarantee pass is a *board* property and needs a board: it is skipped for a set too small to
-    carry four bands, so `layer_tier`'s one-cell question answers the pattern rather than inventing
-    a band for a cell that is nobody's board.
+    A board built before D34 keeps the bands it stored: the no-migration promise of §22.9 still
+    holds, because a band is a value on a tile and nothing re-derives it.
     """
-    cells = list(cells)
-    if profile == HOTSPOT_PROFILE:
-        hotspots = hotspot_coords(radius, seed)
-        tiers: dict[tuple[int, int], int] = {}
-        for q, r in cells:
-            tier = map_ring_to_difficulty(hex_ring(q, r), radius, profile)
-            if hotspots:
-                tier = max(
-                    tier, max(HOTSPOT_TIER - _hex_distance((q, r), hot) for hot in hotspots)
-                )
-            tiers[(q, r)] = tier
-        return tiers
     return generate_bands(
-        cells, profile=profile, integrity=integrity, spec=resolve_mode(mode), seed=seed
+        list(cells),
+        radius=radius,
+        profile=profile,
+        integrity=integrity,
+        spec=resolve_mode(mode),
+        seed=seed,
+        algorithm=algorithm,
     )
 
 
@@ -471,6 +782,7 @@ def layer_tier(
     seed: str = "",
     integrity=DEFAULT_INTEGRITY,
     mode=None,
+    algorithm: str | None = None,
 ) -> int:
     """One cell's tier under a layer — `layer_tiers` for a single cell (one implementation)."""
     return layer_tiers(
@@ -480,6 +792,7 @@ def layer_tier(
         seed=seed,
         integrity=integrity,
         mode=mode,
+        algorithm=algorithm,
     )[(q, r)]
 
 
@@ -780,6 +1093,8 @@ def create_hex_session(
     ring_profile: str = "outward",
     grid_radius: int = 2,
     starting_integrity: int = 3,
+    generation_algorithm: str = "coarse",
+    generation_seed: str = "",
     created_by=None,
     discord_guild_id: str = "",
     discord_channel_id: str = "",
@@ -809,10 +1124,17 @@ def create_hex_session(
         ring_profile=ring_profile,
         grid_radius=grid_radius,
         starting_integrity=starting_integrity,
+        generation_algorithm=generation_algorithm,
+        generation_seed=(generation_seed or "").strip()[:40],
         created_by=created_by,
         discord_guild_id=discord_guild_id,
         discord_channel_id=discord_channel_id,
     )
+    if not session.generation_seed:
+        # The board's own code is a seed like any other: a board built without one is still
+        # reproducible from what is already on its header (D34's shareable seed).
+        session.generation_seed = session.code
+        session.save(update_fields=["generation_seed"])
 
     pool = list(HexChallengeItem.objects.filter(is_active=True).select_related("category"))
     focus_ids = {c.id for c in (focus_categories or [])}
@@ -832,8 +1154,9 @@ def create_hex_session(
         coords,
         radius=grid_radius,
         profile=ring_profile,
-        seed=session.code,
+        seed=session.generation_seed,
         integrity=starting_integrity,
+        algorithm=generation_algorithm,
     )
 
     tiles_to_create = []

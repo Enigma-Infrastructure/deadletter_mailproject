@@ -80,6 +80,11 @@
     records round-tripping. *Absent is not empty*: a missing collection throws for its consumer, so
     state it explicitly.
 26. **Anything a seam can break is a test that names the key.**
+27. **A value a law decides is read from the object, never re-derived by the reader.** When the rule
+    that gives a record its value changes, every reader — tests included — asks the record what it
+    was given instead of applying the new law to inputs of the reader's own choosing. A test that
+    re-derives it goes on passing while asserting a record nobody wrote; the failure then arrives as
+    a `KeyError` in whichever other test reads that record first.
 
 ### 5. Code you add must not contain
 
@@ -269,6 +274,12 @@ python manage.py runserver
 - `DEBUG` defaults to `True` (set `DJANGO_DEBUG=false` for production).
 - `SECRET_KEY` from `DJANGO_SECRET_KEY` env var (random per-process fallback).
 - `ALLOWED_HOSTS` is `localhost`/`127.0.0.1` for local dev.
+- **A shared port can hold a stale server.** Several sessions share this checkout and the ports:
+  two `runserver` processes on `127.0.0.1:8012` (one from an earlier session) will serve an *older*
+  template or module without any error, and a browser check against it reads as "the fix does
+  nothing". Before trusting a check, confirm the port's owner matches the process you started — use
+  a fresh port, and `netstat -ano | grep <port>` / `Get-NetTCPConnection -LocalPort <port>` when it
+  is not obvious.
 
 ### Database
 - SQLite: `BASE_DIR / "db.sqlite3"`.

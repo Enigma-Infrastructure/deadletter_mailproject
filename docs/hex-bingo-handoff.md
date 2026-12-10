@@ -1045,3 +1045,88 @@ cost a false reading before the restart.
 neighbourhood (`test_hex_edit` + `test_hex_bingo` + `test_hex_layout`) — **251 tests OK**; full
 suite `manage.py test --parallel 4` — **1654 tests in 421.453s, OK (skipped=1)** (the count is
 D28–D32's baseline: D33 changed expectations, not test counts).
+
+## 23. Checkpoint — 2026-12-10m: a board is born as a gradient from placed seeds (D34/D35)
+
+**Read this first in the morning.** These are the notes for the pass that replaced creation's law,
+written so the decision can be argued with rather than only read. The full as-built record is
+`docs/mesh-app.md` §24.8; the handoff matrix row and the dated checkpoint in
+`docs/spacemarches-meshnet-handoff.md` are the authority.
+
+### What to look at (five minutes)
+
+- **`/spacemarches/hex/XST4FQ/`** — a radius-4 **inward** board created under the new law, left in the
+  shared dev DB. Stored bands: **6 Green / 22 Orange / 21 Red / 12 White** of 61. Look at whether a
+  player can *read* the ground: the White should be clustered in the core and softer outward, with no
+  cell a two-band step from its neighbour.
+- **Two older boards for the contrast** — `L101DD` (the same radius and profile, built under D27's
+  lattice) and `C3RU7P`. On `C3RU7P` the lattice era measured **44 neighbour pairs jumping three
+  bands** and 26% same-band adjacency; the new law measures **zero jumps** on every one of 405
+  generated boards. That is the whole claim of this pass.
+- **The builder** (`/spacemarches/meshapp/` → build a board, signed in as a Storyteller) now offers
+  **Generation** (`Rim & Core Anchors` / `Coarse Anchor Grid` · default / `Ring Anchors with Jitter`)
+  and a **Seed** field; the board header shows both chips so a seed can be handed to someone else.
+
+### What I decided alone, and what you may want to overrule
+
+1. **All three patterns are ring-first from the profile's hard end.** That is what makes
+   "Inward Core Breach" *guaranteed* rather than likely (the centre reads 4 inward / 1 outward at R4
+   under all three). It does mean `Coarse Anchor Grid` is no longer a lattice-first ordering — it
+   differs from `Rim & Core` in how a *ring* is walked, not in which end is hard. **Overrule if you
+   wanted the patterns to disagree about the shape as well as the texture.**
+2. **The smoothing pass is deleted, not tuned.** It lifted adjacency 0.38 → 0.60 and paid for it with
+   59% Orange and Green down to 2% at R4/integrity 3. Kept on the record (§24.8 cost 3, filed as
+   **Q36**) because "make it smoother" is the obvious next idea and this is its price.
+3. **The integrity dial is coarser than D27's test claimed** — the nine levels make 2/2/2/4/7 distinct
+   boards at R1…R5 instead of nine distinct. Pinned as "the dial really moves", filed as **Q35** with
+   three options.
+4. **R1's adjacency floor is not asserted** (seven cells, twelve edges, four values: 0.17–0.42 by
+   seed). R1 is still held to all four bands and no three-band jumps.
+5. **A set under four cells reads the ring law.** A radius-0 board is Green, which is what it was
+   before D34 — a percentile over one anchor made it Red.
+
+### What moved in other people's files, and why that was right
+
+- **12 expectations in `test_hex_bingo.py`** re-tuned. The D27 *cell* pins had to go: a cell's band is
+  now a gradient's answer, not a lattice value's, so pinning a cell would pin an accident. New helper
+  `board_bands(session)` reads a board's bands from **its own recipe** — since D34 the seed is part of
+  what a board *is*.
+- **`test_hex_submission.py` (D28–D32) failed 16 of 61** under the new law, every one of them because
+  its fixture charted `(0,0)` claiming tier 3 — a tier the lattice put at the centre and a gradient
+  puts wherever the seed says. Fixed by **pinning the seed** and adding an assertion in `setUp` that
+  fails once, loudly, if the law moves again. `test_hex_layout.py`'s label probe got the same pin.
+- **One template bug found by an existing test:** the D34 header comment was a multi-line `{# #}`,
+  which prints to the reader. Now `{% comment %}`.
+
+### Traps this session hit (both cost a wrong reading)
+
+- **A stale server on a shared port.** Two `runserver` processes were bound to `127.0.0.1:8012`
+  (one from a previous session, without the new template), so the first browser check reported a
+  header **without** the D34 chips and looked like a broken template. It was not: on a fresh port
+  (8013) the chips render. Check the *port*, not only the code.
+- **`--parallel` hides the real failure.** It surfaced a `KeyError: 'submission'` as
+  `TypeError: cannot pickle 'traceback' object`; the real traceback is in the log's head. The
+  16-failure count above came from running the file on its own.
+
+### Verification (exact commands and counts)
+
+```
+manage.py check                          System check identified no issues (0 silenced).
+makemigrations --check --dry-run         No changes detected
+manage.py test spacemarches.test_hex_bingo              Ran 137 tests — OK
+manage.py test spacemarches.test_hex_layout              Ran  41 tests — OK
+manage.py test spacemarches.test_hex_submission          Ran  61 tests — OK
+manage.py test --parallel 4              Ran 1662 tests in 427.487s — OK (skipped=1)
+```
+`test_hex_edit` (81) and `test_templates` were covered by the runs above rather than on their own;
+`test_templates` was the one that caught the multi-line `{# #}` — fixed before the green run.
+
+Browser check: `/spacemarches/hex/XST4FQ/` — 61 badges drawn, **no console errors**, chips reading
+`Layer Inward Core Breach · Generation Coarse Anchor Grid · Seed XST4FQ`.
+
+### Still open
+
+D36 (the entry rail; §24.3's answer **(b)** — official packs queue for staff — is recorded and not
+built), **Q35** (the dial's resolution on a small board), **Q36** (is a smoothing pass worth having at
+a price the mix can survive), **Q23** (is the hotspot base the grid), and D25/D27's promise that a
+resize never re-derives the layer — which is what keeps boards built before this pass untouched.

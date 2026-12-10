@@ -1846,6 +1846,14 @@ class HexSession(models.Model):
         ("inward", "Inward Core Breach"),
         ("hotspot", "Hotspot Elites"),
     ]
+    # D34: the seed pattern a board is generated from. The three the user chose as selectable
+    # options (docs/mesh-app.md §24.3) — each places a handful of anchors and grades the ground
+    # between them, rather than rolling a value for every cell.
+    GENERATION_ALGORITHM_CHOICES = [
+        ("rimcore", "Rim & Core Anchors"),
+        ("coarse", "Coarse Anchor Grid"),
+        ("jitter", "Ring Anchors with Jitter"),
+    ]
     STATUS_CHOICES = [
         ("lobby", "Lobby / Staging"),
         ("active", "Active"),
@@ -1879,6 +1887,26 @@ class HexSession(models.Model):
         default=2, help_text="2 = 19 hexes, 3 = 37 hexes"
     )
     starting_integrity = models.PositiveSmallIntegerField(default=3)
+    generation_algorithm = models.CharField(
+        max_length=16,
+        choices=GENERATION_ALGORITHM_CHOICES,
+        default="coarse",
+        help_text=(
+            "How the board's difficulty is seeded: Rim & Core Anchors grades from the edge "
+            "inward, the Coarse Anchor Grid plants anchors on a lattice, Ring Anchors with "
+            "Jitter follows the ring law with seeded variation. Every cell is then graded "
+            "from the anchors around it (D34)."
+        ),
+    )
+    generation_seed = models.CharField(
+        max_length=40,
+        blank=True,
+        default="",
+        help_text=(
+            "The shareable seed: the same seed with the same settings builds the same board "
+            "for everyone, and a different seed builds a different one."
+        ),
+    )
 
     # Optional Discord & Campaign anchors
     discord_guild_id = models.CharField(max_length=32, blank=True, db_index=True)

@@ -165,6 +165,10 @@
       <span class="hex-chip">Mode <strong>{{ board.mode_label }}</strong></span>
       {# The layer's own choice label is the one source for this name (D21a). #}
       <span class="hex-chip">Layer <strong>{{ session.get_ring_profile_display }}</strong></span>
+      {% comment %}D34: how the board was seeded, and the seed itself -- the seed is what makes a
+      board reproducible for someone else, so it is shown next to the code it sits beside.{% endcomment %}
+      <span class="hex-chip">Generation <strong>{{ session.get_generation_algorithm_display }}</strong></span>
+      <span class="hex-chip" title="The same seed with the same settings builds the same board for everyone.">Seed <strong><code>{{ session.generation_seed|default:session.code }}</code></strong></span>
       <span class="hex-chip" id="hex-radius-chip">Radius <strong>R{{ session.grid_radius }}</strong></span>
       <span class="hex-chip hex-chip--status-{{ session.status }}" id="hex-status-chip">Status <strong>{{ board.status_label }}</strong></span>
       <span class="hex-chip">Players <strong>{{ board.participant_count }}</strong></span>
