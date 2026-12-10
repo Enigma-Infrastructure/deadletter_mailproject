@@ -673,3 +673,48 @@ consistent user checking off (via command)"), taken knowingly.
 **The user's 8011 needs a restart to show this**: that server runs `--noreload` and is serving the
 pre-pass code, exactly as §15 warned. `8012` is the second origin, anonymous, restarted for this
 check.
+
+## 17. Checkpoint — 2026-12-09i: a resize adds a ring and moves nothing (D24)
+
+**Reported.** *"Adding an additional row changed the placement of all the existing locations — and then
+removing it led to the same board as previously - but things were changed in location. I think in
+reality, what we want is for the new row to add onto the board outside, not altering the existing set
+(as people are making bingo's off that!!!) and create new 'unassigned' tiles that use the
+difficulty-type."*
+
+**Reproduced, measured, before the fix.** A scratch radius-2 board (19 tiles, 15 with a challenge),
+through the same call the button makes: grow 2 → 3 → `added 18, removed 0, retiered 10, reallocated 6,
+unassigned 22`, with **8 of the 19 surviving cells re-banded** and **6 challenges moved**; shrink 3 → 2
+→ shape and bands back, but **7 of 19 challenges never returned**.
+
+**Cause.** `resize_grid` re-read the whole layer for the new shape (`layer_tiers(… radius=new_radius …)`)
+and re-dealt through `allocate_challenges(..., frozen_coords=…, keep_item_coords=…)`. It did that
+because the ring law normalises the ring by the radius (`normalized = ring / radius`), so a cell's band
+is a function of how big the board is *now* — and because a cell's name follows its challenge
+(D14/Q8). The three tests describing resizing asserted the re-deal, so the suite was faithfully
+pinning the wrong promise.
+
+**Fixed (D24).** `resize_grid` is now additive: survivors keep band, challenge, owner, state and text;
+the added ring takes its band from `layer_tiers` for the new shape and arrives **unassigned** (the state
+S2's charting pass writes into); a hotspot pocket is never re-drawn on old ground; `retiered` and
+`reallocated` remain in the report as always-0. `allocate_challenges` lost `frozen_coords` /
+`keep_item_coords` and their machinery — only the old resize used them, so the first implementation was
+deleted rather than left beside a second. The canvas message now ends *"Existing nodes were not touched."*
+
+**Verification.** `manage.py check` — no issues. `makemigrations --check --dry-run` — No changes
+detected. `test_hex_edit` + `test_hex_bingo` — **167 tests OK** (`test_hex_edit` 45 → 47). Those two with
+`test_hex_layout` + `test_meshnet_native` — **218 tests OK**. Full suite `manage.py test --parallel 4` —
+**Ran 1550 tests in 347.529s, OK (skipped=1)** (1548 → 1550).
+
+**Browser check** (`127.0.0.1:8012`, restarted onto this code; scratch board `95LT28`, R2, `csvdemo`,
+deleted afterwards). **Add outer ring** → log *"Grid is now R3 — 18 node(s) added, 0 removed. Existing
+nodes were not touched. 22 position(s) Unassigned."*, note `R3 · 37 nodes`, 37 nodes in the DOM; against
+a snapshot taken before the click, **0 of 19** surviving cells had a changed band, challenge or state and
+all 18 added tiles were unassigned at band 4. **Remove outer ring** → *"Grid is now R2 — 0 node(s) added,
+18 removed…"*, 19 nodes, board **identical to the pre-grow snapshot cell for cell (0 differ)**. The
+removal asks first — *"Remove the outer ring of nodes? The server refuses if any of them carry a mark."*
+
+**Mistake kept.** The removal was driven twice badly: first through the page's `confirm()`, then with a
+**synchronous busy-wait inside the page** — which starves the event loop the fetch callback needs, so the
+log never updated and the evaluate timed out. Both clicks had in fact succeeded; a page-side wait must
+yield (`setInterval` + promise). Reading "nothing changed" as an app failure would have been wrong.

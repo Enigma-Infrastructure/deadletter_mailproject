@@ -1585,21 +1585,43 @@ class DifficultyLayerTests(TestCase):
             if hex_ring(q, r) == 3:
                 self.assertEqual(tile.target_difficulty, 4)
 
-    def test_a_resize_re_derives_the_layer_from_the_same_code(self):
+    def test_a_resize_leaves_the_existing_layer_where_it_is(self):
+        # A layer is read for the tiles a resize **creates**; cells already on the board keep the
+        # band they were given. Until 2026-12-09 the whole layer was re-derived from the new shape,
+        # which moved a player's board out from under them (see `resize_grid`).
         session = make_session(mode="bingo_standard", grid_radius=2, ring_profile="hotspot")
+        before = {(t.q, t.r): t.target_difficulty for t in session.tiles.all()}
+
         report = hex_engine.resize_grid(session, 3)
-        self.assertEqual(report["grid_radius"], 3)
+
+        self.assertEqual(report["added"], 18)
+        after = {(t.q, t.r): t.target_difficulty for t in session.tiles.all()}
+        for coord, band in before.items():
+            self.assertEqual(
+                after[coord], band, f"({coord[0]},{coord[1]}) was re-banded by a resize"
+            )
         expected = hex_engine.layer_tiers(
             generate_axial_coords(3), radius=3, profile="hotspot", seed=session.code
         )
-        for tile in session.tiles.all():
+        for tile in session.tiles.filter(ring=3):
             self.assertEqual(tile.target_difficulty, expected[(tile.q, tile.r)])
 
-    def test_a_resize_can_move_a_pocket(self):
-        # Growing the grid plants `hotspot_count(3) = 1` elite where the R2 board had one too, but
-        # the candidate ground changed with the radius, so the pocket is re-drawn rather than kept.
+    def test_a_resize_plants_no_pocket_on_ground_already_on_the_board(self):
+        # Growing the grid asks the hotspot layer for `hotspot_count(5) = 2` elites, and the R2
+        # board has its own; a pocket is only ever drawn on the ring being added, so an elite can
+        # never move under a tile somebody has already walked across.
         session = make_session(mode="bingo_standard", grid_radius=2, ring_profile="hotspot")
-        before = {(t.q, t.r): t.target_difficulty for t in session.tiles.all()}
+        elites_before = {
+            (t.q, t.r)
+            for t in session.tiles.all()
+            if t.target_difficulty == hex_engine.HOTSPOT_TIER
+        }
+
         hex_engine.resize_grid(session, 5)
-        after = {(t.q, t.r): t.target_difficulty for t in session.tiles.all()}
-        self.assertNotEqual(before, {k: v for k, v in after.items() if k in before})
+
+        elites_after = {
+            (t.q, t.r)
+            for t in session.tiles.all()
+            if t.target_difficulty == hex_engine.HOTSPOT_TIER and hex_ring(t.q, t.r) <= 2
+        }
+        self.assertEqual(elites_after, elites_before)

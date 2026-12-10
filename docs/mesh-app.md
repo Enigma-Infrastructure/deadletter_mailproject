@@ -1284,3 +1284,103 @@ No per-line budgets (D19's rectangle decision stands), no change to `LABEL_SIDE_
   carries two lines). Re-measured in-page with the JS's own geometry: **126 of 126 lines fit their
   band's chord, worst overhang 0.000px** — the report's complaint, and the leak the brief was
   written to avoid (a line drawn over a neighbour), both checked against the live board.
+
+## 19. A resize adds a ring and moves nothing (2026-12-09, D24)
+
+### 19.1 The report
+
+> *"Adding an additional row changed the placement of all the existing locations — and then removing
+> it led to the same board as previously - but things were changed in location. I think in reality,
+> what we want is for the new row to add onto the board outside, not altering the existing set (as
+> people are making bingo's off that!!!) and create new 'unassigned' tiles that use the
+> difficulty-type."*
+
+### 19.2 The bug, as measured — before the fix
+
+Reproduced on a scratch radius-2 board (19 tiles, 15 of them carrying a challenge) through the exact
+call the **Add outer ring** button makes:
+
+* **grow 2 → 3:** `added 18, removed 0, retiered 10, reallocated 6, unassigned 22` — and of the 19
+  cells that stay, **8 changed band** and **6 had their challenge moved to another cell**.
+* **shrink 3 → 2:** the shape comes back (19 tiles) and so do the bands (19/19) — but **7 of 19
+  challenges never come back**. The board handed back is not the board that was taken.
+
+### 19.3 Why it did that (verified 2026-12-09)
+
+* `resize_grid` (`services/hex_engine.py`) re-read the whole layer for the new shape —
+  `layer_tiers(coords, radius=new_radius, …)` — wrote `target_difficulty` on every surviving tile,
+  and then re-dealt through `allocate_challenges(..., frozen_coords=…, keep_item_coords=…)`.
+* The law it re-read normalises the ring by the radius: `normalized = ring / radius` in
+  `map_ring_to_difficulty`. Measured bands — R2 `1,2,4`; R3 `1,2,3,4`; R4 `1,1,2,3,4`;
+  R5 `1,1,2,3,3,4` — so ring 2 is tier 4 at R2 and tier 3 at R3. **The old docstring's example
+  ("ring 1 of a radius-2 board is tier 2 and of a radius-3 board tier 1") was wrong**: ring 1 is
+  tier 2 at both. It is corrected in place rather than deleted.
+* The re-deal existed for a real reason: a cell's **name** follows the challenge on it (D14/Q8, the
+  selector is `<Tier>-<Letter>`), so a cell reading `Green-A` while carrying a White challenge is a
+  lie. Only "records" — marked, claimed or hand-titled cells — were frozen, which is why the damage
+  looked partial.
+* **Nothing pinned the invariant.** The three tests that described resizing asserted the *re-deal*
+  (`test_growing_a_board_re_deals_the_bands_and_holds_what_still_fits`,
+  `test_a_resize_re_derives_the_layer_from_the_same_code`,
+  `test_a_resize_can_move_a_pocket`) — the behaviour was in the suite as a promise. That is the
+  general lesson: a test that describes what the code does will keep describing it faithfully long
+  after the description stops being what anyone wants.
+
+### 19.4 D24 — a board is a record, and a resize only ever adds or removes a ring
+
+* **D24. A resize is additive.** Every surviving tile keeps its `target_difficulty`, its
+  `challenge_item`, its `owner`, its `state` and its text, exactly. Band and challenge can no longer
+  drift apart, which is what the re-deal was for: both are now written once, when the tile is created.
+* **D24a. The added ring is unassigned**, and takes its band from the one home for bands
+  (`layer_tiers`, read for the new shape from the board's own seed, D21). It is reported as
+  `Unassigned` positions — the reader-visible state D16 already defines, and the state S2's charting
+  pass writes into (Q17).
+* **D24b. No pocket is planted on old ground.** A hotspot layer is consulted only for the coordinates
+  being created, so an elite can never be re-drawn under a tile somebody has already walked across.
+* **D24c. `retiered`/`reallocated` stay in the report and are always 0.** The six keys stay so no
+  caller has to ask which branch it is in, and so the report can say so again the day a resize does
+  move something. The canvas message changed with it — *"…removed. Existing nodes were not touched."* —
+  because a board whose contents moved without a word is a board the Storyteller cannot trust, and a
+  board that *did not* move should say that too.
+* **Non-goals:** no "re-deal this board" action (rebuild is the way today; a re-deal is its own brief
+  because it must warn that it moves play); **no migration** — no stored value changed meaning, only
+  the write path stopped rewriting them.
+
+### 19.5 What pins it
+
+**Pins (`spacemarches/test_hex_edit.py` +3, one replaced; `spacemarches/test_hex_bingo.py`, two
+replaced):**
+
+| test | what it would catch |
+| --- | --- |
+| `test_growing_a_board_leaves_every_existing_tile_exactly_as_it_was` | band, challenge **and** state of every surviving cell, cell by cell; and that the report says `retiered`/`reallocated` are 0 instead of going quiet |
+| `test_the_added_ring_is_unassigned_and_carries_the_layers_band` | every added tile: no challenge, and a band equal to `layer_tiers` for the new shape; `unassigned` in the report equals the board's empty positions |
+| `test_growing_then_shrinking_gives_the_board_back_unchanged` | the whole round trip, cell for cell — the reported symptom, in one assertion |
+| `test_a_resize_leaves_the_existing_layer_where_it_is` (bingo) | the hotspot layer is read for the added ring only, never for cells already on the board |
+| `test_a_resize_plants_no_pocket_on_ground_already_on_the_board` (bingo) | the elites on ring ≤ 2 survive a growth to R5 unchanged |
+
+### 19.6 As built (2026-12-09i)
+
+* `services/hex_engine.resize_grid` rewritten; `allocate_challenges` lost `frozen_coords`,
+  `keep_item_coords` and the `used_ids` / kept-tile machinery that only the old resize used — the
+  first implementation deleted rather than left beside a second one.
+* Files: `services/hex_engine.py`, `templates/spacemarches/simulspace_hex.html` (the message and its
+  comment), `spacemarches/test_hex_edit.py`, `spacemarches/test_hex_bingo.py`.
+* **Verification:** `manage.py check` — no issues; `makemigrations --check --dry-run` — No changes
+  detected; `test_hex_edit` + `test_hex_bingo` — **167 tests OK**; those two with `test_hex_layout`
+  and `test_meshnet_native` — **218 tests OK**; full suite `manage.py test --parallel 4` —
+  **Ran 1550 tests in 347.529s, OK (skipped=1)**.
+* **Browser check** (second server `127.0.0.1:8012`, scratch board `95LT28`, R2, owned by `csvdemo`,
+  deleted afterwards): pressing **Add outer ring** gave the log *"Grid is now R3 — 18 node(s) added, 0
+  removed. Existing nodes were not touched. 22 position(s) Unassigned."*, the note `R3 · 37 nodes` and
+  37 nodes in the DOM; against a database snapshot taken before the click, **0 of 19** surviving cells
+  had a changed band, challenge or state, and all 18 added tiles were unassigned at band 4. Pressing
+  **Remove outer ring** gave *"Grid is now R2 — 0 node(s) added, 18 removed…"*, 19 nodes, and a board
+  **identical to the pre-grow snapshot, cell for cell (0 cells differ)**.
+* Servers: `8012` was restarted onto this code; the long-running `8011` was not touched (it still
+  serves pre-CSV code and needs a manual restart).
+* **Mistake kept on the record:** driving the removal first hit the page's `confirm()` and, on retry, a
+  **synchronous busy-wait inside the page** — which starves the very event loop the fetch callback
+  needs, so the log never updated and the evaluate timed out. A page-side wait must yield
+  (`setInterval` + a promise). The honest reading of "the log did not change" was *my loop*, not the
+  app — the second look, minutes later, showed the removal had completed both times.

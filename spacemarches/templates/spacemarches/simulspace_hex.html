@@ -890,11 +890,11 @@
         note.textContent = "R" + s.grid_radius + " · " + boardState.tiles.length + " nodes";
       }
       var report = data.report || {};
+      // A resize only ever adds or removes a ring: every node already on the board keeps its band,
+      // its challenge and its marks, so the reader is told the contents did not move rather than
+      // left to wonder whether they had.
       var gridNote = "Grid is now R" + s.grid_radius + " — " + (report.added || 0) + " node(s) added, "
-        + (report.removed || 0) + " removed.";
-      // A resize re-reads the bands, so a challenge whose ring changed tier is re-dealt. Say so:
-      // a board whose contents moved without a word is a board the Storyteller cannot trust.
-      if (report.reallocated) gridNote += " " + report.reallocated + " challenge(s) re-dealt.";
+        + (report.removed || 0) + " removed. Existing nodes were not touched.";
       if (report.unassigned) gridNote += " " + report.unassigned + " position(s) Unassigned.";
       setLog(gridNote);
     }).catch(function () { busy = false; setLog("Request failed — network or server error."); });

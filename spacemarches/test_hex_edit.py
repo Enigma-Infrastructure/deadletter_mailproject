@@ -20,6 +20,7 @@ from django.utils import timezone
 from spacemarches.models import HexTileClaim, HexSteward
 from spacemarches.services import hex_engine
 from spacemarches.services.hex_engine import MAX_GRID_RADIUS, map_ring_to_difficulty
+from spacemarches.services.hex_layout import generate_axial_coords
 from spacemarches.test_hex_bingo import make_category, make_item, make_participant, make_session
 
 User = get_user_model()
@@ -298,11 +299,13 @@ class HexGridEditTests(BoardEditTestCase):
         self.assertIn("moves", payload["error"])
         self.assertTrue(self.session.tiles.filter(pk=outer.pk).exists())
 
-    def test_growing_a_board_re_deals_the_bands_and_holds_what_still_fits(self):
-        # D14/Q8: a tile's name follows the challenge on it, so a resize that re-reads the rings
-        # must also re-read the challenges — otherwise a cell reads `Green-A` while carrying a
-        # White challenge. What still belongs where it is stays put, which is what stops growing
-        # a board from shuffling the challenges a player has already walked past.
+    def test_growing_a_board_leaves_every_existing_tile_exactly_as_it_was(self):
+        # The board is a **record**: people are playing against it, and a bingo someone has already
+        # earned must not move because somebody else added a ring. Until 2026-12-09 a resize
+        # re-read the layer and re-dealt the challenges — on a radius-2 board that moved 6 of 19
+        # challenges and re-banded 8 of 19 cells — which was reported as *"adding an additional row
+        # changed the placement of all the existing locations"*. This pins the opposite, cell by
+        # cell: band, challenge, state, all three.
         pool = []
         for tier in (1, 2, 3, 4):
             for i in range(6):
@@ -310,30 +313,66 @@ class HexGridEditTests(BoardEditTestCase):
         session = make_session(
             mode="bingo_standard", grid_radius=2, created_by=self.owner, placed_items=pool
         )
-        # Ring 1 is tier 2 on a radius-2 board and still tier 2 at radius 3, so its challenge
-        # belongs where it is across the change.
-        kept = session.tiles.get(ring=1, q=1, r=0)
-        kept_item_id = kept.challenge_item_id
+        before = {
+            (t.q, t.r): (t.target_difficulty, t.challenge_item_id, t.state)
+            for t in session.tiles.all()
+        }
 
         report = hex_engine.resize_grid(session, 3)
 
         self.assertEqual(report["grid_radius"], 3)
         self.assertEqual(report["added"], 18)
-        session.refresh_from_db()
-        for tile in session.tiles.all():
-            if tile.challenge_item_id is None:
-                continue
+        # Nothing is re-read or re-dealt, and the report says so rather than going quiet about it.
+        self.assertEqual(report["retiered"], 0)
+        self.assertEqual(report["reallocated"], 0)
+        after = {
+            (t.q, t.r): (t.target_difficulty, t.challenge_item_id, t.state)
+            for t in session.tiles.all()
+        }
+        for coord, was in before.items():
             self.assertEqual(
-                tile.challenge_item.difficulty,
-                tile.target_difficulty,
-                f"({tile.q},{tile.r}) carries a {tile.challenge_item.difficulty} challenge "
-                f"but reads as tier {tile.target_difficulty}",
+                after[coord], was,
+                f"({coord[0]},{coord[1]}) moved during a grow: {was} -> {after[coord]}",
             )
-        # A challenge that still belongs to its ring is not thrown away by the re-deal; one whose
-        # ring changed band is re-dealt (ring 2 was tier 4 and is tier 3 at radius 3).
-        self.assertEqual(session.tiles.get(pk=kept.pk).challenge_item_id, kept_item_id)
-        for tile in session.tiles.filter(ring=2):
-            self.assertNotEqual(tile.target_difficulty, 4)
+
+    def test_the_added_ring_is_unassigned_and_carries_the_layers_band(self):
+        # "Create new 'unassigned' tiles that use the difficulty-type": the added ring is empty
+        # ground the reader can see and a charting pass can write into, and its band comes from the
+        # one home a new board's bands come from (D21) rather than from a guess.
+        session = make_session(mode="bingo_standard", grid_radius=2, created_by=self.owner)
+        report = hex_engine.resize_grid(session, 3)
+
+        expected = hex_engine.layer_tiers(
+            generate_axial_coords(3), radius=3, profile=session.ring_profile, seed=session.code
+        )
+        added = session.tiles.filter(ring=3)
+        self.assertEqual(added.count(), 18)
+        for tile in added:
+            self.assertEqual(tile.target_difficulty, expected[(tile.q, tile.r)])
+            self.assertIsNone(tile.challenge_item_id, "a new position arrived already filled")
+        self.assertEqual(
+            report["unassigned"],
+            session.tiles.filter(challenge_item__isnull=True).count(),
+        )
+
+    def test_growing_then_shrinking_gives_the_board_back_unchanged(self):
+        # The reported symptom: removing the row restored the board's shape but not its contents.
+        # The round trip is the cheapest statement of the whole invariant.
+        session = make_session(mode="bingo_standard", grid_radius=2, created_by=self.owner)
+        before = {
+            (t.q, t.r): (t.target_difficulty, t.challenge_item_id)
+            for t in session.tiles.all()
+        }
+
+        hex_engine.resize_grid(session, 3)
+        report = hex_engine.resize_grid(session, 2)
+
+        self.assertEqual(report["removed"], 18)
+        after = {
+            (t.q, t.r): (t.target_difficulty, t.challenge_item_id)
+            for t in session.tiles.all()
+        }
+        self.assertEqual(after, before, "the board came back changed")
 
     def test_a_marked_tile_keeps_its_challenge_and_its_tier_through_a_resize(self):
         player = User.objects.create_user(username="kept-player", password="pw")
@@ -350,7 +389,7 @@ class HexGridEditTests(BoardEditTestCase):
 
         tile.refresh_from_db()
         self.assertEqual(tile.challenge_item_id, item.pk)
-        self.assertEqual(tile.target_difficulty, 4)  # the record's own tier, not ring 1's new band
+        self.assertEqual(tile.target_difficulty, 4)  # a record keeps what it records
         self.assertEqual(tile.owner_id, participant.pk)
 
     def test_hand_written_text_survives_a_resize_and_its_challenge_stays_with_it(self):

@@ -352,8 +352,6 @@ def allocate_challenges(
     focus_category_ids=frozenset(),
     completed_item_ids=frozenset(),
     selection_by_tier: dict[int, list[HexChallengeItem]] | None = None,
-    frozen_coords=(),
-    keep_item_coords=(),
 ) -> dict[str, int]:
     """Give every tile an item of its own tier, one tier down, or nothing at all.
 
@@ -364,22 +362,14 @@ def allocate_challenges(
     own band and carries no item, which the reader sees as `Unassigned` (D16) — a position the
     Storyteller or a later charting can still write into.
 
-    `frozen_coords` are tiles that are a record — marked, claimed, or hand-titled — and keep both
-    their item and their tier whatever the bands now say. `keep_item_coords` keep their item
-    because it still belongs to their band, which is what stops a resize from shuffling every
-    challenge on the board; their items count as spent either way.
+    Only a board being *built* comes through here. A resize does not: adding a ring leaves every
+    existing tile's item and band exactly as they were and leaves the new positions unassigned,
+    because a board people are already playing against is a record (see `resize_grid`).
 
     Mutates `target_difficulty` and `challenge_item` on the tiles in memory and writes nothing.
     Returns `{placed, degraded, unassigned, selection_used, selection_unplaced}`.
     """
     tiles_by = {(t.q, t.r): t for t in tiles}
-    frozen = set(frozen_coords)
-    keep = set(keep_item_coords)
-    used_ids = {
-        t.challenge_item_id
-        for t in tiles
-        if t.challenge_item_id and (t.q, t.r) in frozen | keep
-    }
     geo: dict[tuple[int, int], int] = {}
     for coord, tile in tiles_by.items():
         try:
@@ -389,28 +379,18 @@ def allocate_challenges(
         geo[coord] = min(4, max(1, band))
 
     selection = {tier: list(items) for tier, items in (selection_by_tier or {}).items()}
-    for tier, items in selection.items():
-        selection[tier] = [it for it in items if it.id not in used_ids]
     selection_total = sum(len(items) for items in selection.values())
     pool_by_tier: dict[int, list[HexChallengeItem]] = {}
     for item in pool:
-        if item.id in used_ids:
-            continue
         pool_by_tier.setdefault(item.difficulty, []).append(item)
 
-    # A kept tile is already satisfied: seeded as assigned so no band competes for it, and the
-    # final sweep cannot take its item away for the crime of not being picked again.
-    assigned: dict[tuple[int, int], int] = {
-        coord: geo[coord] for coord in keep if coord in tiles_by
-    }
+    # Which positions this pass has filled. A tile that gets nothing keeps its own band and is
+    # counted as unassigned by the sweep below (D16).
+    assigned: dict[tuple[int, int], int] = {}
     pending_above: list[tuple[int, int]] = []
     placed = degraded = unassigned = selection_used = 0
     for tier in (4, 3, 2, 1):
-        own = [
-            coord
-            for coord in tiles_by
-            if coord not in frozen and coord not in assigned and geo[coord] == tier
-        ]
+        own = [coord for coord in tiles_by if coord not in assigned and geo[coord] == tier]
         # `pending_above` holds band `tier + 1`'s leftover positions: the one step down D18 allows.
         down = [coord for coord in pending_above if coord not in assigned]
         selected = selection.get(tier, [])
@@ -451,7 +431,7 @@ def allocate_challenges(
         pending_above = [coord for coord in own if coord not in assigned]
 
     for coord, tile in tiles_by.items():
-        if coord in frozen or coord in assigned:
+        if coord in assigned:
             continue
         tile.challenge_item = None
         tile.target_difficulty = geo[coord]
@@ -559,20 +539,26 @@ def create_hex_session(
 
 @transaction.atomic
 def resize_grid(session: HexSession, new_radius: int) -> dict:
-    """Grow or shrink a board by whole rings, and re-read every tile's tier.
+    """Grow or shrink a board by whole rings — **additively**, never by moving what is there.
 
-    Tiers are re-read because the layer is a function of the *current* shape: the ring law
-    normalises the ring by the radius (ring 1 of a radius-2 board is tier 2 and of a radius-3
-    board tier 1), and a hotspot layer plants `hotspot_count(radius)` elites, so growing the grid
-    can move a pocket as well as re-band what is around it. And because the
-    name of a tile follows the challenge on it (D14/Q8, the selector is `<Tier>-<Letter>`), the
-    re-read is followed by a re-deal: a challenge whose tier no longer matches the ring it sits
-    on is released to the pool and the bands are filled again by the same rule the board was
-    built with. A challenge that *still* belongs where it is stays there, so growing a board does
-    not shuffle the challenges a player has already walked past.
+    A resize adds a ring of empty positions or takes one away. Every tile that stays keeps its own
+    `target_difficulty`, its challenge, its owner and its text exactly as they were, and that is the
+    point: a board people are playing against is a **record**, so a bingo someone has already earned
+    must not move because somebody else added a ring. Until 2026-12-09 this re-read the whole layer
+    and re-dealt the challenges, because the ring law normalises the ring by the radius (ring 2 of a
+    radius-2 board is tier 4, and tier 3 at radius 3 — the example the old docstring gave, *ring 1 is
+    tier 2 at radius 2 and tier 1 at radius 3*, was wrong: ring 1 is tier 2 at both). The effect was reported as *"adding an
+    additional row changed the placement of all the existing locations"*: measured on a radius-2
+    board, growing it moved **6 of 19** challenges and re-banded **8 of 19** cells, and shrinking it
+    back brought the bands home (19/19) but never the challenges (12/19) — the board you were given
+    back was not the board you had.
 
-    What a tile has as a record survives untouched: a marked or claimed tile, and the
-    Storyteller's own text, keep their challenge and their tier whatever the bands now say.
+    The added ring takes its band from the one home a new board's cells take theirs from —
+    `layer_tiers`, read for the new shape from the seed the board was built with (D21) — and comes
+    out **unassigned**: an empty position the reader can see and a charting pass can write into
+    later (D15–D18), not a re-deal of what is already on the board. A pocket a hotspot layer would
+    plant lands only on the new ring, so an elite is never re-drawn under a tile somebody has
+    already walked across.
 
     A ring carrying anybody's mark is refused rather than dropped: a player's claim lives on
     its tile, and silently taking a player's mark away to satisfy a grid edit is a write nobody
@@ -580,9 +566,11 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
     allow or a ring that is not empty to remove — the caller has already refused an archived
     board (see `move_refusal`).
 
-    Returns a report: {added, removed, retiered, reallocated, unassigned, grid_radius}. Asking for
-    the radius the board already has is not an error and reports **no changes** — the same six keys
-    every time, so a caller may read any of them without asking which branch it is in.
+    Returns a report: {added, removed, retiered, reallocated, unassigned, grid_radius}. `retiered`
+    and `reallocated` are now always 0; the keys stay so a caller never has to ask which branch it
+    is in, and so the report can say so again the day a resize does move something. `unassigned`
+    counts the board's empty positions after the change. Asking for the radius the board already
+    has is not an error and reports **no changes**.
     """
     if not (1 <= new_radius <= MAX_GRID_RADIUS):
         raise ValueError(
@@ -609,50 +597,17 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
             raise ValueError("The outer ring has marks on it — clear those fields before removing it.")
 
     profile = session.ring_profile
-    # The layer, read once for the new shape, from the same seed the board was built with, so a
-    # resize re-derives it rather than guessing (D21).
+    # The layer, read once for the new shape from the same seed the board was built with (D21) —
+    # but consulted **only** for the tiles this resize creates. A surviving tile is never re-banded
+    # and never re-dealt: it is not a function of the board's present shape, it is what the board
+    # wrote down.
     tiers = layer_tiers(sorted(wanted), radius=new_radius, profile=profile, seed=session.code)
     kept = {(q, r): t for (q, r), t in existing.items() if (q, r) in wanted}
 
-    # Snapshot before anything is released: a tile whose challenge ends up unfilled must still
-    # be written, or the item it lost stays on it in the database for ever.
-    before = {
-        coord: (tile.target_difficulty, tile.challenge_item_id)
-        for coord, tile in kept.items()
-    }
-
-    # Which surviving tiles are a record, and which challenges still belong where they are. A
-    # dropped ring's items are not in `kept`, so releasing them costs nothing: the pool is read
-    # after the drop, and an item no tile holds is free again.
-    frozen: list[tuple[int, int]] = []
-    keep_item: list[tuple[int, int]] = []
-    for coord, tile in kept.items():
-        held = bool(
-            tile.owner_id
-            or tile.state in {"contested", "claimed", "burned"}
-            or (tile.custom_title or "").strip()
-        )
-        if held:
-            frozen.append(coord)
-        elif tile.challenge_item is not None and tile.challenge_item.difficulty == tiers[coord]:
-            keep_item.append(coord)
-        elif tile.challenge_item_id:
-            tile.challenge_item = None
-
-    retiered = 0
-    for coord, tile in kept.items():
-        band = tiers[coord]
-        if coord in frozen and tile.challenge_item is not None:
-            # A record keeps what it records; its tier follows its own challenge (Q8).
-            tier = tile.challenge_item.difficulty
-        else:
-            tier = band
-        if tile.target_difficulty != tier:
-            tile.target_difficulty = tier
-            retiered += 1
-
     for q, r in sorted(wanted - set(existing)):
         ring = hex_ring(q, r)
+        # Left unassigned on purpose: a new ring is empty ground for a charting pass to write
+        # into, not a reason to re-deal a board somebody is already playing.
         kept[(q, r)] = HexTile(
             session=session,
             q=q,
@@ -662,27 +617,7 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
             state=_initial_tile_state(session.mode, ring),
         )
 
-    pool = list(HexChallengeItem.objects.filter(is_active=True).select_related("category"))
-    report = allocate_challenges(
-        list(kept.values()),
-        pool,
-        frozen_coords=frozen,
-        keep_item_coords=keep_item,
-    )
-
     to_create = [tile for tile in kept.values() if tile.pk is None]
-    reallocated = 0
-    for coord, tile in kept.items():
-        if tile.pk is None:
-            continue
-        old_tier, old_item = before[coord]
-        if (tile.target_difficulty, tile.challenge_item_id) == (old_tier, old_item):
-            continue
-        tile.save(update_fields=["target_difficulty", "challenge_item"])
-        # `reallocated` counts **challenges** that moved: a tile with nothing on it that simply
-        # reads a different band is not a re-deal, and saying it was would make the report lie.
-        if tile.challenge_item_id != old_item:
-            reallocated += 1
     if dropped:
         HexTile.objects.filter(id__in=[t.id for t in dropped]).delete()
     if to_create:
@@ -692,9 +627,13 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
     return {
         "added": len(to_create),
         "removed": len(dropped),
-        "retiered": retiered,
-        "reallocated": reallocated,
-        "unassigned": report["unassigned"],
+        "retiered": 0,
+        "reallocated": 0,
+        "unassigned": sum(
+            1
+            for tile in kept.values()
+            if tile.challenge_item_id is None and not (tile.custom_title or "").strip()
+        ),
         "grid_radius": new_radius,
     }
 

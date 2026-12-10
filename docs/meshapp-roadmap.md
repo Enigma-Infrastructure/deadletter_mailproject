@@ -254,7 +254,7 @@ S1 because it is the only item that needs no new user-facing concept to be usefu
 | # | Slice | What it needs | State |
 | --- | --- | --- | --- |
 | **S1** | **Difficulty map layers: elites that propagate outward** | `hex_engine` per-cell laws + a third `ring_profile` + a migration for the choice labels; no new tables | **built 2026-12-10 (D21)** — brief §4, build `mesh-app.md` §16 |
-| S2 | The charting loop: propose → window → lock → rep | `HexTileSubmission` + `RepEvent` (§14.4 P1/P2) + a frontier definition (Q13) + the window (Q20) | briefed in `mesh-app.md` §14; decisions Q13–Q17 open |
+| S2 | The charting loop: propose → window → lock → rep | `HexTileSubmission` + `RepEvent` (§14.4 P1/P2) + a frontier definition (Q13) + the window (Q20) | briefed in `mesh-app.md` §14; decisions Q13–Q17 open; a resized board's added ring already arrives as **unassigned positions** for it to fill (D24a, 2026-12-09) |
 | S3 | The tile clock | a timer row, a sweeper command, and every sentence the page says about a tile that is waiting (Q21) | new; no data |
 | S4 | Scavenger mode and evidence | a Discord evidence row (link/message id, who confirmed it), a scoring catalogue surface, and the deletion story (Q22) | new; no data |
 | S5 | Rep networks on Spacemarches | a network membership + standing model, deliberately separate from per-tile rep and from Deadletter's `reputation-backlog.md` (Q25) | new; no design |
