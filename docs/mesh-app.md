@@ -2185,3 +2185,126 @@ a Storyteller and *Orange-C* to a player), so the rail computes selectors **once
 
 **Not built in this pass:** D32 the frontier mode (Q33 — recorded, not faked), a bot-side capture
 (`captured_from="bot"`), and image attachments (Q34).
+
+## 24. Brief — the difficulty a player *sees*, the shape a board is born with, and the rail as a content door (2026-12-10k, D33–D36)
+
+**The report, in the user's words.** *"The difficulty changes made it so the unassigned tiles next to a
+high difficulty, graded down a step. Rather than having the tiles next to a white, asking for a white
+submission — it now seems to prompt for a red (the lower step). Step down should be one further away.
+**ALL** map generation types now use a random algorithm, instead of a gradient from high -> low (which
+is what the 'random elites' should be. And even that is not correct, as it's **chosen** every spot
+randomly, instead of choosing and placing the 'white' (hardest) spots, and generating the gradient from
+there.)"* — and then a direction: *"I think we can use the same submissions rail/flow for the 'user
+submitted dossier entries'. (Including the pack data we previously made a .csv import for.) Allow users
+to help curate/update the compendiums first with official content, then with homebrew/custom."*
+
+### 24.1 What exists (verified 2026-12-10k, against the code)
+
+- **The step-down is one hop too eager.** `hex_engine.display_bands` (hex_engine.py:510) walks a
+  frontier out from every content-bearing cell and reads `reading = max(1, source - (taken + 1))`
+  (hex_engine.py:566) — so the ring **touching** a White reads band 3 (**Red**), and a White lights
+  `3, 2, 1, 1` over four rings. This is D25's own sentence (*"one band lower per step"*), and it is why
+  a player standing next to White ground is asked for a Red submission.
+- **The two ring profiles no longer have a shape.** `layer_tiers` (hex_engine.py:413) routes `outward`
+  and `inward` through `generate_bands(..., spec=resolve_mode(mode))` → `GRID_SPEC` — a period-9
+  lattice (D27). Measured on the boards left in the dev DB: `C3RU7P` (inward R4, 10/13/19/19) has
+  **26%** of adjacent pairs sharing a band and **44** pairs jumping three bands; `L101DD` (outward R4,
+  7/22/15/17) **26%** and **28**. The area mix is good; adjacency is noise.
+- **The hotspot profile is the only one that is a gradient** — `max(map_ring_to_difficulty, HOTSPOT_TIER
+  − distance to nearest elite)`, `hotspot_coords` seeding the pockets. `K4FR7A` (R5): 4/4/51/32, **57%**
+  of adjacent pairs sharing a band, **zero** three-band jumps. So the *elites* mode reads as the
+  gradient the user wants and the two plain profiles read as the random one — exactly backwards.
+- **The elites' hard spots are spaced, not "every cell rolled":** `hotspot_coords` picks
+  `max(1, radius // 2)` pockets on the inner half, at least two steps apart, seeded by the session
+  code (D21). Its base, however, is still the **ring law** (`map_ring_to_difficulty`), which is why R5
+  comes out 4/4/51/32 — top-heavy at Red/White — and why Q23 (grid base vs ring base) is open.
+- **The content door the rail could become already has one write path.**
+  `spacemarches/services/ep2_csv_service.py` validates a whole file and writes per row through
+  `validated_entry_data` + `persist_custom_entry` (the CSV brief's own split, `docs/ep2-content-import.md`
+  §8); `design_pack_service.ensure_can_edit_design_pack` is the door, and it **refuses `is_official`
+  packs outright** (`design_pack_service.py:182`, staff included). The D26 curation surface already
+  lets a user author a library challenge and edit *their own* item (`can_edit_challenge` = author or
+  staff), on exactly the rail-as-proposal idea, one table over.
+
+### 24.2 What is missing precisely
+
+1. **The display gradient's step-down starts one ring too close** (D33). The floor (`max(1, …)`) and the
+   reach (`taken >= source`) are right; the decrement is not.
+2. **A construction that is a gradient *and* balanced** (D34). The ring law has the shape and the wrong
+   areas (inward R4 = 1/6/12/42 — the complaint D27 answered); the lattice has the areas and no shape.
+   Neither is what the user is asking for: **place the hard spots, then grade outward from them.**
+3. **The elites mode should be the same construction with random *placement*** (D35) — the randomness
+   belongs in *where the White spots are chosen*, spaced on purpose, not in each cell's value (Q23's
+   "derived vs placed hotspots" is the same question, one level down).
+4. **The rail is node-shaped only.** `HexTileSubmission` points at `(session, tile, participant)`; an
+   entry proposal points at `(pack, entry)` — a different subject with the same flow.
+
+### 24.3 Decisions to settle
+
+- **D33 — the step-down moves one ring out.** *Recommended:* `reading = max(1, source - taken)` — a
+  cell touching a White **is** White ground, Red begins one hop further, and the reach stays four rings
+  (`4, 3, 2, 1`). *Alternative (a):* keep the shift **and** stretch the reach to five rings
+  (`4, 4, 3, 2, 1`), which puts one more ring of hard ground under every White. *Decided by the user.*
+- **D34 — the ring profiles are born as a gradient from placed seeds.** *Recommended:* one function
+  `bands_from_seeds(cells, seeds, *, reach, floor)` becomes creation's law for **all three** profiles,
+  which differ only in where the seeds come from and how strong they are: `outward` seeds the rim,
+  `inward` the core, `hotspot` a spaced subset of the inner half; each seed carries a band, and a cell
+  takes `max(seed band − steps, floor)` (the same `max` construction `display_bands` and the hotspot
+  law already use, so empty ground and born ground read alike). The **integrity dial** then decides the
+  seed count/strength, which is what keeps all four bands on the board (D27e/D27f stay answered).
+  *Options:* the seed *pattern* — (a) ring/corner anchors graded inward (smooth and predictable),
+  (b) a coarse anchor lattice with the gradient between anchors (between the two), (c) the ring law's
+  own anchors with per-seed jitter. *Decided by the user; (b) is the recommendation, because it keeps
+  a measurable share of every band without pretending to be random.*
+- **D35 — the elites' randomness is the placement, not the values.** *Recommended:* `hotspot_coords`
+  keeps choosing the pockets (seeded, spaced, inner half) and the gradient is generated from them —
+  rather than each cell rolling its own value, which is what a reader sees today as speckle. *Decided
+  by the user.*
+- **D36 — the rail is also the content door.** *Recommended:* the same flow (propose with a reason →
+  a curator accepts or refuses → refusal writes nothing), with the subject changed: a **single**
+  entry proposal for a pack, accepted through `validated_entry_data` + `persist_custom_entry` (the
+  CSV lane's own writers — no second content path), against a **new table** rather than overloading
+  `HexTileSubmission`, whose FKs are a board and a node. *Options for the gate:* (a) any signed-in user
+  may propose, the pack's editor accepts — which needs a rule for **official** packs, since
+  `can_edit_design_pack` refuses them (staff-only acceptance is the D26c precedent); (b) proposals
+  into official packs are allowed but land as a *correction* queued for staff only, while a pack you
+  own is accepted by you; (c) proposals only into packs you own (which answers nothing the user asked
+  for). *Decided by the user; (b) is the reading of "first with official content, then with
+  homebrew".*
+
+### 24.4 What the data does not support
+
+- **A per-cell random *seed* is not a design.** The stated spec — one integer band per cell — cannot
+  express "this region is hard"; that is what the seed list is for. So D34/D35 need no migration and
+  add no column: the bands stay `target_difficulty`, and a board built before the change keeps the
+  bands it stored (the no-migration promise of §22.9).
+- **A proposal cannot be reviewed by reading it alone.** An entry proposal that *edits* an official
+  row needs the before/after the CSV report already prints (`Row|Column|Value|Problem`) — the data
+  holds the proposed payload, so a diff is derivable at read time and must not be stored.
+- **An entry has no "mark", so the evidence lane does not transfer.** Nothing on a pack row is owned
+  per person the way a `HexTileClaim` is; the rail's evidence half has no subject here, and is out of
+  scope.
+
+### 24.5 Non-goals for this pass
+
+- No second content write path: entry acceptance calls the CSV lane's writers.
+- No change to what the CSV *file* lane does (bulk import stays a Storyteller/owner door), and no
+  attempt to open `is_official` packs to direct writes.
+- No new rendering of a proposed entry in the MeshNet bundle (the compendium page shows it server-side,
+  like the rest of the pack surface).
+- Q23 (grid base for hotspot), Q28 (is intensity its own field) and Q29 (does a resize re-derive) are
+  untouched here — D34's seeds are read once at creation, exactly like D25/D27.
+
+### 24.6 What will pin it
+
+- A cell touching a White reads band 4 and a cell two hops away reads 3 (D33), pinned cell for cell
+  against a hand-built board, plus the reach staying four rings.
+- **Adjacency is the measurable promise of D34:** the share of adjacent pairs sharing a band and the
+  number of three-band jumps are both computed from stored bands, so the test asserts a floor on
+  smoothness *and* a spread over all four bands — the two numbers this brief was written from
+  (26% / 28–44 jumps today; the hotspot profile's 57% / 0 shows what is reachable).
+- The elite mode's pockets are **spaced and placed**, pinned by name as the existing `hotspot_coords`
+  tests do, and every generated board still carries all four bands (the D27e guarantee).
+- A proposal is refused as itself (not a 500) when the entry key is taken, when the caller may not
+  write the pack, and when the payload is invalid; acceptance writes **one** row through
+  `persist_custom_entry` and a refusal writes **nothing**.
