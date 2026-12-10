@@ -26,6 +26,33 @@ Two rules pages were read for the **domain**, not for a schema:
 in the extract, so the infomorph list below is taken from the CRB rows themselves instead — which
 is the better evidence anyway, because the rows are what we would be modelling.
 
+## What the store must hold, and why — the user's principle (2026-12-09)
+
+> *"This is why we want our database to hold the items and things, because they can exist multiple
+> times in different forms (IE: The core robot model — is different than an instanced robot +
+> character sheet/ego)."* — the user, 2026-12-09
+
+That is the model's foundation and every decision below is read against it: **a thing has its own
+identity in the store, and an instance of it is a different record that points at the thing.** The
+reason is not tidiness, it is duplication — and the corpus already demonstrates the problem in three
+ways, measured:
+
+* **The same thing is several rows.** **262** `(category, name)` pairs exist in more than one source.
+  `gear / AR Illusion` is two rows (`c2mWuoFOEhrNVblR` from `bubz-ep2e`, `ep-crb:software:OUwhcOwBFzTJU688`
+  from `meshnet`); `gear / Psychosurgery` is **four**; `character / Njál` is an instance twice over
+  (`ep-crb:character:cwte80OcP1yBvMFN` and `19BofwooFcAeDgtP`). Nothing says these are one thing.
+* **One column speaks three dialects.** `entry_id` is unique across all rows, but `bubz-ep2e` rows use
+  a bare Foundry key (`c2mWuoFOEhrNVblR`), `meshnet` rows use `<pack>:<type>:<key>`
+  (`ep-crb:software:…`), and pack-lane rows use `<pack>:<key>` (`csv-demo:access-jacks`). Three
+  schemes in the field the store relies on for identity is how "the same thing" becomes unfindable.
+* **An instance holds nothing to point at.** A `GeneratedCharacter` — our own instanced character —
+  has no morph, design or shell reference at all; its `raw_data` is a dict containing `concept` and
+  little else. The instance neither names the thing nor carries it, so "which core model is this an
+  instance of" is not a question the rows answer.
+
+So the first slice is not cosmetic: a thing cannot be referenced before it can be *named*, and today
+it can be named three ways or not at all.
+
 ## 1. What exists today (verified)
 
 **The row.** `Ep2Entry` (`spacemarches/models.py:854`) is a flat row whose only relation is a
@@ -165,9 +192,11 @@ are anchors.
 ## 4. Decisions
 
 Each is written as the question, the options, who decides, and its state. **Decided by the user
-(2026-12-09):** CM3 (an instance names the type it is built on) and CM6 (a fork extends the rail
-node). **What still gates the first slice:** only CM1, and its recommendation needs nothing new.
-CM4–CM5 shape that slice; CM2 and CM7–CM9 are for later ones.
+(2026-12-09):** CM3 (an instance names the type it is built on), CM6 (a fork extends the rail node),
+and CM9 (the thing and the instance are different records, because a thing exists in many forms).
+**Awaiting the user:** CM10 (one identity per thing across the lanes — the 262 duplicates and the
+three id dialects). **What still gates the first slice:** only CM1, and its recommendation needs
+nothing new. CM4–CM5 shape that slice; CM2 and CM7–CM8 are for later ones.
 
 * **CM1 — what a part reference *is*, in our store.** (a) a typed edge table
   (`ContentPart(parent, part, kind, order, quantity)`, FKs, validated at write time); (b) keep the
@@ -221,13 +250,25 @@ CM4–CM5 shape that slice; CM2 and CM7–CM9 are for later ones.
   CSV support in this pass. **Recommendation: the second file, in a later slice** — it keeps C7 and
   gives a human a way to author the parts the corpus lacks. *Decided by: the engineer.*
 
-* **CM9 — is an instance a `character`, or its own concept?** Every instance is today a `character`
-  row shared by premades, creatures, robots and vehicles and discriminated only by `egoType`.
-  (a) keep one shape and classify at read time by `egoType`, plus whether a type link exists;
-  (b) give an instance its own category or concept. **(a) is the recommendation** — all 69 rows
-  genuinely carry the same 29 keys, and C5's read-time rule applies unchanged; (b) would split a
-  corpus that has no second shape to split into. *Decided by: the engineer; the user if an instance
-  should be a distinct thing in the interface.*
+* **CM9 — is an instance a `character`, or its own concept? DECIDED (2026-12-09, by the user's
+  principle): the thing and the instance are different records.** The store holds the item/thing
+  once, with its own identity; an instance (an ego with a sheet) is a separate record that *points
+  at* it. That is why one row per occurrence cannot work: the same core model appears as an item to
+  acquire, as a morph to sleeve, and as the type behind a dozen characters, and each of those is a
+  different form of one thing rather than a different thing. Practically: the `character` category
+  keeps its one shape (all 69 rows do carry the same 29 keys, so nothing is split), and what changes
+  is that the **thing gets a name an instance can reference** — CM10.
+* **CM10 — one identity per thing, across the lanes.** The same thing currently lives in up to three
+  lanes with three id dialects and 262 name-collisions (above). (a) **one canonical thing key**, and
+  every lane projects into it — the dialects in §1 are mapped on import, so a new row is given the
+  canonical form and the old ones are left round-tripping untouched; (b) keep per-lane identity and
+  link lanes with a `same_as` edge; (c) leave the rows as they are and dedupe at read time by
+  `(category, name)`. **(a) for everything written from now on, plus (b)'s edge for the 262 pairs
+  that already exist** is the recommendation: never merge two rows that might be two things — a
+  collision is evidence of sameness, not proof, and a merge that turns out wrong cannot be undone.
+  (c) is rejected because it makes "how many of this thing exist" unanswerable and puts a name in
+  charge of identity. *Decided by: the user — this is the identity call the principle implies, and it
+  is the one that decides how the robot case ends up stored.*
 
 ## 5. Non-goals for this work
 
@@ -260,9 +301,14 @@ exist today and are shown nowhere: the type's `subtype` (11 values — recon, gr
 combat, utility, medical, exploration, hybrid, …) and the instance's `egoType` (7). This is the piece
 the request's robot examples are really about, and it needs no new table to begin.
 
-**Slice 3 — the fork record** (CM6 decided: extend the rail node with the document and revision the
+**Slice 3 — the thing's identity (CM9/CM10).** Give a thing one canonical key across the lanes,
+map the three existing dialects onto it on import, and add the `same_as` edge for the 262 pairs that
+are already duplicated rather than merging them. This is what makes "the core robot model" a row a
+reader and an instance can both name.
+
+**Slice 4 — the fork record** (CM6 decided: extend the rail node with the document and revision the
 fork came from; CM7). A fork is an instance derived from an instance, so it hangs off the instance's
 document, never off the type.
 
-**Slice 4** is authoring what the corpus lacks (CM8's second file, or a baseline row), which is where
+**Slice 5** is authoring what the corpus lacks (CM8's second file, or a baseline row), which is where
 a shared baseline stops being rules prose and becomes a record.
