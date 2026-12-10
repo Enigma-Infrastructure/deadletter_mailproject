@@ -380,6 +380,16 @@ nothing new. CM4–CM5 shape that slice; CM2 and CM7–CM8 are for later ones.
   proven below, so the question is how the actor, its items and their sub-parts become rows without
   losing the relation.*
 
+* **CM13 — what to do with the source's `Note: Add …` items.** Eight of the 400 embedded items are
+  not items: they are the module's own TODO notes stored as item documents (`Note: Add Spy, Cleaner
+  Swarms (missing in VTT)`, …), and each names a gap the source could not fill. (a) exclude them from
+  the possession relation and surface them as a *stated* note on the character, so the gap is visible
+  rather than silently dropped; (b) store them as flagged rows; (c) ignore them. **(a) is the
+  recommendation** — the house rule is that a placeholder must announce that it is a placeholder, and
+  something that says *"missing in VTT"* is the source telling us what we do not have. **(c) is
+  rejected for the same reason twice: it loses information and it hides a known hole.** *Decided by:
+  the engineer, following the invariant; the user if the notes should be visible to a reader.*
+
 ## 5. Non-goals for this work
 
 Not re-importing anything upstream; not fixing the Foundry system's missing ware; not touching the
@@ -394,6 +404,43 @@ a baseline resolves for a robot and for a bot-shell alike; a composition longer 
 and says so; a cycle stops instead of recurring; and a sealed part is withheld rather than named.
 One browser check on the page that first shows a composition, because a panel that never rendered
 has passed every test ever written about it.
+
+**Built 2026-12-09 — `spacemarches/test_ep2_content_references.py` (11 tests, `OK`).** It walks every
+`{"design": {"uid": …}}` and every `*Uid` in the corpus, resolves each through the fixed map, and
+pins the shape facts above: the ego layer exists and comes from the meshnet lane, no row carries both
+a body and an ego, the 16 premades are the published sample characters, and the premades carry **no
+possession relation** (a test written to fail the day that changes). Two things came out of writing
+it, both worth more than the test:
+
+* **It found a defect on its first run.** Two trait rows write an unset rep as **`rep::`** — one on
+  each side of the pack (`ep-crb:trait:536MloIt3WGIY6xj` and `ep-copt:trait:VSsY0z935mJers68`, both at
+  `system.levels[0].effects.…selectors[0].repUid`). A type with two empty parts is not a reference:
+  *absent is not empty*, and a placeholder that looks like a uid is worse than a missing key because
+  a reader cannot tell it is one. The guard excludes them from the resolution walk and **pins them by
+  name in their own test**, so a third cannot appear unnoticed.
+* **The lanes are not interchangeable.** Seeding only the bubz `ep2_entries.json` fixture made the
+  guard pass *vacuously* — 0 uids found — because every `design.uid` in the corpus, and all five ego
+  rows, come from the **meshnet** lane. Both lanes are now seeded, and "where the layer lives" is
+  itself a test.
+
+**The lane's feasibility, measured — the premades' items mostly resolve already.** Pulling all 16
+Bubz actors gives **400 embedded items**; **370 of them (92.5%) match a design row we already hold by
+name**. The 30 that do not are self-explaining, and that is the whole argument for doing this import
+carefully rather than bulk-loading it:
+
+* **8 are not items at all** — they are the module's own TODOs carried as item documents:
+  `Note: Add Spy, Cleaner Swarms (missing in VTT)`, `Note: Add Dwarf Bot, Servitor`,
+  `Note: Add Dino Pet`, `Note: Add Pusher Swarm & Drug (missing in VTT)`,
+  `Note: Add Fixer Swarms (missing in VTT)`, `Note: Add Automech`,
+  `Note: Add Guardian Angel Bot, Smart Hawk`, and `Add: Saucer, Gnat Bot`.
+* **Some are name variants** of things we hold — `Psychosurgery App`, `Enhanced Behavior
+  (Aggression)`, `Enhanced Behavior (Fork Cooperation)`, `Enhanced Behavior: Curiosity`.
+* **Some are not gear at all** — `Allies (Scum Tribe)`, `Enemy (Cognite)`: relationships modelled as
+  items in the source.
+
+So the lane is a mapping exercise with a known shape, not a discovery: references for the 370, an
+explicit non-item class for the notes (CM13), a stated variant map for the few renames, and a
+decision for whatever is genuinely absent.
 
 ## 7. The smallest first slice, and why it is cheap
 
