@@ -1,6 +1,8 @@
 # Agent handoff — Hex Bingo / Mesh App, evening of 2026-12-09
 
-Written at commit **`68b4a19`** (the D27 brief) as a cold-start document for the next thread.
+Written at commit **`68b4a19`** (the D27 brief) as a cold-start document for the next thread, and
+landed as **`f6304c8`** with its index row — so if `HEAD` is the latter and the reflog says the
+former, that is this file arriving rather than a missing commit.
 It is a *map*, not an authority: every claim here was true at that commit, and every one of them is
 checkable against the code. Spot-check anything you intend to rely on.
 
