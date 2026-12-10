@@ -364,7 +364,8 @@ class HexGridEditTests(BoardEditTestCase):
 
     def test_new_ground_reads_the_difficulty_of_what_is_placed_near_it(self):
         # The whole point of "undefined": the new ground is banded by *extrapolation*, matching the
-        # highest populated difficulty at the challenge and losing one band per step away from it.
+        # highest populated difficulty at the challenge and losing one band on each step *beyond the
+        # ring that touches it* — D33's rule, which is one ring later than D25's.
         session = make_session(mode="bingo_standard", grid_radius=2, created_by=self.owner)
         session.tiles.update(challenge_item=None, custom_title="")
         item = make_item(self.category, "gradient-white", difficulty=4, rez_value=4)
@@ -376,14 +377,14 @@ class HexGridEditTests(BoardEditTestCase):
         bands = hex_engine.display_bands(list(session.tiles.all()))
         self.assertEqual(bands[(0, 0)], 4, "the challenge's own cell")
         for coord in ((1, 0), (0, 1), (-1, 1)):
-            self.assertEqual(bands[coord], 3, f"one step out at {coord}")
+            self.assertEqual(bands[coord], 4, f"the ring touching it, at {coord}")
         for coord in ((2, 0), (0, 2), (-2, 2)):
-            self.assertEqual(bands[coord], 2, f"two steps out at {coord}")
+            self.assertEqual(bands[coord], 3, f"two steps out at {coord}")
         for coord in ((3, 0), (-3, 3)):
-            self.assertEqual(bands[coord], 1, f"three steps out at {coord}")
-        # Nothing on an R3 board is out of reach of a White at its centre — three steps is the whole
-        # board — so the boundary itself is pinned where it can show, on an R5 board, by
-        # `test_hex_bingo.test_the_band_fades_one_step_at_a_time`.
+            self.assertEqual(bands[coord], 2, f"three steps out at {coord}")
+        # Nothing on an R3 board is out of reach of a White at its centre — four steps is the whole
+        # reach of White and R3 has three — so the boundary itself is pinned where it can show, on an
+        # R5 board, by `test_hex_bingo.test_the_band_fades_one_step_at_a_time`.
 
     def test_a_board_with_nothing_placed_has_no_gradient(self):
         # Extrapolation reads challenges; with none placed there is nothing to read, so grown ground

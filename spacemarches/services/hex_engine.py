@@ -511,20 +511,24 @@ def display_bands(tiles, *, include_locked: bool = False) -> dict[tuple[int, int
     """`(q, r) -> the band a reader *sees* on that cell (D22a, extended by D25).
 
     A cell with content shows the band it was born with. A cell without one shows the **difficulty
-    gradient** around it: the strongest band it is within reach of, one lower for every step away
-    from the challenge carrying it and never below Green, and `UNCHARTED_BAND` (grey) when nothing
-    filled is within reach at all (F2's tile half: this is a fact about the *board*; fog of war,
-    which is the reader's state, stays its own `locked` reading).
+    gradient** around it: the strongest band it is within reach of, the step down beginning **one
+    ring out** from the challenge carrying it, never below Green, and `UNCHARTED_BAND` (grey) when
+    nothing filled is within reach at all (F2's tile half: this is a fact about the *board*; fog of
+    war, which is the reader's state, stays its own `locked` reading).
 
-    The decrement is what stops "the outer ring defaulting fully to white": on a board whose edge
-    ring is full of White challenges, the ring added outside it reads Red, and Orange beyond that,
-    rather than inheriting White one hop out. Until D25 the rule was one hop and no decrement
-    (D22a's F3/F4, the user's own earlier decision — superseded on their instruction, 2026-12-09).
+    **The ring touching a challenge is that challenge's own band (D33).** A cell beside a White asks
+    for a White submission; Red begins two hops out. Until 2026-12-10k the decrement applied on the
+    first hop (`source - (taken + 1)`), so the ground a player stood on beside White ground asked
+    them for Red — which is the report that changed it: *"Rather than having the tiles next to a
+    white, asking for a white submission - it now seems to prompt for a red ... Step down should be
+    one further away."* That first-hop decrement was D25's own rule (`one band lower per step`),
+    written to stop "the outer ring defaulting fully to white" — the reason survives, the ring it
+    starts on does not.
 
-    A band *b* reaches exactly `b` steps — a White lights four rings, a Green only the six cells
-    touching it, which is where the old one-hop rule already put it — so the walk is bounded by the
-    band table rather than by the board, and the floor keeps "something is near" from reading as
-    "nothing is near": a cell beside a Green challenge is Green ground, not grey.
+    A band *b* still reaches exactly `b` steps — a White lights four rings (4, 3, 2, 1), a Green only
+    the six cells touching it, which is where the old one-hop rule already put it — so the walk is
+    bounded by the band table rather than by the board, and the floor keeps "something is near" from
+    reading as "nothing is near": a cell beside a Green challenge is Green ground, not grey.
 
     `include_locked` is the fog switch, and it is here rather than in each renderer so the name,
     the border and the badge cannot apply it differently: a cell the reader may not learn about
@@ -562,7 +566,9 @@ def display_bands(tiles, *, include_locked: bool = False) -> dict[tuple[int, int
         for q, r, source, taken in frontier:
             if taken >= source:
                 continue  # this challenge has reached exactly as far as its own band allows
-            reading = max(1, source - (taken + 1))
+            # One band harder than the reading before D33: the first hop keeps the source's own band
+            # (a cell beside a White is White ground) and the fall-off starts from there.
+            reading = max(1, source - taken)
             for dq, dr in AXIAL_DIRECTIONS:
                 coord = (q + dq, r + dr)
                 if coord not in empty or best.get(coord, 0) >= reading:

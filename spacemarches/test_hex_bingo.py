@@ -1107,28 +1107,32 @@ class DisplayBandTests(TestCase):
         self._fill(session, 0, 0, 3)
         self._fill(session, 1, 0, 1)
         bands = self._bands(session)
-        # (1,-1) is one step from both. The stronger neighbour still wins — the user's F4, no cap
-        # against a cell's own number — but a step now costs a band (D25), so the gap beside a Red
-        # objective reads Orange: what a cell shows is where it sits in the fall-off from what is
-        # placed near it, not a copy of the strongest thing it happens to touch.
-        self.assertEqual(bands[(1, -1)], 2)
-        self.assertEqual(bands[(0, -1)], 2)
+        # (1,-1) is one step from both, and the stronger neighbour still wins (the user's F4, no cap
+        # against a cell's own number). **D33:** that step no longer costs a band, so the gap beside
+        # a Red objective reads Red — the cell touching a challenge is that challenge's ground, and
+        # the fall-off begins on the *second* ring, where (2,-1) reads Orange.
+        self.assertEqual(bands[(1, -1)], 3)
+        self.assertEqual(bands[(0, -1)], 3)
         self.assertEqual(bands[(0, 0)], 3)
         self.assertEqual(bands[(1, 0)], 1)
+        self.assertEqual(bands[(2, -1)], 2)
 
     def test_the_band_fades_one_step_at_a_time(self):
         session = self._board(radius=5)
         self._fill(session, 0, 0, 4)
         bands = self._bands(session)
-        # D25, the user's rule: the ground loses one band per step away from the challenge — White
-        # lights Red, Orange, then Green — and `b` steps is exactly as far as a band reaches, so the
-        # fifth step out reads Uncharted. The reach is the band table's, never the board's size.
+        # **D33, the user's rule of 2026-12-10k:** the step down starts one ring *out*, so the
+        # ground touching a White challenge is White ground and White lights `4, 3, 2, 1` — Red,
+        # Orange, Green on the rings beyond it. `b` steps is still exactly as far as a band reaches
+        # (the reach is the band table's, never the board's size), so the fifth step out reads
+        # Uncharted.
         #
-        # Until D25 this was one hop and no decrement (D22a's F3/F4, also the user's call at the
-        # time): the neighbour inherited White outright and the ring beyond it was Uncharted. That
-        # is the rule that made an added ring come out entirely White on a board whose old edge was
-        # full of White challenges, which is what this change answers.
-        for step, expected in enumerate((3, 2, 1, 1, UNCHARTED_BAND), start=1):
+        # The history this test carries: D22a's F3/F4 made the neighbour inherit White outright with
+        # Uncharted beyond it, which made an added ring come out entirely White on a board whose old
+        # edge was full of White challenges — D25 answered that with a decrement on the *first* hop,
+        # which then asked a player standing beside White ground for a **Red** submission. This is
+        # that report's fix: the decrement is right, the ring it starts on is one further out.
+        for step, expected in enumerate((4, 3, 2, 1, UNCHARTED_BAND), start=1):
             self.assertEqual(bands[(step, 0)], expected, f"{step} step(s) from the challenge")
 
     def test_a_lone_green_lights_only_the_cells_touching_it(self):
@@ -1188,11 +1192,12 @@ class DisplayBandTests(TestCase):
         self.assertIn('stroke-dasharray="4 4"', svg)
         self.assertIn('data-empty="1"', svg)
         self.assertIn('data-empty="0"', svg)
-        # The filled cell draws its own Red and its six neighbours one band down (D25), and every
-        # cell badges the band it draws, empty or not: the display band is what the cell shows, so
-        # a gap beside a Red objective reads as Orange. Only an Uncharted cell draws no badge.
-        self.assertEqual(svg.count('data-tier="3"'), 1)
-        self.assertEqual(svg.count('data-tier="2"'), session.tiles.count() - 1)
+        # The filled cell draws its own Red, and every cell badges the band it draws, empty or not:
+        # on a radius-1 board every cell is within one step of the Red, and since **D33** one step
+        # keeps the band — so the whole board reads Red and no cell reads Orange. Only an Uncharted
+        # cell draws no badge.
+        self.assertEqual(svg.count('data-tier="3"'), session.tiles.count())
+        self.assertNotIn('data-tier="2"', svg)
         self.assertEqual(svg.count('class="hex-tier"'), session.tiles.count())
         self.assertIn(">Red<", svg)
         bare = render_hex_svg(self._board(radius=1), include_locked=False)
@@ -1254,8 +1259,9 @@ class DisplayBandTests(TestCase):
         filled, empty = tile(0, 0), tile(1, -1)
         self.assertEqual(filled["display_tier"], 3)
         self.assertFalse(filled["empty"])
-        # One step from the Red objective, so the reader sees Orange rather than a copy of it (D25).
-        self.assertEqual(empty["display_tier"], 2)
+        # One step from the Red objective, so the reader stands on Red ground (D33: the ring
+        # touching a challenge carries its band, and the fall-off starts beyond it).
+        self.assertEqual(empty["display_tier"], 3)
         self.assertTrue(empty["empty"])
         # The data band is untouched, so the editor and a re-deal still see the number
         # *creation's* layer wrote on the empty cell (the user's F1) — read here from the same
@@ -1280,10 +1286,11 @@ class DisplayBandTests(TestCase):
         self.assertEqual(locked.count('class="hex-tier"'), 1)
         names = hex_engine.selector_names(session)
         self.assertTrue(names[(1, 0)].startswith(tier_name(own_band)))
-        # With the fog lifted the cell is read like any other empty one: the gradient from the
-        # White challenge beside it, one step down (D25), not a copy of it.
+        # With the fog lifted the cell is read like any other empty one: the gradient from the White
+        # challenge beside it — and since D33 the ring touching a challenge carries that challenge's
+        # own band, so this cell reads White (band 4) rather than a step down from it.
         st_view = self._group(render_hex_svg(session, include_locked=True), 1, 0)
-        self.assertIn('data-tier="3"', st_view)
+        self.assertIn('data-tier="4"', st_view)
         self.assertIn('stroke-dasharray="4 4"', st_view)
 
     def test_the_hub_offers_four_bands_and_never_uncharted(self):

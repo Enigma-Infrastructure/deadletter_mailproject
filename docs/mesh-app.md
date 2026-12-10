@@ -1426,8 +1426,12 @@ after the contents had stopped coming from the radius.
   pocket on ground that is already on the board either (D24b, now by construction rather than by
   care).
 * **D25a. What a reader sees on undefined ground is a gradient.** A challenge of band *b* reaches
-  exactly *b* steps; each step out is one band lower, and the fall-off never goes below Green. A
-  White lights `3, 2, 1, 1` outward and a lone Green lights exactly the six cells touching it —
+  exactly *b* steps; each step out is one band lower, and the fall-off never goes below Green.
+  *(**Corrected 2026-12-10, D33:** the sentence described the rule as built on 2026-12-09, which
+  deducted the hop the cell itself had not taken. The deduction now counts hops only, so the first
+  step out costs nothing: a White lights `4, 3, 2, 1` outward, not `3, 2, 1, 1`. The reach — how
+  far a band carries — is unchanged; only where each ring falls shifts one ring outward.)*
+  A lone Green still lights exactly the six cells touching it —
   which is where D22a's one-hop rule already put a Green, so the floor is not a new idea.
   `UNCHARTED_BAND` (grey, "nothing filled is near") is now reserved for ground no band reaches.
   The reach comes from the band table, never the board: **the walk is bounded by
@@ -2230,6 +2234,8 @@ to help curate/update the compendiums first with official content, then with hom
 
 1. **The display gradient's step-down starts one ring too close** (D33). The floor (`max(1, …)`) and the
    reach (`taken >= source`) are right; the decrement is not.
+   *(**Built 2026-12-10, §24.7:** the deduction counts hops, not hops + 1, so a cell touching a
+   White now reads White.)*
 2. **A construction that is a gradient *and* balanced** (D34). The ring law has the shape and the wrong
    areas (inward R4 = 1/6/12/42 — the complaint D27 answered); the lattice has the areas and no shape.
    Neither is what the user is asking for: **place the hard spots, then grade outward from them.**
@@ -2244,7 +2250,8 @@ to help curate/update the compendiums first with official content, then with hom
 - **D33 — the step-down moves one ring out.** *Recommended:* `reading = max(1, source - taken)` — a
   cell touching a White **is** White ground, Red begins one hop further, and the reach stays four rings
   (`4, 3, 2, 1`). *Alternative (a):* keep the shift **and** stretch the reach to five rings
-  (`4, 4, 3, 2, 1`), which puts one more ring of hard ground under every White. *Decided by the user.*
+  (`4, 4, 3, 2, 1`), which puts one more ring of hard ground under every White.
+  *Decided by the user 2026-12-10 — "Shift one ring"; built in this pass (§24.7).*
 - **D34 — the ring profiles are born as a gradient from placed seeds.** *Recommended:* one function
   `bands_from_seeds(cells, seeds, *, reach, floor)` becomes creation's law for **all three** profiles,
   which differ only in where the seeds come from and how strong they are: `outward` seeds the rim,
@@ -2308,3 +2315,31 @@ to help curate/update the compendiums first with official content, then with hom
 - A proposal is refused as itself (not a 500) when the entry key is taken, when the caller may not
   write the pack, and when the payload is invalid; acceptance writes **one** row through
   `persist_custom_entry` and a refusal writes **nothing**.
+
+### 24.7 As built — D33 (2026-12-10l)
+
+- **The fix is one line and it keeps everything else standing:** `display_bands` reads
+  `reading = max(1, source - taken)` — the deduction counts *hops* rather than *hops + 1*, so a
+  cell touching a band-4 challenge reads **4**, the cell two hops out reads **3**, and the reach
+  (four rings), the floor (`max(1, …)`) and the bound (`GRADIENT_MAX_REACH`) are untouched. The
+  docstring states the rule as it now reads, with the old reading named as the mistake it was.
+- **Measured live** (`L101DD`, R4 outward, after a deliberate server restart): the empty-cell tier
+  histogram moved `1:7, 2:25, 3:12` → **`2:7, 3:25, 4:12`** — every empty cell that read one band
+  low now reads the band beside it, twelve cells moving Red → White and none landing on grey
+  (this board's empties all touch content, before and after). The node drawer on `(-1,1)`, touching
+  `White-D`, reads **Tier | White** where it read Red, and the chart form's claimed-tier select
+  opens on **`4:White`** — the prompt the user asked for: the cell now asks for a White submission.
+  One stale-server reading preceded this (the first check still returned Red): `--noreload` was
+  running a process started before the edit, and `manage.py check` cannot catch that either.
+- **Six expectations re-tuned to the correct rule** — they had pinned the off-by-one, so they would
+  have failed the moment the reading was fixed: `DisplayBandTests`' strongest-beside-it case, its
+  fog badge (`data-tier="4"`), its fade walk (`4, 3, 2, 1, UNCHARTED_BAND`), its payload
+  `display_tier`, and its SVG band draw; plus `test_hex_edit`'s
+  `test_new_ground_reads_the_difficulty_of_what_is_placed_near_it`. No test was added or removed.
+- **Verification:** `manage.py check` — no issues; `makemigrations --check --dry-run` — No changes;
+  neighbourhood (`test_hex_edit` + `test_hex_bingo` + `test_hex_layout`) — **251 tests OK**; full
+  suite `manage.py test --parallel 4` — **1654 tests, OK (skipped=1)** in 421.453s (the D28–D32
+  baseline count, unchanged because D33 changed expectations rather than test counts).
+- **Not in this commit:** D34/D35 (generation as a gradient from placed seeds, with the three
+  selectable algorithms and a shareable seed) and D36 (the entry rail) are still to be built;
+  §24.3 already records their answers.

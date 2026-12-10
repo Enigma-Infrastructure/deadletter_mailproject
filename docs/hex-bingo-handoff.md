@@ -1002,3 +1002,46 @@ OPEN IN DISCORD · Confirmed by the player*. The board payload's `documented_nod
 **Left open:** Q31 (what an advisory rating does), Q32 (what bounds submissions — only the unique
 key ships), Q33 (D32, the frontier mode — recorded, not built), Q34 (image attachments — the link
 ships, no media pipeline), the bot-side capture, and S2's window/lock/rep.
+
+## 22. Checkpoint — 2026-12-10l: the gradient starts one ring further out (D33)
+
+**The report, and the order it set.** Three parts briefed together in `docs/mesh-app.md` §24
+(D33–D36): the display gradient steps down one ring too close (D33); generation should be a
+*gradient from placed hard spots*, with the three seed patterns offered as **selectable
+algorithms** and a **shareable seed** so one link reproduces the board for everyone (D34/D35); and
+the submission rail reused as a door for user-submitted dossier/compendium entries, official content
+curated first and homebrew after (D36). The user set the order: **difficulty first (D33 →
+D34/D35), then the rail (D36)**. This checkpoint is D33 alone; D34–D36 have their answers recorded
+in §24.3 and are not built yet.
+
+**What changed: the decrement in `hex_engine.display_bands`.** The walk carries `taken` on each
+frontier cell — the counter that cell holds — and lit the cell one hop further along with
+`source - (taken + 1)`, charging every reading one band more than the ring it was on: the first hop
+out of a White (the ground a player is standing on) read Red, which is exactly what the user
+reported (*"Rather than having the tiles next to a white, asking for a white submission - it now
+seems to prompt for a red ... Step down should be one further away."*). `reading = max(1, source -
+taken)` charges the ring the cell is actually on: a cell beside White is **White ground**, Red
+begins two hops out, and a band still reaches its own number of rings — White lights `4, 3, 2, 1`
+over four rings, Green only the six cells touching it. The floor, the reach bound
+(`GRADIENT_MAX_REACH`) and the fog switch are untouched. D33 was chosen by the user over the
+alternative that stretches the reach to five rings.
+
+**Six expectations had pinned the off-by-one, and were re-tuned** — `DisplayBandTests`'
+strongest-beside-it case (3/3/3 → **4/4/4**), its fog badge (`data-tier` 3 → **4**), its fade walk
+(`(4, 3, 2, 1, UNCHARTED_BAND)` — reach and floor unchanged, the values one ring outward), its
+payload `display_tier` (3 → 4), and its SVG band draw; plus `test_hex_edit`'s
+`test_new_ground_reads_the_difficulty_of_what_is_placed_near_it` (4/4/3/2 → **4/4/4/3**). This is
+the hazard of a test that pins a *reading*: the suite proves the code does what it was written to
+do, and here it had been written to do the mistake.
+
+**Browser check** (`L101DD`, R4 outward, server restarted on purpose because the change is Python
+under `--noreload`): the empty-cell tier histogram moved `1:7, 2:25, 3:12` → **`2:7, 3:25, 4:12`**;
+the node drawer on `(-1,1)`, touching `White-D`, reads **Tier | White** (it read Red); the chart
+form's claimed-tier select opens on **`4:White`**. The first reading showed Red still — an older
+process was serving the page, which `check` cannot detect and which is recorded here because it
+cost a false reading before the restart.
+
+**Verification:** `manage.py check` — no issues; `makemigrations --check --dry-run` — No changes;
+neighbourhood (`test_hex_edit` + `test_hex_bingo` + `test_hex_layout`) — **251 tests OK**; full
+suite `manage.py test --parallel 4` — **1654 tests in 421.453s, OK (skipped=1)** (the count is
+D28–D32's baseline: D33 changed expectations, not test counts).
