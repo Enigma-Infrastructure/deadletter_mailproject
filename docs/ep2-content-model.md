@@ -181,6 +181,24 @@ is a **timeline node** today (`DossierTimelineEvent.KIND_FORK = "fork"`, with `d
 the event it branched from) and, per `sheet-lifecycle-model.md` §231, that is deliberate while forks
 are anchors.
 
+**The premades are the oracle — and ours carry no equipment yet.** The user pointed at
+<https://eclipsephase.github.io/en/05/00-sample-characters.html>, and it settles what the 16
+`premade-characters` rows are: the book's own sample characters, all **16 names matching ours exactly**
+(Amaru Timoti, Astika, Berk, Chi, Dante, Elis, Hex, Jinx, Killjoy, Njál, Pivo, Qi, Sava, Shrike,
+Whisper, Zahiri), each published as a **character-sheet PDF** (`/en/05/dante.pdf`, `hex.pdf`,
+`qi.pdf`, …) and cited by our rows as *EP2 p. 94* and following. A premade is the whole model in one
+row — an ego,
+its morph, its gear, and that gear's sub-ware — which is exactly why it is the right thing to test
+against. **But our imported copies have nothing on them, and that is measurable:** all 16 are 29 keys
+and 5.4–6.8 KB of JSON with **0 uid-shaped strings**, and `assets`, `favoriteItems`, `purchaseLog`,
+`tasks`, `temporary` are **empty lists** — a sheet with aptitudes and skills and no possessions. The
+reason is in the fixture, not the rows: `spacemarches/fixtures/ep2_entries.json` is 1,042 Django
+records and contains **no `"items"` at all** (nor `wearables`, `inventory` or `equippedItem`).
+`seed_ep2_data`'s docstring says the fixture "preserves the full pack `system` payload per entry" —
+which is true, and is also the whole explanation: a Foundry actor's embedded Items live **outside**
+`system`, so a fixture built from `system` alone cannot carry them. The Bubz module has them; our
+vendored copy never did.
+
 ## 2. What is missing, precisely
 
 1. **No reference layer.** The 9 uids are dangling strings inside a JSON blob. Nothing resolves
@@ -224,8 +242,11 @@ Each is written as the question, the options, who decides, and its state. **Deci
 (2026-12-09):** CM3 (an instance names the type it is built on — reframed: an ego names the body,
 see §1), CM6 (a fork extends the rail node), and CM9 (the thing and the instance are different
 records, because a thing exists in many forms). **Awaiting the user:** CM10 (one identity per thing
-across the lanes — the 262 duplicates and the three id dialects) and CM11 (the combined row
-references an ego and a body instead of copying them). **What still gates the first slice:** only CM1, and its recommendation needs
+across the lanes — the 262 duplicates and the three id dialects), CM11 (the combined row references
+an ego and a body instead of copying them) and CM12 (how the premades get their equipment). What
+earlier drafts treated as settled — CM1's reference form — is still the recommendation (store
+verbatim, project at read time), and slice 1 no longer waits on it because the guard below needs no
+decision at all. **What still gates the first slice:** only CM1, and its recommendation needs
 nothing new. CM4–CM5 shape that slice; CM2 and CM7–CM8 are for later ones.
 
 * **CM1 — what a part reference *is*, in our store.** (a) a typed edge table
@@ -314,6 +335,16 @@ nothing new. CM4–CM5 shape that slice; CM2 and CM7–CM8 are for later ones.
   *Decided by: the user — it decides what a character row means, and it is the other half of the
   principle stated in §0.*
 
+* **CM12 — how the premades get their equipment.** The possession relation (this character carries
+  these items, and these items carry these sub-parts) is not in our data, and a premade without it is
+  a sheet with no possessions. (a) re-import the Bubz43/ep2e actors **with their embedded items**,
+  through a lane that keeps the relation rather than flattening it into `system`; (b) transcribe it
+  from the sixteen published PDFs; (c) author it in our own lane. **(a) as the source and (b) as the
+  independent check** is the recommendation — the PDF is the human-readable oracle, so a
+  transcription that disagrees with a re-import is detectable rather than silent, and (c) alone would
+  mean inventing canon. *Decided by: the user — it needs source data only they can supply, and it
+  decides whether the premades become the test the model is validated against.*
+
 ## 5. Non-goals for this work
 
 Not re-importing anything upstream; not fixing the Foundry system's missing ware; not touching the
@@ -337,6 +368,14 @@ cycle check, "stopped" notice), and refuse an unknown uid with a stated stub. No
 table, no corpus change, no new vocabulary — the data is already there and already resolves, and the
 cost is one resolver, one panel and the tests above. It is unblocked by every decision except CM1,
 where the recommendation is (c).
+
+**And before any panel, the guard: a corpus-wide reference test.** Walk every row's `system` for
+`{"design": {"uid": …}}` and for `*Uid` keys, map each through the fixed map, and assert they all
+resolve — the five digital forms' 9 uids, the five ego rows' skills/traits/reps/substrains, and
+`Muse`'s `defaultDigitalFormUid`. It pins the two invariants measured in §1 as well: **no row carries
+both a body and an ego**, and the 16 premades carry **no possession relation** — a test written to
+fail loudly the day the equipment import lands, which is the point (CM12). Cheap, and it is the exact
+shape the premade reconciliation widens into once the items are there.
 
 **Slice 2 — the same panel for an ego.** An ego row's `skills`, `traits`, `reps` and `substrains` use
 the identical `design.uid` mechanism, so `Muse`'s sheet can be shown from references rather than
