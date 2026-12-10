@@ -50,8 +50,18 @@ ways, measured:
   little else. The instance neither names the thing nor carries it, so "which core model is this an
   instance of" is not a question the rows answer.
 
+* **The corpus itself shows both failure modes at once.** `Njál` is three rows in two packs (ego,
+  character, premade) with no link between them, and the pack called `robots` is **one ALI payload
+  copied 21 times** — every key identical, only the name differs. Duplication and loss of identity are
+  not hypothetical here; they are the current state.
+* **But one link *is* written down.** `Muse` (an `ego`-category row) carries
+  `defaultDigitalFormUid` → `ep-crb/ALI`, a `morph` row of `entry_type="digitalForm"`. So the pattern
+  the principle asks for already exists in the corpus — once. Everywhere else the pairing is a
+  *name*: 20 of 21 shells match their pilot row by name, and the 21st is a hand-annotated near-miss.
+
 So the first slice is not cosmetic: a thing cannot be referenced before it can be *named*, and today
-it can be named three ways or not at all.
+it can be named three ways or not at all — while the layers themselves (an ego, a body, and the row
+that combines them) are already there, declared by the rows and waiting for the links.
 
 ## 1. What exists today (verified)
 
@@ -105,48 +115,64 @@ as edges would invent a relationship): `gear.accessories` (key strings — `"sma
 `passiveEffects`, `character.skills` (a dict of points), `morph.movementRates` / `conditions` /
 `damagedArmor`, `trait.levels` (338 rows), `sleight.effectsToSelf` / `effectsToTarget`.
 
-**A type and its instance — not two halves of one thing.** *(Corrected 2026-12-09: this brief first
-called these "the two halves of a bot", and that was the wrong shape. The user's read is the right
-one and the data agrees: a shell is a thing you can acquire, and a robot row is an ego already
-sleeved into one. The wrong framing is kept here because it is the mistake the next reader is
-likely to make too.)*
+**Three layers, declared by the rows themselves — an ego, a body, and the row that combines them.**
+*(Corrected 2026-12-09, twice, and both mistakes are kept here because they are the ones the next
+reader will make. This brief first called a shell and a robot row "the two halves of a bot"; then "a
+type and its instance", with a table claiming 99 types against 69 instances. The user's challenge —
+"the fact that things can be represented in multiple ways doesn't mean everything is represented as a
+morph, or as shell. Did you find actual stat details for aerostats?" — broke both. The 99 was an
+arithmetic slip (those packs sum to 80), and the marker-field split was the wrong tool altogether:
+**432 rows carry some body-ish key and 391 of them are `gear`** — 46 gear rows carry
+`physicalHealth` — so "has a stat block" cannot tell a body from a grenade.)*
 
-Split the corpus on its own fields and the line is clean, with no overlap:
+The rows **declare** what they are, and the declaration is the discriminator:
 
-| what | marker fields | rows | packs |
+| layer | how it declares itself | rows | the evidence |
 |---|---|---|---|
-| **a type** (uninstanced — a thing to acquire/sleeve) | `acquisition` + `size` (+ `shellType` on a shell); **never** `egoType` | **99** | `robot-vehicle-shells` 38, `biomorphs` 14, `synthmorphs` 11, `pod-biomorphs` 6, `uplift-biomorphs` 6, `infomorphs` 4, `spacemarches` 1 |
-| **an instance** (an ego in a type, with spend) | `egoType` + `points` + `skills` + `purchaseLog` + `characterDetails` + `homeDevice`; **never** `acquisition` | **69** | `robots` 21, `vehicles` 17, `premade-characters` 16, `creatures` 15 (and 1 stray `character` row inside `ep-crb`) |
+| **an ego** (aptitudes, skills, memories — no body at all) | `category="ego"`, `system.type="ego"` | **5** | `ep-crb/ego/`: Dante, Hex, Muse, Njál, Qi — long-form aptitudes (cognition/intuition/reflexes/savvy/somatics/willpower), `flexPoints`, `motivations`, `languages`, and skills/traits/reps/substrains as **`{design: {uid}}` references** |
+| **a body** (durability, pools, traits, ware — no ego) | `category="morph"`, or `shellType` on a `gear` row | **47 + 57** | the 47 `morph` rows (biomorphs, synthmorphs, pod, uplift, infomorphs — **five of them `entry_type="digitalForm"`**) and the 57 `entry_type="synthetic"` rows |
+| **the row that combines them** (an ego *with* a body and a sheet) | `category="character"` | **70** | `robots` 21, `vehicles` 17, `premade-characters` 16, `creatures` 15, `ep-crb` 1 |
 
-Concretely, the same bot both ways: **`Aerostat`** (`character`/`robots`) carries `egoType="ALI"`,
-`points` (5 entries), `spentPools` (5), `combatState`, `homeDevice`, `flex`, `threat` — and no
-acquisition. **`Aerostat Shell`** (`gear`/`robot-vehicle-shells`) carries `acquisition`,
-`shellType="bot"`, `size="large"`, `subtype="recon"`, `pools`, `physicalHealth.baseDurability=20`,
-`firewallRating=30`, `movementRates` — and no ego, no skills, no spend.
+**The reference mechanism is real, uniform across layers, and it resolves.** An ego's `skills`,
+`traits`, `reps`, `sleights` and `substrains` are `{design: {uid: "<type>:<pack>:<key>"}}` maps — the
+same shape a body uses for its `traits` and `ware` — and the map onto our `entry_id` is fixed and
+total (9 of 9, next section). **And one of them points at a body:** `Muse`
+(`ep-crb:ego:puSJMqJfpC9NFmvm`) carries `defaultDigitalFormUid =
+"digitalForm:ep-crb:wBQIwk2Tyq4C0Wlc"`, which resolves to **`ep-crb/ALI`, `category="morph"`,
+`entry_type="digitalForm"`** — a morph row with `durability`, `pools`, `traits` and `ware`. So an
+ego→body link *does* exist in the corpus, and the ALI digital form is the very row whose
+`traits`/`ware` the probe above found resolving 9 of 9. Every piece of the model is present; what
+varies is which row carries it and whether the link was written down.
 
-**The instance does not name its type, even as an empty slot.** Probed: the `Aerostat` row contains
-**0 uid-shaped strings**; `homeDevice` is `{"actorId": "", "itemId": ""}` and `combatState`,
-`settings` and `network` are the same kind of blank. The only thing joining an instance to its type
-is the **name convention** — and measured, that convention is real but partial: **20 of the 21
-robots have an exactly matching `<name> Shell` row, and the 21st is `Docbot`**, whose shell is named
-`Docbot Shell (WIP, Missing Hive)`. Eighteen of the 38 shells are vehicles (Buggy, Cargo Hauler,
-Cycle, Flying Car, Microcar, Rover, Sled …), which is why the pack is called robot-**vehicle**-shells
-— and that is not an accident either: **the 38 `ALI` instances are exactly the 21 robots plus the 17
-vehicles**, so a bot and a vehicle are the same shape on the instance side and differ only in the
-shell's `subtype` (`recon`, `groundcraft`, `aircraft`, `combat`, `utility`, `medical`,
-`exploration`, `hybrid`, … — eleven values, mirroring the rules page's own headings).
+**And the duplication is in the CRB itself.** `Njál` exists **three times** — the ego row
+(`ep-crb:ego:vzZeYOtuFZWDOSlk`), the character built from it (`ep-crb:character:cwte80OcP1yBvMFN`)
+and a premade (`19BofwooFcAeDgtP`). Dante, Hex and Qi each have an ego row **and** a character row;
+**Muse has only an ego row** — the uninstanced ego, which is precisely the case the store must be
+able to name. At the other extreme the pack called `robots` is **one payload hashed 21 times** (every
+key identical, only the name differs) while the 38 shells are **38 distinct things** (DUR 20, 30, 30,
+150, 250, 15 … size large → verySmall).
+
+**What a `robots` row actually is.** It has **no body at all** — 0 of 21 carry any body key — and its
+own text says so: *"These AIs can pilot and control the bot/vehicle they are designed for without
+transhuman assistance"*, with one hardware field skill, **"Specific Bot"**. So it is an ego
+*capability* named after the body it usually arrives in, not an instance of that body. The body
+carries the real numbers: `Aerostat Shell` cites *EP2 p. 349* and holds DUR 20, armour energy 6 /
+kinetic 4 ("Light Frame"), `meshHealth` 20, firewall 30, movement 8/32, size large, passengers 1 —
+while the `robots` row cites *EP2 p. 327*. Two publication items, two rows, no link written between
+them.
 
 The rules say more than the rows do: every robot shares a baseline payload (360-Degree Vision,
 Access Jacks, Bot AI, Lidar, Mesh Inserts, Puppet Sock) *in addition to* the ware in its own
 description, and that baseline appears nowhere in the data.
 
-**One row shape serves every instance.** `character` rows in `premade-characters` (16), `creatures`
-(15), `robots` (21) and `vehicles` (17) carry the **same 29 keys** with `egoType` as the only
-discriminator — and it is a real taxonomy, not a label: `ALI` 38 (= the robots + vehicles exactly),
-`Transhuman` 12, `Smart Animal` 8, `GMO` 5, `AGI` 2, `Uplift` 2, `Xenofauna` 2, one blank. a premade character's row really is a saved
-sheet (measured on Amaru Timoti: `aptitudes` 6, `skills` 17, `motivations` 3, `flex`, `pools`,
-`threat`, `purchaseLog`, `favoriteItems`, `tasks`, `temporary`, `assets`, `characterDetails`,
-`combatState`).
+**One row shape serves every combined row.** `character` rows in `premade-characters` (16),
+`creatures` (15), `robots` (21) and `vehicles` (17) carry the **same 29 keys** with `egoType` as the
+only discriminator — and it is a real taxonomy, not a label: `ALI` 38 (= the robots + vehicles
+exactly), `Transhuman` 12, `Smart Animal` 8, `GMO` 5, `AGI` 2, `Uplift` 2, `Xenofauna` 2, one blank.
+Which rows in it are real builds is measurable: `premade-characters` are **16 distinct** payloads
+(Amaru Timoti: cog 20, sav 25, deceive 55, infiltrate 60 …) and `creatures` **15 distinct** — while
+`robots` is **1** and `vehicles` **2** (12 + 5). So the duplication is concentrated exactly where the
+user looked.
 
 **And the pass-on-pass slots are present but empty.** `forkType` exists on all 69 character rows and
 is `""` in every one (68 empty, 1 null). `favoriteItems`, `purchaseLog`, `tasks`, `temporary` and
@@ -161,10 +187,13 @@ are anchors.
    them, so no reader can show what an infomorph is made of.
 2. **No shared baseline.** The rules' baseline payloads ("all robots have …") are rules; the store
    has no way to say one, so a baseline could only ever be copied into each row and then drift.
-3. **No link from an instance to its type.** A bot's ego row and the shell it runs in are two rows in
-   two packs joined only by a naming convention (and the instance's `homeDevice` is a blank slot, so
-   there is not even an unused target). Nothing can ask "which instances run in this shell", and an
-   instance cannot say what it is built on.
+3. **The links that exist are the exception, not the rule.** One ego→body link is written down
+   (`Muse.defaultDigitalFormUid` → the ALI digital form) and the trait/ware references resolve — but
+   every `character` row, the layer that *combines* an ego with a body, references neither: `Njál`'s
+   character row holds 8 keys and no target, the `robots` rows hold **0 uid-shaped strings**, and
+   `homeDevice` is `{"actorId": "", "itemId": ""}`. The corpus can pair a name to a name and
+   nothing more — nothing can ask "which egos can run in this shell", and `Njál`'s three rows cannot
+   be told apart from three different people.
 4. **No traversal and no bounds.** Nothing walks a composition, so nothing detects a cycle or stops.
 5. **No fork record.** A fork is an anchor, not a row; nothing states which document a fork came
    from, at which revision, or what it kept.
@@ -192,10 +221,11 @@ are anchors.
 ## 4. Decisions
 
 Each is written as the question, the options, who decides, and its state. **Decided by the user
-(2026-12-09):** CM3 (an instance names the type it is built on), CM6 (a fork extends the rail node),
-and CM9 (the thing and the instance are different records, because a thing exists in many forms).
-**Awaiting the user:** CM10 (one identity per thing across the lanes — the 262 duplicates and the
-three id dialects). **What still gates the first slice:** only CM1, and its recommendation needs
+(2026-12-09):** CM3 (an instance names the type it is built on — reframed: an ego names the body,
+see §1), CM6 (a fork extends the rail node), and CM9 (the thing and the instance are different
+records, because a thing exists in many forms). **Awaiting the user:** CM10 (one identity per thing
+across the lanes — the 262 duplicates and the three id dialects) and CM11 (the combined row
+references an ego and a body instead of copying them). **What still gates the first slice:** only CM1, and its recommendation needs
 nothing new. CM4–CM5 shape that slice; CM2 and CM7–CM8 are for later ones.
 
 * **CM1 — what a part reference *is*, in our store.** (a) a typed edge table
@@ -220,7 +250,10 @@ nothing new. CM4–CM5 shape that slice; CM2 and CM7–CM8 are for later ones.
   was written with ("two halves", or folding a bot and its shell into one row): it would merge a
   thing you buy with an ego that has a purchase log. The **interim** step, for the pairs the corpus
   already contains, is the name map stated in one place with `Docbot` as the documented exception;
-  the **durable** form is a record we own, written when we author instances ourselves.
+  the **durable** form is a record we own, written when we author instances ourselves. **Reframed
+  2026-12-09 (see §1):** what the link connects is an **ego** to the **body** it is paired with — and
+  the pilot rows are a generic capability (one template ×21), not instances of one body — so the
+  durable record is the combined row, **CM11**.
 
 * **CM4 — the bounds.** Compositions get a maximum depth and a maximum number of parts, both
   counted in **steps, not rows**, with cycle detection, and a page that says it stopped. Pick the
@@ -270,6 +303,17 @@ nothing new. CM4–CM5 shape that slice; CM2 and CM7–CM8 are for later ones.
   charge of identity. *Decided by: the user — this is the identity call the principle implies, and it
   is the one that decides how the robot case ends up stored.*
 
+* **CM11 — the combined row: reference, or duplicate?** `character` rows are where an ego meets a
+  body, and today they copy: `Njál` is an ego row *and* a character row *and* a premade, and `robots`
+  is one ALI payload 21 times. (a) a character row **references** an ego row and a body row and owns
+  only the sheet — which is what the corpus already does once, in `Muse`'s `defaultDigitalFormUid`;
+  (b) keep copying and link the copies with `same_as` (CM10's edge); (c) leave it. **(a) is the
+  recommendation** — it is the only option that makes "which egos can run in this shell" askable, it
+  keeps one copy of each layer's arithmetic, and `sheet-lifecycle-model.md` already says a sheet is a
+  whole document with its own revisions, which is what the character row would then *be*.
+  *Decided by: the user — it decides what a character row means, and it is the other half of the
+  principle stated in §0.*
+
 ## 5. Non-goals for this work
 
 Not re-importing anything upstream; not fixing the Foundry system's missing ware; not touching the
@@ -294,21 +338,22 @@ table, no corpus change, no new vocabulary — the data is already there and alr
 cost is one resolver, one panel and the tests above. It is unblocked by every decision except CM1,
 where the recommendation is (c).
 
-**Slice 2 — "an instance says what it is built on" (CM3, decided).** Resolve `Aerostat` to `Aerostat
-Shell` through one stated map (with `Docbot` as the documented exception), show the type on the
-instance's page and the instances on the type's page, and let a reader see the two taxonomies that
-exist today and are shown nowhere: the type's `subtype` (11 values — recon, groundcraft, aircraft,
-combat, utility, medical, exploration, hybrid, …) and the instance's `egoType` (7). This is the piece
-the request's robot examples are really about, and it needs no new table to begin.
+**Slice 2 — the same panel for an ego.** An ego row's `skills`, `traits`, `reps` and `substrains` use
+the identical `design.uid` mechanism, so `Muse`'s sheet can be shown from references rather than
+copies — including its `defaultDigitalFormUid`, **the one ego→body link the corpus already contains**.
+Two panels over one resolver, no new table.
 
-**Slice 3 — the thing's identity (CM9/CM10).** Give a thing one canonical key across the lanes,
-map the three existing dialects onto it on import, and add the `same_as` edge for the 262 pairs that
-are already duplicated rather than merging them. This is what makes "the core robot model" a row a
-reader and an instance can both name.
+**Slice 3 — the thing's identity (CM9/CM10).** Give a thing one canonical key across the lanes, map
+the three existing dialects onto it on import, and add the `same_as` edge for the 262 pairs that are
+already duplicated rather than merging them. The first two targets are the concrete cases: the
+`robots` pack's **21 copies of one row**, and the `Njál` trio.
 
-**Slice 4 — the fork record** (CM6 decided: extend the rail node with the document and revision the
-fork came from; CM7). A fork is an instance derived from an instance, so it hangs off the instance's
-document, never off the type.
+**Slice 4 — the combined row references its layers (CM11).** An ego and a body are each named once
+and the character row keeps only the sheet.
 
-**Slice 5** is authoring what the corpus lacks (CM8's second file, or a baseline row), which is where
+**Slice 5 — the fork record** (CM6 decided: extend the rail node with the document and revision the
+fork came from; CM7). A fork is a combined row derived from a combined row, so it hangs off that
+document, never off the body.
+
+**Slice 6** is authoring what the corpus lacks (CM8's second file, or a baseline row), which is where
 a shared baseline stops being rules prose and becomes a record.
