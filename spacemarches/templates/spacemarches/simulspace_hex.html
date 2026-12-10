@@ -240,10 +240,10 @@
   var LOCKED_BADGE = "#5A6878";
   // Tiers are Green -> Orange -> Red -> White (EP Zone Stalkers sector surveillance);
   // keep in step with services/hex_layout.py, the one server-side source.
-  // Band 0 is the absence of a band: a cell with nothing in it whose neighbours have nothing in
-  // them either — grey, named "Uncharted" (D22a). It rides in the two tables so the border, the
-  // badge and the name stay one rule, and `target_difficulty` can never be 0, so no stored value
-  // can collide with it. Mirrors services/hex_layout.py.
+  // Band 0 is the absence of a band: grey, named "Uncharted" (D22a). It rides in the two tables so
+  // the border, the badge and the name stay one rule. Since D25 a cell the layer never banded (one a
+  // resize added) *stores* 0 too, so the node editor reports that state instead of inventing a band
+  // for it — see the Tier select below. Mirrors services/hex_layout.py.
   var TIER_COLORS = { 0: "#9AA5B1", 1: "#69F0AE", 2: "#FF8A65", 3: "#FF5252", 4: "#FFFFFF" };
   var TIER_NAMES = { 0: "Uncharted", 1: "Green", 2: "Orange", 3: "Red", 4: "White" };
   var UNCHARTED_BAND = 0;
@@ -717,6 +717,12 @@
     if (!CAN_EDIT) return "";
     var states = ["open", "locked", "contested", "claimed", "burned"];
     var tiers = [1, 2, 3, 4].map(function (t) { return { value: t, label: TIER_NAMES[t] }; });
+    // A cell the layer never banded stores 0 (D25). Without this the select would show its first
+    // option, Green, and saving anything else on the node would stamp a band nobody chose — so the
+    // undefined state is offered as the current value, in words, and sending it changes nothing.
+    if (!tiers.some(function (t) { return String(t.value) === String(tile.target_difficulty); })) {
+      tiers = [{ value: "", label: "Uncharted (no band yet)" }].concat(tiers);
+    }
     return '<div class="hex-stg-edit"><p>Edit node</p>'
       + '<label>Title<input type="text" id="hex-edit-title" maxlength="140" value="' + esc(tile.custom_title || "") + '"></label>'
       + '<label>Body (markdown)<textarea id="hex-edit-body" rows="5">' + esc(tile.custom_body_md || "") + '</textarea></label>'
@@ -939,13 +945,16 @@
     if (!title || !body || !tier || !state || busy) return;
     busy = true;
     setLog("Saving node…");
-    postJson(TILE_URL, {
+    var payload = {
       q: tile.q, r: tile.r,
       custom_title: title.value,
       custom_body_md: body.value,
-      target_difficulty: parseInt(tier.value, 10),
       state: state.value
-    }).then(function (res) {
+    };
+    // Leaving a node undefined is a choice, not a silent default: an empty selection sends no tier
+    // at all, where sending the first option would band the cell with something nobody picked.
+    if (tier.value !== "") payload.target_difficulty = parseInt(tier.value, 10);
+    postJson(TILE_URL, payload).then(function (res) {
       busy = false;
       var data = res.data || {};
       if (res.ok && data.ok && data.board) {

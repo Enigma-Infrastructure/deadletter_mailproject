@@ -1335,6 +1335,10 @@ call the **Add outer ring** button makes:
   (`layer_tiers`, read for the new shape from the board's own seed, D21). It is reported as
   `Unassigned` positions — the reader-visible state D16 already defines, and the state S2's charting
   pass writes into (Q17).
+  *(— **superseded the next day by D25**, §20: the added ring stores **no band at all** and its
+  difficulty is extrapolated from the challenges placed around it. This bullet stays because it
+  was the decision on the day, and because what changed should be readable rather than
+  quietly rewritten.)*
 * **D24b. No pocket is planted on old ground.** A hotspot layer is consulted only for the coordinates
   being created, so an elite can never be re-drawn under a tile somebody has already walked across.
 * **D24c. `retiered`/`reallocated` stay in the report and are always 0.** The six keys stay so no
@@ -1374,7 +1378,8 @@ replaced):**
   deleted afterwards): pressing **Add outer ring** gave the log *"Grid is now R3 — 18 node(s) added, 0
   removed. Existing nodes were not touched. 22 position(s) Unassigned."*, the note `R3 · 37 nodes` and
   37 nodes in the DOM; against a database snapshot taken before the click, **0 of 19** surviving cells
-  had a changed band, challenge or state, and all 18 added tiles were unassigned at band 4. Pressing
+  had a changed band, challenge or state, and all 18 added tiles were unassigned at band 4 *(— band 4 was D24a's rule on the day; D25
+  removed the band from an added cell entirely — §20.5 has the same check re-run)*. Pressing
   **Remove outer ring** gave *"Grid is now R2 — 0 node(s) added, 18 removed…"*, 19 nodes, and a board
   **identical to the pre-grow snapshot, cell for cell (0 cells differ)**.
 * **What the fix does not do: it cannot undo a resize that already happened.** A board grown or
@@ -1390,3 +1395,179 @@ replaced):**
   needs, so the log never updated and the evaluate timed out. A page-side wait must yield
   (`setInterval` + a promise). The honest reading of "the log did not change" was *my loop*, not the
   app — the second look, minutes later, showed the removal had completed both times.
+
+## 20. The difficulty follows the challenge, not the ring (2026-12-09, D25)
+
+### 20.1 The report
+
+> *"The outer ring is defaulting fully to white, instead of using our adaptive difficulty first."*
+
+### 20.2 Why it was White — and why that was two mistakes at once
+
+The band of a cell came from the ring index: `map_ring_to_difficulty` normalises the ring by the
+radius, so **the outermost ring is band 4 at every radius** (R1 `1,4` · R2 `1,2,4` · R3 `1,2,3,4` ·
+R4 `1,1,2,3,4` · R5 `1,1,2,3,3,4`). A ring added by a resize therefore stored White, and the
+display rule of the day (`display_bands`, D22a's "highest content-bearing neighbour, one hop") then
+**inherited White across the new ring** from the board's old edge, which is full of White
+challenges. So the added ring was White stored *and* White drawn, and the ladder never stepped up:
+a board grown R2 → R3 read `1,2,4,4` — two White rings, no Red ring at all.
+
+Note what this replaced: D24 (the day before) had *deliberately* frozen every existing band so a
+board people are playing against cannot move, and D24a gave the added ring the layer's own band.
+D24 was right and D24a was the mistake — it kept the radius as the source of a cell's difficulty
+after the contents had stopped coming from the radius.
+
+### 20.3 D25 — an added cell is **undefined**, and its difficulty is extrapolated
+
+* **D25. A cell the layer never banded stores `UNCHARTED_BAND` (0) — "undefined".** Every cell a
+  resize adds is undefined: it has no band of its own, because a cell's difficulty now follows the
+  **challenges placed around it**, not the ring index. `layer_tiers` is consequently read only when
+  a board is *created*; a resize no longer reads the layer at all, so it cannot plant a hotspot
+  pocket on ground that is already on the board either (D24b, now by construction rather than by
+  care).
+* **D25a. What a reader sees on undefined ground is a gradient.** A challenge of band *b* reaches
+  exactly *b* steps; each step out is one band lower, and the fall-off never goes below Green. A
+  White lights `3, 2, 1, 1` outward and a lone Green lights exactly the six cells touching it —
+  which is where D22a's one-hop rule already put a Green, so the floor is not a new idea.
+  `UNCHARTED_BAND` (grey, "nothing filled is near") is now reserved for ground no band reaches.
+  The reach comes from the band table, never the board: **the walk is bounded by
+  `GRADIENT_MAX_REACH = max(CONTENT_BANDS)`**.
+* **D25b. This supersedes D22a's F3/F4** (one hop, no decrement — the user's own earlier decision,
+  refereed in §17.7). It also supersedes **D24a**. Both are annotated where they stand rather than
+  deleted.
+* **D25c. The floor is deliberate, and it was found by a test.** A plain decrement with no floor
+  makes the ground beside a *Green* challenge read grey — "nothing here", said about a cell with an
+  easy challenge touching it. `max(1, b − d)` says "easy ground beside me" instead. The failure that
+  proved it was `test_hex_layout.test_the_selector_sits_under_the_tier_name_above_the_label`, whose
+  probe board holds one Green at its centre: with the floor, the probe renders as it always did.
+* **D25d. Nothing may *write* 0 from a form.** `hex_edit_service.update_tile` still refuses any tier
+  outside `CONTENT_BANDS`, so a band, once given, is never taken away through a surface. The node
+  editor's Tier `<select>` reports the undefined state in words ("Uncharted (no band yet)") and
+  sends **no tier at all** when it is left alone — otherwise the select's first option (Green) would
+  have been stamped on a node simply because somebody edited its title.
+* **Non-goals:** no migration (nothing stored changed *meaning*: 0 was already "no band", it simply
+  had never been stored); no change to creation (a new board's cells are still banded by the layer);
+  no change to which band a challenge sits on (a placed challenge still *is* its tier — D14/Q8).
+
+### 20.4 What it pins
+
+**Pins (`spacemarches/test_hex_edit.py` +2, `spacemarches/test_hex_bingo.py` +1 and four re-stated):**
+
+| test | what it would catch |
+| --- | --- |
+| `test_the_added_ring_arrives_undefined_not_white` (edit) | every added cell stores 0 and carries no challenge — the reported bug, in one line |
+| `test_new_ground_reads_the_difficulty_of_what_is_placed_near_it` (edit) | a White at the centre of a grown R3 board draws `4` on its own cell, then `3`, `2`, `1` by step |
+| `test_a_board_with_nothing_placed_has_no_gradient` (edit) | grown ground with nothing placed stays Uncharted: a band is never a guess |
+| `test_the_band_fades_one_step_at_a_time` (bingo) | on an R5 board: `3, 2, 1, 1` and then grey — the decrement, the floor and the reach |
+| `test_a_lone_green_lights_only_the_cells_touching_it` (bingo) | a band reaches exactly its own number of steps; a Green's reach is one ring, not a flood |
+| `test_an_empty_cell_shows_the_strongest_band_beside_it` (bingo) | the stronger neighbour still wins, one band down |
+| `test_fog_keeps_its_own_badge_and_never_checkers` (bingo) | the storyteller's lifted-fog view reads the gradient too (`3`, not a copy of the neighbour's `4`) |
+| `test_a_resize_leaves_the_existing_layer_where_it_is` (bingo) | the added ring stores 0 on a hotspot board as well — no elite is planted by a growth |
+
+### 20.5 As built (2026-12-09j)
+
+* `services/hex_engine.display_bands` — the one derivation, now a bounded multi-source walk that
+  carries each challenge's own reach; names, colours, badges and the checkered edges follow it in the
+  SVG, the PNG and the canvas, because all three read the same payload field (`display_tier`).
+* `services/hex_engine.resize_grid` — the added ring stores `UNCHARTED_BAND`; the layer read is gone.
+* `services/hex_layout.py` — the comment on band 0 now says it is a *stored* value since D25.
+* `templates/spacemarches/simulspace_hex.html` — the Tier select reports "Uncharted (no band yet)"
+  for an undefined node and sends no tier when it is not chosen; the stale comment claiming
+  `target_difficulty` could never be 0 is corrected in place.
+* **Verification:** `manage.py check` no issues; `makemigrations --check --dry-run` No changes
+  detected; `test_hex_edit` **49** + `test_hex_bingo` **121** + `test_hex_layout` **41** = **211
+  tests OK**; full suite `manage.py test --parallel 4` — **Ran 1553 tests in 371.179s, OK
+  (skipped=1)**. *(The count in the first draft of this line was right and the time was
+  invented — written before the suite ran, which is the thing this repository's rules forbid.
+  Corrected against the run above.)*
+* **Browser check** (`127.0.0.1:8012`, scratch board `J02FIQ`, R2, 15 of 19 cells filled, deleted
+  afterwards). Pressing **Add outer ring**: the log read *"Grid is now R3 — 18 node(s) added, 0
+  removed. Existing nodes were not touched. 22 position(s) Unassigned."* and the bands the canvas
+  drew went from `{Green 3, Orange 5, Red 7, White 4}` to `{Green 3, Orange 11, Red 19, White 4}` —
+  White **unchanged at 4**, the whole of the change landing on Orange and Red. In the database: all
+  18 added cells stored band 0 with no challenge; the 19 survivors' stored histogram was byte for
+  byte the pre-grow one (`{1: 3, 2: 4, 3: 4, 4: 8}`) with the same 15 challenges; and the added ring
+  drew only bands 2 and 3, never 4.
+* **Mistake kept:** my first cut of the gradient had no floor, so the ground beside a Green challenge
+  read grey — caught by a *layout* test whose probe board holds one Green at the centre, not by any
+  test written for the gradient. A rule that reads "nothing is near" beside a challenge is a lie, and
+  the test that caught it was not looking for it.
+
+## 21. Brief — curating a board's content after it exists (2026-12-09, D26)
+
+### 21.1 The report
+
+> *"It seems like after a board is created, there is no way to adjust the tiles using the database ones
+> and/or add more to the database, the current submission seems to do it from scratch."*
+
+Asked what to build first, the user chose **both**, in one pass: put an existing library challenge on a
+node, and add or edit challenges in the library from there.
+
+### 21.2 What exists (verified 2026-12-09)
+
+* **A node can be edited, but not filled.** The node editor (`templates/spacemarches/simulspace_hex.html`
+  → `tileEditorHtml`, POSTed to the tile API → `services/hex_edit_service.update_tile`) offers **Title,
+  Body, Tier, State** only. `TILE_FIELDS = ("custom_title", "custom_body_md", "state",
+  "target_difficulty")` — **no field carries content**, so a tile's `challenge_item` cannot be set,
+  changed or cleared through any surface once the board exists.
+* **The library can only grow.** `/spacemarches/meshapp/` accepts exactly two POST actions:
+  `add_challenge` (title, description, category or a new category name, tier — and nothing else;
+  `rez_value` is written as the tier, with the comment *"REZ is one per tier unless edited later"*, and
+  "later" never came) and `build_board`. There is no edit, no retire, no delete — and the library is not
+  reachable from a board's page at all.
+* **Placement happens exactly once, by allocation.** `hex_engine.allocate_challenges` is the only thing
+  that ever puts an item on a tile, and only `create_hex_session` calls it. A placed challenge's band
+  *is* the cell's band (D14/Q8), which is why the node editor's Tier select exists at all.
+* **New ground is ready for it.** Since D25 every cell a resize added is *undefined* (stored band 0) and
+  draws the gradient from what is placed near it — the natural target for a curation pass, and what S2's
+  player-facing charting loop (Q13–Q17, Q20) will write into as well.
+* **The store**: `HexChallengeItem` (title, `description_md`, `difficulty`, `rez_value`, `category` FK,
+  `is_active`, `created_by`) and `HexCategory`.
+
+### 21.3 Decisions to settle
+
+* **D26a — the surface.** (i) a **Curate** section in the existing node drawer: search the library by tier
+  and category, set or clear this node's challenge; (ii) a board-level *fill every empty node* action (the
+  builder's allocation run again over the empty ground); (iii) both. **Recommendation: (i) now**, and (ii)
+  as its own small brief if wanted — a bulk fill is a placement people will notice, and it deserves the
+  same "say what moved" treatment a re-deal would get. *Decided by: the engineer, or the user.*
+* **D26b — what placing does to the node.** The node's band becomes the challenge's tier (D14/Q8, so the
+  name matches), its state and text are untouched, and an undefined node stops being undefined.
+  **Clearing** a challenge leaves the node empty — and its band returns to **undefined (0)**, so it reads
+  the gradient again rather than keeping a band its content is no longer there to justify. *Recommendation
+  as stated; decided by the engineer.*
+* **D26c — who may edit the library.** `add_challenge` is open to any signed-in member (public challenge
+  creation shipped with the Mesh App). Editing or retiring an item is a different power: (i) **its author,
+  or staff**; (ii) any Storyteller of any board; (iii) staff only. **Recommendation: (i)**, and **retire
+  (`is_active=False`) rather than delete** — a tile may still hold the item, and a board that has it must
+  not lose what it says (drop nothing; history is narrower than the present). *Decided by: the user* —
+  "whose content is it" is a policy call, not a coding one.
+* **D26d — REZ, and an item's tier after it is placed.** Two questions in one: REZ must become editable
+  (it is points, not a band, and that is the corner that never got built); and if an item's **tier** is
+  edited, the tiles holding it must re-band, because a placed challenge's tier *is* its tile's band
+  (D14/Q8). **Recommendation:** REZ editable as a non-negative integer; a tier change re-reads every tile
+  holding that item inside the same transaction and reports how many it moved, the way a resize reports
+  what it did. *Decided by: the engineer; the user if re-banding on an edit should never happen.*
+* **D26e — the open question this leaves, Q27:** *may a Storyteller place a library item on a node of a
+  board they do not own?* Today the drawer is Storyteller-only, which answers it by construction for a
+  co-Storyteller; a shared-board curator role is a bigger question (Q6 already asks what a steward may not
+  do) and is **left open**.
+
+### 21.4 Non-goals for this pass
+
+* The player-facing charting loop (propose → window → lock → rep) — that is **S2**, gated on Q13/Q14/Q15/
+  Q16/Q20, and this brief deliberately does not pre-empt it: a curator places content, a player charts
+  against it, and only the second one earns rep.
+* Bulk re-deal of a populated board (it moves play — its own brief, with a warning, if ever).
+* New models: a placement is `HexTile.challenge_item`, which already exists, so no migration should be
+  needed — REZ and the retire flag are already columns.
+* Deleting an item, or editing one another author owns (see D26c).
+
+### 21.5 What will pin it
+
+Tests that name the key: a non-Storyteller's placement is refused **and writes nothing**; a placed item's
+tier becomes the node's band and its name follows; clearing leaves the node **undefined**, not banded; an
+item edited by its author re-bands exactly the tiles holding it and says how many; an edit by a stranger is
+refused; REZ refuses a negative or a non-integer; retiring an item leaves every board holding it reading
+exactly as before. One browser check on the drawer of a live board, because a picker that never rendered
+has passed every test ever written about it.

@@ -37,6 +37,13 @@ from spacemarches.services.hex_layout import (
 
 AXIAL_DIRECTIONS = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1)]
 
+# The difficulty gradient's reach (D25): a cell the layer never banded reads the highest
+# content-bearing band around it, one lower for every step away. A challenge of band *b* reaches
+# exactly *b* steps and the fall-off never goes below Green, so a White lights four rings
+# (Red, Orange, Green, Green) and a Green lights exactly the six cells touching it — which is where
+# the old one-hop rule already put it. The bound comes from the band table, never from the board.
+GRADIENT_MAX_REACH = max(CONTENT_BANDS)
+
 RANK_TITLES = {
     0: "Uninitiated",
     1: "Mesh Novice",
@@ -222,13 +229,23 @@ CORNER_ANGLES = (0.0, 60.0, 120.0, 180.0, 240.0, 300.0)
 
 
 def display_bands(tiles, *, include_locked: bool = False) -> dict[tuple[int, int], int]:
-    """`(q, r) -> the band a reader *sees* on that cell (D22a).
+    """`(q, r) -> the band a reader *sees* on that cell (D22a, extended by D25).
 
-    A cell with content shows the band it was born with. A cell with none shows the **highest
-    band among its content-bearing neighbours** — one hop across `AXIAL_DIRECTIONS` (the user's
-    F3), with no cap against its own band (F4) — and `UNCHARTED_BAND` (grey) when nothing next to
-    it has content at all (F2's tile half: this is a fact about the *board*; fog of war, which is
-    the reader's state, stays its own `locked` reading).
+    A cell with content shows the band it was born with. A cell without one shows the **difficulty
+    gradient** around it: the strongest band it is within reach of, one lower for every step away
+    from the challenge carrying it and never below Green, and `UNCHARTED_BAND` (grey) when nothing
+    filled is within reach at all (F2's tile half: this is a fact about the *board*; fog of war,
+    which is the reader's state, stays its own `locked` reading).
+
+    The decrement is what stops "the outer ring defaulting fully to white": on a board whose edge
+    ring is full of White challenges, the ring added outside it reads Red, and Orange beyond that,
+    rather than inheriting White one hop out. Until D25 the rule was one hop and no decrement
+    (D22a's F3/F4, the user's own earlier decision — superseded on their instruction, 2026-12-09).
+
+    A band *b* reaches exactly `b` steps — a White lights four rings, a Green only the six cells
+    touching it, which is where the old one-hop rule already put it — so the walk is bounded by the
+    band table rather than by the board, and the floor keeps "something is near" from reading as
+    "nothing is near": a cell beside a Green challenge is Green ground, not grey.
 
     `include_locked` is the fog switch, and it is here rather than in each renderer so the name,
     the border and the badge cannot apply it differently: a cell the reader may not learn about
@@ -237,9 +254,9 @@ def display_bands(tiles, *, include_locked: bool = False) -> dict[tuple[int, int
     its band is already drawn dimmed beside them under fog, so this leaks nothing new.
 
     Pure over the tiles in hand: it writes nothing, queries nothing, never loads a challenge row,
-    and never touches `target_difficulty` — placement, tier bingos and the resize re-deal keep
-    reading that, which is what makes command-driven checking off stable (F1). Bounded by
-    construction: one pass over the board, six dictionary lookups per cell.
+    and never touches `target_difficulty` — placement, tier bingos and the tile editor keep reading
+    that, which is what makes command-driven checking off stable (F1). Bounded by construction: one
+    pass over the board, and a walk no longer than the band table allows.
     """
     own: dict[tuple[int, int], int] = {}
     empty: set[tuple[int, int]] = set()
@@ -254,6 +271,29 @@ def display_bands(tiles, *, include_locked: bool = False) -> dict[tuple[int, int
         if tile.state == "locked" and not include_locked:
             fogged.add(coord)
 
+    # The gradient, out from every content-bearing cell (D25). Each source carries its own reach,
+    # so a White pocket decides its neighbourhood while a lone Green lights only the ring touching
+    # it. A cell is only ever written by a *stronger* reading than it already holds, and only empty
+    # ground is written at all — the walk is bounded by the band table, not by the board.
+    best = dict(own)
+    # `(q, r, the band of the challenge this front came from, steps taken so far)`
+    frontier = [(q, r, band, 0) for (q, r), band in own.items()]
+    for _step in range(GRADIENT_MAX_REACH):
+        reached: list[tuple[int, int, int, int]] = []
+        for q, r, source, taken in frontier:
+            if taken >= source:
+                continue  # this challenge has reached exactly as far as its own band allows
+            reading = max(1, source - (taken + 1))
+            for dq, dr in AXIAL_DIRECTIONS:
+                coord = (q + dq, r + dr)
+                if coord not in empty or best.get(coord, 0) >= reading:
+                    continue
+                best[coord] = reading
+                reached.append((coord[0], coord[1], source, taken + 1))
+        if not reached:
+            break
+        frontier = reached
+
     out: dict[tuple[int, int], int] = {}
     for tile in tiles:
         coord = (tile.q, tile.r)
@@ -264,12 +304,7 @@ def display_bands(tiles, *, include_locked: bool = False) -> dict[tuple[int, int
         if coord not in empty:
             out[coord] = own[coord]
             continue
-        best = UNCHARTED_BAND
-        for dq, dr in AXIAL_DIRECTIONS:
-            band = own.get((tile.q + dq, tile.r + dr))
-            if band is not None and band > best:
-                best = band
-        out[coord] = best
+        out[coord] = best.get(coord, UNCHARTED_BAND)
     return out
 
 
@@ -553,12 +588,16 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
     back brought the bands home (19/19) but never the challenges (12/19) — the board you were given
     back was not the board you had.
 
-    The added ring takes its band from the one home a new board's cells take theirs from —
-    `layer_tiers`, read for the new shape from the seed the board was built with (D21) — and comes
-    out **unassigned**: an empty position the reader can see and a charting pass can write into
-    later (D15–D18), not a re-deal of what is already on the board. A pocket a hotspot layer would
-    plant lands only on the new ring, so an elite is never re-drawn under a tile somebody has
-    already walked across.
+    The added ring comes out **unassigned and unbanded**: every added cell stores `UNCHARTED_BAND`
+    (0) — "undefined" — because a cell's difficulty now follows the challenges placed around it
+    rather than the ring index (`display_bands`' gradient, D25). This replaces D24a, which stamped
+    the layer's band for the new ring and so made every added ring come out **entirely White**: the
+    ring law's outermost ring is band 4 at every radius, and one-hop inheritance gave the new ring 4
+    as well on a board whose old edge was full of White challenges. The layer read went with it,
+    which is why `layer_tiers` is now consulted only when a board is *created*.
+
+    A pocket a hotspot layer would plant is therefore not planted by a growth at all: an elite is
+    never re-drawn under a tile somebody has already walked across (D24b).
 
     A ring carrying anybody's mark is refused rather than dropped: a player's claim lives on
     its tile, and silently taking a player's mark away to satisfy a grid edit is a write nobody
@@ -596,24 +635,21 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
         if HexTileClaim.objects.filter(tile__in=dropped).exists():
             raise ValueError("The outer ring has marks on it — clear those fields before removing it.")
 
-    profile = session.ring_profile
-    # The layer, read once for the new shape from the same seed the board was built with (D21) —
-    # but consulted **only** for the tiles this resize creates. A surviving tile is never re-banded
-    # and never re-dealt: it is not a function of the board's present shape, it is what the board
-    # wrote down.
-    tiers = layer_tiers(sorted(wanted), radius=new_radius, profile=profile, seed=session.code)
+    # The layer is **not** read here at all (D25): a surviving tile is what the board wrote down,
+    # and an added tile has no band of its own until something is placed on it.
     kept = {(q, r): t for (q, r), t in existing.items() if (q, r) in wanted}
 
     for q, r in sorted(wanted - set(existing)):
         ring = hex_ring(q, r)
-        # Left unassigned on purpose: a new ring is empty ground for a charting pass to write
-        # into, not a reason to re-deal a board somebody is already playing.
+        # Unassigned *and unbanded* (D25): empty ground for a charting pass to write into, whose
+        # difficulty reads from the challenges around it rather than from the ring index. Stamping
+        # the layer's band here is what made every added ring come out White.
         kept[(q, r)] = HexTile(
             session=session,
             q=q,
             r=r,
             ring=ring,
-            target_difficulty=tiers[(q, r)],
+            target_difficulty=UNCHARTED_BAND,
             state=_initial_tile_state(session.mode, ring),
         )
 

@@ -33,11 +33,16 @@ TIER_COLORS = {
 }
 DEFAULT_TIER_COLOR = "#9AA5B1"
 
-# Band 0 is not a difficulty anyone can have: it is the *absence* of one, drawn for a cell with no
-# content whose neighbours have none either (`hex_engine.display_bands`, D22a). It rides in these
-# tables so naming, colour and the three renderers stay one rule, and because `target_difficulty`
-# can never be 0 (the model's default and every placement rule write 1..4), nothing in the data can
-# collide with it.
+# Band 0 is not a difficulty anyone can have: it is the *absence* of one, drawn for a cell nothing
+# filled is near enough to reach (`hex_engine.display_bands`, D22a). It rides in these tables so
+# naming, colour and the three renderers stay one rule.
+#
+# Until D25 `target_difficulty` could never be 0 — the model's default and every placement rule write
+# 1..4 — so no stored value could collide with this one. Since D25 a cell the layer never banded
+# (every cell a resize adds) *stores* 0, which is the same absence said in the data: an added cell is
+# undefined until something is placed on it, and what a reader sees there is the gradient from the
+# challenges around it. Nothing else may write it — `hex_edit_service.update_tile` still refuses a
+# tier outside 1..4, so a band, once given, is never taken away by a form.
 UNCHARTED_BAND = 0
 # The checkered edge of a cell with no content (D22): an SVG/JS `stroke-dasharray` pair, and the
 # same two numbers for Pillow, which takes a dash and a gap rather than a string.

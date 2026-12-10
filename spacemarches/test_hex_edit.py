@@ -17,10 +17,10 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from spacemarches.models import HexTileClaim, HexSteward
+from spacemarches.models import HexTile, HexTileClaim, HexSteward
 from spacemarches.services import hex_engine
 from spacemarches.services.hex_engine import MAX_GRID_RADIUS, map_ring_to_difficulty
-from spacemarches.services.hex_layout import generate_axial_coords
+from spacemarches.services.hex_layout import UNCHARTED_BAND
 from spacemarches.test_hex_bingo import make_category, make_item, make_participant, make_session
 
 User = get_user_model()
@@ -335,25 +335,57 @@ class HexGridEditTests(BoardEditTestCase):
                 f"({coord[0]},{coord[1]}) moved during a grow: {was} -> {after[coord]}",
             )
 
-    def test_the_added_ring_is_unassigned_and_carries_the_layers_band(self):
-        # "Create new 'unassigned' tiles that use the difficulty-type": the added ring is empty
-        # ground the reader can see and a charting pass can write into, and its band comes from the
-        # one home a new board's bands come from (D21) rather than from a guess.
+    def test_the_added_ring_arrives_undefined_not_white(self):
+        # The user's rule (D25): the new cells are added as **undefined** rather than given a band
+        # of their own, because what a reader sees there is the fall-off from the challenges placed
+        # near them. Until D25 the ring took the layer's band, and the layer's outermost ring is
+        # White at every radius — so every added ring came out *entirely White*, which is what the
+        # report was about.
         session = make_session(mode="bingo_standard", grid_radius=2, created_by=self.owner)
         report = hex_engine.resize_grid(session, 3)
 
-        expected = hex_engine.layer_tiers(
-            generate_axial_coords(3), radius=3, profile=session.ring_profile, seed=session.code
-        )
         added = session.tiles.filter(ring=3)
         self.assertEqual(added.count(), 18)
         for tile in added:
-            self.assertEqual(tile.target_difficulty, expected[(tile.q, tile.r)])
+            self.assertEqual(tile.target_difficulty, UNCHARTED_BAND)
             self.assertIsNone(tile.challenge_item_id, "a new position arrived already filled")
         self.assertEqual(
             report["unassigned"],
             session.tiles.filter(challenge_item__isnull=True).count(),
         )
+
+    def test_new_ground_reads_the_difficulty_of_what_is_placed_near_it(self):
+        # The whole point of "undefined": the new ground is banded by *extrapolation*, matching the
+        # highest populated difficulty at the challenge and losing one band per step away from it.
+        session = make_session(mode="bingo_standard", grid_radius=2, created_by=self.owner)
+        session.tiles.update(challenge_item=None, custom_title="")
+        item = make_item(self.category, "gradient-white", difficulty=4, rez_value=4)
+        HexTile.objects.filter(session=session, q=0, r=0).update(
+            challenge_item=item, target_difficulty=4
+        )
+        hex_engine.resize_grid(session, 3)
+
+        bands = hex_engine.display_bands(list(session.tiles.all()))
+        self.assertEqual(bands[(0, 0)], 4, "the challenge's own cell")
+        for coord in ((1, 0), (0, 1), (-1, 1)):
+            self.assertEqual(bands[coord], 3, f"one step out at {coord}")
+        for coord in ((2, 0), (0, 2), (-2, 2)):
+            self.assertEqual(bands[coord], 2, f"two steps out at {coord}")
+        for coord in ((3, 0), (-3, 3)):
+            self.assertEqual(bands[coord], 1, f"three steps out at {coord}")
+        # Nothing on an R3 board is out of reach of a White at its centre — three steps is the whole
+        # board — so the boundary itself is pinned where it can show, on an R5 board, by
+        # `test_hex_bingo.test_the_band_fades_one_step_at_a_time`.
+
+    def test_a_board_with_nothing_placed_has_no_gradient(self):
+        # Extrapolation reads challenges; with none placed there is nothing to read, so grown ground
+        # stays Uncharted rather than inventing a difficulty. A band is never a guess (D25).
+        session = make_session(mode="bingo_standard", grid_radius=2, created_by=self.owner)
+        session.tiles.update(challenge_item=None, custom_title="")
+        hex_engine.resize_grid(session, 3)
+
+        bands = hex_engine.display_bands(list(session.tiles.all()))
+        self.assertEqual(set(bands.values()), {UNCHARTED_BAND})
 
     def test_growing_then_shrinking_gives_the_board_back_unchanged(self):
         # The reported symptom: removing the row restored the board's shape but not its contents.

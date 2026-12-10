@@ -722,3 +722,45 @@ shape returns by removing the ring; the contents go back by hand, from whatever 
 **synchronous busy-wait inside the page** — which starves the event loop the fetch callback needs, so the
 log never updated and the evaluate timed out. Both clicks had in fact succeeded; a page-side wait must
 yield (`setInterval` + promise). Reading "nothing changed" as an app failure would have been wrong.
+
+## 18. Checkpoint — 2026-12-09j: the difficulty follows the challenge, not the ring (D25)
+
+**Reported.** *"The outer ring is defaulting fully to white, instead of using our adaptive difficulty
+first."* Asked which way the ladder should adapt when a ring is added, with contents staying put, the
+user answered: *"The previous tiles stay their difficulty, the new tiles get added as 'undefined' -
+and extrapolate difficulty based on the neighbor tiering (matching the highest populated difficulty,
+decreasing in band farther from a filled challenge)."*
+
+**Why it was White.** Two rules met. `map_ring_to_difficulty` normalises the ring by the radius, so
+the outermost ring is band 4 at every radius; D24a (the day before) stamped that band on the ring a
+resize added; and the display rule then inherited White one hop out from an old edge that is full of
+White challenges. Stored White *and* drawn White — a board grown R2 → R3 read `1,2,4,4`: two White
+rings and no Red ring at all.
+
+**Fixed (D25).** An added cell stores `UNCHARTED_BAND` (0) — undefined — and `display_bands` derives a
+**gradient**: a challenge of band *b* reaches exactly *b* steps, one band lower per step, never below
+Green; grey is reserved for ground no band reaches. `resize_grid` no longer reads `layer_tiers` at
+all, so it cannot plant a hotspot pocket on old ground either. The node editor's Tier select reports
+"Uncharted (no band yet)" and sends no tier when it is left alone, instead of silently stamping its
+first option on a node somebody merely retitled.
+
+**The floor was found by a test.** A plain decrement makes the ground beside a *Green* challenge read
+grey — "nothing here" about a cell with an easy challenge touching it. The failure came from
+`test_hex_layout.test_the_selector_sits_under_the_tier_name_above_the_label`, a *layout* test whose
+probe board holds one Green at its centre, not from anything written for the gradient.
+
+**Verification.** `manage.py check` no issues; `makemigrations --check --dry-run` No changes detected;
+`test_hex_edit` **49** + `test_hex_bingo` **121** + `test_hex_layout` **41** = **211 tests OK**; full
+suite `manage.py test --parallel 4` — **Ran 1553 tests in 371.179s, OK (skipped=1)**.
+
+**Browser check** (`127.0.0.1:8012`, scratch board `J02FIQ`, R2 with 15 of 19 cells filled, deleted
+afterwards): **Add outer ring** → *"Grid is now R3 — 18 node(s) added, 0 removed. Existing nodes were
+not touched. 22 position(s) Unassigned."*, and the bands the canvas drew went `{G 3, O 5, R 7, W 4}` →
+`{G 3, O 11, R 19, W 4}` — **White unchanged at 4**, the whole change landing on Orange and Red. In
+the database: all 18 added cells stored band 0 with no challenge; the 19 survivors' stored histogram
+was the pre-grow one exactly (`{1: 3, 2: 4, 3: 4, 4: 8}`, with the same 15 challenges); and the added
+ring drew only bands 2 and 3, never 4.
+
+**Mistake kept.** The as-built section in `docs/mesh-app.md` §20.5 first carried a full-suite *time*
+written before the suite ran — the count happened to come out right and the time did not. Corrected
+against the run and left annotated: a figure nobody has seen yet is not a measurement.
