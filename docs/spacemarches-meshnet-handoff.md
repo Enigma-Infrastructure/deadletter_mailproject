@@ -2237,4 +2237,7 @@ python manage.py test accounts.test_oauth_idp
   (`8012`, scratch board `95LT28`): "Add outer ring" → *"Grid is now R3 — 18 node(s) added, 0 removed.
   Existing nodes were not touched. 22 position(s) Unassigned."* with **0 of 19** surviving cells changed
   in the database and all 18 added unassigned; "Remove outer ring" → board **identical cell for cell**
-  to the pre-grow snapshot. The scratch board was deleted; the user's boards were not touched.
+  to the pre-grow snapshot. The scratch board was deleted; the user's boards were not touched. **What
+  it cannot do:** a board resized *before* the fix was re-dealt then and has no record of its earlier
+  arrangement, so it cannot be repaired automatically — its contents go back by hand, though every
+  bingo already earned survives (bingos name participants, kinds and titles, never tiles).

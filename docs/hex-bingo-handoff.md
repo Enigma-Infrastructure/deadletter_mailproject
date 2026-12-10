@@ -714,6 +714,10 @@ all 18 added tiles were unassigned at band 4. **Remove outer ring** → *"Grid i
 18 removed…"*, 19 nodes, board **identical to the pre-grow snapshot cell for cell (0 differ)**. The
 removal asks first — *"Remove the outer ring of nodes? The server refuses if any of them carry a mark."*
 
+**Not recoverable automatically.** A board resized before this change was re-dealt when it was
+resized, and no history of the earlier arrangement exists — only which item a tile holds now. The
+shape returns by removing the ring; the contents go back by hand, from whatever was published.
+
 **Mistake kept.** The removal was driven twice badly: first through the page's `confirm()`, then with a
 **synchronous busy-wait inside the page** — which starves the event loop the fetch callback needs, so the
 log never updated and the evaluate timed out. Both clicks had in fact succeeded; a page-side wait must

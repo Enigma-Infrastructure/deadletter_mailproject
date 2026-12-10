@@ -1377,6 +1377,12 @@ replaced):**
   had a changed band, challenge or state, and all 18 added tiles were unassigned at band 4. Pressing
   **Remove outer ring** gave *"Grid is now R2 — 0 node(s) added, 18 removed…"*, 19 nodes, and a board
   **identical to the pre-grow snapshot, cell for cell (0 cells differ)**.
+* **What the fix does not do: it cannot undo a resize that already happened.** A board grown or
+  trimmed before 2026-12-09 was re-dealt at the time, and nothing recorded the previous
+  arrangement — a tile holds its item, not a history of the items it has held. The shape returns if
+  the ring is removed, but the contents must be put back by hand, from whatever was published (a
+  bingo announcement, a screenshot, the book the board was built from). Every bingo already earned
+  survives either way, because `HexBingo` records participants, kinds and titles rather than tiles.
 * Servers: `8012` was restarted onto this code; the long-running `8011` was not touched (it still
   serves pre-CSV code and needs a manual restart).
 * **Mistake kept on the record:** driving the removal first hit the page's `confirm()` and, on retry, a
