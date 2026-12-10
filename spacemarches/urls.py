@@ -183,5 +183,10 @@ urlpatterns = [
     path("api/hex/<str:code>/library/", hex_views.api_hex_library, name="api_hex_library"),
     path("api/hex/<str:code>/curate/", hex_views.api_hex_curate, name="api_hex_curate"),
     path("api/hex/<str:code>/stewards/", hex_views.api_hex_stewards, name="api_hex_stewards"),
+    path(
+        "api/hex/<str:code>/submissions/",
+        hex_views.api_hex_submissions,
+        name="api_hex_submissions",
+    ),
     path("hex/<str:code>/", hex_views.hex_canvas, name="hex_canvas"),
 ]

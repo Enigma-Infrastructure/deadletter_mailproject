@@ -101,6 +101,45 @@
   .hex-curate-meta { font-size: 0.7rem; color: var(--sm-outline); }
   .hex-curate-empty { margin: 0; font-size: 0.76rem; line-height: 1.5; color: var(--sm-outline); }
   .hex-stg-toggle-row .sm-btn { padding: 0.4rem 0.5rem; font-size: 0.74rem; }
+  /* The submission rail (D28–D31): a chart is a proposal, evidence is an archived message. */
+  .hex-rail { display: grid; gap: 0.7rem; padding: 0.9rem 1rem 1.1rem; border-radius: 16px; border: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container-low); }
+  .hex-rail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; }
+  .hex-rail-eyebrow { margin: 0; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--sm-outline); }
+  .hex-rail-head .hex-chip { margin-right: auto; }
+  .hex-rail-mode[aria-pressed="true"] { border-color: var(--sm-primary); color: var(--sm-primary); }
+  .hex-rail-note { margin: 0; font-size: 0.78rem; line-height: 1.55; color: var(--sm-on-surface-variant); }
+  .hex-rail-list { display: grid; gap: 0.6rem; }
+  .hex-rail-empty { margin: 0; font-size: 0.8rem; color: var(--sm-outline); }
+  .hex-rail-card { display: grid; gap: 0.5rem; padding: 0.7rem 0.8rem; border-radius: 12px; border: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container); }
+  .hex-rail-card--accepted { border-color: color-mix(in srgb, #69F0AE 45%, transparent); }
+  .hex-rail-card--rejected { border-color: color-mix(in srgb, var(--sm-error) 45%, transparent); opacity: 0.82; }
+  .hex-rail-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; font-size: 0.72rem; color: var(--sm-outline); }
+  .hex-rail-top strong { color: var(--sm-on-surface); font-size: 0.8rem; }
+  .hex-rail-state { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; padding: 0.2rem 0.5rem; border-radius: 999px; border: 1px solid var(--sm-outline-variant); color: var(--sm-outline); }
+  .hex-rail-state--proposed { border-color: color-mix(in srgb, #FFB300 55%, transparent); color: #FFB300; }
+  .hex-rail-state--accepted { border-color: color-mix(in srgb, #69F0AE 55%, transparent); color: #69F0AE; }
+  .hex-rail-state--rejected { border-color: color-mix(in srgb, var(--sm-error) 55%, transparent); color: var(--sm-error); }
+  .hex-rail-body { font-size: 0.84rem; line-height: 1.55; color: var(--sm-on-surface-variant); }
+  .hex-rail-body p { margin: 0 0 0.4rem; }
+  .hex-rail-reason { margin: 0; font-size: 0.8rem; line-height: 1.5; color: var(--sm-on-surface); border-left: 2px solid var(--sm-outline-variant); padding-left: 0.6rem; }
+  .hex-rail-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+  .hex-rail-actions .sm-btn { padding: 0.35rem 0.6rem; font-size: 0.76rem; }
+  .hex-rail-actions input[type="text"] { flex: 1 1 9rem; min-height: 2rem; padding: 0.3rem 0.5rem; border-radius: 8px; border: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container-low); color: var(--sm-on-surface); font: inherit; font-size: 0.8rem; }
+  .hex-rail-tally { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; font-size: 0.72rem; color: var(--sm-outline); }
+  /* A captured Discord message, drawn as one: a coloured rail, the author and the time, the words. */
+  .hex-archive { display: grid; gap: 0.3rem; border-radius: 10px; border: 1px solid #2A3446; background: #10161F; padding: 0.55rem 0.7rem; }
+  .hex-archive-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.45rem; }
+  .hex-archive-author { font-size: 0.82rem; font-weight: 700; color: #E8EEF6; }
+  .hex-archive-time { font-size: 0.68rem; color: #7C8B9E; }
+  .hex-archive-text { margin: 0; font-size: 0.84rem; line-height: 1.5; color: #C6D2E0; white-space: pre-wrap; word-break: break-word; }
+  .hex-archive-att { display: flex; flex-wrap: wrap; gap: 0.4rem; font-size: 0.72rem; }
+  .hex-archive-att a { color: #7FD4FF; text-decoration: none; border-bottom: 1px dotted #7FD4FF; }
+  .hex-archive-source { font-size: 0.66rem; letter-spacing: 0.06em; text-transform: uppercase; color: #5A6878; }
+  .hex-submit { display: grid; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px dashed var(--sm-outline-variant); }
+  .hex-submit h4 { margin: 0; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--sm-outline); }
+  .hex-submit label { display: grid; gap: 0.25rem; font-size: 0.72rem; color: var(--sm-outline); }
+  .hex-submit input[type="text"], .hex-submit select, .hex-submit textarea { width: 100%; padding: 0.35rem 0.55rem; border-radius: 8px; border: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container); color: var(--sm-on-surface); font: inherit; font-size: 0.84rem; }
+  .hex-submit textarea { resize: vertical; }
   @media (max-width: 640px) {
     .hex-title { font-size: 1.2rem; }
     .hex-drawer { width: 100vw; border-left: none; }
@@ -203,6 +242,27 @@
   </div>
 
   <p class="hex-log" id="hex-log" aria-live="polite"></p>
+
+  {% comment %} The submission rail (D28–D31). A server-rendered skeleton (the open count comes
+     from the board payload), hydrated by `loadRail()` — and re-read after every write, the way the
+     library is. {% endcomment %}
+  <section class="hex-rail" id="hex-rail" aria-label="Submissions">
+    <div class="hex-rail-head">
+      <p class="hex-rail-eyebrow">Submissions</p>
+      <span class="hex-chip" id="hex-rail-count">{{ board.open_submissions }} open</span>
+      <div role="group" aria-label="Which submissions to show">
+        <button type="button" class="sm-btn hex-rail-mode" data-rail-filter="all" aria-pressed="true">All</button>
+        <button type="button" class="sm-btn hex-rail-mode" data-rail-filter="open" aria-pressed="false">Open</button>
+      </div>
+    </div>
+    <p class="hex-rail-note">
+      A <strong>chart</strong> proposes what belongs on an empty node and why — the Storyteller accepts or
+      refuses it, and nothing is written to the node until they do. <strong>Evidence</strong> documents a node
+      you have marked yourself, with the words of the message that recorded it.
+      {% if not board.can_submit %}<a href="{{ sign_in_url|escape }}">Sign in</a> to chart a node or document a mark.{% endif %}
+    </p>
+    <div class="hex-rail-list" id="hex-rail-list"><p class="hex-rail-empty">Loading submissions…</p></div>
+  </section>
 </div>
 
 <!-- Slide-over drawer (not a bottom sheet) -->
@@ -235,6 +295,7 @@
   var STEWARD_URL = "{% url 'spacemarches:api_hex_stewards' code=session.code %}";
   var LIBRARY_URL = "{% url 'spacemarches:api_hex_library' code=session.code %}";
   var CURATE_URL = "{% url 'spacemarches:api_hex_curate' code=session.code %}";
+  var RAIL_URL = "{% url 'spacemarches:api_hex_submissions' code=session.code %}";
   var IS_GOALS_MAP = {% if is_goals_map %}true{% else %}false{% endif %};
   var IS_STORYTELLER = {% if is_storyteller %}true{% else %}false{% endif %};
   var IS_ARCHIVED = {% if is_archived %}true{% else %}false{% endif %};
@@ -242,6 +303,10 @@
   // this only decides whether the controls are worth showing.
   var CAN_EDIT = IS_STORYTELLER && !IS_ARCHIVED;
   var CAN_CLAIM = {% if can_claim %}true{% else %}false{% endif %} && !IS_ARCHIVED;
+  // Submitting is any signed-in reader (D28) and ruling is the Storyteller's (D30); the server
+  // decides both again, so these only choose what the page offers.
+  var CAN_SUBMIT = {% if board.can_submit %}true{% else %}false{% endif %} && !IS_ARCHIVED;
+  var CAN_RESOLVE = {% if board.can_resolve %}true{% else %}false{% endif %} && !IS_ARCHIVED;
   var SHARED = !!boardData.shared_board;
   var VIEWER_COLOR = (boardData.viewer_participant && boardData.viewer_participant.faction_color) || "";
 
@@ -285,6 +350,12 @@
   var curateItems = null;   // null = not loaded yet
   var curateTruncated = false;
   var curateCategories = [];
+  // The rail's own state (D28–D31). Held outside the DOM because both the rail and the drawer draw
+  // from it, and because a write re-reads it rather than patching a row in place.
+  var railItems = null;     // null = not loaded yet
+  var railTruncated = false;
+  var railFilter = "all";
+  var railOpenCount = 0;
   var lastEvents = [];
   var lastProgression = null;
   var lastBingos = [];
@@ -614,7 +685,9 @@
     backdrop.classList.add("hex-open");
     drawer.setAttribute("aria-hidden", "false");
     drawerClose.focus();
-    if (CAN_EDIT) loadLibrary();
+    // The library is loaded for anyone who may place *or* chart: a chart's commonest shape is
+    // "this node is this challenge" (D29), and that list is the same list.
+    if (CAN_EDIT || CAN_SUBMIT) loadLibrary();
   }
 
   function closeDrawer() {
@@ -638,6 +711,14 @@
 
   function tierLabel(tier) {
     return TIER_NAMES[tier] || ("T" + (tier || 1));
+  }
+
+  function isDocumented(tile) {
+    var rows = (boardState && boardState.documented_nodes) || [];
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i][0] === tile.q && rows[i][1] === tile.r) return true;
+    }
+    return false;
   }
 
   function ownerLabel(tile) {
@@ -883,6 +964,318 @@
     });
   }
 
+  // -------- the submission rail: a chart, and the evidence for a mark (D28–D31) --------
+  // A chart is a **proposal**: it is written to this rail and nowhere else until the Storyteller
+  // accepts it, and acceptance is the server handing it to the writer that already owns node
+  // content. Evidence is a **record**: accepted as it is written, documenting the submitter's own
+  // mark by existing. Nothing in this block writes a node.
+
+  function railRowsFor(q, r) {
+    if (!railItems) return [];
+    return railItems.filter(function (it) { return it.q === q && it.r === r; });
+  }
+
+  function formatWhen(iso) {
+    if (!iso) return "";
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    try {
+      return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    } catch (e) { return d.toLocaleString(); }
+  }
+
+  // A captured message, drawn as one: the author, when it was written, and the words. Everything
+  // here is escaped on the way in — the text was sanitised on the server, and it is still untrusted.
+  function archiveHtml(item) {
+    var ev = item.evidence || {};
+    var html = '<div class="hex-archive">';
+    html += '<div class="hex-archive-head"><span class="hex-archive-author">'
+      + esc(ev.captured_author || item.by) + '</span>';
+    if (ev.captured_at) html += '<span class="hex-archive-time">' + esc(formatWhen(ev.captured_at)) + '</span>';
+    html += '<span class="hex-archive-source">'
+      + esc(ev.captured_from === "bot" ? "fetched by the bot" : "pasted by the player") + '</span></div>';
+    if (ev.captured_text) html += '<p class="hex-archive-text">' + esc(ev.captured_text) + '</p>';
+    if (ev.attachments && ev.attachments.length) {
+      html += '<div class="hex-archive-att">' + ev.attachments.map(function (a) {
+        return '<a href="' + esc(a.url) + '" target="_blank" rel="noreferrer noopener">'
+          + esc(a.name) + '</a>';
+      }).join("") + '</div>';
+    }
+    if (ev.link) {
+      html += '<a class="hex-archive-source" href="' + esc(ev.link)
+        + '" target="_blank" rel="noreferrer noopener">Open in Discord</a>';
+    }
+    return html + '</div>';
+  }
+
+  function ratingsHtml(item) {
+    var r = item.ratings || {};
+    var counts = (r.tally || []).filter(function (t) { return t.count > 0; });
+    var html = '<div class="hex-rail-tally"><span>Ratings</span>'
+      + (counts.length
+        ? counts.map(function (t) { return '<span class="hex-chip">' + esc(t.name) + ' ' + t.count + '</span>'; }).join("")
+        : '<span>none yet</span>');
+    if (r.mine) html += '<span class="hex-chip">you: ' + esc(tierLabel(r.mine)) + '</span>';
+    html += '</div>';
+    if (item.can_rate) {
+      html += '<div class="hex-rail-actions"><span class="hex-rail-tally">Your call:</span>'
+        + [1, 2, 3, 4].map(function (t) {
+          return '<button type="button" class="sm-btn" data-rail-rate="' + item.id
+            + '" data-rate-tier="' + t + '">' + esc(TIER_NAMES[t]) + '</button>';
+        }).join("") + '</div>';
+    }
+    return html;
+  }
+
+  function railCardHtml(item) {
+    var html = '<article class="hex-rail-card hex-rail-card--' + esc(item.state) + '">';
+    html += '<div class="hex-rail-top">'
+      + '<span class="hex-rail-state hex-rail-state--' + esc(item.state) + '">'
+      + esc(item.kind_label) + ' · ' + esc(item.state_label) + '</span>'
+      + '<strong>' + esc(item.selector || (item.q + "," + item.r)) + '</strong>'
+      + '<span>' + esc(item.tile_label || "") + '</span>'
+      + (item.claimed_difficulty
+        ? '<span class="hex-chip" style="border-color:'
+          + esc(TIER_COLORS[item.claimed_difficulty] || DEFAULT_TIER_COLOR) + '">'
+          + esc(item.claimed_tier_name || tierLabel(item.claimed_difficulty)) + '</span>'
+        : "")
+      + '<span>by ' + esc(item.by) + (item.by_me ? " (you)" : "") + '</span>'
+      + '<span>' + esc(formatWhen(item.created_at)) + '</span>'
+      + '</div>';
+
+    if (item.kind === "chart") {
+      if (item.challenge) {
+        html += '<div class="hex-rail-body"><p><strong>' + esc(item.challenge.title) + '</strong>'
+          + ' <span class="hex-curate-meta">' + esc(item.challenge.tier_name) + ' · '
+          + esc(String(item.challenge.rez_value)) + ' REZ · '
+          + esc(item.challenge.category.name) + '</span></p>';
+        if (item.challenge.description_md) {
+          html += '<p>' + esc(item.challenge.description_md) + '</p>';
+        }
+        html += '</div>';
+      } else {
+        html += '<div class="hex-rail-body"><p><strong>' + esc(item.title) + '</strong></p>'
+          + (item.body_md ? '<p>' + esc(item.body_md) + '</p>' : "") + '</div>';
+      }
+      html += ratingsHtml(item);
+    } else {
+      html += archiveHtml(item);
+    }
+    if (item.reason) html += '<p class="hex-rail-reason">' + esc(item.reason) + '</p>';
+    if (item.resolution) {
+      var who = item.resolution.by ? ("Ruled by " + item.resolution.by) : "Confirmed by the player";
+      html += '<p class="hex-rail-reason">' + esc(who)
+        + (item.resolution.at ? " · " + esc(formatWhen(item.resolution.at)) : "")
+        + (item.resolution.reason ? " — " + esc(item.resolution.reason) : "") + '</p>';
+    }
+
+    var actions = [];
+    if (item.can_resolve) {
+      actions.push('<input type="text" data-rail-reason="' + item.id
+        + '" placeholder="Why (optional)" aria-label="Reason for this ruling">');
+      if (item.kind === "chart" && item.is_open) {
+        actions.push('<button type="button" class="sm-btn" data-rail-resolve="' + item.id
+          + '" data-accept="1">Accept</button>');
+      }
+      if (item.kind === "evidence" || item.is_open) {
+        actions.push('<button type="button" class="sm-btn" data-rail-resolve="' + item.id
+          + '" data-accept="0">Reject</button>');
+      }
+    }
+    if (item.can_withdraw) {
+      actions.push('<button type="button" class="sm-btn" data-rail-withdraw="' + item.id
+        + '">Withdraw</button>');
+    }
+    if (actions.length) html += '<div class="hex-rail-actions">' + actions.join("") + '</div>';
+    return html + '</article>';
+  }
+
+  function renderRail() {
+    var countEl = document.getElementById("hex-rail-count");
+    if (countEl) countEl.textContent = railOpenCount + " open";
+    var modes = document.querySelectorAll("[data-rail-filter]");
+    for (var i = 0; i < modes.length; i++) {
+      modes[i].setAttribute("aria-pressed", modes[i].getAttribute("data-rail-filter") === railFilter ? "true" : "false");
+    }
+    var list = document.getElementById("hex-rail-list");
+    if (!list) return;
+    if (railItems === null) {
+      list.innerHTML = '<p class="hex-rail-empty">Loading submissions…</p>';
+      return;
+    }
+    if (!railItems.length) {
+      list.innerHTML = '<p class="hex-rail-empty">'
+        + (railFilter === "open"
+          ? "No chart is waiting on a ruling."
+          : "Nothing has been charted or documented on this board yet. Open a node and chart it.")
+        + '</p>';
+      return;
+    }
+    var html = railItems.map(railCardHtml).join("");
+    if (railTruncated) {
+      html += '<p class="hex-rail-empty">Showing the most recent ' + railItems.length
+        + ' submissions — narrow it with “Open”.</p>';
+    }
+    list.innerHTML = html;
+  }
+
+  function loadRail() {
+    var url = RAIL_URL + (railFilter === "open" ? "?state=proposed" : "");
+    return fetch(url, { credentials: "same-origin" }).then(function (resp) {
+      return resp.json();
+    }).then(function (data) {
+      railItems = (data && data.items) || [];
+      railTruncated = !!(data && data.truncated);
+      railOpenCount = (data && data.open_count) || 0;
+      if (data && typeof data.can_submit === "boolean") CAN_SUBMIT = data.can_submit && !IS_ARCHIVED;
+      renderRail();
+      if (drawer.classList.contains("hex-open")) renderDrawer();
+    }).catch(function () {
+      railItems = [];
+      setLog("Could not load submissions.");
+      renderRail();
+    });
+  }
+
+  function postRail(body, okMessage) {
+    if (busy) return;
+    busy = true;
+    postJson(RAIL_URL, body).then(function (res) {
+      busy = false;
+      var data = res.data || {};
+      if (res.ok && data.ok && data.board) {
+        boardState = data.board;
+        lastError = null;
+        lastProgression = null;
+        renderBoard(boardState);
+        renderBingos();
+        renderDrawer();
+        setLog(okMessage);
+        // Re-read rather than patch: a rating moves a tally, a ruling moves a state, and the
+        // server has already read the whole rail once to answer this call.
+        loadRail();
+      } else {
+        lastError = (res.ok && data.error) || "That submission was refused.";
+        setLog(lastError);
+        renderDrawer();
+      }
+    }).catch(function () {
+      busy = false;
+      lastError = "Request failed — network or server error.";
+      setLog(lastError);
+      renderDrawer();
+    });
+  }
+
+  // -------- the two forms in the drawer --------
+
+  // One spelling of "this node can take a chart", and it is the service's three refusals: an empty
+  // node that is not locked, burned or contested. `empty` alone is not enough — it is viewer-relative
+  // (`is_empty and not locked`), so a Storyteller sees an empty cell through the fog and would be
+  // offered a form the server refuses. Found by the browser check on 2026-12-10j.
+  function canChartHere(tile) {
+    return CAN_SUBMIT && tile.empty && !tile.locked
+      && tile.state !== "locked" && tile.state !== "burned" && tile.state !== "contested";
+  }
+
+  function chartFormHtml(tile) {
+    if (!canChartHere(tile)) return "";
+    // Someone else's open chart shows on the node below; yours is replaced by its card.
+    var html = '<div class="hex-submit" id="hex-chart-form"><h4>Chart this node</h4>'
+      + '<p class="hex-manage-note">Propose what belongs here and why it is that tier. Nothing is written to the node until the Storyteller accepts it.</p>';
+    var items = curateItems || [];
+    if (curateItems === null) {
+      html += '<p class="hex-curate-empty">Loading the library…</p>';
+    } else if (items.length) {
+      html += '<label>From the library<select id="hex-chart-item">'
+        + '<option value="">— write my own —</option>'
+        + items.map(function (it) {
+          return '<option value="' + esc(String(it.id)) + '" data-tier="' + esc(String(it.difficulty)) + '">'
+            + esc(it.title) + ' · ' + esc(it.tier_name) + '</option>';
+        }).join("") + '</select></label>';
+    } else {
+      html += '<p class="hex-curate-empty">The library has nothing of this tier — write your own below.</p>';
+    }
+    // "Proposed title", not "Title": the Storyteller's node editor above already has a field by that
+    // name, and two controls with one label is a question about which one is meant.
+    html += '<label>Proposed title<input type="text" id="hex-chart-title" maxlength="140" placeholder="What is here"></label>'
+      + '<label>Detail (markdown)<textarea id="hex-chart-body" rows="3"></textarea></label>'
+      + '<label>Claimed tier<select id="hex-chart-tier">'
+      + optionsHtml([1, 2, 3, 4].map(function (t) { return { value: t, label: TIER_NAMES[t] }; }),
+        tile.display_tier || tile.target_difficulty || 1)
+      + '</select></label>'
+      + '<label>Why<textarea id="hex-chart-reason" rows="2" placeholder="Why this node, and why that tier"></textarea></label>'
+      + '<button type="button" class="sm-btn" data-rail-action="chart-submit">Submit chart</button>'
+      + '</div>';
+    return html;
+  }
+
+  function markedByMe(tile) {
+    if (SHARED) return !!(tile.claims && tile.claims.mine);
+    return !!(tile.owner && tile.owner.is_me);
+  }
+
+  function documentFormHtml(tile) {
+    if (!CAN_SUBMIT || !markedByMe(tile)) return "";
+    return '<div class="hex-submit" id="hex-document-form"><h4>Document this mark</h4>'
+      + '<p class="hex-manage-note">Paste the message that recorded it. The words are stored with this row, so a deleted message cannot take your mark back.</p>'
+      + '<label>Message link<input type="text" id="hex-evidence-link" maxlength="500" placeholder="https://discord.com/channels/…"></label>'
+      + '<label>What the message said<textarea id="hex-evidence-text" rows="3" placeholder="Paste the message"></textarea></label>'
+      + '<label>Who wrote it<input type="text" id="hex-evidence-author" maxlength="120" placeholder="Optional"></label>'
+      + '<label>Why<textarea id="hex-evidence-reason" rows="2"></textarea></label>'
+      + '<button type="button" class="sm-btn" data-rail-action="document-submit">Document the mark</button>'
+      + '</div>';
+  }
+
+  function nodeSubmissionsHtml(tile) {
+    var rows = railRowsFor(tile.q, tile.r);
+    if (!rows.length) return "";
+    return '<div class="hex-submit"><h4>On this node</h4>'
+      + rows.map(railCardHtml).join("") + '</div>';
+  }
+
+  function valueOf(id) {
+    var el = document.getElementById(id);
+    return el ? el.value : "";
+  }
+
+  function submitChart(tile) {
+    var itemEl = document.getElementById("hex-chart-item");
+    var itemId = itemEl ? itemEl.value : "";
+    var title = valueOf("hex-chart-title").trim();
+    var body = { action: "submit", kind: "chart", q: tile.q, r: tile.r,
+      reason: valueOf("hex-chart-reason") };
+    if (itemId) {
+      body.item_id = parseInt(itemId, 10);
+    } else {
+      if (!title) { lastError = "Give the chart a title, or pick a challenge from the library."; setLog(lastError); renderDrawer(); return; }
+      body.title = title;
+      body.body_md = valueOf("hex-chart-body");
+      var tier = parseInt(valueOf("hex-chart-tier"), 10);
+      body.claimed_difficulty = isNaN(tier) ? null : tier;
+    }
+    postRail(body, "Chart submitted — the Storyteller decides.");
+  }
+
+  function submitEvidence(tile) {
+    var text = valueOf("hex-evidence-text").trim();
+    // Asked here in words too, because the rule is the point of evidence (Q22) and a round trip to
+    // be told it is a worse answer than saying it. The server refuses it identically.
+    if (!text) {
+      lastError = "Paste what the message said — a link alone dies with the message.";
+      setLog(lastError);
+      renderDrawer();
+      return;
+    }
+    postRail({
+      action: "submit", kind: "evidence", q: tile.q, r: tile.r,
+      link: valueOf("hex-evidence-link"),
+      captured_text: text,
+      captured_author: valueOf("hex-evidence-author"),
+      reason: valueOf("hex-evidence-reason")
+    }, "Mark documented.");
+  }
+
   function curateSaveItem(tile) {
     var held = tile.challenge_item;
     if (!held) return;
@@ -933,14 +1326,21 @@
     } else {
       chips.push(chipHtml("Owner", ownerLabel(tile)));
     }
+    // Evidence is a *derivation* on the server — your mark, plus an accepted evidence row for it
+    // (D31) — so the chip reads the board payload's own list rather than a flag on the claim.
+    if (isDocumented(tile)) chips.push(chipHtml("Evidence", "documented"));
 
     var body = '<div class="hex-drawer-chips">' + chips.join("") + "</div>";
     body += '<div class="hex-drawer-body-md">' + bodyHtml(tile) + "</div>";
     body += claimsRosterHtml(tile) + eventsHtml() + progressionHtml() + errorHtml();
     drawerBody.innerHTML = body;
 
+    // **Order matters here, and the browser check is why** (2026-12-10j): the drawer is a fixed
+    // height with its own scroll, and the curator's library list can run to dozens of rows — so the
+    // forms a player has to reach (chart, document) come *before* the Storyteller's toolbox, not
+    // after it. Found by trying to submit a chart through a form that was below the fold.
     drawerFoot.innerHTML = claimButtonHtml(tile) + storytellerTogglesHtml() + tileEditorHtml(tile)
-      + curateHtml(tile);
+      + chartFormHtml(tile) + documentFormHtml(tile) + nodeSubmissionsHtml(tile) + curateHtml(tile);
   }
 
   function postJson(url, body) {
@@ -1231,9 +1631,62 @@
     }
   });
 
-  // The manage panel sits outside the drawer, so it gets its own delegation.
+  // The manage panel sits outside the drawer, so it gets its own delegation. The rail lives
+  // outside it too, and its cards are drawn in *both* places (the board rail and, for one node,
+  // the drawer), so every submission control is handled here once.
   document.addEventListener("click", function (e) {
     if (!e.target || !e.target.closest) return;
+
+    var filter = e.target.closest("[data-rail-filter]");
+    if (filter) {
+      railFilter = filter.getAttribute("data-rail-filter");
+      railItems = null;
+      renderRail();
+      loadRail();
+      return;
+    }
+    var submitBtn = e.target.closest("[data-rail-action]");
+    if (submitBtn) {
+      var submitTile = findTile(boardState, selectedQ, selectedR);
+      if (!submitTile) return;
+      if (submitBtn.getAttribute("data-rail-action") === "chart-submit") submitChart(submitTile);
+      else submitEvidence(submitTile);
+      return;
+    }
+    var rateBtn = e.target.closest("[data-rail-rate]");
+    if (rateBtn) {
+      postRail({
+        action: "rate",
+        id: parseInt(rateBtn.getAttribute("data-rail-rate"), 10),
+        tier: parseInt(rateBtn.getAttribute("data-rate-tier"), 10)
+      }, "Rating recorded — it advises the Storyteller, it does not decide.");
+      return;
+    }
+    var resolveBtn = e.target.closest("[data-rail-resolve]");
+    if (resolveBtn) {
+      var accept = resolveBtn.getAttribute("data-accept") === "1";
+      // The reason box is the one beside *this* button: a card can be drawn twice, so a lookup by
+      // id would read the copy the reader was not typing into.
+      var box = resolveBtn.parentNode ? resolveBtn.parentNode.querySelector("[data-rail-reason]") : null;
+      if (!accept && !window.confirm("Refuse this submission? The node keeps exactly what it has, "
+        + "and the person may submit again.")) return;
+      postRail({
+        action: accept ? "accept" : "reject",
+        id: parseInt(resolveBtn.getAttribute("data-rail-resolve"), 10),
+        reason: box ? box.value : ""
+      }, accept ? "Accepted — the node now says what it proposed."
+        : "Refused — nothing was written to the node.");
+      return;
+    }
+    var withdrawBtn = e.target.closest("[data-rail-withdraw]");
+    if (withdrawBtn) {
+      postRail({
+        action: "withdraw",
+        id: parseInt(withdrawBtn.getAttribute("data-rail-withdraw"), 10)
+      }, "Submission withdrawn — nothing had been decided.");
+      return;
+    }
+
     var boardBtn = e.target.closest("[data-board-action]");
     if (boardBtn) {
       var boardAction = boardBtn.getAttribute("data-board-action");
@@ -1283,6 +1736,8 @@
   if (boardData && boardData.code) {
     renderBoard(boardData);
     renderBingos();
+    renderRail();
+    loadRail();
   }
 })();
 </script>

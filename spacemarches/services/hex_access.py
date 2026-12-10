@@ -105,6 +105,28 @@ def can_curate_board(session, request) -> bool:
     return is_storyteller(session, request)
 
 
+def can_submit(session, request) -> bool:
+    """May this caller chart a node, or document their own mark, on this board? (D28)
+
+    **Any signed-in user** — the user's answer, and their reasoning is the whole rule: *"them
+    charting something they have never played on is them joining as a participant of that board"*.
+    The write path calls the same get-or-join the claim path uses, so submitting is what puts you on
+    the board; a board's frontier is not consulted here because it is a *mode* (D32, Q33) and not
+    the gate.
+    """
+    user = getattr(request, "user", None)
+    return bool(user is not None and getattr(user, "is_authenticated", False))
+
+
+def can_resolve_submission(session, request) -> bool:
+    """May this caller accept or reject a submission on this board? (D30)
+
+    The board's Storyteller. A rating is the community's voice and is deliberately *not* a ruling
+    (Q14 stays open), so nothing here consults a tally.
+    """
+    return is_storyteller(session, request)
+
+
 def _session_granted(request, code: str) -> bool:
     granted = request.session.get(SESSION_KEY) or []
     return code.strip().upper() in {str(c).strip().upper() for c in granted}

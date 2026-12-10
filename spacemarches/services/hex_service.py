@@ -18,6 +18,43 @@ from spacemarches.models import (
 )
 
 
+def get_or_join_participant(session, user):
+    """This account's `HexParticipant` on a board, creating one if the account is new to it.
+
+    **The one spelling of "join a board"**, and it is why it lives in the service layer rather than
+    in the view that first needed it: a *claim* joins you (the canvas has always done this) and so
+    does a *submission* (D28 — charting a board you have never played on is joining it), and two
+    callers deciding separately what joining means is how a roster starts disagreeing with itself.
+
+    Returns None only if another writer won a race and then vanished; the unique constraint on
+    (session, user) means a racing second caller adopts the row the first one made.
+    """
+    if user is None or not getattr(user, "is_authenticated", False):
+        return None
+    existing = session.participants.filter(user_id=user.pk).first()
+    if existing is not None:
+        return existing
+    # Imported here: the colour picker is the Discord surface's own helper and importing it at
+    # module scope would make this service depend on `discord_bingo` for a name.
+    from spacemarches.services.discord_bingo import _faction_color_for
+
+    try:
+        with transaction.atomic():
+            return HexParticipant.objects.create(
+                session=session,
+                user=user,
+                discord_user_id="",
+                display_name=getattr(user, "username", None)
+                or user.get_full_name()
+                or "Operator",
+                faction_color=_faction_color_for(session),
+                mesh_integrity=session.starting_integrity,
+            )
+    except Exception:
+        # Lost the race (or a twin already exists) — the other row wins.
+        return session.participants.filter(user_id=user.pk).first()
+
+
 @transaction.atomic
 def attach_discord_identity(user, discord_user_id: str) -> dict:
     """Give `user` every Mesh App participation and progression row held for a Discord id.

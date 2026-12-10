@@ -911,3 +911,92 @@ a server restart** like any Python edit. The first probe used to test that was i
 comment placed outside `{% block %}` in an `{% extends %}` template is silently discarded, so "the
 probe is missing" proved nothing until it moved into a block. Both are now in `AGENTS.md` →
 *Harness operations & speedups*.
+
+## 21. Checkpoint — 2026-12-10j: the rail a player writes on (D28–D31)
+
+**The ask, in the user's words.** *"1 + 2 seem like the implementation, with 1 being a selection and
+2 being another option"* — a player **charts** an unassigned node (selecting from the library **or**
+writing the challenge fresh), with a **reason** for the tier they claim; and a player who has
+**marked** a node **documents** it, with the evidence rendered *"like an archive of discord
+messages"*. Briefed first in `docs/mesh-app.md` §23 (D28–D32, Q31–Q34); this is what was built.
+
+**One model, and a constraint that deliberately lets a refusal go free.** `HexTileSubmission`
+(`kind` chart|evidence, `state` proposed|accepted|rejected, FKs to session/tile/participant, the
+reason, the chart fields, the evidence fields, `resolved_by`/`resolved_at`/`resolution_reason`) and
+`HexSubmissionRating` (`tier`, `note`, one row per participant per submission), created by
+migration `0030_hex_submission_rail`. The first draft's `unique_together` was **replaced** by a
+partial `UniqueConstraint` — `hex_one_live_submission_per_kind` on (tile, participant, kind) with
+`condition=~Q(state="rejected")` — because **a refusal must not take the node from the person**: a
+rejected row sits outside the key, so their retry is refused as *itself* ("You already have an open
+catalogue proposal for this node.") rather than by the row that refused them.
+
+**The service is the only writer, and acceptance delegates.** `services/hex_submission_service.py`
+holds every write: `submit_chart`, `submit_evidence`, `rate_submission`, `resolve_submission`,
+`withdraw_submission`, plus `parse_message_link`/`sanitize_capture`/`capture_from_message` for the
+evidence lane. **It never writes a tile itself** — accepting a *selection* chart calls
+`hex_edit_service.place_tile_challenge` and a *written* chart calls `hex_edit_service.update_tile`,
+so D29's answer ("both") adds no third write path and every rule those writers already enforce
+(tri-state, band 1–4, the archive) still applies. Evidence never touches a tile at all: it records,
+and the reader derives.
+
+**Doors and permissions.** `GET|POST /spacemarches/api/hex/<code>/submissions/`
+(`hex_views.api_hex_submissions`) with `SUBMISSION_PAGE = 40` reading one row past the page, so
+*truncated* is a fact about the data; reading is public like the library and the board it sits on,
+and the writes are asked for in `hex_access`: `can_submit` (any signed-in reader — D28) and
+`can_resolve_submission` (the board's Storyteller — D30). Submitting **joins the board** through
+`hex_service.get_or_join_participant`, now the one spelling of "join a board" (the view's old
+`_get_or_join_participant` delegates to it), so a charter is in the Players count and never a face
+outside the roster.
+
+**Three decisions the brief left open, taken in code and written back into `mesh-app.md` §23.8:**
+
+- **Evidence is accepted as it is written** — a Storyteller may **only reject** it ("Evidence is
+  confirmed as it is submitted — a Storyteller may only reject it."). A mark and its own words are
+  not a proposal for someone else to sign off; the rail's judgement belongs to charts.
+- **A link alone is refused**: the capture text is required ("Paste what the message said — a link
+  alone dies with the message."), because the web process holds no Discord credentials. `captured_from`
+  is `pasted` today and `bot` is reserved for a capture command that was **not** wired into
+  `run_discord_bot.py` in this pass.
+- **`documented` is a derivation**: `documented_nodes` = the viewer's marks ∩ accepted evidence rows
+  on them, so retracting a mark or rejecting the evidence stops the node reading as documented with
+  no claim row edited either way. The drawer's *Evidence · documented* chip reads it; nothing stores
+  it on the tile.
+
+**The bug pass — six mistakes, kept because they are instructive.** (1) The attachment probe did
+`bool.startswith` (`getattr` returning a bool) and raised `AttributeError` on a real attachment —
+now `str(...)`-wrapped. (2) The "already submitted" check did not exclude rejected rows, so a retry
+hit the new constraint as a **500** instead of being refused as itself. (3) `resolve_submission`
+tested `is_open` before `is_evidence`, leaving the evidence branch unreachable; the order is now
+evidence-first. (4) `_int_or_none(True)` turned `true` into **tier 1** — bools are refused. (5) A
+multi-line `{# ... #}` in the new rail markup **printed to the reader** (`test_templates` caught it;
+`{% comment %}` fixed it), and the drawer read `tile.is_empty` where the payload spells it `empty`.
+(6) The drawer's fixed-height foot hid both forms behind the curator's list until the order changed:
+claim → ST toggles → tile editor → **chart form → document form → node submissions** → curate.
+One finding that is not a defect but shaped the code: **`hex_engine.selector_names` is
+viewer-relative** — with fog on, `L101DD (-1,0)` is *Orange-B* to a Storyteller and *Orange-C* to a
+player (56 cells name differently on that board), so the rail computes selectors **once per page**
+with `include_locked=can_resolve_submission` and never per card.
+
+**Verification.** `manage.py check` — *System check identified no issues (0 silenced)*;
+`makemigrations --check --dry-run` — *No changes detected*; `test_hex_submission` — **61 tests,
+OK**; full suite `manage.py test --parallel 4` — ***Ran 1654 tests in 420.463s — OK (skipped=1)***
+(was 1593).
+
+**Browser check (dev `127.0.0.1:8012`, boards `3RP2M6` and `L101DD`, server restarted after every
+template edit).** As `curatedemo` (staff): a **selection** chart on `3RP2M6 (0,0)` → *Accepted — the
+node now says what it proposed.* and the cell changed from *Unassigned* to its title on the canvas
+without a reload; a **written** chart on a revealed `L101DD` node; a refusal with a reason →
+*"Refused — nothing was written to the node."*, the card reading `CHART A NODE · REJECTED` with
+*Ruled by curatedemo · … — The mast down is a different node in the fiction* while the tile stayed
+`empty=1`; and an acceptance → `empty=0`, rail header *0 open*. As `railplayer` (non-staff, a fresh
+account): no Storyteller badge, no curator panel, no accept/reject buttons, the chart form present on
+an empty node and the **document form absent until they marked the node themselves**, 8 rating
+buttons across the two cards — **none on their own card** — a rating recording as *Ratings · Green 1
+· you: Green* under *"Rating recorded — it advises the Storyteller, it does not decide."*, and the
+evidence card rendering *DOCUMENT A MARK · ACCEPTED · by railplayer · mira · PASTED BY THE PLAYER ·
+OPEN IN DISCORD · Confirmed by the player*. The board payload's `documented_nodes` came back
+`[[-1, 0]]` and the drawer showed *Evidence · documented* after it.
+
+**Left open:** Q31 (what an advisory rating does), Q32 (what bounds submissions — only the unique
+key ships), Q33 (D32, the frontier mode — recorded, not built), Q34 (image attachments — the link
+ships, no media pipeline), the bot-side capture, and S2's window/lock/rep.

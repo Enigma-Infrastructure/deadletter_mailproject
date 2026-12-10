@@ -2156,3 +2156,171 @@ class HexBingo(models.Model):
     def __str__(self):
         suffix = f" {self.detail}" if self.detail else ""
         return f"{self.participant.display_name} — {self.get_kind_display()}{suffix}"
+
+
+class HexTileSubmission(models.Model):
+    """One player's act on one node, awaiting (or carrying) a Storyteller's ruling (D28–D31).
+
+    A submission is a **record, not an edit**: the node is untouched until a *chart* is accepted, and
+    acceptance goes through `hex_edit_service` — the writer that already exists for that kind of
+    content — so a node still has exactly two write paths and this table is neither of them.
+
+    Two kinds share the row because they share a shape: something one player submits about one node,
+    with a **reason**, that a Storyteller may rule on. Only the fields its kind uses are ever set —
+    a `chart` carries content and a claimed tier and no link; `evidence` carries a link and a capture
+    and no tier — and `kind` is what tells a reader which half to read.
+
+    `session` is denormalised from `tile.session` so a board's rail is one bounded query instead of a
+    join through tiles. The service sets both together and never lets them disagree.
+    """
+
+    KIND_CHART = "chart"
+    KIND_EVIDENCE = "evidence"
+    KIND_CHOICES = [
+        (KIND_CHART, "Chart a node"),
+        (KIND_EVIDENCE, "Document a mark"),
+    ]
+
+    STATE_PROPOSED = "proposed"
+    STATE_ACCEPTED = "accepted"
+    STATE_REJECTED = "rejected"
+    STATE_CHOICES = [
+        (STATE_PROPOSED, "Open"),
+        (STATE_ACCEPTED, "Accepted"),
+        (STATE_REJECTED, "Rejected"),
+    ]
+
+    session = models.ForeignKey(
+        HexSession, on_delete=models.CASCADE, related_name="submissions"
+    )
+    tile = models.ForeignKey(
+        HexTile, on_delete=models.CASCADE, related_name="submissions"
+    )
+    # Who submitted. One per (session, user); favouring the participant rather than the account means
+    # a Discord-only member who later links their account keeps the same row (D28).
+    participant = models.ForeignKey(
+        HexParticipant, on_delete=models.CASCADE, related_name="submissions"
+    )
+    kind = models.CharField(max_length=16, choices=KIND_CHOICES)
+    state = models.CharField(max_length=16, choices=STATE_CHOICES, default=STATE_PROPOSED)
+    # Why this, and why this tier. The one field both kinds always carry.
+    reason = models.TextField(blank=True)
+
+    # --- a chart's own content (D29): a *selection* fills `challenge_item`, a *written* chart fills
+    # the text. Acceptance hands whichever is set to `place_tile_challenge` / `update_tile`.
+    challenge_item = models.ForeignKey(
+        HexChallengeItem,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="submissions",
+        help_text="Set when the chart selects a library challenge rather than writing one.",
+    )
+    title = models.CharField(max_length=140, blank=True)
+    body_md = models.TextField(blank=True)
+    claimed_difficulty = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        help_text="The tier the chart claims this node is. 1-4, or null for evidence.",
+    )
+
+    # --- evidence (D31): what the message said when it was captured, so a deletion cannot unscore it.
+    link = models.CharField(max_length=500, blank=True)
+    message_id = models.CharField(max_length=32, blank=True, db_index=True)
+    channel_id = models.CharField(max_length=32, blank=True)
+    guild_id = models.CharField(max_length=32, blank=True)
+    captured_text = models.TextField(blank=True)
+    captured_author = models.CharField(max_length=120, blank=True)
+    # When the *message* was written (not when it was captured) — two clocks, and both are shown.
+    captured_at = models.DateTimeField(null=True, blank=True)
+    captured_from = models.CharField(
+        max_length=16,
+        blank=True,
+        help_text="`pasted` when the submitter gave the text, `bot` when the bot fetched it.",
+    )
+    captured_attachments = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="A list of {name, url}. A link, not a file: nothing is stored (Q34).",
+    )
+
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="resolved_hex_submissions",
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolution_reason = models.TextField(blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["session", "state", "-created_at"]),
+        ]
+        constraints = [
+            # **One live proposal per person, per node, per kind** — a second chart of the same node
+            # by the same person is a revision of the first, and stacking them would let one voice
+            # fill a rail. A *rejected* row is deliberately outside the constraint: a refusal must
+            # not take the node away from the person who tried, and their rejected attempt stays on
+            # the record rather than being overwritten by the retry.
+            models.UniqueConstraint(
+                fields=["tile", "participant", "kind"],
+                condition=~models.Q(state="rejected"),
+                name="hex_one_live_submission_per_kind",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} @ {self.tile} — {self.participant.display_name}"
+
+    @property
+    def is_open(self) -> bool:
+        return self.state == self.STATE_PROPOSED
+
+    @property
+    def is_chart(self) -> bool:
+        return self.kind == self.KIND_CHART
+
+    @property
+    def is_evidence(self) -> bool:
+        return self.kind == self.KIND_EVIDENCE
+
+    @property
+    def is_selection(self) -> bool:
+        """A chart that picks a library challenge, rather than writing one (D29)."""
+        return self.is_chart and self.challenge_item_id is not None
+
+
+class HexSubmissionRating(models.Model):
+    """One participant's advisory view of a charted node's tier (D30).
+
+    A rating decides nothing yet — Q31 is open, and Q15/Q16 are what will make it mean something.
+    It is *about the tier* on purpose: "the community determines it was really Orange" is the only
+    claim either of those questions can ever charge for, so a rating records the tier a rater thinks
+    the node should be, not a bare agree/disagree that would have to be thrown away later.
+
+    One per participant per submission (a rater changing their mind edits their row), and nobody may
+    rate a chart they wrote.
+    """
+
+    submission = models.ForeignKey(
+        HexTileSubmission, on_delete=models.CASCADE, related_name="ratings"
+    )
+    participant = models.ForeignKey(
+        HexParticipant, on_delete=models.CASCADE, related_name="submission_ratings"
+    )
+    # The tier the rater thinks this node is: CONTENT_BANDS, enforced at the service boundary.
+    tier = models.PositiveSmallIntegerField()
+    note = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [["submission", "participant"]]
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"{self.participant.display_name} rates {self.submission_id} at {self.tier}"

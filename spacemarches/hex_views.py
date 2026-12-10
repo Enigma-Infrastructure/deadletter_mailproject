@@ -39,9 +39,10 @@ from .models import (
     HexParticipant,
     HexSession,
     HexTile,
+    HexTileSubmission,
     PlayerCategoryProgress,
 )
-from .services import hex_access, hex_edit_service, hex_engine
+from .services import hex_access, hex_edit_service, hex_engine, hex_service, hex_submission_service
 from .services.hex_engine import MAX_GRID_RADIUS
 from .services.hex_layout import (
     CONTENT_BANDS,
@@ -226,7 +227,19 @@ def _session_payload(session, request, participant):
         "updated_at": session.updated_at.isoformat(),
         "viewer_is_storyteller": viewer_is_storyteller,
         "can_claim": hex_access.can_claim(request),
+        # D28/D30: charting is open to any signed-in reader; ruling on a chart is the Storyteller's.
+        "can_submit": hex_access.can_submit(session, request),
+        "can_resolve": hex_access.can_resolve_submission(session, request),
         "shared_board": shared,
+        # The viewer's own marks, **derived** from the evidence rows rather than stored on the claim:
+        # unmarking a node, or having evidence rejected, stops it reading as documented with nothing
+        # to clean up (D31). Two queries, only for the viewer.
+        "documented_nodes": [
+            [q, r] for q, r in hex_submission_service.documented_nodes(session, participant)
+        ],
+        "open_submissions": HexTileSubmission.objects.filter(
+            session=session, state=HexTileSubmission.STATE_PROPOSED
+        ).count(),
         "viewer_bingos": _viewer_bingos(participant),
         "participant_count": players.count(),
         "claimed_count": sum(1 for t in tiles if t["state"] == "claimed"),
@@ -240,31 +253,12 @@ def _session_payload(session, request, participant):
 
 
 def _get_or_join_participant(request, session):
-    """Return the viewer's participant, creating one if none exists.
+    """The viewer's participant, joining the board if they are new to it.
 
-    Only reached from a signed-in claim. A unique constraint on (session, user) backs this
-    up, so a racing second claim cannot create a twin.
+    The rule itself is `hex_service.get_or_join_participant` — one spelling of "join", shared with
+    the submission path (D28), because a claim and a chart both put a signed-in reader on the board.
     """
-    existing = session.participants.filter(user_id=request.user.pk).first()
-    if existing:
-        return existing
-    from .services.discord_bingo import _faction_color_for
-
-    try:
-        with transaction.atomic():
-            return HexParticipant.objects.create(
-                session=session,
-                user=request.user,
-                discord_user_id="",
-                display_name=getattr(request.user, "username", None)
-                or request.user.get_full_name()
-                or "Operator",
-                faction_color=_faction_color_for(session),
-                mesh_integrity=session.starting_integrity,
-            )
-    except Exception:
-        # Lost the race (or a twin already exists) — the other row wins.
-        return session.participants.filter(user_id=request.user.pk).first()
+    return hex_service.get_or_join_participant(session, request.user)
 
 
 def _viewer_bingos(participant) -> list[dict]:
@@ -766,6 +760,337 @@ def api_hex_curate(request, code: str):
         # naming pass, so the answer cannot disagree with itself.
         payload["tile"] = _tile_from_board(board, tile)
     return JsonResponse(payload)
+
+
+# The rail is bounded and says when it truncated, the way every other list here does. 40 is two
+# screens: enough for an evening's proposals on a busy board, small enough that the page stays a
+# page. A board with more than this has a moderation problem, not a paging one (Q32).
+SUBMISSION_PAGE = 40
+
+
+def _submission_payload(submission, request, selectors=None, viewer_pid=None) -> dict:
+    """One row of the rail, in the shape the rail draws (D28–D31).
+
+    `selectors` is the board's own naming pass, computed **once** for the whole page — a rail that
+    named each row itself would be one whole-board walk per row, and the names could disagree with
+    the canvas beside them.
+
+    Ratings are read from the prefetched manager; a tally is counted here rather than stored, for the
+    same reason rep is a sum (nothing to drift).
+    """
+    viewer = getattr(request, "user", None)
+    ratings = list(submission.ratings.all())
+    tally = {tier: 0 for tier in CONTENT_BANDS}
+    for rating in ratings:
+        tally[rating.tier] = tally.get(rating.tier, 0) + 1
+    mine = next(
+        (r.tier for r in ratings if viewer is not None and r.participant.user_id == viewer.pk),
+        None,
+    )
+    resolution = None
+    if submission.resolved_at is not None:
+        resolution = {
+            "by": (
+                submission.resolved_by.get_username()
+                if submission.resolved_by_id
+                else None
+            ),
+            "at": submission.resolved_at.isoformat(),
+            "reason": submission.resolution_reason,
+        }
+    payload = {
+        "id": submission.id,
+        "kind": submission.kind,
+        "kind_label": submission.get_kind_display(),
+        "state": submission.state,
+        "state_label": submission.get_state_display(),
+        "is_open": submission.is_open,
+        "q": submission.tile.q,
+        "r": submission.tile.r,
+        "selector": (selectors or {}).get((submission.tile.q, submission.tile.r), ""),
+        "tile_label": submission.tile.label,
+        "by": submission.participant.display_name,
+        "by_me": bool(
+            viewer is not None and submission.participant.user_id == viewer.pk
+        ),
+        "reason": submission.reason,
+        "created_at": submission.created_at.isoformat(),
+        "claimed_difficulty": submission.claimed_difficulty,
+        "claimed_tier_name": (
+            tier_name(submission.claimed_difficulty)
+            if submission.claimed_difficulty
+            else ""
+        ),
+        "challenge": (
+            _challenge_payload(submission.challenge_item, request)
+            if submission.challenge_item_id
+            else None
+        ),
+        "title": submission.title,
+        "body_md": submission.body_md,
+        "evidence": {
+            "link": submission.link,
+            "message_id": submission.message_id,
+            "captured_text": submission.captured_text,
+            "captured_author": submission.captured_author,
+            "captured_at": (
+                submission.captured_at.isoformat() if submission.captured_at else None
+            ),
+            "captured_from": submission.captured_from,
+            "attachments": submission.captured_attachments or [],
+        },
+        "ratings": {
+            "count": len(ratings),
+            "tally": [
+                {"tier": tier, "name": tier_name(tier), "count": tally.get(tier, 0)}
+                for tier in CONTENT_BANDS
+            ],
+            "mine": mine,
+        },
+        "resolution": resolution,
+        # What this viewer may do with it, decided by `hex_access` (never re-derived in the JS).
+        "can_resolve": hex_access.can_resolve_submission(submission.session, request),
+        "can_rate": bool(
+            submission.is_open
+            and not submission.is_evidence
+            and viewer_pid is not None
+            and submission.participant_id != viewer_pid
+        ),
+        "can_withdraw": bool(
+            submission.is_open
+            and viewer is not None
+            and submission.participant.user_id == viewer.pk
+        ),
+    }
+    return payload
+
+
+def _submission_queryset(session):
+    """The rail's rows, with everything it draws already fetched (no N+1 on a list)."""
+    return (
+        HexTileSubmission.objects.filter(session=session)
+        .select_related(
+            "tile",
+            "participant",
+            "challenge_item__category",
+            "resolved_by",
+        )
+        .prefetch_related("ratings__participant")
+    )
+
+
+@require_http_methods(["GET", "POST"])
+def api_hex_submissions(request, code: str):
+    """The submission rail: read it, or write to it (D28–D31).
+
+    **Reading is public**, like the library and the board it sits on: a rail only one person can see
+    is not a community's judgement, and the same rows are already on a board anyone may read. Only
+    the *writes* ask for anything — submitting needs a signed-in reader (D28), ruling on a chart
+    needs the board's Storyteller (D30), and each is decided in `hex_access` or in the service.
+
+    One endpoint with an explicit `action`, the shape every other hex write here uses, so a body with
+    several intentions can never half-apply.
+    """
+    session = get_object_or_404(_session_queryset(), code=code.strip().upper())
+
+    if request.method == "GET":
+        return _read_submissions(request, session)
+
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except (ValueError, TypeError):
+        return JsonResponse({"ok": False, "error": "Provide a JSON body."}, status=400)
+    action = str(body.get("action") or "").strip().lower()
+
+    submission = None
+    withdrawn_id = None
+    try:
+        if action == "submit":
+            submission = _submit_from_body(request, session, body)
+        else:
+            submission, withdrawn_id = _act_on_submission(request, session, body, action)
+    except hex_edit_service.HexEditRefused as exc:
+        return _edit_refusal(exc)
+
+    # The rail is re-read by the caller (`loadRail()`), exactly as the library is after a curation
+    # write — so the answer carries the row that changed and the board it changed on, and nothing
+    # else has to be kept in step by hand.
+    board = _board_payload(request, session)
+    payload = {"ok": True, "board": board, "withdrawn": withdrawn_id}
+    if submission is not None:
+        # **Re-read, do not describe the object in hand.** The write above changed a row this one
+        # was loaded with (a rating appears, a state moves), and a prefetched relation is a snapshot
+        # from before it — the answer would show the tally as it was a moment ago.
+        submission = _submission_queryset(session).filter(pk=submission.pk).first() or submission
+        payload["submission"] = _submission_payload(
+            submission,
+            request,
+            selectors=hex_engine.selector_names(
+                session, include_locked=hex_access.can_resolve_submission(session, request)
+            ),
+            viewer_pid=(board.get("viewer_participant") or {}).get("id"),
+        )
+    return JsonResponse(payload)
+
+
+def _read_submissions(request, session) -> JsonResponse:
+    viewer_is_storyteller = hex_access.can_resolve_submission(session, request)
+    viewer_participant = _viewer_participant(request, session)
+    rows = _submission_queryset(session)
+
+    state = (request.GET.get("state") or "").strip().lower()
+    if state in ("open", "proposed"):
+        rows = rows.filter(state=HexTileSubmission.STATE_PROPOSED)
+    elif state in (HexTileSubmission.STATE_ACCEPTED, HexTileSubmission.STATE_REJECTED):
+        rows = rows.filter(state=state)
+    kind = (request.GET.get("kind") or "").strip().lower()
+    if kind in hex_submission_service.KINDS:
+        rows = rows.filter(kind=kind)
+    if str(request.GET.get("mine") or "") in ("1", "true", "yes"):
+        rows = (
+            rows.filter(participant=viewer_participant)
+            if viewer_participant is not None
+            else rows.none()
+        )
+    # A node's own rows, so the drawer can show what has been said about the node it is describing.
+    try:
+        q = int(request.GET.get("q"))
+        r = int(request.GET.get("r"))
+    except (TypeError, ValueError):
+        q = r = None
+    if q is not None and r is not None:
+        rows = rows.filter(tile__q=q, tile__r=r)
+
+    # One row longer than a page, so `truncated` is a fact about the data rather than a guess from
+    # a full page (the same shape the hub's board list and the library use).
+    # `-id` breaks a tie: two submissions in the same microsecond would otherwise come back in
+    # whatever order SQLite chose, and "newest first" that is sometimes wrong is not a sort.
+    page = list(rows.order_by("-created_at", "-id")[: SUBMISSION_PAGE + 1])
+    truncated = len(page) > SUBMISSION_PAGE
+    selectors = hex_engine.selector_names(session, include_locked=viewer_is_storyteller)
+    viewer_pid = viewer_participant.id if viewer_participant else None
+    return JsonResponse(
+        {
+            "ok": True,
+            "code": session.code,
+            "items": [
+                _submission_payload(row, request, selectors=selectors, viewer_pid=viewer_pid)
+                for row in page[:SUBMISSION_PAGE]
+            ],
+            "truncated": truncated,
+            "limit": SUBMISSION_PAGE,
+            "open_count": HexTileSubmission.objects.filter(
+                session=session, state=HexTileSubmission.STATE_PROPOSED
+            ).count(),
+            "can_submit": hex_access.can_submit(session, request),
+            "signed_in": bool(getattr(request.user, "is_authenticated", False)),
+            "is_participant": viewer_participant is not None,
+        }
+    )
+
+
+def _submit_from_body(request, session, body):
+    """A `submit` action: resolve the node, join the board, hand it to the service (D28).
+
+    The join is the point of D28 — *submitting is what makes you part of the board* — and it is the
+    same call the claim path makes, so a charter appears in the roster and on the canvas.
+    """
+    if not hex_access.can_submit(session, request):
+        raise hex_edit_service.AccessRefused("Sign in to chart a node or document a mark.")
+    try:
+        q = int(body.get("q"))
+        r = int(body.get("r"))
+    except (TypeError, ValueError):
+        raise hex_edit_service.HexEditRefused("Name the node you are submitting about.")
+    tile = HexTile.objects.filter(session=session, q=q, r=r).first()
+    if tile is None:
+        raise hex_edit_service.HexEditRefused("No such tile on this board.")
+    participant = hex_service.get_or_join_participant(session, request.user)
+    if participant is None:
+        raise hex_edit_service.AccessRefused("Sign in to chart a node or document a mark.")
+
+    kind = str(body.get("kind") or "").strip().lower()
+    if kind == HexTileSubmission.KIND_CHART:
+        return hex_submission_service.submit_chart(
+            session,
+            participant,
+            tile,
+            item_id=body.get("item_id"),
+            title=body.get("title"),
+            body_md=body.get("body_md"),
+            claimed_difficulty=_int_or_none(body.get("claimed_difficulty")),
+            reason=body.get("reason"),
+        )
+    if kind == HexTileSubmission.KIND_EVIDENCE:
+        return hex_submission_service.submit_evidence(
+            session,
+            participant,
+            tile,
+            link=body.get("link"),
+            captured_text=body.get("captured_text"),
+            captured_author=body.get("captured_author"),
+            reason=body.get("reason"),
+            attachments=body.get("attachments"),
+        )
+    raise hex_edit_service.HexEditRefused("A submission is either a chart or evidence.")
+
+
+def _act_on_submission(request, session, body, action: str):
+    """`rate` / `accept` / `reject` / `withdraw` — each decided where it belongs, not here."""
+    if action not in ("rate", "accept", "reject", "withdraw"):
+        raise hex_edit_service.HexEditRefused(
+            "Action must be submit, rate, accept, reject or withdraw."
+        )
+    try:
+        submission_id = int(body.get("id"))
+    except (TypeError, ValueError):
+        raise hex_edit_service.HexEditRefused("Name the submission.")
+    submission = (
+        _submission_queryset(session).filter(pk=submission_id).first()
+    )
+    if submission is None:
+        raise hex_edit_service.HexEditRefused("No such submission on this board.")
+
+    if action == "withdraw":
+        submission_id = submission.id
+        hex_submission_service.withdraw_submission(request, submission)
+        # The row is gone: there is nothing left to describe, so the answer names what was removed
+        # and the rail re-reads itself.
+        return None, submission_id
+    if action == "rate":
+        participant = _viewer_participant(request, session)
+        if participant is None:
+            # **Rating does not join you** (D30a): a view on a board you are not on is noise, and the
+            # refusal says what to do about it.
+            raise hex_edit_service.HexEditRefused(
+                "Mark or chart a node on this board before rating a chart on it."
+            )
+        hex_submission_service.rate_submission(
+            session,
+            participant,
+            submission,
+            tier=_int_or_none(body.get("tier")),
+            note=body.get("note"),
+        )
+        return submission, None
+    hex_submission_service.resolve_submission(
+        request, submission, accept=(action == "accept"), reason=body.get("reason")
+    )
+    return submission, None
+
+
+def _int_or_none(value):
+    """A number a JSON body meant, or None — the services refuse what they cannot read.
+
+    `True` is deliberately not 1 here: `int(True)` would quietly turn a boolean into a tier (or an
+    id), and "the caller meant tier 1" is not something this boundary gets to decide for them.
+    """
+    if value in (None, "") or isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 @require_POST

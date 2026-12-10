@@ -1986,3 +1986,202 @@ board, which was the report. Outward, same size and dial: 17 / 15 / 21 / 8 with 
 the same law read from the other end, which is all the two profiles are. The page's own payload agreed
 with the server (61 cells; centre `White-A`, band 4, `empty: false`), and the four bands all reach the
 painted canvas. `docs/hex-bingo-handoff.md` §19 has the record.
+
+## 23. Brief — the submission rail: a player's chart, and the evidence for a mark (2026-12-10j, D28–D32)
+
+**The request.** Two options on one rail, in the user's words: *"1 + 2 seem like the implementation,
+with 1 being a selection and 2 being another option"* — a player **charts** an unassigned node
+(either selecting a library challenge or writing one), and a player who has **marked** a node
+**documents** it, with the evidence rendered *"like an archive of discord messages"*. Either way the
+submission carries a **reason**: why this, and why this tier.
+
+**Linked from:** `docs/meshapp-roadmap.md` §2.5 (S2's propose step) and `mesh-app.md` §14 (the
+charting brief whose P1/P4 this builds). §14 stays the record of *why* charting exists; this section
+is the narrower thing that gets built.
+
+### 23.1 What exists (verified 2026-12-10)
+
+- **A node has exactly two content shapes, and each already has a writer.** Free text
+  (`HexTile.custom_title`, `custom_body_md`, `target_difficulty`) through
+  `hex_edit_service.update_tile` — Storyteller-gated (D11), and `HexTile.challenge_item` through
+  `hex_edit_service.place_tile_challenge` (D26). `HexTile.is_empty` / `label`
+  (`spacemarches/models.py:2058`) already name a node with neither **Unassigned**, which is the
+  position a chart is written into.
+- **A mark is a row, per person, per node:** `HexTileClaim(tile, participant, claimed_at)`
+  (`models.py:2105`), created by `hex_engine._mark_shared_tile` (hex_engine.py:1100) on a shared
+  board and retracted by `unclaim_tile` (hex_engine.py:1144). `HexBingo` is append-only and records
+  the lines/tiers/board a person finished.
+- **Joining a board already has one spelling:** `hex_views._get_or_join_participant`
+  (`spacemarches/hex_views.py:242`) — one `HexParticipant` per (session, user), unique-backed.
+- **REZ is awarded off the node's item, inside the claim** — `record_category_progression(
+  participant, tile.challenge_item, first_only=True)` (hex_engine.py:1017). **A node with no item
+  pays nothing at all**, in REZ or in progress.
+- **A tier bingo counts `target_difficulty`, not content** — `check_bingos` compares the band per
+  claimed node (hex_engine.py:1169), so a charted node counts as soon as it is claimed, whatever it
+  pays. That is why the grid (D27) and this rail are the same feature seen twice.
+- **The library is already readable and bounded:** `GET /api/hex/<code>/library/` (D26),
+  `LIBRARY_PAGE = 40`, payload carrying `tier_name`, `rez_value`, `category` and `categories` — the
+  exact rows a *selection* chart needs, and `_challenge_payload` already exists to shape them.
+- **The bot can read Discord.** `discord.py>=2.3` (`requirements.txt:13`); `run_discord_bot.py`
+  (2,935 lines) with the async handlers in `services/discord_bingo.py` (466); `HexSession` already
+  stores `discord_guild_id` / `discord_channel_id` (the board's own announcement). **Nothing stores a
+  message as evidence** (roadmap §2.4).
+- **The project's sanitiser** for authored markup is nh3, already wired for the pack-HTML path
+  (`ep2_service.sanitize_ep2_html`).
+
+### 23.2 What is missing precisely
+
+1. **A submission** — a row (who, when, what, and *why*) that is not an edit to the node.
+2. **A judgement** — accept or reject, where acceptance means writing the node through the writer
+   that already exists for that kind.
+3. **A rating** — advisory today, and the shape the community's *"it was really Orange"* will be.
+4. **Evidence** — a row recording a link, its message id, and the message's own text captured at
+   submit time, plus a renderer that shows it as an archived message.
+5. **The rail itself** — one bounded, board-level list, and the per-node form that creates rows in it.
+
+### 23.3 What the data does not support (recorded, not faked)
+
+- **No rep.** Q15/Q16 are untouched: nothing in this pass writes a rep delta (§14.4 P2 stays unbuilt).
+- **No clock.** The window (Q20) is not built, so nothing expires — the rail says a proposal is open
+  until it is judged rather than pretending it is provisional for 48 hours.
+- **No frontier.** Q13's option (c) is not the gate, and "reached" has no definition to implement.
+- **No message capture from the web process.** The web app holds no Discord credentials, so a link
+  submitted there is captured only if the submitter pastes the text, or the **bot** fetches it (23.7).
+- **No attachment storage.** An image inside an evidence message stays a link; the media pipeline that
+  exists for letters/dossiers is not wired to Spacemarches boards (Q34).
+- **A charted node pays no REZ when claimed**, because REZ is read off `challenge_item` (23.1). That
+  is Q16's question, and it is *visible*: the rail says so on the node rather than the reader
+  discovering it after the fact.
+
+### 23.4 Decisions — the four put to the user, and the answers (2026-12-10j)
+
+* **D28 — the gate is "signed in", and submitting is what joins you to a board.** Q13 = **(b) any
+  signed-in user**, the user's reasoning being that *"them charting something they have never played
+  on is them joining as a participant of that board"*. So the submission write path calls the same
+  get-or-join the claim path calls, and a charter appears in the board's Players count. *Answered by
+  the user; the alternative (c) becomes a mode instead (D32).*
+* **D29 — a chart is a selection or written fresh, and acceptance reuses a writer rather than adding
+  one.** A *selection* fills `challenge_item` on acceptance through `place_tile_challenge`; a *written*
+  chart fills `custom_title` / `custom_body_md` / `target_difficulty` through `update_tile`. Both are
+  Storyteller-gated writes that already exist, and the reviewer is the Storyteller either way, so no
+  new way to write a node is created. *Answered by the user ("both").*
+* **D30 — the Storyteller decides; a rating is advisory and decides nothing yet.** One rating per
+  participant per submission, and the rating is *about the tier* — the one thing Q15/Q16 can ever
+  charge for — shown as a tally beside the proposal. *Answered by the user ("Storyteller, plus an
+  advisory rating"), who accepted that an advisory rating has no mechanical consequence in this pass.*
+* **D31 — evidence is recorded, and it documents its own submitter's mark.** The row stores the link,
+  the parsed ids, and the text captured at submit time (nh3-sanitised) so **a deleted message cannot
+  unscore it**; a mark is *documented* by **derivation** (a claim plus an accepted evidence row for it),
+  never by writing to the claim — so retracting a mark cannot leave a lie behind. The card renders the
+  archived message: author, timestamp, body, attachments as links. *Answered by the user ("#1 + #2",
+  and "if we can… render the submitted text… treat it like an archive of discord messages").*
+* **D32 — the frontier is a mode, not the gate.** The user's steer: Q13's (c) — "you may only submit
+  on ground you have reached" — becomes a **fifth board mode** (Fog of War / Exploration Frontier),
+  where the frontier rule is what the mode *means*. Recorded here, **not built**: Q33.
+
+### 23.5 Non-goals for this pass
+
+Rep and the ledger (Q15/Q16); the submission window, expiry and lock-in (Q20); any consequence of a
+rating; moderation and reporting; an image/media pipeline; the frontier mode itself; notifying a
+submitter when their chart is judged; and **any second writer onto a node** — acceptance goes through
+`hex_edit_service` or it does not happen.
+
+### 23.6 What will pin it
+
+- A submission is **append-only**: a judged submission cannot be judged again, and a refusal writes
+  nothing and hands back what was typed.
+- **Acceptance writes the node through the existing writer for its kind**, and a *selection* chart's
+  acceptance sets `challenge_item` **and** `target_difficulty` together (D14/Q8), in one transaction.
+- **A rejected chart leaves the node exactly as it was** — same `is_empty`, same `target_difficulty`.
+- **One submission per kind per person per node** (the unique key), refused as itself rather than a 500.
+- **Evidence documents by derivation**: with an accepted evidence row the node reads *documented*;
+  retract the mark (or reject the evidence) and it stops, with no claim row edited either way.
+- **A capture is sanitised** and a link that is not a Discord message link is refused, naming what a
+  link must look like.
+- **The rail is bounded** (`SUBMISSION_PAGE`) and reads one row past the page, so *truncated* is a fact
+  about the data rather than a guess from a full page.
+- **A non-participant cannot be refused for not being one** (D28): submitting joins them, and the test
+  asserts the participant row exists afterwards.
+
+### 23.7 Open questions (Q31–Q34)
+
+- **Q31 — what does an advisory rating *do*, and when?** (a) nothing, until Q15/Q16 are answered — it
+  is a tally and a record of what people thought (this pass); (b) the Storyteller sees it as a
+  recommendation when resolving; (c) at a threshold it *becomes* the resolution. *Decided by the user;
+  (a) ships now and the others need Q14/Q15.*
+- **Q32 — what bounds submissions?** (a) the unique key alone: one open proposal per person per node
+  per kind, and a board may hold as many as it has nodes × people (this pass); (b) a per-board cap of
+  open proposals, with a queue; (c) a cap per person per board. *Decided by the user.*
+- **Q33 — the frontier mode (D32).** Which mode value, and what *reached* means: (a) adjacent to a node
+  you have marked, (b) the outer ring, (c) your own marked nodes *plus* anything one step beyond them.
+  It also decides whether the mode forbids *submitting* only, or also *claiming*. *Decided by the user.*
+- **Q34 — an image in the evidence.** (a) the captured text only, with the link kept so a reader can
+  follow it while it lives (this pass); (b) store the attachment through the project's media pipeline;
+  (c) refuse evidence whose message has attachments. *Decided by the user; (b) needs a storage
+  decision before it can be built.*
+
+### 23.8 As built (2026-12-10j)
+
+**Everything in §23.6 is pinned by `spacemarches/test_hex_submission.py`.** The surface:
+
+- **Model — migration `0030_hex_submission_rail`:** `HexTileSubmission` (`kind` chart|evidence,
+  `state` proposed|accepted|rejected, FKs to session/tile/participant, `reason`, the chart fields,
+  the evidence fields, `resolved_by`/`resolved_at`/`resolution_reason`) and `HexSubmissionRating`
+  (`tier`, `note`, one row per participant per submission). Uniqueness is a **partial** constraint,
+  `hex_one_live_submission_per_kind` on (tile, participant, kind) with
+  `condition=~Q(state="rejected")` — the row the first draft called `unique_together` was replaced
+  rather than left beside it, because **a refusal must not take the node from the person**: a
+  rejected row sits outside the key and their retry is not blocked by the row that refused them.
+- **Service — `services/hex_submission_service.py`** is the only writer. Acceptance **delegates**:
+  a selection chart goes through `hex_edit_service.place_tile_challenge` and a written chart through
+  `hex_edit_service.update_tile` (D29: no third write path to a tile), so the node keeps every rule
+  it already had. Evidence never writes a tile at all.
+- **Door — `GET|POST /spacemarches/api/hex/<code>/submissions/`** (`hex_views.api_hex_submissions`),
+  reading public like the library and the board it sits on, `SUBMISSION_PAGE = 40` reading one row
+  past the page so `truncated` is a fact. The body shape every hex write here uses:
+  `action` = `submit` | `rate` | `resolve` | `withdraw`.
+- **Permissions — `hex_access.can_submit`** (any signed-in reader, D28) and
+  **`can_resolve_submission`** (the board's Storyteller, D30). Submitting **joins the board**
+  (`hex_service.get_or_join_participant`, the one spelling of "join", which the old
+  `hex_views._get_or_join_participant` now calls) — so a charter appears in the Players count and
+  cannot be a face outside the roster.
+- **The rail** sits in the board page (`simulspace_hex.html`): a header with the open count and
+  filters, cards newest-first, the node drawer's own submissions beside the node they are about,
+  and the two forms — **Chart this node** (library selection *or* written fresh, plus the reason) and
+  **Document the mark** (link, the words, who wrote them, why). Evidence renders as an archive card:
+  the captured author, the message text, `PASTED BY THE PLAYER`, *Open in Discord*, and
+  *Confirmed by the player* with its timestamp.
+
+**Decisions taken while building, all recorded here because the brief left them open:**
+
+- **Evidence is accepted as it is written** (`resolved_by` empty reads *"Confirmed by the player"*),
+  and a Storyteller may **only reject** it — the server refuses `accept` on evidence with "Evidence
+  is confirmed as it is submitted — a Storyteller may only reject it." A mark and its own words are
+  not a proposal for someone else to sign off; the rail's judgement is reserved for charts (D30).
+- **The capture text is required; a link alone is refused** ("Paste what the message said — a link
+  alone dies with the message."), because the web process holds no Discord credentials (Q22's
+  answer for this pass). `captured_from` is `pasted` now and `bot` is reserved for a future capture
+  command — not wired into `run_discord_bot.py` in this pass.
+- **`documented` is a derivation, never a write:** `documented_nodes` = the viewer's marks ∩ accepted
+  evidence rows on them, so retracting a mark (or rejecting the evidence) stops the node reading as
+  documented with no claim row edited either way. The drawer's *Evidence · documented* chip and the
+  board payload both read it; nothing stores it on the tile.
+- **Ratings are advisory and do not join the board** — "Mark or chart a node on this board before
+  rating" — and the log line says what it means: *"Rating recorded — it advises the Storyteller, it
+  does not decide."* Q31 stays open.
+
+**Mistakes made in this pass, kept on the record:** the attachment probe used
+`bool.startswith` (a `KeyError`-free `getattr` returning a bool) and raised `AttributeError` on the
+first real attachment; the "already submitted" check did not exclude rejected rows, so a retry hit
+the constraint as a 500 instead of being refused as itself; `resolve_submission` tested `is_open`
+before `is_evidence`, leaving the evidence branch unreachable; `_int_or_none(True)` turned `true`
+into tier 1; a multi-line `{# ... #}` printed to the reader (`test_templates` caught it, `{% comment %}`
+fixed it); the drawer's fixed-height foot hid both forms behind the curator's list until the order
+changed; and `tile.is_empty` was read where the payload spells it `empty`. One finding that is not
+a bug but changes how the rail is written: **`hex_engine.selector_names` is viewer-relative** —
+`include_locked` fog names 56 cells differently on a 45-empty board (`L101DD (-1,0)` is *Orange-B* to
+a Storyteller and *Orange-C* to a player), so the rail computes selectors **once per page** with
+`include_locked=can_resolve_submission` and never per card.
+
+**Not built in this pass:** D32 the frontier mode (Q33 — recorded, not faked), a bot-side capture
+(`captured_from="bot"`), and image attachments (Q34).
