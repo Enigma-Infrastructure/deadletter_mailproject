@@ -199,6 +199,39 @@ which is true, and is also the whole explanation: a Foundry actor's embedded Ite
 `system`, so a fixture built from `system` alone cannot carry them. The Bubz module has them; our
 vendored copy never did.
 
+**The source *is* pullable — checked, not assumed (2026-12-09).** `git ls-remote
+https://github.com/Bubz43/ep2e` answers (HEAD `88474c55`), the repo is public, and a tree-only clone
+is 1,641 paths whose packs are **one JSON per document at `src/packs/<group>/<Name>_<key>.json`** —
+56 groups, and the ones our fixture came from are all there with the same counts: `premade-characters`
+**16**, `robots` 21, `robot-vehicle-shells` 38, `firearms` 11 … Pulling one actor (Amaru Timoti,
+86,016 bytes where our fixture kept 5,358) gives **22 embedded items** — `physicalTech` 15,
+`software` 3, `physicalService` 1, `firearm` 1, `trait` 2 (Cortical Stack, Mesh Inserts, Anonymizer,
+Fake Ego ID, Medium Pistol, Smart Clothing, TacNet, VPN, Chameleon Cloak, Microbug, Skinflex,
+Edited Memories …) — **with sub-parts**: `Medium Pistol` carries
+`accessories: ["smartlink", "safetySystem"]`, the exact bare-key strings the paragraph above flags
+as not-a-uid. Even the module's own TODO survives as an item: **`Note: Add Spy, Cleaner Swarms
+(missing in VTT)`** — the source data admits its own gap. And the actor's `system.morph` is **null**
+in this pack file, so the samples arrive as egos with gear, not sleeved.
+
+**And the duplication your principle is about is in the module itself, in three places at once:**
+
+* **At the design layer** — `Cortical Stack` has **three** pack files
+  (`standard-augmentations/Cortical_Stack_7HxuoCN9yZIMJNet.json`, `…_7biRkgw8K1FiAjqI.json`,
+  `…_JYepC80MRgCtK8CB.json`), `Mesh Inserts` has two, `Medium Pistol` exists as `firearms/…` **and**
+  `railguns/…` — different Foundry `_id`s, same name.
+* **At the instance layer** — every actor embeds **its own copy** with a fresh `_id` (Amaru's
+  Cortical Stack is `qpDa1i7Z6CT7WZI1`, the pack's is `7HxuoCN9yZIMJNet`), so **0 of 22 of Amaru's
+  items match a pack design by id**; only the name joins them.
+* **And the copies drift** — pack `Mesh Inserts` says `wareType: "hardware"`, the copy inside Amaru
+  says `"cyberware"`; pack `Cortical Stack`'s `description` differs from the copy's. Two records of
+  one thing, disagreeing, in the upstream data.
+
+The one difference that *is* legitimate is also the tell: both copies have the same 26 keys and
+the same key set, differing only in **`state`** — `equipped: false, fabStartTime: 0` on the design
+versus `equipped: true, fabStartTime: 4083750000` on the copy. That is the design-versus-instance
+split carried in a single field, which is the whole argument for CM10/CM11: **one design record, an
+instance that references it and owns the state.**
+
 ## 2. What is missing, precisely
 
 1. **No reference layer.** The 9 uids are dangling strings inside a JSON blob. Nothing resolves
@@ -342,8 +375,10 @@ nothing new. CM4–CM5 shape that slice; CM2 and CM7–CM8 are for later ones.
   from the sixteen published PDFs; (c) author it in our own lane. **(a) as the source and (b) as the
   independent check** is the recommendation — the PDF is the human-readable oracle, so a
   transcription that disagrees with a re-import is detectable rather than silent, and (c) alone would
-  mean inventing canon. *Decided by: the user — it needs source data only they can supply, and it
-  decides whether the premades become the test the model is validated against.*
+  mean inventing canon. *Decided by: the user — what's decided is the **shape** of the lane (how a
+  possession relation is stored), not whether the input exists: the source is public and pullable,
+  proven below, so the question is how the actor, its items and their sub-parts become rows without
+  losing the relation.*
 
 ## 5. Non-goals for this work
 
