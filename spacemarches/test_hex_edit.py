@@ -11,6 +11,7 @@ the Mesh App lives under `/spacemarches/`, not at the root.
 from __future__ import annotations
 
 import json
+import re
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -20,7 +21,7 @@ from django.utils import timezone
 
 from spacemarches.models import HexChallengeItem, HexTile, HexTileClaim, HexSteward
 from spacemarches.services import hex_engine
-from spacemarches.services.hex_engine import MAX_GRID_RADIUS
+from spacemarches.services.hex_engine import MAX_GRID_RADIUS, MIN_GRID_RADIUS
 from spacemarches.services.hex_layout import UNCHARTED_BAND
 from spacemarches.test_hex_bingo import make_category, make_item, make_participant, make_session
 
@@ -39,8 +40,11 @@ class BoardEditTestCase(TestCase):
         self.stranger = User.objects.create_user(username="stranger", password="pw")
         self.category = make_category()
         self.item = make_item(self.category, "edit-item", 2, 10, "Edit item")
+        # The smallest supported radius (D37). This used to be a radius-2 board because 2 was
+        # under the cap and cheap to think about; the floor moved to 3, and a fixture below the
+        # floor is a board the resize control it is here to exercise will no longer shrink.
         self.session = make_session(
-            mode="goals_map", grid_radius=2, created_by=self.owner, title="Original"
+            mode="goals_map", grid_radius=MIN_GRID_RADIUS, created_by=self.owner, title="Original"
         )
         self.owner_client = Client()
         self.owner_client.force_login(self.owner)
@@ -240,18 +244,53 @@ class HexTileEditTests(BoardEditTestCase):
         self.assertIsNone(self.tile.claimed_at)
 
 
+class DrawerLayoutTests(BoardEditTestCase):
+    """The tile panel: what a reader can *reach* (D38, `docs/mesh-app.md` §24.11).
+
+    A CSS/JS change, pinned where it can be pinned. The panel scrolled its *body* and clipped its
+    *foot* — and the foot holds the claim button, the Storyteller toggles, the node editor, the
+    chart and document forms, the submission rail and the curator picker, so on a phone the last
+    options sat below the bottom of a panel that could not scroll to them. These two tests hold the
+    structure that makes the whole panel reachable, and the picker being a selector rather than a
+    box with a scrollbar of its own.
+    """
+
+    def test_the_drawer_scrolls_as_one_column_under_its_header(self):
+        html = self.client.get(self.url("hex_canvas")).content.decode()
+        scroll = re.search(
+            r'<div class="hex-drawer-scroll"[^>]*>(.*?)</div>\s*</aside>', html, re.S
+        )
+        self.assertIsNotNone(scroll, "the drawer has no single scroll region")
+        inner = scroll.group(1)
+        self.assertIn('id="hex-drawer-body"', inner)
+        self.assertIn('id="hex-drawer-foot"', inner)
+        self.assertLess(
+            inner.index('id="hex-drawer-body"'),
+            inner.index('id="hex-drawer-foot"'),
+            "the foot must sit below the body, inside the same scrolling column",
+        )
+
+    def test_the_library_picker_is_a_selector_not_a_scrolled_list(self):
+        # The picker is markup the script builds, so what is pinned is the markup it *contains*: a
+        # select the browser drives (with the search field and tier filter that narrow it), and no
+        # list box with a scrollbar of its own.
+        html = self.client.get(self.url("hex_canvas")).content.decode()
+        self.assertIn('id="hex-curate-item"', html)
+        self.assertNotIn("hex-curate-list", html)
+
+
 class HexGridEditTests(BoardEditTestCase):
     def test_growing_the_board_adds_a_whole_ring_and_moves_nothing(self):
-        self.assertEqual(self.session.tiles.count(), 19)  # radius 2
+        self.assertEqual(self.session.tiles.count(), 37)  # radius 3
         before = {(t.q, t.r): t.target_difficulty for t in self.session.tiles.all()}
         status, payload = post_json(
             self.owner_client, self.url("api_hex_grid"), {"action": "add_ring"}
         )
         self.assertEqual(status, 200)
-        self.assertEqual(payload["report"]["added"], 18)
+        self.assertEqual(payload["report"]["added"], 24)
         self.session.refresh_from_db()
-        self.assertEqual(self.session.grid_radius, 3)
-        self.assertEqual(self.session.tiles.count(), 37)
+        self.assertEqual(self.session.grid_radius, 4)
+        self.assertEqual(self.session.tiles.count(), 61)
         # This test used to assert that the tiers were *re-read* for the new shape, which was the
         # behaviour until D24/D25 and is now exactly what must not happen: a board people are
         # playing against is a record, so every surviving tile keeps its band and the added ring is
@@ -261,7 +300,7 @@ class HexGridEditTests(BoardEditTestCase):
         for cell, band in before.items():
             self.assertEqual(after[cell], band, f"a resize re-banded {cell}")
         added = set(after) - set(before)
-        self.assertEqual(len(added), 18)
+        self.assertEqual(len(added), 24)
         for cell in added:
             self.assertEqual(after[cell], UNCHARTED_BAND)
 
@@ -271,16 +310,19 @@ class HexGridEditTests(BoardEditTestCase):
             self.owner_client, self.url("api_hex_grid"), {"action": "remove_ring"}
         )
         self.assertEqual(status, 200)
-        self.assertEqual(payload["report"]["removed"], 18)
+        self.assertEqual(payload["report"]["removed"], 24)
         self.session.refresh_from_db()
-        self.assertEqual(self.session.grid_radius, 2)
-        self.assertEqual(self.session.tiles.count(), 19)
-        self.assertFalse(self.session.tiles.filter(ring=3).exists())  # the ring that went
+        self.assertEqual(self.session.grid_radius, 3)
+        self.assertEqual(self.session.tiles.count(), 37)
+        self.assertFalse(self.session.tiles.filter(ring=4).exists())  # the ring that went
 
     def test_a_ring_carrying_a_mark_is_refused_not_dropped(self):
         player = User.objects.create_user(username="marked-player", password="pw")
         participant = make_participant(self.session, player)
-        outer = self.session.tiles.filter(ring=2).first()
+        # A ring has to exist below the floor for a removal to be attempted at all (D37), so the
+        # board is grown first: what is pinned here is the *mark*, not the radius.
+        post_json(self.owner_client, self.url("api_hex_grid"), {"action": "add_ring"})
+        outer = self.session.tiles.filter(ring=4).first()
         HexTileClaim.objects.create(tile=outer, participant=participant)
 
         status, payload = post_json(
@@ -288,14 +330,17 @@ class HexGridEditTests(BoardEditTestCase):
         )
         self.assertEqual(status, 400)
         self.assertIn("marks", payload["error"])
+        # A refusal writes nothing: the board is still the radius it was grown to, and the marked
+        # tile is still on it (D11's rule, unchanged by the range moving).
         self.session.refresh_from_db()
-        self.assertEqual(self.session.grid_radius, 2)
+        self.assertEqual(self.session.grid_radius, MIN_GRID_RADIUS + 1)
         self.assertTrue(self.session.tiles.filter(pk=outer.pk).exists())
 
     def test_a_knockout_ring_carrying_an_owner_is_refused(self):
         player = User.objects.create_user(username="owner-player", password="pw")
         participant = make_participant(self.session, player)
-        outer = self.session.tiles.filter(ring=2).first()
+        post_json(self.owner_client, self.url("api_hex_grid"), {"action": "add_ring"})
+        outer = self.session.tiles.filter(ring=4).first()
         outer.owner = participant
         outer.state = "claimed"
         outer.save()
@@ -399,16 +444,18 @@ class HexGridEditTests(BoardEditTestCase):
     def test_growing_then_shrinking_gives_the_board_back_unchanged(self):
         # The reported symptom: removing the row restored the board's shape but not its contents.
         # The round trip is the cheapest statement of the whole invariant.
-        session = make_session(mode="bingo_standard", grid_radius=2, created_by=self.owner)
+        session = make_session(
+            mode="bingo_standard", grid_radius=MIN_GRID_RADIUS, created_by=self.owner
+        )
         before = {
             (t.q, t.r): (t.target_difficulty, t.challenge_item_id)
             for t in session.tiles.all()
         }
 
-        hex_engine.resize_grid(session, 3)
-        report = hex_engine.resize_grid(session, 2)
+        hex_engine.resize_grid(session, MIN_GRID_RADIUS + 1)
+        report = hex_engine.resize_grid(session, MIN_GRID_RADIUS)
 
-        self.assertEqual(report["removed"], 18)
+        self.assertEqual(report["removed"], 24)
         after = {
             (t.q, t.r): (t.target_difficulty, t.challenge_item_id)
             for t in session.tiles.all()
@@ -458,22 +505,49 @@ class HexGridEditTests(BoardEditTestCase):
         self.session.refresh_from_db()
         self.assertEqual(self.session.grid_radius, MAX_GRID_RADIUS)
 
-        session = make_session(mode="goals_map", grid_radius=1, created_by=self.owner)
+        # The floor is the *supported* floor (D37), so the smallest board is the one that cannot
+        # shrink -- and a board built before the range moved is left alone by this test either way.
+        session = make_session(
+            mode="goals_map", grid_radius=MIN_GRID_RADIUS, created_by=self.owner
+        )
         status, payload = post_json(
             self.owner_client, self.url("api_hex_grid", session=session), {"action": "remove_ring"}
         )
         self.assertEqual(status, 400)
-        self.assertIn("smallest grid (R1)", payload["error"])
+        self.assertIn(f"smallest grid (R{MIN_GRID_RADIUS})", payload["error"])
         session.refresh_from_db()
-        self.assertEqual(session.grid_radius, 1)
-        self.assertEqual(session.tiles.count(), 7)  # nothing was removed
+        self.assertEqual(session.grid_radius, MIN_GRID_RADIUS)
+        self.assertEqual(session.tiles.count(), 37)  # nothing was removed
+
+    def test_a_board_built_before_the_range_moved_can_only_grow(self):
+        # Legacy boards are not refused anything they can still be: a radius-2 board (an old one
+        # from the Discord command, or any board made before D37) may be grown up into the range,
+        # and may not be shrunk further out of it. Silently shrinking one would be the range
+        # decision applied backwards, months after somebody was playing on it.
+        legacy = make_session(mode="goals_map", grid_radius=2, created_by=self.owner)
+        status, _payload = post_json(
+            self.owner_client, self.url("api_hex_grid", session=legacy), {"action": "add_ring"}
+        )
+        self.assertEqual(status, 200)
+        legacy.refresh_from_db()
+        self.assertEqual(legacy.grid_radius, 3)
+
+        status, payload = post_json(
+            self.owner_client, self.url("api_hex_grid", session=legacy), {"action": "remove_ring"}
+        )
+        self.assertEqual(status, 400)
+        self.assertIn(f"smallest grid (R{MIN_GRID_RADIUS})", payload["error"])
+        legacy.refresh_from_db()
+        self.assertEqual(legacy.grid_radius, 3)
 
     def test_the_engine_refuses_a_radius_the_grid_does_not_allow(self):
         # The service's two clear refusals sit in front of this guard; the guard itself is what a
         # caller reaching the engine directly still meets, so it stays pinned on its own terms.
         with self.assertRaises(ValueError) as caught:
             hex_engine.resize_grid(self.session, MAX_GRID_RADIUS + 1)
-        self.assertIn(f"between 1 and {MAX_GRID_RADIUS}", str(caught.exception))
+        self.assertIn(f"between {MIN_GRID_RADIUS} and {MAX_GRID_RADIUS}", str(caught.exception))
+        with self.assertRaises(ValueError):
+            hex_engine.resize_grid(self.session, MIN_GRID_RADIUS - 1)
         with self.assertRaises(ValueError):
             hex_engine.resize_grid(self.session, 0)
 
@@ -491,7 +565,7 @@ class HexGridEditTests(BoardEditTestCase):
                 "grid_radius": self.session.grid_radius,
             },
         )
-        self.assertEqual(self.session.tiles.count(), 19)
+        self.assertEqual(self.session.tiles.count(), 37)
 
     def test_a_stranger_may_not_edit_the_grid(self):
         status, _payload = post_json(
@@ -499,7 +573,7 @@ class HexGridEditTests(BoardEditTestCase):
         )
         self.assertEqual(status, 403)
         self.session.refresh_from_db()
-        self.assertEqual(self.session.grid_radius, 2)
+        self.assertEqual(self.session.grid_radius, MIN_GRID_RADIUS)
 
     def test_the_claim_rule_and_the_edit_rule_agree_a_board_is_frozen(self):
         # D12: archived means hidden *and* inert — one answer, asked of the engine and of the

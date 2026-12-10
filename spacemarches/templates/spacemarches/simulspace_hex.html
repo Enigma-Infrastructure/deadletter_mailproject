@@ -19,8 +19,18 @@
   .hex-chip strong { color: var(--sm-on-surface); font-weight: 700; }
   .hex-chip--status-active { border-color: color-mix(in srgb, #69F0AE 55%, transparent); color: #69F0AE; }
   .hex-chip--status-complete { border-color: color-mix(in srgb, var(--sm-outline) 55%, transparent); color: var(--sm-outline); }
-  .hex-board-wrap { position: relative; border-radius: 16px; overflow: hidden; background: #0B0F17; border: 1px solid #1C2534; box-shadow: 0 18px 48px rgba(0,0,0,0.35); width: 100%; max-width: 860px; margin: 0 auto; }
-  .hex-board-wrap svg.hex-svg { display: block; width: 100%; height: auto; }
+  .hex-board-wrap { position: relative; border-radius: 16px; overflow: auto; background: #0B0F17; border: 1px solid #1C2534; box-shadow: 0 18px 48px rgba(0,0,0,0.35); width: 100%; max-width: 860px; margin: 0 auto; }
+  /* A board keeps its cell size (D37). The svg is drawn at the size the server wrote into its
+     width/height attributes, and this box scrolls when that is wider than the column; `min-width`
+     still stretches a board smaller than the column to fill it, exactly as `width: 100%` did. */
+  .hex-board-wrap svg.hex-svg { display: block; width: auto; height: auto; min-width: 100%; max-width: none; }
+  .hex-zoom { display: flex; align-items: center; justify-content: flex-end; gap: 0.35rem; width: 100%; max-width: 860px; margin: 0 auto 0.5rem; font-size: 0.72rem; color: var(--sm-on-surface-variant); }
+  .hex-zoom[hidden] { display: none; }
+  .hex-zoom-btn { font: inherit; font-weight: 600; color: var(--sm-on-surface); background: var(--sm-surface-container-high); border: 1px solid var(--sm-outline-variant); border-radius: 8px; padding: 0.22rem 0.55rem; cursor: pointer; line-height: 1.3; }
+  .hex-zoom-btn:hover { border-color: var(--sm-primary); }
+  /* A board wider than its column says so out loud: panning a picture with no edge in sight
+     reads as a picture that is cut off. */
+  .hex-board-hint { width: 100%; max-width: 860px; margin: 0.4rem auto 0; font-size: 0.72rem; color: var(--sm-on-surface-variant); }
   .hex-svg .hex-tile { cursor: pointer; outline: none; transition: transform 140ms ease; }
   .hex-svg .hex-tile:hover, .hex-svg .hex-tile:focus-visible { transform: translateY(-2px); }
   .hex-svg .hex-tile:focus-visible { filter: drop-shadow(0 0 6px rgba(0,229,255,0.55)); }
@@ -39,7 +49,14 @@
   .hex-drawer-title { margin: 0.3rem 0 0; font-size: 1.02rem; font-weight: 700; color: var(--sm-on-surface); line-height: 1.3; }
   .hex-drawer-close { flex: 0 0 auto; width: 2rem; height: 2rem; border-radius: 8px; border: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container-high); color: var(--sm-on-surface); font-size: 1.05rem; cursor: pointer; display: grid; place-items: center; line-height: 1; padding: 0; }
   .hex-drawer-close:hover { background: var(--sm-surface-container-highest); }
-  .hex-drawer-body { padding: 0.9rem 1.1rem 1.1rem; overflow-y: auto; display: grid; gap: 0.85rem; align-content: start; flex: 1 1 auto; }
+  /* One scroll region for everything under the header (D38). The drawer used to scroll its *body*
+     only and clip the foot -- and the foot is where the claim button, the Storyteller toggles and
+     the whole node editor live, so on a phone the last options were painted off the bottom of a
+     `overflow: hidden` panel with no way to reach them. The header stays put (the close button must
+     never be the thing that scrolled away); everything else scrolls as one column, which is also
+     why the picker below no longer needs a scroll box of its own. */
+  .hex-drawer-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+  .hex-drawer-body { padding: 0.9rem 1.1rem 1.1rem; display: grid; gap: 0.85rem; align-content: start; flex: 0 0 auto; }
   .hex-drawer-chips { display: flex; flex-wrap: wrap; gap: 0.38rem; }
   .hex-chip--fact { font-size: 0.7rem; padding: 0.24rem 0.5rem; }
   .hex-drawer-body-md { font-size: 0.86rem; line-height: 1.6; color: var(--sm-on-surface-variant); }
@@ -58,7 +75,7 @@
   .hex-drawer-progression { display: grid; gap: 0.25rem; padding: 0.6rem 0.75rem; border: 1px solid color-mix(in srgb, #69F0AE 40%, transparent); background: color-mix(in srgb, #69F0AE 10%, transparent); border-radius: 10px; font-size: 0.78rem; color: var(--sm-on-surface); }
   .hex-drawer-progression strong { color: #69F0AE; font-weight: 700; }
   .hex-drawer-error { margin: 0; font-size: 0.8rem; font-weight: 600; color: var(--sm-error); background: color-mix(in srgb, var(--sm-error) 10%, transparent); border: 1px solid color-mix(in srgb, var(--sm-error) 40%, transparent); border-radius: 8px; padding: 0.5rem 0.65rem; }
-  .hex-drawer-foot { display: grid; gap: 0.5rem; padding: 0.85rem 1.1rem 1.1rem; border-top: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container-low); }
+  .hex-drawer-foot { display: grid; gap: 0.5rem; padding: 0.85rem 1.1rem 1.1rem; border-top: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container-low); flex: 0 0 auto; }
   .hex-claim-btn { width: 100%; }
   .hex-claim-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .hex-stg-toggles { display: grid; gap: 0.45rem; }
@@ -95,9 +112,13 @@
   .hex-curate-row { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
   .hex-curate-row input[type="text"], .hex-curate-row select { flex: 1 1 8rem; min-height: 2.1rem; padding: 0.3rem 0.55rem; border-radius: 8px; border: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container); color: var(--sm-on-surface); font: inherit; font-size: 0.85rem; }
   .hex-curate-held { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; justify-content: space-between; font-size: 0.8rem; color: var(--sm-on-surface); border: 1px solid var(--sm-outline-variant); border-radius: 8px; padding: 0.4rem 0.55rem; }
-  .hex-curate-list { display: grid; gap: 0.3rem; max-height: 15rem; overflow-y: auto; }
-  .hex-curate-item { display: flex; gap: 0.5rem; align-items: center; justify-content: space-between; border: 1px solid var(--sm-outline-variant); border-radius: 8px; padding: 0.35rem 0.5rem; font-size: 0.78rem; color: var(--sm-on-surface); }
-  .hex-curate-item > span { min-width: 0; }
+  /* The picker is a selector, not a scrolled pile (D38): the library list was a 15rem box with its
+     own scrollbar inside a drawer that already scrolled, so the reader had two scrollbars and no
+     sense of which one held the rest. A search field, a tier filter and a native select put the
+     whole (bounded, `LIBRARY_PAGE=40`) library in one control the browser already knows how to
+     handle on a keyboard, a phone or a screen reader. */
+  .hex-curate-pick { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+  .hex-curate-pick select { flex: 1 1 12rem; min-height: 2.1rem; padding: 0.3rem 0.55rem; border-radius: 8px; border: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container); color: var(--sm-on-surface); font: inherit; font-size: 0.85rem; }
   .hex-curate-meta { font-size: 0.7rem; color: var(--sm-outline); }
   .hex-curate-empty { margin: 0; font-size: 0.76rem; line-height: 1.5; color: var(--sm-outline); }
   .hex-stg-toggle-row .sm-btn { padding: 0.4rem 0.5rem; font-size: 0.74rem; }
@@ -231,8 +252,19 @@
     {% for b in board.viewer_bingos %}<span class="hex-chip hex-chip--bingo">{{ b.label }}</span>{% endfor %}
   </div>
 
+  <!-- Zoom is the reader's answer to a board that outgrew its column (D37); JS hides these on a
+       board that fits, and the hint below them only matters while one does not. -->
+  <div class="hex-zoom" id="hex-zoom">
+    <span>Zoom</span>
+    <button type="button" class="hex-zoom-btn" data-hex-zoom="out" aria-label="Zoom out">&minus;</button>
+    <button type="button" class="hex-zoom-btn" data-hex-zoom="natural">1:1</button>
+    <button type="button" class="hex-zoom-btn" data-hex-zoom="in" aria-label="Zoom in">+</button>
+    <button type="button" class="hex-zoom-btn" data-hex-zoom="fit">Fit</button>
+  </div>
+
   <!-- Server-rendered board: visible without JavaScript; JS hydrates and re-renders it. -->
   <div id="hex-board-wrap" class="hex-board-wrap">{{ svg_markup }}</div>
+  <p class="hex-board-hint" id="hex-board-hint" hidden></p>
   <div class="hex-legend" aria-hidden="true">
     <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#69F0AE"></span>Green</span>
     <span class="hex-legend-item"><span class="hex-legend-swatch" style="background:#FF8A65"></span>Orange</span>
@@ -279,8 +311,10 @@
     </div>
     <button type="button" class="hex-drawer-close" id="hex-drawer-close" aria-label="Close panel">&times;</button>
   </div>
-  <div class="hex-drawer-body" id="hex-drawer-body"></div>
-  <div class="hex-drawer-foot" id="hex-drawer-foot"></div>
+  <div class="hex-drawer-scroll" id="hex-drawer-scroll">
+    <div class="hex-drawer-body" id="hex-drawer-body"></div>
+    <div class="hex-drawer-foot" id="hex-drawer-foot"></div>
+  </div>
 </aside>
 
 {{ board|json_script:"board" }}
@@ -315,6 +349,9 @@
   var VIEWER_COLOR = (boardData.viewer_participant && boardData.viewer_participant.faction_color) || "";
 
   var SVG_W = 800, SVG_H = 820, PAD = 42, MARGIN = 1.05;
+  // The cell floor past which the canvas grows instead of the cells shrinking (D37). The server
+  // draws by the same number (`hex_svg.MIN_CELL_SIZE`), injected here so the two cannot drift.
+  var MIN_CELL = {{ svg_min_cell }};
   var BURN_CROSS = "#FF5252";
   var CONTESTED_RING = "#FFB300";
   var BORDER_DIM = "#2E3A4E";
@@ -555,6 +592,19 @@
     return { lines: out, font: floorFont };
   }
 
+  function unitExtents(coords, margin) {
+    if (!coords.length) return [0, 0];
+    var xs = [], ys = [];
+    coords.forEach(function (c) {
+      var p = axialToPixel(c[0], c[1], 1.0);
+      xs.push(p[0]); ys.push(p[1]);
+    });
+    return [
+      (Math.max.apply(null, xs) - Math.min.apply(null, xs)) + 2 * margin,
+      (Math.max.apply(null, ys) - Math.min.apply(null, ys)) + 2 * margin
+    ];
+  }
+
   function fitHexSize(coords, boxW, boxH, margin) {
     if (!coords.length) return [40, boxW / 2, boxH / 2];
     var xs = [], ys = [];
@@ -588,11 +638,22 @@
     var coords = tiles.map(function (t) { return [t.q, t.r]; });
     var boardW = SVG_W - 2 * PAD, boardH = SVG_H - 2 * PAD;
     var fit = fitHexSize(coords, boardW, boardH, MARGIN);
-    var size = fit[0], originX = PAD + fit[1], originY = PAD + fit[2];
+    var size = fit[0], canvasW = SVG_W, canvasH = SVG_H;
+    // A board that would need cells under the floor makes the canvas grow instead (D37) — the
+    // same floor and the same arithmetic as services/hex_svg.py, so the first paint and every
+    // re-render agree about how big the picture is.
+    if (size < MIN_CELL) {
+      var ext = unitExtents(coords, MARGIN);
+      canvasW = Math.max(SVG_W, Math.ceil(ext[0] * MIN_CELL) + 2 * PAD);
+      canvasH = Math.max(SVG_H, Math.ceil(ext[1] * MIN_CELL) + 2 * PAD);
+      fit = fitHexSize(coords, canvasW - 2 * PAD, canvasH - 2 * PAD, MARGIN);
+      size = fit[0];
+    }
+    var originX = PAD + fit[1], originY = PAD + fit[2];
     var parts = [];
-    parts.push('<svg viewBox="0 0 ' + SVG_W + ' ' + SVG_H + '" class="hex-svg" role="img" aria-label="Simulspace hex board" xmlns="http://www.w3.org/2000/svg">');
-    parts.push('<rect x="0" y="0" width="' + SVG_W + '" height="' + SVG_H + '" fill="#0B0F17" rx="14"/>');
-    parts.push('<rect x="8" y="8" width="' + (SVG_W - 16) + '" height="' + (SVG_H - 16) + '" fill="none" stroke="#1C2534" stroke-width="2" rx="10"/>');
+    parts.push('<svg width="' + canvasW + '" height="' + canvasH + '" viewBox="0 0 ' + canvasW + ' ' + canvasH + '" class="hex-svg" role="img" aria-label="Simulspace hex board" xmlns="http://www.w3.org/2000/svg">');
+    parts.push('<rect x="0" y="0" width="' + canvasW + '" height="' + canvasH + '" fill="#0B0F17" rx="14"/>');
+    parts.push('<rect x="8" y="8" width="' + (canvasW - 16) + '" height="' + (canvasH - 16) + '" fill="none" stroke="#1C2534" stroke-width="2" rx="10"/>');
     tiles.forEach(function (tile) {
       var u = axialToPixel(tile.q, tile.r, 1.0);
       var cx = originX + u[0] * size, cy = originY + u[1] * size;
@@ -671,7 +732,68 @@
       var html = buildSvg(board);
       if (html && html.indexOf("<svg") === 0) wrap.innerHTML = html;
     } catch (e) { /* keep server-rendered fallback */ }
+    applyZoom();
   }
+
+  // ---------------- Zoom / pan (D37) ----------------
+  // `hexZoom` is a multiplier on the size the board was drawn at; null means "as drawn" (1:1).
+  // Fit hands the whole board to the column even if that means small cells -- which is the
+  // behaviour every board had before the canvas could grow, and still the right answer for a
+  // reader who wants the shape rather than the words.
+  var hexZoom = null;
+
+  function applyZoom() {
+    var svg = wrap.querySelector("svg.hex-svg");
+    var bar = document.getElementById("hex-zoom");
+    var hint = document.getElementById("hex-board-hint");
+    if (bar) bar.hidden = false;
+    if (!svg) {
+      if (bar) bar.hidden = true;
+      if (hint) hint.hidden = true;
+      return;
+    }
+    var natural = parseFloat(svg.getAttribute("width")) || SVG_W;
+    svg.style.minWidth = "0";
+    if (hexZoom === null) {
+      svg.style.width = natural + "px";
+    } else {
+      svg.style.width = Math.round(natural * hexZoom) + "px";
+    }
+    var overflows = wrap.scrollWidth > wrap.clientWidth + 2;
+    if (bar) bar.hidden = !overflows;
+    if (hint) {
+      hint.hidden = !overflows;
+      hint.textContent = overflows
+        ? "This board is wider than the column: drag or scroll across it, or use Fit to see all of it at once."
+        : "";
+    }
+  }
+
+  function setZoom(mode) {
+    var svg = wrap.querySelector("svg.hex-svg");
+    var natural = svg ? (parseFloat(svg.getAttribute("width")) || SVG_W) : SVG_W;
+    if (mode === "fit") {
+      // Fitting is the one case that may go below 1:1: hand the width to the column.
+      if (svg) { svg.style.minWidth = "0"; svg.style.width = "100%"; }
+      var bar = document.getElementById("hex-zoom");
+      var hint = document.getElementById("hex-board-hint");
+      if (bar) bar.hidden = false;
+      if (hint) hint.hidden = true;
+      return;
+    }
+    if (mode === "natural") hexZoom = null;
+    else if (mode === "in") hexZoom = Math.min((hexZoom === null ? 1 : hexZoom) * 1.25, 4);
+    else if (mode === "out") hexZoom = Math.max((hexZoom === null ? 1 : hexZoom) / 1.25, 0.4);
+    applyZoom();
+  }
+
+  document.querySelectorAll("[data-hex-zoom]").forEach(function (btn) {
+    btn.addEventListener("click", function () { setZoom(btn.getAttribute("data-hex-zoom")); });
+  });
+
+  // The first paint is the server's own markup, so the zoom bar has to be told about it once: without
+  // this the bar is showing (or hidden) on a guess rather than on what the reader can see.
+  applyZoom();
 
   function findTileFor(tile) {
     return findTile(boardState, tile.q, tile.r);
@@ -886,13 +1008,16 @@
     } else if (!curateItems.length) {
       html += '<p class="hex-curate-empty">Nothing in the library matches. Add a challenge from the Mesh App page, then search again.</p>';
     } else {
-      html += '<div class="hex-curate-list">' + curateItems.map(function (it) {
-        return '<div class="hex-curate-item"><span>' + esc(it.title)
-          + '<br><span class="hex-curate-meta">' + esc(it.tier_name) + ' · '
-          + esc(String(it.rez_value)) + ' REZ · ' + esc(it.category.name)
-          + (it.mine ? ' · yours' : '') + '</span></span>'
-          + '<button type="button" class="sm-btn" data-place="' + esc(String(it.id)) + '">Place</button></div>';
-      }).join("") + '</div>';
+      html += '<div class="hex-curate-pick">'
+        + '<select id="hex-curate-item" aria-label="Library challenge">'
+        + curateItems.map(function (it) {
+          var label = it.title + ' — ' + it.tier_name + ' · '
+            + String(it.rez_value) + ' REZ · ' + it.category.name + (it.mine ? ' · yours' : '');
+          return '<option value="' + esc(String(it.id)) + '">' + esc(label) + '</option>';
+        }).join("")
+        + '</select>'
+        + '<button type="button" class="sm-btn" data-action="curate-place">Place on this node</button>'
+        + '</div>';
       if (curateTruncated) {
         html += '<p class="hex-manage-note">Showing the first ' + curateItems.length
           + ' matches — narrow the search to see the rest.</p>';
@@ -1587,16 +1712,6 @@
   });
 
   drawerFoot.addEventListener("click", function (e) {
-    // A library row's Place button carries the item's id, not an action, so it is asked first.
-    var placeBtn = e.target.closest("[data-place]");
-    if (placeBtn) {
-      if (busy) return;
-      var placeId = parseInt(placeBtn.getAttribute("data-place"), 10);
-      if (!isNaN(placeId)) {
-        postCurate({ action: "place", q: selectedQ, r: selectedR, item_id: placeId }, "Challenge placed.");
-      }
-      return;
-    }
     var btn = e.target.closest("[data-action]");
     if (!btn || busy) return;
     var tile = findTile(boardState, selectedQ, selectedR);
@@ -1609,6 +1724,18 @@
     else if (action === "st-claim") toggleTile(tile.q, tile.r, "claimed");
     else if (action === "st-save") saveTile(tile);
     else if (action === "curate-search") loadLibrary();
+    else if (action === "curate-place") {
+      // The chosen library item is the select's value (D38); the action is still one POST to the
+      // one curate endpoint, and the node is read from the drawer's own selection, not the select.
+      var picker = document.getElementById("hex-curate-item");
+      var picked = picker ? parseInt(picker.value, 10) : NaN;
+      if (!isNaN(picked)) {
+        postCurate(
+          { action: "place", q: tile.q, r: tile.r, item_id: picked },
+          "Challenge placed."
+        );
+      }
+    }
     else if (action === "curate-clear") {
       postCurate({ action: "clear", q: tile.q, r: tile.r }, "Node cleared — its ground is undefined again.");
     } else if (action === "curate-save") curateSaveItem(tile);
@@ -1631,6 +1758,14 @@
   drawerFoot.addEventListener("change", function (e) {
     if (e.target && e.target.id === "hex-curate-tier") {
       curateTier = e.target.value;
+      loadLibrary();
+    }
+  });
+  // Enter searches, the way a search box is expected to: the button stays for the mouse, but a
+  // reader narrowing 40 library items should not have to leave the keyboard (D38).
+  drawerFoot.addEventListener("keydown", function (e) {
+    if (e.target && e.target.id === "hex-curate-q" && e.key === "Enter") {
+      e.preventDefault();
       loadLibrary();
     }
   });

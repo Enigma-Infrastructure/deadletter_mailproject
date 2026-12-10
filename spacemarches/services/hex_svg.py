@@ -7,6 +7,7 @@ wired up in the template/JS — this only draws the board.
 from __future__ import annotations
 
 import html
+import math
 import re
 
 from spacemarches.services import hex_engine
@@ -28,14 +29,31 @@ from spacemarches.services.hex_layout import (
     fit_hex_size,
     fit_label_lines,
     fit_selector,
+    generate_axial_coords,
     label_top_offset,
     hex_vertices,
     tier_name,
+    unit_extents,
 )
 
+# The canvas a board is drawn into. It used to be a fixed box, which meant every board was
+# *squeezed* into it: a radius-7 board came out with cells a third the size of a radius-5 one and
+# labels at 7px (measured 2026-12-10n, `docs/mesh-app.md` §24.10). It is now a **minimum** — a
+# board that fits keeps exactly the drawing it had, and a board that would need smaller cells makes
+# the canvas grow instead of the cells shrinking. That is what Q11 asked to see before the cap was
+# allowed past 5 ("a cap the canvas cannot draw is not a cap, it is a hang").
+#
+# `MIN_CELL_SIZE` is the cell a radius-5 board gets in this box, so every board up to the old cap
+# is drawn pixel-for-pixel as it was, and only R6 and R7 grow — which the page then scrolls.
 SVG_WIDTH = 800
 SVG_HEIGHT = 820
 BOARD_PADDING = 42
+MIN_CELL_SIZE = fit_hex_size(
+    generate_axial_coords(5),
+    SVG_WIDTH - 2 * BOARD_PADDING,
+    SVG_HEIGHT - 2 * BOARD_PADDING,
+    margin=1.05,
+)[0]
 
 
 def _is_hex_color(value) -> bool:
@@ -75,8 +93,22 @@ def render_hex_svg(
     coords = [(t.q, t.r) for t in tiles]
     board_w = SVG_WIDTH - 2 * BOARD_PADDING
     board_h = SVG_HEIGHT - 2 * BOARD_PADDING
-
     size, origin_x, origin_y = fit_hex_size(coords, board_w, board_h, margin=1.05)
+
+    # ...and if that fit would push the cells under the floor, the **canvas** grows (D37). The box
+    # is the floor, not the ceiling: what a reader gets is a bigger picture to pan across, never a
+    # smaller hexagon to squint at.
+    canvas_w, canvas_h = SVG_WIDTH, SVG_HEIGHT
+    if size < MIN_CELL_SIZE:
+        unit_w, unit_h = unit_extents(coords, margin=1.05)
+        canvas_w = max(SVG_WIDTH, math.ceil(unit_w * MIN_CELL_SIZE) + 2 * BOARD_PADDING)
+        canvas_h = max(SVG_HEIGHT, math.ceil(unit_h * MIN_CELL_SIZE) + 2 * BOARD_PADDING)
+        size, origin_x, origin_y = fit_hex_size(
+            coords,
+            canvas_w - 2 * BOARD_PADDING,
+            canvas_h - 2 * BOARD_PADDING,
+            margin=1.05,
+        )
 
     # Shift the origin so the board sits inside the padding
     origin_x = BOARD_PADDING + origin_x
@@ -86,9 +118,9 @@ def render_hex_svg(
         ux, uy = axial_to_pixel(t.q, t.r, 1.0)
         return (origin_x + ux * size, origin_y + uy * size)
 
-    parts = [f'<svg viewBox="0 0 {SVG_WIDTH} {SVG_HEIGHT}" class="hex-svg" role="img" aria-label="Simulspace hex board" xmlns="http://www.w3.org/2000/svg">']
-    parts.append(f'<rect x="0" y="0" width="{SVG_WIDTH}" height="{SVG_HEIGHT}" fill="#0B0F17" rx="14"/>')
-    parts.append(f'<rect x="8" y="8" width="{SVG_WIDTH - 16}" height="{SVG_HEIGHT - 16}" fill="none" stroke="#1C2534" stroke-width="2" rx="10"/>')
+    parts = [f'<svg width="{canvas_w}" height="{canvas_h}" viewBox="0 0 {canvas_w} {canvas_h}" class="hex-svg" role="img" aria-label="Simulspace hex board" xmlns="http://www.w3.org/2000/svg">']
+    parts.append(f'<rect x="0" y="0" width="{canvas_w}" height="{canvas_h}" fill="#0B0F17" rx="14"/>')
+    parts.append(f'<rect x="8" y="8" width="{canvas_w - 16}" height="{canvas_h - 16}" fill="none" stroke="#1C2534" stroke-width="2" rx="10"/>')
 
     for tile in tiles:
         cx, cy = pixel_of(tile)

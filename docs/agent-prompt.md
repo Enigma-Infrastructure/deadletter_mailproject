@@ -157,3 +157,6 @@ These are the rules that carry to any codebase; take them when you leave.
 14. Record what you built, what you refused, and what you got wrong, in the same commit.
 15. A value a law decides is read from the object, never re-derived by the reader — a test that
     re-derives it goes on passing while asserting a record nobody wrote. (§4 rule 27 in `AGENTS.md`.)
+16. A pin owns the control it reads: a test that scrapes a whole page for the value it pins goes on
+    passing when the value moves, because the same string sits somewhere else on the page. Read the
+    element that owns it and assert the exact list, not membership. (§4 rule 28 in `AGENTS.md`.)

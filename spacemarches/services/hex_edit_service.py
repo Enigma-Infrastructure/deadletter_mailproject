@@ -410,15 +410,20 @@ def edit_grid(request, session, *, action) -> dict:
     if action == "add_ring":
         if session.grid_radius >= hex_engine.MAX_GRID_RADIUS:
             # The button is on the panel at every radius, so the reader who presses it at the top
-            # is told the board is at its largest -- not handed "choose a radius between 1 and 5",
+            # is told the board is at its largest -- not handed "choose a radius between 3 and 7",
             # which is not a choice they were making.
             raise HexEditRefused(
                 f"This board is already at the largest grid (R{hex_engine.MAX_GRID_RADIUS})."
             )
         new_radius = session.grid_radius + 1
     elif action == "remove_ring":
-        if session.grid_radius <= 1:
-            raise HexEditRefused("This board is already at its smallest grid (R1).")
+        # The floor is the *supported* floor (D37), not zero: a board built before the range moved
+        # (an old R2 from the Discord command) can still grow up into range, and can no longer be
+        # shrunk further out of it.
+        if session.grid_radius <= hex_engine.MIN_GRID_RADIUS:
+            raise HexEditRefused(
+                f"This board is already at its smallest grid (R{hex_engine.MIN_GRID_RADIUS})."
+            )
         new_radius = session.grid_radius - 1
     else:
         raise HexEditRefused("Action must be add_ring or remove_ring.")

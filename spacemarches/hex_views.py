@@ -43,17 +43,18 @@ from .models import (
     PlayerCategoryProgress,
 )
 from .services import hex_access, hex_edit_service, hex_engine, hex_service, hex_submission_service
-from .services.hex_engine import MAX_GRID_RADIUS
+from .services.hex_engine import MAX_GRID_RADIUS, MIN_GRID_RADIUS
 from .services.hex_layout import (
     CONTENT_BANDS,
     CONTENT_TIER_NAMES,
     tier_color,
     tier_name,
 )
-from .services.hex_svg import render_hex_svg
+from .services.hex_svg import MIN_CELL_SIZE, render_hex_svg
 
-# The grid's cap lives in the engine (it owns the grid); the builder borrows it so a radius
-# the editor refuses cannot be the radius the builder offers.
+# The grid's range lives in the engine (it owns the grid); the builder borrows it so a radius
+# the editor refuses cannot be the radius the builder offers (D37).
+MIN_RADIUS = MIN_GRID_RADIUS
 MAX_RADIUS = MAX_GRID_RADIUS
 MODE_KEYS = {key for key, _ in HexSession.MODE_CHOICES}
 PROFILE_KEYS = {key for key, _ in HexSession.RING_PROFILE_CHOICES}
@@ -372,7 +373,7 @@ def _render_mesh_app(request, *, error=None, values=None, ac_values=None):
         "max_radius": MAX_RADIUS,
         # Offered as a list rather than spelled out in the template: the cap has one home, and a
         # builder that offers a radius the engine refuses is a bug nobody would notice until then.
-        "radius_choices": list(range(1, MAX_RADIUS + 1)),
+        "radius_choices": list(range(MIN_RADIUS, MAX_RADIUS + 1)),
         "error": error,
         "values": values or {},
         "ac_values": ac_values or {},
@@ -474,8 +475,8 @@ def _parse_builder(request):
         return None, None, "Choose a game mode."
     if profile not in PROFILE_KEYS:
         return None, None, "Choose a difficulty layer."
-    if not (1 <= radius <= MAX_RADIUS):
-        return None, None, f"Choose a radius between 1 and {MAX_RADIUS}."
+    if not (MIN_RADIUS <= radius <= MAX_RADIUS):
+        return None, None, f"Choose a radius between {MIN_RADIUS} and {MAX_RADIUS}."
 
     ids = []
     for raw in request.POST.getlist("items"):
@@ -1256,6 +1257,10 @@ def hex_canvas(request, code: str):
         "is_archived": session.is_archived,
         "status_choices": HexSession.STATUS_CHOICES,
         "stewards": hex_edit_service.list_stewards(session),
+        # The client re-renders the canvas after a claim, so it needs the same cell floor the
+        # server draws by — injected rather than re-spelled in the template (D37). Formatted here,
+        # as a string, so no locale can hand JavaScript a decimal comma.
+        "svg_min_cell": f"{MIN_CELL_SIZE:.4f}",
         "can_claim": hex_access.can_claim(request),
         # A6 (docs/auth-surface.md): the sign-in door for this board is built here, once, so the
         # template's JS never assembles a URL. Following it returns the reader to this canvas.

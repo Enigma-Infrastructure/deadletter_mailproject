@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import random
+import warnings
 from dataclasses import dataclass, field
 from typing import Mapping
 
@@ -74,10 +75,15 @@ def is_shared_board(session: HexSession) -> bool:
 
 # The builder's own cap (`MAX_RADIUS` in the views). Held here as well because a grid edit
 # goes through the engine, and a cap only one module knows about is a cap with two answers.
-# 5 (`docs/mesh-app.md` D17): R4 gives the first band that spans two rings (Green, rings 0-1),
-# which is the case the selector letters were designed for. Past 5 the cap must arrive with a
-# band/viewport renderer (Q11) — a cap the canvas cannot draw is not a cap, it is a hang.
-MAX_GRID_RADIUS = 5
+# The radius range the product supports (**D37**, 2026-12-10n): 3 rings is the smallest board the
+# builder, the resize control and the Discord command offer, and 7 is the largest the canvas draws
+# at a readable cell. Three doors enforce it — `_parse_builder`, `resize_grid` and the slash
+# command — and `create_hex_session` only **warns** (a soft rail), because a test that needs a
+# one-cell probe board must still be able to build one or the smallest board stops being testable.
+# R6 and R7 do not squeeze into a fixed picture any more: `hex_svg` grows the canvas instead, which
+# is what Q11 asked to see before the cap could pass 5.
+MIN_GRID_RADIUS = 3
+MAX_GRID_RADIUS = 7
 
 
 def move_refusal(session: HexSession) -> str | None:
@@ -1091,7 +1097,7 @@ def create_hex_session(
     title: str = "Mesh Protocol: Hex-Knockout",
     mode: str = "bingo_knockout",
     ring_profile: str = "outward",
-    grid_radius: int = 2,
+    grid_radius: int = 3,
     starting_integrity: int = 3,
     generation_algorithm: str = "coarse",
     generation_seed: str = "",
@@ -1117,7 +1123,23 @@ def create_hex_session(
 
     `session.unassigned_tile_count` (also ad-hoc) is how many positions came out with no content
     at all: a board whose supply is thin says so rather than looking finished.
+
+    A radius outside `MIN_GRID_RADIUS`-`MAX_GRID_RADIUS` is built anyway and **warns** (D37's soft
+    rail): the guard that refuses lives at the human doors, because a probe board or a test that
+    wants one cell is a legitimate caller and a hard refusal here would take the smallest board out
+    of the product's vocabulary.
     """
+    if not (MIN_GRID_RADIUS <= grid_radius <= MAX_GRID_RADIUS):
+        # The soft rail (D37): say it, do not stop it. Anything above the maximum is a board the
+        # canvas will not draw at a readable cell, and anything below the minimum is a board the
+        # builder no longer offers — both are worth a line in the log rather than a refusal, since
+        # tests, the Discord bot and ad-hoc probes all come through this door.
+        warnings.warn(
+            f"create_hex_session built a radius-{grid_radius} board, outside the supported "
+            f"range {MIN_GRID_RADIUS}-{MAX_GRID_RADIUS} (soft rail, D37).",
+            RuntimeWarning,
+            stacklevel=2,
+        )
     session = HexSession.objects.create(
         title=title,
         mode=mode,
@@ -1227,9 +1249,9 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
     counts the board's empty positions after the change. Asking for the radius the board already
     has is not an error and reports **no changes**.
     """
-    if not (1 <= new_radius <= MAX_GRID_RADIUS):
+    if not (MIN_GRID_RADIUS <= new_radius <= MAX_GRID_RADIUS):
         raise ValueError(
-            f"Choose a radius between 1 and {MAX_GRID_RADIUS}."
+            f"Choose a radius between {MIN_GRID_RADIUS} and {MAX_GRID_RADIUS}."
         )
     old_radius = session.grid_radius
     if new_radius == old_radius:

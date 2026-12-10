@@ -437,6 +437,23 @@ def hex_polygon_points(cx: float, cy: float, size: float) -> str:
     return " ".join(f"{x:.1f},{y:.1f}" for x, y in hex_vertices(cx, cy, size))
 
 
+def unit_extents(coords: list[tuple[int, int]], margin: float = 0.0) -> tuple[float, float]:
+    """The board's footprint in unit space: `(width, height)` for a hex of size 1, margin included.
+
+    This is the one place that measures a board, so `fit_hex_size` and the canvas a *grown* board
+    asks for (`hex_svg`) cannot disagree about how much room it needs — a cell size the two
+    compute differently is a board drawn twice.
+    """
+    if not coords:
+        return 0.0, 0.0
+    xs, ys = [], []
+    for q, r in coords:
+        ux, uy = axial_to_pixel(q, r, 1.0)
+        xs.append(ux)
+        ys.append(uy)
+    return (max(xs) - min(xs)) + 2.0 * margin, (max(ys) - min(ys)) + 2.0 * margin
+
+
 def fit_hex_size(coords: list[tuple[int, int]], box_w: float, box_h: float, margin: float = 1.0):
     """Return (size, origin_x, origin_y) fitting the flower of axial coords into a box."""
     if not coords:
@@ -446,13 +463,10 @@ def fit_hex_size(coords: list[tuple[int, int]], box_w: float, box_h: float, marg
         ux, uy = axial_to_pixel(q, r, 1.0)
         xs.append(ux)
         ys.append(uy)
-    unit_min_x, unit_max_x = min(xs), max(xs)
-    unit_min_y, unit_max_y = min(ys), max(ys)
-    unit_w = (unit_max_x - unit_min_x) + 2.0 * margin
-    unit_h = (unit_max_y - unit_min_y) + 2.0 * margin
+    unit_w, unit_h = unit_extents(coords, margin)
     size = min(box_w / max(unit_w, 1e-6), box_h / max(unit_h, 1e-6))
-    origin_x = box_w / 2.0 - (unit_min_x + unit_max_x) / 2.0 * size
-    origin_y = box_h / 2.0 - (unit_min_y + unit_max_y) / 2.0 * size
+    origin_x = box_w / 2.0 - (min(xs) + max(xs)) / 2.0 * size
+    origin_y = box_h / 2.0 - (min(ys) + max(ys)) / 2.0 * size
     return size, origin_x, origin_y
 
 

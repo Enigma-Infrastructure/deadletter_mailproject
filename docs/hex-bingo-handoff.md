@@ -1130,3 +1130,73 @@ D36 (the entry rail; §24.3's answer **(b)** — official packs queue for staff 
 built), **Q35** (the dial's resolution on a small board), **Q36** (is a smoothing pass worth having at
 a price the mix can survive), **Q23** (is the hotspot base the grid), and D25/D27's promise that a
 resize never re-derives the layer — which is what keeps boards built before this pass untouched.
+
+## 24. Checkpoint — 2026-12-10n: the range is 3–7, and the canvas grows with the board (D37/D38)
+
+**The line that started it:** *"can we change the ring radius range from 1–5 to 3–7"*, with three
+things attached — the board should stay readable at the far end, the range should bind where a person
+chooses a radius, and the tile panel had two defects (options running off the panel, and the library
+list being a scroll box rather than a selector).
+
+### 24.1 What was actually wrong (measured, not assumed)
+
+1. **The cap was 5 because the drawing was fixed.** `hex_svg.SVG_WIDTH/HEIGHT = 800/820` with every
+   board squeezed into it: R5 → 36.87-unit cells, **R6 → 31.29, R7 → 27.17**, and a 27-unit cell at
+   800 px is a **7 px label** (`Ego-Ca…`). Not a hang — R7 renders in 0.03 s, 126 KB of SVG, 511
+   `<text>`, 169 groups, and the PNG in 0.67 s — so the failure Q11 was written about ("a hang") was
+   **legibility**, which is why Q11's old answer ("reopen when the cap passes 5") now closes with a
+   *canvas* change rather than the band/viewport renderer the old text assumed.
+2. **The panel clipped instead of scrolling.** `.hex-drawer` scrolls `#hex-drawer-body` and gives its
+   **foot** no overflow at all under `overflow: hidden` — and the foot is where *everything you can do*
+   lives: claim/unclaim, the Storyteller toggles, the node editor, the chart form, the document form,
+   the submission rail and the curator picker. Measured in the browser: **1424 px of content in an
+   865 px panel**. The last ~560 px were painted past the bottom with no way to reach them — exactly
+   what "the text goes off-screen and the side panel doesn't scroll to all the options" describes.
+3. **The library picker was a 15 rem box with its own scrollbar** (`max-height: 15rem; overflow-y:
+   auto`) inside a panel that already scrolled: two scrollbars, and no way to tell which one held the
+   rest of the library.
+
+### 24.2 What was built
+
+* **Range 3–7.** `hex_engine.MIN_GRID_RADIUS = 3`, `MAX_GRID_RADIUS = 7`; the builder (`_parse_builder`),
+  the resize control (`resize_grid`, and `edit_grid`'s shrink floor) and Discord's `/bingo start`
+  (`Range[int, 3, 7] = 3`, **imported** from the engine) all enforce it; migration `0032` moves the
+  column's default from 2 to 3.
+* **A soft rail on programmatic creation** (the user's choice between a clamp and a warning):
+  `create_hex_session` builds an out-of-range board anyway and raises a `RuntimeWarning` naming the
+  radius. The reason for warning rather than refusing is that this is the door *tests, the Discord bot
+  and ad-hoc probes* come through — a hard clamp would have rewritten 57 fixtures at R0–R2 and taken
+  the one-cell solo board out of the product's vocabulary for no reader's benefit.
+* **The canvas is a floor now.** `hex_svg.MIN_CELL_SIZE = fit_hex_size(R5) = 36.868`; a board whose fit
+  would fall below it grows the box instead (R6 → **928×826**, R7 → **1056×936**, both drawn at
+  **36.88**). R1–R5 are pixel-for-pixel what they were. `hex_layout.unit_extents()` is the single
+  measurement both `fit_hex_size` and the grown-canvas arithmetic read, and the template's JS mirrors
+  the same rule with the floor injected as a server-formatted number.
+* **Scrolling and zoom.** `.hex-board-wrap` scrolls, the SVG renders at its own size (`width: auto;
+  min-width: 100%`), and a small bar offers **− / 1:1 / + / Fit** plus a line of text that says the
+  board is wider than the column. Measured on an R7 board in a 614 px column: Fit → 614, 1:1 → 1056,
+  + → 1320, − → 1056, no console errors.
+* **One scroll region in the panel**, with the header fixed; **and the picker is a `<select>`** behind
+  the same search field and tier filter, with Enter searching. After the change, scrolling the panel
+  to the end puts the foot's bottom exactly on the drawer's bottom (936 = 936): nothing is clipped.
+
+### 24.3 For the morning — what to look at
+
+1. `/spacemarches/hex/YGF3WU/` (**radius 7, 169 tiles**, built through the builder by this pass) in a
+   normal window: is 1056×936 with panning the right answer, or does it want the Fit default?
+2. The **same** board's cells against an R5 board: the cell size is identical by construction (36.88);
+   the thing to judge is whether 169 cells at that size is a board you would *play* on (Q30's question).
+3. Open any node and scroll the panel to the very bottom — every option should be reachable now.
+4. The picker: search, tier filter, choose, **Place on this node**. Is that better than the old list?
+5. **Q37** (the Discord bot's PNG is still a fixed 800×800 square, so a bot board's cells are smaller
+   than the page it links to) and **Q38** (in a narrow column a *small* board now pans rather than
+   fitting — Fit is one click, but a tablet reading an R3 board used to get the whole shape).
+
+**Kept because it is instructive:** the pass's first test run failed **16 tests**, and every failure was
+a real consequence of a decision rather than a stale number — seven builder POSTs at R1/R2 now
+refused, the resize floor (a radius-2 fixture could no longer be shrunk, and three tests that marked
+an outer ring to test a refusal were suddenly *below* the floor), and two counters a test had assumed
+were columns (`unplaced_selection_count` is an attribute `create_hex_session` *returns*). The one that
+matters most is the **pin that could not fail**: the old builder-options test scraped every
+`<option value="N">` on the page and kept passing after the range moved, on the *integrity* select's
+numbers. It reads the radius select's own options now (AGENTS.md rule 28).

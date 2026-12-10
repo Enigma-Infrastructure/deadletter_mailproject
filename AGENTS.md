@@ -85,6 +85,13 @@
     was given instead of applying the new law to inputs of the reader's own choosing. A test that
     re-derives it goes on passing while asserting a record nobody wrote; the failure then arrives as
     a `KeyError` in whichever other test reads that record first.
+28. **A pin owns the control it reads.** A test that finds its value by scraping a whole page (or a
+    whole rendered response) will go on passing when the value moves, because the same string is
+    somewhere else on the page — the builder's radius test scraped *every* `<option value="N">` and
+    passed on the integrity select's numbers after the radius range changed (found 2026-12-10n, D37).
+    Read the element that owns the value, and assert the **exact** list rather than membership: a
+    membership assertion cannot notice an extra option, and a page-wide scrape cannot notice that it
+    is reading a different field.
 
 ### 5. Code you add must not contain
 
@@ -188,6 +195,15 @@ claim in a document turned out to be false, correct it and keep the error on the
   like a Python edit. A browser check run against a stale template reads as "the fix does nothing":
   the D26 curation pass watched a picker look frozen for several minutes until `127.0.0.1:8012` was
   restarted, after which the same edit worked first time.
+- **`manage.py shell < script.py` runs the file as *interactive* input**: a blank line ends the
+  statement block, so a normal multi-line script dies with `IndentationError: unexpected indent`
+  (hit 2026-12-10n). Use `manage.py shell -c "$(cat script.py)"`, or the write tool plus `cat >>`.
+- **A panel that clips is an unreachable action, not a cosmetic bug.** Before styling the content,
+  check the *container*: `#hex-drawer` had `overflow: hidden` while its foot (claim button, toggles,
+  node editor, forms, submission rail, curator picker — 1424 px of content in an 865 px panel) had no
+  overflow at all, so the last options could not be scrolled to at all (D38, 2026-12-10n). Measure the
+  container's `scrollHeight`/`clientHeight` **and** that the last child's bottom lands inside the
+  visible box after scrolling; "it looks fine on my window" is how this survives.
 - **An HTML probe placed outside `{% block %}` proves nothing** in a child template that
   `{% extends %}` — content outside blocks is silently discarded, so the probe is missing whether or
   not the template is cached. Put a probe inside a block (or in a JS string inside one). Hit while

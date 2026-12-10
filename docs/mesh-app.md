@@ -469,6 +469,17 @@ the reason this one must not solve the shortfall with repeats.
   5,000 px attachment stay a later problem because the cap keeps them out of reach. The trigger to
   reopen it is the cap moving past 5: a cap the canvas cannot draw is not a cap, it is a hang, so
   `MAX_GRID_RADIUS` above 5 must arrive with a band/viewport renderer or not at all.
+- **Q11 — REOPENED AND CLOSED AGAIN 2026-12-10n (D37), on its own terms.** The cap moved to 7, which
+  is exactly the trigger written above, so the canvas was measured at 6 and 7 first: there is **no
+  hang** (R7: 126 KB of SVG, 511 `<text>`, 169 groups, 0.03 s to build; the PNG 122 KB, 0.67 s), and
+  the failure was legibility instead — the fixed 800×820 box squeezed an R7 board to 27.17-unit
+  cells and 7 px labels. The renderer that arrived is not a viewport *band* renderer but the cheaper
+  thing that does the same job here: **the box became a floor** (`hex_svg.MIN_CELL_SIZE`, the cell a
+  radius-5 board gets) and the canvas grows instead of the cells shrinking, with the page scrolling
+  and a zoom control. That is a change of *answer* against the same question, so the ~8,000-element
+  page is still a later problem: at R7 the page carries 169 tiles and 1056×936 px of SVG, and the
+  measured cost is recorded in §24.10. `docs/mesh-app.md` Q37 keeps the one renderer that was left
+  behind (the Discord bot's square PNG).
 - **Q12 — the letter sequence: decided (engineer).** Bijective base-26 (`A`…`Z`, `AA`…`ZZ`, `AAA`…),
   starting at the band's innermost-ring north-east corner and running clockwise on screen, outward
   ring by ring. This is the request's own `A → Z → ZZ`; the alternative (restart per ring) would give
@@ -2462,3 +2473,141 @@ code. Re-run on a fresh port (8013).
   A version that reserves a floor per band, or that only smooths cells *inside* a band's own region,
   might keep both. Worth doing only if a real board still reads as speckle — which is Q30's question,
   asked of the eye. *Decided by: the user, by looking.*
+
+## 25. Brief — the range is 3–7, and the canvas grows with the board (2026-12-10n, D37–D38)
+
+Asked for in one line ("can we change the ring radius range from 1–5 to 3–7"), and answered with
+three more decisions: the canvas grows rather than the cells shrinking, the range binds at the
+builder and the resize control **plus a soft rail** on programmatic creation, and two defects on the
+tile panel that the same pass was asked to fix.
+
+### 25.1 What exists (verified 2026-12-10n, against the code)
+
+* **The cap is a single constant with one home**: `hex_engine.MAX_GRID_RADIUS = 5` (and the comment
+  above it naming Q11 as the reason it could not pass 5). Two views read it (`hex_views.MAX_RADIUS`,
+  `radius_choices = range(1, MAX_RADIUS + 1)`), the resize guard compares against the same constant,
+  and the Discord command carries its own, narrower range — `Range[int, 2, 3] = 2` — spelled out in
+  `run_discord_bot.py`.
+* **Three creation doors**: the Mesh App builder (`_parse_builder` → `create_hex_session`), the board's
+  resize control (`hex_edit_service.edit_grid` → `hex_engine.resize_grid`), and `/bingo start`
+  (`discord_bingo.start_bingo_session`). `create_hex_session` itself validated nothing: `grid_radius`
+  was whatever the caller passed, and its default was **2**.
+* **The board's radius is stored** (`HexSession.grid_radius`, default 2, help_text "2 = 19 hexes,
+  3 = 37 hexes"), so a board keeps the shape it was built with and old boards exist below any new
+  floor.
+* **The drawing box is fixed**: `hex_svg.SVG_WIDTH/HEIGHT = 800/820` with `BOARD_PADDING = 42`, and
+  `hex_layout.fit_hex_size` squeezing whatever the board is into it. The template mirrors the same
+  numbers in JS (`SVG_W/SVG_H/PAD/MARGIN` + `fitHexSize`) because it re-renders after every write.
+* **Measured before the change** (fixed box): R1 128.68-unit cells → R5 36.87 → **R6 31.29, R7 27.17**,
+  which at 800 px wide is a 7 px label — the legibility cliff, not a hang (§24.2's numbers were
+  confirmed at R6/R7 with 0 jumps and 0 missing bands).
+* **Two defects in the tile panel**: `.hex-drawer` scrolls `#hex-drawer-body` only, and the *foot* —
+  claim button, Storyteller toggles, node editor, chart form, document form, submission rail, curator
+  picker — has no overflow at all under `overflow: hidden`; and the curator's library list is a
+  15 rem box with a second scrollbar of its own.
+
+### 25.2 Decisions to settle
+
+* **The range itself** — 3–7 (the request's own numbers), with 3 = 37 hexes and 7 = 169. *Decided by:
+  the user.*
+* **Where it binds** — builder + resize + a soft rail for programmatic creation. *Decided by the
+  user:* **builder and resize refuse; `create_hex_session` warns and builds anyway.** The alternative
+  (clamp everywhere) would have moved 57 fixtures at R0–R2 and taken the smallest board out of the
+  product's vocabulary; the rail's job is to make the out-of-range board *say so*, not to stop a
+  probe or the Discord bot from existing.
+* **The Discord range follows** — `Range[int, 3, 7] = 3`, imported from the engine. *Decided by the
+  user.*
+* **Legibility at R7** — the user's answer: build a canvas that grows for big boards (not accept
+  small cells, not ship 3–6), as groundwork for the fog-of-war engine that will want zoom.
+
+### 25.3 Non-goals for this pass
+
+* The Discord bot's **PNG** stays a fixed 800×800 square (Q37) — a bot board is a preview; the URL is
+  the canvas.
+* No viewport *band* renderer: at R7 the whole board is still drawn (169 tiles), because the
+  measurement says it costs 0.03 s.
+* No change to *what* a radius means (bands, anchors, seeds) — D34's law is untouched by the range.
+* No fog-of-war/zoom-to-reveal work: this pass makes a big board readable, not explorable.
+
+### 25.4 As built — D37 (2026-12-10n)
+
+| Where | What changed |
+| --- | --- |
+| `hex_engine` | `MIN_GRID_RADIUS = 3`, `MAX_GRID_RADIUS = 7` (was `MAX_GRID_RADIUS = 5`); `resize_grid` refuses outside the range ("Choose a radius between 3 and 7."); `create_hex_session` default `3` and a **soft rail** — a `RuntimeWarning` naming the radius and the range, never a refusal |
+| `hex_views` | `MIN_RADIUS`/`MAX_RADIUS` from the engine, `radius_choices = range(3, 8)`, the builder's message, and `svg_min_cell` in the canvas context (formatted `%.4f`, so no locale can hand JS a decimal comma) |
+| `hex_edit_service` | the shrink floor is `MIN_GRID_RADIUS`, with the message naming it; a board built before the range moved can still be grown into range |
+| `models` + migration `0032` | `grid_radius` default 2 → 3, help_text "3 = 37 hexes, 7 = 169 hexes (the supported range is 3-7)" |
+| `run_discord_bot` | `Range[int, hex_engine.MIN_GRID_RADIUS, hex_engine.MAX_GRID_RADIUS] = MIN`, description built from the same constants |
+| `hex_layout` | `unit_extents(coords, margin)` — the one measurement of a board's footprint; `fit_hex_size` now reads it instead of measuring twice |
+| `hex_svg` | `MIN_CELL_SIZE = fit_hex_size(R5)` = **36.868**: the 800×820 box is a floor now, so R6/R7 grow the canvas and the SVG carries `width`/`height` attributes |
+| template | `.hex-board-wrap` scrolls (`overflow: auto`), `svg.hex-svg { width: auto; min-width: 100% }`, a zoom bar (− / 1:1 / + / Fit) + hint line, and the client mirrors the floor (`MIN_CELL`, injected) so a re-render agrees with the first paint |
+
+**Measured (server-side probe):** R3 → 800×820 / 57.32; R4 → 800×820 / 44.87; R5 → 800×820 / 36.87
+(unchanged, pixel for pixel); **R6 → 928×826 / 36.88; R7 → 1056×936 / 36.88**. The floor holds exactly.
+
+**Measured (browser, fresh port 8021 — 8012/8013 held stale servers):** a radius-7 board built through
+the builder as an anonymous Storyteller (`YGF3WU`, 169 tiles) draws 1056×936 in a 614 px column and
+pans; the zoom bar is shown and the hint reads "This board is wider than the column…"; Fit → 614,
+1:1 → 1056, + → 1320, − → 1056; no console errors. The builder's radius select offers exactly
+`3,4,5,6,7`. An R4 board in the same 614 px column draws at its natural 800 and pans too (Q38).
+
+### 25.5 As built — D38 (2026-12-10n) — the tile panel scrolls as one column, and the picker is a selector
+
+`#hex-drawer-scroll` now wraps the body and the foot, and is the panel's only scroll region: the
+header stays put (the close button must never be the thing that scrolled away) and everything under
+it moves together. Measured: the panel's content is 1424 px in an 865 px region, and after the fix
+the foot's bottom lands exactly on the drawer's bottom — reachable, where before the tail of it was
+painted past the bottom of an `overflow: hidden` panel with no way to scroll to it.
+
+The curator's picker is a **selector** now: the search field and the tier filter stay, the 15 rem
+`overflow-y: auto` list of rows is a native `<select id="hex-curate-item">` ("Clean Ego-Cast
+Transfer — Green · 1 REZ · Ego-Casting & Fork Dynamics") plus one **Place on this node** button, and
+Enter in the search box searches. Nothing about the write changed: it is still one POST to
+`.../curate/`, and the node comes from the drawer's own selection, not from the control.
+
+### 25.6 What pins it
+
+* `test_hex_bingo.HexPlacementTests.test_the_grid_range_is_three_to_seven_rings` — the range *is* a
+  product decision, so it is pinned as a number and checked against `generate_axial_coords`.
+* `test_hex_bingo.HexMeshAppTests.test_the_builder_offers_exactly_the_radius_range_the_engine_allows`
+  — read out of the radius select itself, and
+  `test_the_builder_refuses_a_radius_outside_the_range` — both ends, both refused, nothing written.
+* `test_hex_edit.HexGridEditTests.test_a_board_built_before_the_range_moved_can_only_grow` — the
+  legacy R2 promise, and `test_the_engine_refuses_a_radius_the_grid_does_not_allow` — the engine's
+  own guard at both ends.
+* `test_hex_edit.DrawerLayoutTests` — the panel's body and foot are inside the one scroll region;
+  the picker's markup is a select and no longer names the list box it replaced.
+
+### 25.7 Mistakes this pass made (kept deliberately)
+
+1. **A test that scraped the whole page for a value it owned.** The old
+   `test_the_builder_offers_every_radius_the_engine_allows` collected every `<option value="N">` on
+   the Mesh App page and asserted `1…MAX` were among them — so when the range moved to 3–7 it kept
+   passing on the *integrity* and *tier* selects' numbers. It only failed when the radius select
+   itself was read, which is the pin it should always have been. **Rule 28** in AGENTS.md.
+2. **A count I assumed was on the object.** `test_builder_reports_selections_that_did_not_fit` was
+   rewritten to assert `session.unplaced_selection_count`, which is an attribute *creation returns*
+   and not a column — a fresh `HexSession.objects.get(...)` has neither counter, deliberately (they
+   are what this build did, not what the board is). The test reads the numbers off the message the
+   page shows, which is where a reader meets them.
+3. **"Warn, never block" is not free.** 16 tests failed on the first run: seven builder POSTs at
+   R1/R2, the resize floor (a radius-2 fixture could no longer be shrunk, and three tests that
+   marked a ring to refuse a removal were suddenly below the floor), and the two counters above.
+   Every one was a *real* consequence of the decision rather than a stale number, which is the best
+   evidence that the soft rail was the right shape of guard: the door that changed behaviour for
+   tests is not the one tests go through.
+
+### 25.8 Open questions this pass opens (Q37–Q38)
+
+* **Q37 — should the Discord bot's PNG grow like the page?** It is still a fixed 800×800 square
+  (`hex_renderer.CANVAS`), so an R6/R7 bot board draws *smaller cells* than the page it links to.
+  A bot board is a preview and a Discord upload has a size cost, but the two renderers disagreeing
+  about a cell is the kind of drift §24.6 already has a rule about. Options: grow the square by the
+  same floor, crop/zoom the picture around the centre, or send the URL only past a radius.
+  *Decided by: the user.*
+* **Q38 — a board narrower than its natural width now pans instead of fitting.** The change gives
+  every board its drawn size (`width: auto; min-width: 100%`), so a phone (or a narrow window, as in
+  the check above: 614 px column) pans a *small* board that used to be squeezed to fit. Fit is one
+  click and the hint says so, but a tablet reading an R3 board is a case the old behaviour served
+  better. Options: keep pan + Fit; auto-Fit below a width threshold; or responsive cell sizes below
+  a breakpoint. *Decided by: the user, by looking.*

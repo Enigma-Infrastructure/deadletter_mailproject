@@ -1883,8 +1883,11 @@ class HexSession(models.Model):
     # Archiving is a timestamp, not a status: a board that was `complete` (or still in `lobby`)
     # must come back as exactly what it was. Nothing else in the status machine moves for it.
     archived_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    # The default is the smallest radius the product offers (D37, `hex_engine.MIN_GRID_RADIUS`) —
+    # not spelled from the constant because a model field default is a migration, and the engine's
+    # range is a product decision that a test pins (`test_hex_bingo.RadiusRangeTests`).
     grid_radius = models.PositiveSmallIntegerField(
-        default=2, help_text="2 = 19 hexes, 3 = 37 hexes"
+        default=3, help_text="3 = 37 hexes, 7 = 169 hexes (the supported range is 3-7)"
     )
     starting_integrity = models.PositiveSmallIntegerField(default=3)
     generation_algorithm = models.CharField(

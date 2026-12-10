@@ -32,7 +32,11 @@ from spacemarches.services.hex_layout import (
     hex_ring,
     tier_name,
 )
-from spacemarches.services.hex_engine import MAX_GRID_RADIUS, map_ring_to_difficulty
+from spacemarches.services.hex_engine import (
+    MAX_GRID_RADIUS,
+    MIN_GRID_RADIUS,
+    map_ring_to_difficulty,
+)
 from spacemarches.services.hex_renderer import render_session_png
 from spacemarches.services.hex_svg import render_hex_svg
 
@@ -543,7 +547,7 @@ class HexMeshAppTests(TestCase):
             "title": "Anon Board",
             "mode": "bingo_standard",
             "ring_profile": "outward",
-            "grid_radius": "1",
+            "grid_radius": str(MIN_GRID_RADIUS),
             "starting_integrity": "3",
             "items": [str(chosen.id)],
         })
@@ -590,7 +594,8 @@ class HexMeshAppTests(TestCase):
             self.assertIn(f'value="{key}"', html)
         resp = self.client.post(self.url("mesh_app"), {
             "action": "build_board", "title": "Seeded Board", "mode": "bingo_standard",
-            "ring_profile": "outward", "grid_radius": "2", "starting_integrity": "3",
+            "ring_profile": "outward", "grid_radius": str(MIN_GRID_RADIUS),
+            "starting_integrity": "3",
             "generation_algorithm": "rimcore", "generation_seed": "FRIEND-SEED",
         })
         self.assertEqual(resp.status_code, 302)
@@ -604,7 +609,8 @@ class HexMeshAppTests(TestCase):
         # reproducible -- from the one value its header already carries.
         resp = self.client.post(self.url("mesh_app"), {
             "action": "build_board", "title": "Fallback Board", "mode": "bingo_standard",
-            "ring_profile": "outward", "grid_radius": "2", "starting_integrity": "3",
+            "ring_profile": "outward", "grid_radius": str(MIN_GRID_RADIUS),
+            "starting_integrity": "3",
             "generation_algorithm": "nonesuch", "generation_seed": "   ",
         })
         self.assertEqual(resp.status_code, 302)
@@ -616,7 +622,8 @@ class HexMeshAppTests(TestCase):
         # The shareable half of D34: what to hand someone else is on the board itself.
         resp = self.client.post(self.url("mesh_app"), {
             "action": "build_board", "title": "Recipe Board", "mode": "bingo_standard",
-            "ring_profile": "outward", "grid_radius": "2", "starting_integrity": "3",
+            "ring_profile": "outward", "grid_radius": str(MIN_GRID_RADIUS),
+            "starting_integrity": "3",
             "generation_algorithm": "jitter", "generation_seed": "SHARE-ME",
         })
         self.assertEqual(resp.status_code, 302)
@@ -636,22 +643,33 @@ class HexMeshAppTests(TestCase):
         self.assertFalse(HexSession.objects.exists())
         self.assertIn("Choose a difficulty layer", resp.content.decode())
 
-    def test_builder_rejects_a_bad_radius(self):
-        resp = self.client.post(self.url("mesh_app"), {
-            "action": "build_board", "mode": "bingo_standard",
-            "ring_profile": "outward", "grid_radius": "9",
-        })
-        self.assertEqual(resp.status_code, 200)
-        self.assertFalse(HexSession.objects.exists())
-
-    def test_the_builder_offers_every_radius_the_engine_allows(self):
-        # The options used to be spelled out in the template as "123", so the cap could move and
-        # the builder would keep offering the old one (or refuse a radius it displayed).
+    def test_the_builder_offers_exactly_the_radius_range_the_engine_allows(self):
+        # The options used to be spelled out in the template as "123", so the range could move and
+        # the builder would keep offering the old one (or refuse a radius it displayed). Read out
+        # of the *radius* select, not the whole page: an earlier version of this test scraped every
+        # `<option value="N">` and passed on the numbers belonging to other fields (the integrity
+        # input, the tier pickers) -- a pin that could not have failed (D37).
         resp = self.client.get(self.url("mesh_app"))
-        options = re.findall(r'<option value="(\d+)">', resp.content.decode())
-        for radius in range(1, MAX_GRID_RADIUS + 1):
-            self.assertIn(str(radius), options)
-        self.assertNotIn(str(MAX_GRID_RADIUS + 1), options)
+        html = resp.content.decode()
+        select = re.search(r'<select id="ma-radius"[^>]*>(.*?)</select>', html, re.S)
+        self.assertIsNotNone(select, "the builder has no radius select")
+        options = re.findall(r'<option value="(\d+)">', select.group(1))
+        self.assertEqual(
+            options, [str(r) for r in range(MIN_GRID_RADIUS, MAX_GRID_RADIUS + 1)]
+        )
+
+    def test_the_builder_refuses_a_radius_outside_the_range(self):
+        for radius in (MIN_GRID_RADIUS - 1, MAX_GRID_RADIUS + 1):
+            resp = self.client.post(self.url("mesh_app"), {
+                "action": "build_board", "title": f"Out {radius}", "mode": "bingo_standard",
+                "ring_profile": "outward", "grid_radius": str(radius),
+            })
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn(
+                f"Choose a radius between {MIN_GRID_RADIUS} and {MAX_GRID_RADIUS}",
+                resp.content.decode(),
+            )
+        self.assertFalse(HexSession.objects.exists())
 
     def test_a_board_can_be_built_at_the_full_cap(self):
         resp = self.client.post(self.url("mesh_app"), {
@@ -660,35 +678,45 @@ class HexMeshAppTests(TestCase):
         })
         self.assertEqual(resp.status_code, 302)
         session = HexSession.objects.get(title="Wide")
-        self.assertEqual(session.tiles.count(), 91)
+        self.assertEqual(session.tiles.count(), len(generate_axial_coords(MAX_GRID_RADIUS)))
+        self.assertEqual(session.tiles.count(), 169)
 
     def test_a_board_with_holes_says_how_many(self):
         a = make_item(self.cat, "one-green", difficulty=1, rez_value=1)
         resp = self.client.post(self.url("mesh_app"), {
             "action": "build_board", "title": "Holes", "mode": "bingo_standard",
-            "ring_profile": "outward", "grid_radius": "1",
+            "ring_profile": "outward", "grid_radius": str(MIN_GRID_RADIUS),
             "items": [str(a.id)],
         }, follow=True)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Unassigned")
 
     def test_builder_reports_selections_that_did_not_fit(self):
-        # More selections than any radius-1 board can hold — under the grid (D27) a radius-1
-        # outward board takes four Green items (two Green cells plus two Orange cells stepping
-        # one tier down), so six selections leave two over and the page has to say so.
-        picks = [make_item(self.cat, f"g-{i}", difficulty=1, rez_value=1) for i in range(6)]
+        # More selections than the smallest board can hold: a Green item lands on a Green cell or
+        # steps one tier down into an Orange one, and nowhere else on an outward board — so 30
+        # Green picks against a radius-3 board must leave some over, and the page has to say so
+        # rather than look as though every pick landed. The counters are asserted too: the sentence
+        # is a claim about a number, and the number is what a reader would check it against.
+        picks = [make_item(self.cat, f"g-{i}", difficulty=1, rez_value=1) for i in range(30)]
         resp = self.client.post(self.url("mesh_app"), {
             "action": "build_board", "title": "Overflow", "mode": "bingo_standard",
-            "ring_profile": "outward", "grid_radius": "1",
+            "ring_profile": "outward", "grid_radius": str(MIN_GRID_RADIUS),
             "items": [str(i.id) for i in picks],
         }, follow=True)
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "did not fit")
+        text = resp.content.decode()
+        # The counts the board reports live on the message, not on a re-fetched session: they are
+        # what creation *returned* (an ad-hoc attribute), so this reads them off the page -- which
+        # is where a reader meets them too.
+        placed = int(re.search(r"(\d+) chosen challenge", text).group(1))
+        unplaced = int(re.search(r"(\d+) selection\(s\) did not fit", text).group(1))
+        self.assertGreater(unplaced, 0)
+        self.assertEqual(placed + unplaced, len(picks))
 
     def test_anonymous_builder_may_toggle_tiles(self):
         resp = self.client.post(self.url("mesh_app"), {
             "action": "build_board", "title": "Anon Goals", "mode": "goals_map",
-            "ring_profile": "outward", "grid_radius": "1",
+            "ring_profile": "outward", "grid_radius": str(MIN_GRID_RADIUS),
         })
         self.assertEqual(resp.status_code, 302)
         session = HexSession.objects.get(title="Anon Goals")
@@ -1636,11 +1664,16 @@ class HexPlacementTests(TestCase):
                 continue
             self.assertEqual(tile.challenge_item.difficulty, tile.target_difficulty)
 
-    def test_the_grid_cap_is_five_rings(self):
-        self.assertEqual(MAX_GRID_RADIUS, 5)
-        session = make_session(mode="bingo_standard", grid_radius=5)
-        self.assertEqual(session.tiles.count(), len(generate_axial_coords(5)))
-        self.assertEqual(session.tiles.count(), 91)
+    def test_the_grid_range_is_three_to_seven_rings(self):
+        # D37. The old cap was five (D17), and the number is pinned here because it is a product
+        # decision, not an implementation detail: 3 is the smallest board the builder, the resize
+        # control and the Discord command offer, and 7 the largest the canvas draws at a readable
+        # cell (`hex_svg.MIN_CELL_SIZE` grows the picture past it).
+        self.assertEqual((MIN_GRID_RADIUS, MAX_GRID_RADIUS), (3, 7))
+        for radius, expected in ((MIN_GRID_RADIUS, 37), (MAX_GRID_RADIUS, 169)):
+            session = make_session(mode="bingo_standard", grid_radius=radius)
+            self.assertEqual(session.tiles.count(), len(generate_axial_coords(radius)))
+            self.assertEqual(session.tiles.count(), expected)
 
 
 def _layer_distance(a, b):
