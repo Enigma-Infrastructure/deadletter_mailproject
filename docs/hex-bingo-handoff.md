@@ -914,6 +914,8 @@ probe is missing" proved nothing until it moved into a block. Both are now in `A
 
 ## 21. Checkpoint — 2026-12-10j: the rail a player writes on (D28–D31)
 
+*(Landed as `eed4b1f` on `production-readiness`.)*
+
 **The ask, in the user's words.** *"1 + 2 seem like the implementation, with 1 being a selection and
 2 being another option"* — a player **charts** an unassigned node (selecting from the library **or**
 writing the challenge fresh), with a **reason** for the tier they claim; and a player who has

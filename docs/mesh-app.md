@@ -2120,7 +2120,7 @@ submitter when their chart is judged; and **any second writer onto a node** — 
   (c) refuse evidence whose message has attachments. *Decided by the user; (b) needs a storage
   decision before it can be built.*
 
-### 23.8 As built (2026-12-10j)
+### 23.8 As built (2026-12-10j, landed as `eed4b1f`)
 
 **Everything in §23.6 is pinned by `spacemarches/test_hex_submission.py`.** The surface:
 
