@@ -1571,3 +1571,237 @@ item edited by its author re-bands exactly the tiles holding it and says how man
 refused; REZ refuses a negative or a non-integer; retiring an item leaves every board holding it reading
 exactly as before. One browser check on the drawer of a live board, because a picker that never rendered
 has passed every test ever written about it.
+
+## 22. Brief — the difficulty grid: a balanced board instead of a ring ladder (2026-12-09, D27)
+
+### 22.1 The report
+
+> *"I generated a 4 ring version - and the outer ring (green) attempts to fill in the entire outer
+> section with green/unassigned. And there is only 1 white tile in the center, and a *ton* of green
+> unassigned. I think it should try to push -> center with all the colors, giving more space for white
+> & white unassigned? Am I wrong in thinking that's a better user experience? Perhaps this could be
+> somehow tied to the 'mesh integrity' numerical intensity? Where this determines if it leans more
+> green vs more white across an initial generation?"*
+
+Asked whether the inward law should simply be inverted, the user rejected the frame: *"I think we need
+to tweak the algorithm more than simply inverting or rotating it. In reality, on smaller boards we
+still want a *distribution* of all 4 colors. Basically creating a difficulty grid - balanced where
+corners and center are basically on a grid, that then populates the tiles from. After the grid is
+populated the first time, expanding the grid does not *seed* new hard locations (in fact, players
+submitting and 'locking in' tiles is what does that.) Instead, it (as mentioned) uses unassigned tiles
+as 'user prompt -> reputation games' exploration of concepts."* And on the dial: **low integrity =
+harder**.
+
+### 22.2 What the law does today (measured, 2026-12-09)
+
+`map_ring_to_difficulty` normalises the ring by the radius. Inward inverts that normalised value, so
+the law is the outward ladder **reversed ring for ring** — and the rings are not the same size:
+
+| R4 inward | band 4 White | 3 Red | 2 Orange | 1 Green |
+| --- | --- | --- | --- | --- |
+| rings | `[4, 3, 2, 1, 1]` | | | |
+| **cells** | **1** | **6** | **12** | **42** |
+
+Outward R4 is `[1,1,2,3,4]` → **7 / 12 / 18 / 24**: the *hardest* band is the biggest. So the two
+modes are mirrors in name only — in cell share they are opposites. A mode called *Inward Core Breach*
+whose core is exactly one hex is not a core.
+
+Generated for real (rolled-back transaction, nothing written): `24B24H`, 61 cells, **13 filled, 48
+unassigned**. Two causes, and only one of them is banding:
+
+1. **the bands**: 42 of 61 cells carry the easiest band on the board;
+2. **the supply**: the library holds **four active items per band — 16 in total**. At most 13–16 of 61
+   cells can ever be filled, so "a ton of green unassigned" is mostly *no content to put there*, which
+   re-banding cannot fix and the curation surface (D26, §21) can.
+
+**It is also a win-condition defect.** `check_bingos` earns a tier bingo by claiming **every** cell of
+that band. On that board: a **Green** bingo asks for **42** claims, a **White** bingo for **1**. The
+same imbalance that makes the picture look wrong makes the game unfair.
+
+### 22.3 Why "just invert it" is not enough (the user's own point)
+
+| board | today | inverted |
+| --- | --- | --- |
+| R1 (7 cells) | `[4, 1]` — **two** bands | `[4, 1]` — **two** bands |
+| R2 | `[4, 2, 1]` — no Red | `[4, 3, 1]` |
+| R3 | `[4, 3, 2, 1]` | `[4, 3, 2, 1]` |
+| R4 | `[4, 3, 2, 1, 1]` → 1/6/12/42 | `[4, 4, 3, 2, 1]` → 7/12/18/24 |
+| R5 | `[4, 3, 3, 2, 1, 1]` → 1/18/18/54 | `[4, 4, 3, 2, 2, 1]` → 7/42/12/30 |
+
+Inverting fixes R2/R4/R5 and leaves R1 and R3 exactly as they are — and R1, the smallest board, still
+has **no Orange and no Red at all**. A ladder cannot do better: it is a function of the ring, so a
+board with few rings cannot carry four bands. The shape is wrong, not the direction.
+
+### 22.4 Two constructions measured and rejected
+
+**(a) Seven anchors and a nearest-anchor mosaic.** Anchor = the centre plus the six corners; every
+other cell takes the nearest anchor's band; the profile decides where the hard anchors sit, the dial
+how many there are (all four bands always ≥ 1 anchor). Every board size then carries all four bands —
+R1 (7 cells) is exactly the seven anchors — but the Voronoi cells **merge**:
+
+```
+   R R R W W            R4 inward, integrity 3, seven anchors
+     R R W W            White = one 20-cell blob across the middle and the left;
+     R R W W W          the map is not a pattern, it is four stains.
+       W W W W
+       O W W W O
+         W W W W
+         B B W R R
+           B B R R
+           B B R R R
+```
+
+Rejected: the user asked for a grid, and this is the opposite of one.
+
+**(b) A lattice with a lean and a mod-4 period.** `v = frac((q + 2r)/4 + lean·ring/radius)`. Regular,
+and it exposed two real faults by measuring rather than assuming:
+
+* the **lean's sign** was inverted — under `inward` the *rim* was collecting the hard cells;
+* a mod-4 period has only **four distinct values per ring**, so the integrity dial had **dead zones**:
+  integrity 5 and integrity 7 produced the *same* board. A dial that does not move is not a dial.
+* a lean measured in **radius fractions** collapses a small board: R1 is a single ring, so a half-cycle
+  shift turned its seven cells into a two-colour stripe, losing Orange entirely.
+
+### 22.5 The construction chosen: the difficulty grid
+
+**The law** (`layer_tiers`, the one place a cell's band is decided — D21 unchanged):
+
+```
+v = frac((1·q + 2·r)/8 + 0.5/8 + lean · ring / LEAN_RINGS)      # lean 0.5, LEAN_RINGS 4
+band = the integrity mix's threshold band for v   (inward:  the hard end is low v)
+                                                  (outward: the hard end is high v)
+```
+
+* **The pattern** is a lattice value, period 8 — fine enough that the dial has resolution, coarse
+  enough to read as a grid.
+* **The profile decides one thing only**: which end of the ladder is hard. `inward` puts the hard end
+  at the core, `outward` at the rim. That is the modes' identity in one line, and it is the whole
+  difference between them.
+* **The lean** is measured in *rings*, not in radius fractions, so a small board is not collapsed by
+  it, and the centre lands on the lattice's own phase: at every integrity the centre reads **White** on
+  an inward board (the breach is at the core) and the centre is soft ground on an outward one.
+* **A guarantee pass** gives every board all four bands: if the pattern missed one, the cell whose
+  lattice value sits closest to that band's own boundary is moved into it — the smallest possible move,
+  and the only one that is not a re-roll. Measured: R2–R5 need no move at all; R1 needs **one**.
+
+**Measured (inward, integrity 3, lean 0.5):** every ring carries all four colours where it has room
+(a 6-cell ring may not, which is fine — the *board* always does):
+
+| board | Green | Orange | Red | White | all four |
+| --- | --- | --- | --- | --- | --- |
+| R1 (7) | 1 | 1 | 2 | 3 | yes (1 moved) |
+| R2 (19) | 3 | 4 | 7 | 5 | yes |
+| R3 (37) | 7 | 9 | 11 | 10 | yes |
+| R4 (61) | 9 | 15 | 21 | 16 | yes |
+| R5 (91) | 12 | 25 | 34 | 20 | yes |
+
+```
+   R4 inward, integrity 3                    R4 outward, integrity 3
+     W W R R R                                 B O O R R
+     O O B W W R                               W W W B O R
+     R R R O O W R                             R R R R W B O
+     R R R R R O B W                           O O O O R R W O
+     W W W W W R R O W                         B B B B B O R W B
+       B B B B W R R O                           W W W W B O R W
+         O O O B W R R                             W W W W B O R
+           O O O B W R                               R R W W B O
+             R O O B W                                 R R W W B
+```
+
+Known and accepted: a band with a wide share occupies several lattice steps, so the pattern has
+**runs of two to five** equal cells rather than a strict checkerboard. A strict four-colouring (every
+neighbour different) is possible — `1 + ((q + 2r) mod 4)` — but it locks the shares at exactly 25 %
+each, which kills the integrity dial. Regularity and a variable mix are in tension; this construction
+buys the mix and keeps the pattern legible. **If the runs read badly on a real board, the fix is the
+lattice period or the basis (a parameter), not the design.**
+
+### 22.6 The integrity dial
+
+`starting_integrity` (1–9, default 3, already on the builder and on `HexSession`) becomes the board's
+**difficulty intensity** — the shares the pattern is cut into. Low integrity = a degraded mesh = a
+harder board:
+
+| integrity | White | Red | Orange | Green | what landed at R4 (inward) |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 40 % | 30 % | 20 % | 10 % | W42 R26 O16 G14 |
+| 3 (default) | 30 % | 28 % | 24 % | 18 % | W26 R34 O24 G14 |
+| 5 | 25 % | 25 % | 25 % | 25 % | W26 R21 O21 G31 |
+| 7 | 18 % | 24 % | 28 % | 30 % | W21 R21 O26 G31 |
+| 9 | 10 % | 20 % | 32 % | 38 % | W21 R4 O34 G39 |
+
+All nine levels produce a **distinct** board (the mod-4 fault is gone) and the landed shares track the
+targets within the lattice's own resolution.
+
+**Two rules about the dial.** It is read **once, at creation**, and never again: a board is a record
+(D24), so a player spending integrity in play must never re-shape it — and nothing re-derives the layer
+except the creation itself (D25 already removed the resize's read). And it now means two things at once
+— *how hard the board is* and *each participant's starting score* in knockout — which is a name doing
+double duty, the same sharing that §20.3 had to unpick for a band. **The user chose this**; it is
+recorded here so the choice is visible, and Q28 below offers the alternative.
+
+### 22.7 The interaction I found while measuring: tier bingos
+
+`check_bingos` earns a tier bingo by claiming **every** tile of that band, so the grid's balanced
+counts are exactly what a tier bingo wants (R4 inward goes from "42 Green claims" to "9 Green, 16
+White"). But the user's answer on unfilled cells — **undefined, reading the gradient** — has a second
+effect that was not on the table when they chose it: if an unfilled cell stores no band, a tier bingo
+shrinks to the band's **content** cells, which on the current library is at most **four**. A win
+condition that needs four claims is not a win condition.
+
+So the two changes interact, and the choice is the user's:
+
+* **(i) An unfilled cell keeps its grid band stored and its label** — the tier bingo stays spatial
+  ("clear every Green cell"), the board is honest about the shape it was built with, and the *display*
+  still reads the gradient for an empty cell (D22a/D25 already do this: an empty cell shows its
+  neighbour's band, not its own). The 42-Green problem is solved by the grid, not by hiding the band.
+* **(ii) An unfilled cell stores undefined** — the board claims nothing it has not populated, and the
+  tier bingo must then be re-defined (content cells only, which is too easy; or the tier bingo goes
+  away, or becomes "clear a whole *content* band" with the counts owned by something else).
+
+**Recommendation: (i).** It delivers what the user asked for ("more space for white & white
+unassigned" — a real White *region*, not one cell) without disarming a win condition, and (ii) can
+follow once there is enough content for a tier to mean something.
+
+### 22.8 Decisions to settle
+
+| | decision | who |
+| --- | --- | --- |
+| D27a | the grid replaces the ring ladder as **creation's** law for both `outward` and `inward`; the profile only decides which end is hard; `hotspot` keeps its own law over the grid's base (Q23) | engineer (this brief), user may veto |
+| D27b | the lattice: period 8, basis `(1,2)`, lean 0.5 over 4 rings | engineer; **tunable by ear** — §22.5's maps are the evidence |
+| D27c | `starting_integrity` 1–9 *is* the intensity: low = harder, read once at creation, never re-derived; 3 is the default and reproduces a hard-leaning board | **user** (already given: "low integrity = harder") |
+| D27d | every board carries all four bands, guaranteed by the closest-cell move | engineer |
+| D27e | unfilled cells: **(i) keep the band and the label** (recommended) or (ii) undefined | **user** — §22.7 |
+| D27f | `map_ring_to_difficulty` **stays** as the hotspot layer's base and keeps its R1–R5 table pin; it simply stops being creation's law | engineer |
+
+### 22.9 Non-goals
+
+* **No expansion seeding** — already true (D25) and re-stated by the user: a growth adds undefined
+  ground and players lock tiles into it; that is S2 (Q13–Q17, Q20).
+* **No migration** for existing boards: a board stores its bands, so every board built before this
+  keeps exactly the shape it was played on.
+* **Not the content supply** — 16 items for 61 cells stays true whatever the bands are; that is D26
+  (§21) and a curation pass.
+* **Not the hotspot layer's own shape** (Q23) beyond inheriting the grid as its base.
+
+### 22.10 What will pin it
+
+`every board size carries all four bands` (R1–R5, and R1 is the hard case); `the integrity dial moves
+the mix and no two levels produce the same board`; `the centre is the hard end inward and the soft end
+outward`; `the profile changes the lean and nothing else` (two boards, same integrity, one intentional
+difference); `creation reads the layer once and a resize reads it never`; `a board built before D27
+keeps its stored bands` (the no-migration promise, as a test); and the tier-bingo count per band
+(§22.7's decision, in numbers). Plus a browser check on a fresh R4 inward board, because the picture is
+the point of this change.
+
+### 22.11 Open questions
+
+* **Q28 — should the intensity be its own field?** `starting_integrity` currently means both "how hard
+  is this board" and "what score does each player start with". Splitting them costs a migration and one
+  more builder field, and buys two ideas that cannot be confused. *Decided by: the user.*
+* **Q29 — does a resize re-derive the grid?** Today: no (D25). With a grid, "grow a board" could
+  plausibly mean "the pattern continues outward" — but that would move nothing while *re-labelling*
+  ground, and a tier bingo counts labels. Recommendation: **no**, and added ground stays undefined; the
+  outer rim of a grown board is charted, not banded. *Decided by: the user.*
+* **Q30 — the runs.** If a two-to-five-cell run reads as a blob on a real board, the knobs are the
+  lattice period (8 → 12), the basis, the lean, and the mix curve. None of them is structural.
+  *Decided by: the user, by looking.*
