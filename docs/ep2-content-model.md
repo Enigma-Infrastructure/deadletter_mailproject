@@ -78,24 +78,45 @@ as edges would invent a relationship): `gear.accessories` (key strings — `"sma
 `passiveEffects`, `character.skills` (a dict of points), `morph.movementRates` / `conditions` /
 `damagedArmor`, `trait.levels` (338 rows), `sleight.effectsToSelf` / `effectsToTarget`.
 
-**Robots exist twice, and nothing joins the two halves.** The `robots` pack holds **21 `character`
-rows** (Aerostat, Automech, Barracuda, Creepy, Docbot, Dwarf, …) with `egoType="ALI"` and a
-statblock shape — aptitudes, skills, flex, pools, threat, motivations, purchaseLog. The
-`robot-vehicle-shells` pack holds **38 `gear` rows** named "<name> Shell" (Aerostat Shell, Automech
-Shell, …) with a *different* shape — `shellType`, `size`, `movementRates`, `physicalHealth`,
-`firewallRating`, `passengers`, `acquisition`, `unarmedDV`. The names do not collide (`Aerostat` vs
-`Aerostat Shell`) and **no key in either row points at the other**: the only thing joining a bot to
-its shell is the naming convention — and measured, that convention is real but partial: **20 of the
-21 robots have an exactly matching `<name> Shell` row, and the 21st is `Docbot`**, whose shell is
-named `Docbot Shell (WIP, Missing Hive)`. Eighteen of the 38 shells are not robots at all (Buggy,
-Cargo Hauler, Cycle, Flying Car, Microcar, Rover, Sled …), which is why the pack is called
-robot-**vehicle**-shells. The rules say more than the rows do — every robot shares a
-baseline payload (360-Degree Vision, Access Jacks, Bot AI, Lidar, Mesh Inserts, Puppet Sock) *in
-addition to* the ware in its own description — and that baseline appears nowhere in the data.
+**A type and its instance — not two halves of one thing.** *(Corrected 2026-12-09: this brief first
+called these "the two halves of a bot", and that was the wrong shape. The user's read is the right
+one and the data agrees: a shell is a thing you can acquire, and a robot row is an ego already
+sleeved into one. The wrong framing is kept here because it is the mistake the next reader is
+likely to make too.)*
 
-**One row shape serves four different things.** `character` rows in `premade-characters` (16),
-`creatures` (15), `robots` (21) and `vehicles` (17) carry the **same 29 keys** with `egoType` as the
-only discriminator (`Transhuman`, `Xenofauna`, `ALI`); a premade character's row really is a saved
+Split the corpus on its own fields and the line is clean, with no overlap:
+
+| what | marker fields | rows | packs |
+|---|---|---|---|
+| **a type** (uninstanced — a thing to acquire/sleeve) | `acquisition` + `size` (+ `shellType` on a shell); **never** `egoType` | **99** | `robot-vehicle-shells` 38, `biomorphs` 14, `synthmorphs` 11, `pod-biomorphs` 6, `uplift-biomorphs` 6, `infomorphs` 4, `spacemarches` 1 |
+| **an instance** (an ego in a type, with spend) | `egoType` + `points` + `skills` + `purchaseLog` + `characterDetails` + `homeDevice`; **never** `acquisition` | **69** | `robots` 21, `vehicles` 17, `premade-characters` 16, `creatures` 15 (and 1 stray `character` row inside `ep-crb`) |
+
+Concretely, the same bot both ways: **`Aerostat`** (`character`/`robots`) carries `egoType="ALI"`,
+`points` (5 entries), `spentPools` (5), `combatState`, `homeDevice`, `flex`, `threat` — and no
+acquisition. **`Aerostat Shell`** (`gear`/`robot-vehicle-shells`) carries `acquisition`,
+`shellType="bot"`, `size="large"`, `subtype="recon"`, `pools`, `physicalHealth.baseDurability=20`,
+`firewallRating=30`, `movementRates` — and no ego, no skills, no spend.
+
+**The instance does not name its type, even as an empty slot.** Probed: the `Aerostat` row contains
+**0 uid-shaped strings**; `homeDevice` is `{"actorId": "", "itemId": ""}` and `combatState`,
+`settings` and `network` are the same kind of blank. The only thing joining an instance to its type
+is the **name convention** — and measured, that convention is real but partial: **20 of the 21
+robots have an exactly matching `<name> Shell` row, and the 21st is `Docbot`**, whose shell is named
+`Docbot Shell (WIP, Missing Hive)`. Eighteen of the 38 shells are vehicles (Buggy, Cargo Hauler,
+Cycle, Flying Car, Microcar, Rover, Sled …), which is why the pack is called robot-**vehicle**-shells
+— and that is not an accident either: **the 38 `ALI` instances are exactly the 21 robots plus the 17
+vehicles**, so a bot and a vehicle are the same shape on the instance side and differ only in the
+shell's `subtype` (`recon`, `groundcraft`, `aircraft`, `combat`, `utility`, `medical`,
+`exploration`, `hybrid`, … — eleven values, mirroring the rules page's own headings).
+
+The rules say more than the rows do: every robot shares a baseline payload (360-Degree Vision,
+Access Jacks, Bot AI, Lidar, Mesh Inserts, Puppet Sock) *in addition to* the ware in its own
+description, and that baseline appears nowhere in the data.
+
+**One row shape serves every instance.** `character` rows in `premade-characters` (16), `creatures`
+(15), `robots` (21) and `vehicles` (17) carry the **same 29 keys** with `egoType` as the only
+discriminator — and it is a real taxonomy, not a label: `ALI` 38 (= the robots + vehicles exactly),
+`Transhuman` 12, `Smart Animal` 8, `GMO` 5, `AGI` 2, `Uplift` 2, `Xenofauna` 2, one blank. a premade character's row really is a saved
 sheet (measured on Amaru Timoti: `aptitudes` 6, `skills` 17, `motivations` 3, `flex`, `pools`,
 `threat`, `purchaseLog`, `favoriteItems`, `tasks`, `temporary`, `assets`, `characterDetails`,
 `combatState`).
@@ -113,8 +134,10 @@ are anchors.
    them, so no reader can show what an infomorph is made of.
 2. **No shared baseline.** The rules' baseline payloads ("all robots have …") are rules; the store
    has no way to say one, so a baseline could only ever be copied into each row and then drift.
-3. **No join for a composed pair.** A bot's statblock and its shell are two rows in two packs with
-   a naming convention between them.
+3. **No link from an instance to its type.** A bot's ego row and the shell it runs in are two rows in
+   two packs joined only by a naming convention (and the instance's `homeDevice` is a blank slot, so
+   there is not even an unused target). Nothing can ask "which instances run in this shell", and an
+   instance cannot say what it is built on.
 4. **No traversal and no bounds.** Nothing walks a composition, so nothing detects a cycle or stops.
 5. **No fork record.** A fork is an anchor, not a row; nothing states which document a fork came
    from, at which revision, or what it kept.
@@ -141,8 +164,10 @@ are anchors.
 
 ## 4. Decisions
 
-Each is written as the question, the options, and who decides. **CM1–CM3 block any first slice**;
-CM4–CM6 shape it; CM7–CM8 are for later slices.
+Each is written as the question, the options, who decides, and its state. **Decided by the user
+(2026-12-09):** CM3 (an instance names the type it is built on) and CM6 (a fork extends the rail
+node). **What still gates the first slice:** only CM1, and its recommendation needs nothing new.
+CM4–CM5 shape that slice; CM2 and CM7–CM9 are for later ones.
 
 * **CM1 — what a part reference *is*, in our store.** (a) a typed edge table
   (`ContentPart(parent, part, kind, order, quantity)`, FKs, validated at write time); (b) keep the
@@ -159,12 +184,14 @@ CM4–CM6 shape it; CM7–CM8 are for later slices.
   time means improving it re-reads old items** — (c) is how the same fact ends up in fifty rows and
   drifts. *Decided by: the engineer; the user if a baseline should be authorable from a page.*
 
-* **CM3 — a bot's two halves.** (a) one row per bot, with the shell folded in (a corpus change);
-  (b) two rows joined by a typed link, created and owned by us; (c) two rows joined by the name
-  convention, derived at read time and stated in one place with a test. **(c) is the recommendation
-  for the first slice and (b) for the durable answer** — the convention is real but partial (20 of
-  21 robots, with `Docbot`'s shell renamed by a hand annotation), and a name that means something
-  must resolve through one fixed map, not through every caller's guess. *Decided by: the user, because (b) creates records.*
+* **CM3 — how an instance names the type it is built on. DECIDED (2026-12-09, by the user): a typed
+  link from the instance to the type.** The user's reason is the model itself: *a robot (shell) is a
+  different thing from an instanced character (the ego/ALI in it)* — a type is uninstanced and
+  acquirable, an instance is an ego with points already spent. That rules out the option this brief
+  was written with ("two halves", or folding a bot and its shell into one row): it would merge a
+  thing you buy with an ego that has a purchase log. The **interim** step, for the pairs the corpus
+  already contains, is the name map stated in one place with `Docbot` as the documented exception;
+  the **durable** form is a record we own, written when we author instances ourselves.
 
 * **CM4 — the bounds.** Compositions get a maximum depth and a maximum number of parts, both
   counted in **steps, not rows**, with cycle detection, and a page that says it stopped. Pick the
@@ -194,6 +221,14 @@ CM4–CM6 shape it; CM7–CM8 are for later slices.
   CSV support in this pass. **Recommendation: the second file, in a later slice** — it keeps C7 and
   gives a human a way to author the parts the corpus lacks. *Decided by: the engineer.*
 
+* **CM9 — is an instance a `character`, or its own concept?** Every instance is today a `character`
+  row shared by premades, creatures, robots and vehicles and discriminated only by `egoType`.
+  (a) keep one shape and classify at read time by `egoType`, plus whether a type link exists;
+  (b) give an instance its own category or concept. **(a) is the recommendation** — all 69 rows
+  genuinely carry the same 29 keys, and C5's read-time rule applies unchanged; (b) would split a
+  corpus that has no second shape to split into. *Decided by: the engineer; the user if an instance
+  should be a distinct thing in the interface.*
+
 ## 5. Non-goals for this work
 
 Not re-importing anything upstream; not fixing the Foundry system's missing ware; not touching the
@@ -218,8 +253,16 @@ table, no corpus change, no new vocabulary — the data is already there and alr
 cost is one resolver, one panel and the tests above. It is unblocked by every decision except CM1,
 where the recommendation is (c).
 
-**The second slice is the fork record** (CM6/CM7) — it needs the user's modelling call and it is the
-half of the request the corpus cannot answer.
+**Slice 2 — "an instance says what it is built on" (CM3, decided).** Resolve `Aerostat` to `Aerostat
+Shell` through one stated map (with `Docbot` as the documented exception), show the type on the
+instance's page and the instances on the type's page, and let a reader see the two taxonomies that
+exist today and are shown nowhere: the type's `subtype` (11 values — recon, groundcraft, aircraft,
+combat, utility, medical, exploration, hybrid, …) and the instance's `egoType` (7). This is the piece
+the request's robot examples are really about, and it needs no new table to begin.
 
-**The third** is authoring what the corpus lacks (CM8's second file, or a baseline row), which is
-where "robots have several categories" stops being a naming convention and becomes a record.
+**Slice 3 — the fork record** (CM6 decided: extend the rail node with the document and revision the
+fork came from; CM7). A fork is an instance derived from an instance, so it hangs off the instance's
+document, never off the type.
+
+**Slice 4** is authoring what the corpus lacks (CM8's second file, or a baseline row), which is where
+a shared baseline stops being rules prose and becomes a record.
