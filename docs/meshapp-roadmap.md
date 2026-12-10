@@ -267,6 +267,14 @@ S1 because it is the only item that needs no new user-facing concept to be usefu
 
 ### 4.1 What exists (verified against the code, 2026-12-10)
 
+> **Two of the lines below are no longer true, and D27 is why** (2026-12-10i):
+> `map_ring_to_difficulty` is **not** "the only law" for a ring profile any more — creation reads the
+> **difficulty grid** (`hex_engine.GridSpec` + `generate_bands`), and the ring law stays alive as the
+> hotspot layer's base and as a pinned table (D27f). And `resize_grid` **does not** re-read every tier:
+> since D24 a resize is additive and re-deals nothing, and since D25 it reads no layer at all. The
+> section is kept as the measurement it was; **Q23** (derived or placed hotspots) is now the question
+> of whether a hotspot pocket should sit on the grid's base instead of the ring law's.
+
 - `HexSession.ring_profile` — `CharField(max_length=16, choices=RING_PROFILE_CHOICES)`, two values,
   `outward` and `inward`, with the ring law as their label text; `hex_views.PROFILE_KEYS` and the
   builder's `<select>` are both read from those choices (`hex_views.py:53,327`), so a third value

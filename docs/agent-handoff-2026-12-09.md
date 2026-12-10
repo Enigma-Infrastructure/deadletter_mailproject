@@ -17,7 +17,9 @@ checkable against the code. Spot-check anything you intend to rely on.
    * `docs/mesh-app.md` **§16–§22** — S1 difficulty layer, what an empty cell shows, the resize
      reversal (D24), the difficulty gradient (D25), **curating a board's content (D26, §21)** and
      **the difficulty grid (D27, §22)**;
-   * `docs/hex-bingo-handoff.md` **§14–§18** — the dated checkpoints for those decisions;
+   * `docs/hex-bingo-handoff.md` **§14–§18** — the dated checkpoints for those decisions,
+     and **§19–§20** for D27 and D26, which landed on 2026-12-10i (both are described below
+     as "to build" — they are built; the wording is kept because this file is a snapshot);
    * `docs/meshapp-roadmap.md` — slices S1–S5 and register Q20–Q26.
 3. Then read the code you are about to change. Nothing in `docs/` overrides it.
 
@@ -69,7 +71,25 @@ PY="C:/Users/Prism/anaconda3/envs/DeadletterMail/python.exe"
 
 ## 4. Work in flight — the two things a new thread should do first
 
-### 4.1 Build the curation surface (D26, `docs/mesh-app.md` §21)
+> **Both landed on 2026-12-10i, in one change set.** D26 and D27 were written below as briefs, and
+> the text is kept as it stood at `68b4a19` because it is a *snapshot* — but read the two status
+> blocks in §4.1 and §4.2 first, and take the as-built records as the truth:
+> `docs/mesh-app.md` §21.6–§21.6.2 and §22.12, and `docs/hex-bingo-handoff.md` §19–§20.
+> Full suite after both: **Ran 1593 tests, OK (skipped=1)**. The next slice is **S2, the charting
+> loop**.
+
+### 4.1 Build the curation surface (D26, `docs/mesh-app.md` §21) — **BUILT 2026-12-10i**
+
+**Status.** Placing/changing/clearing a node's challenge is the **board Storyteller's**
+(`hex_access.can_curate_board`); editing or retiring the **library item** is **its author's or
+staff's** (`can_edit_challenge` — **D26c was answered by the user**, against option (ii));
+`GET .../api/hex/<code>/library/` and `POST .../curate/`; a **Curate this node** section in the node
+drawer. Clearing returns a node to band 0, a placed item's tier becomes the node's band, retiring is
+`is_active=False` and writes nothing to any tile, REZ is editable and bounded to the product's own ladder (1–4, read off `CONTENT_BANDS`), and a tier edit
+re-bands every tile holding the item **across every board** — **D26d's "not a permanent law"
+answer is recorded as a stopgap** for S2/S5's reputation model. Tests: `test_hex_edit` **81** (32
+curation); the bug pass also found that `api_hex_tile_update` answered from a **prefetched, stale**
+board (§21.6.1). Everything below is the brief as it stood; §21.6 is what was built.
 
 **The user's report:** *"after a board is created, there is no way to adjust the tiles using the
 database ones and/or add more to the database, the current submission seems to do it from scratch."*
@@ -93,7 +113,17 @@ or edit library challenges from the board.
   exactly its tiles; a stranger's edit is refused; REZ refuses a negative/non-integer; retiring leaves
   every board holding it reading as before. Plus one browser check of the drawer.
 
-### 4.2 Build the difficulty grid (D27, `docs/mesh-app.md` §22)
+### 4.2 Build the difficulty grid (D27, `docs/mesh-app.md` §22) — **BUILT 2026-12-10i**
+
+**Status.** Shipped as **one parameterised pipeline**: `hex_engine.GridSpec` plus
+`generate_bands(cells, *, profile, integrity, spec=None, seed="")`, with `GENERATION_MODES`/
+`resolve_mode` naming specs. **Not at the brief's spec**: the period-8 basis-`(1,2)` lattice takes
+only eight distinct values, so integrity **4, 5 and 6 produced the same R4 board**; shipped is
+**period 9, basis `(1,3)`, lean 0.25** (9/9 distinct at R2–R5), with the brief's kept as the
+`brief` mode and §22.5/§22.6 annotated in place. **D27e was answered by the user: an unfilled cell
+keeps its band and its label** — no code changed for it. R4 inward now reads **19 White / 19 Red /
+13 Orange / 10 Green** against the ring law's 1/6/12/42. Tests: `test_hex_bingo` **129**,
+`test_hex_layout` **41**. Everything below is the brief as it stood; §22.12 is what was built.
 
 **Why it exists.** The user generated an R4 **inward / Core Breach** board and got *"only 1 white tile
 in the center, and a ton of green unassigned"*. Measured: the inward law is the outward ladder

@@ -89,6 +89,17 @@
   .hex-stg-edit input[type="text"], .hex-stg-edit textarea, .hex-stg-edit select { padding: 0.4rem 0.5rem; border-radius: 8px; border: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container); color: var(--sm-on-surface); font: inherit; font-size: 0.85rem; }
   .hex-stg-edit textarea { resize: vertical; min-height: 5rem; }
   .hex-stg-toggle-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.45rem; }
+  /* Curating a node's content (D26): place a library challenge, clear it, or fix the item. */
+  .hex-curate { display: grid; gap: 0.55rem; padding-top: 0.75rem; border-top: 1px dashed var(--sm-outline-variant); }
+  .hex-curate h4 { margin: 0; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--sm-outline); }
+  .hex-curate-row { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+  .hex-curate-row input[type="text"], .hex-curate-row select { flex: 1 1 8rem; min-height: 2.1rem; padding: 0.3rem 0.55rem; border-radius: 8px; border: 1px solid var(--sm-outline-variant); background: var(--sm-surface-container); color: var(--sm-on-surface); font: inherit; font-size: 0.85rem; }
+  .hex-curate-held { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; justify-content: space-between; font-size: 0.8rem; color: var(--sm-on-surface); border: 1px solid var(--sm-outline-variant); border-radius: 8px; padding: 0.4rem 0.55rem; }
+  .hex-curate-list { display: grid; gap: 0.3rem; max-height: 15rem; overflow-y: auto; }
+  .hex-curate-item { display: flex; gap: 0.5rem; align-items: center; justify-content: space-between; border: 1px solid var(--sm-outline-variant); border-radius: 8px; padding: 0.35rem 0.5rem; font-size: 0.78rem; color: var(--sm-on-surface); }
+  .hex-curate-item > span { min-width: 0; }
+  .hex-curate-meta { font-size: 0.7rem; color: var(--sm-outline); }
+  .hex-curate-empty { margin: 0; font-size: 0.76rem; line-height: 1.5; color: var(--sm-outline); }
   .hex-stg-toggle-row .sm-btn { padding: 0.4rem 0.5rem; font-size: 0.74rem; }
   @media (max-width: 640px) {
     .hex-title { font-size: 1.2rem; }
@@ -222,6 +233,8 @@
   var BOARD_URL = "{% url 'spacemarches:api_hex_board_update' code=session.code %}";
   var GRID_URL = "{% url 'spacemarches:api_hex_grid' code=session.code %}";
   var STEWARD_URL = "{% url 'spacemarches:api_hex_stewards' code=session.code %}";
+  var LIBRARY_URL = "{% url 'spacemarches:api_hex_library' code=session.code %}";
+  var CURATE_URL = "{% url 'spacemarches:api_hex_curate' code=session.code %}";
   var IS_GOALS_MAP = {% if is_goals_map %}true{% else %}false{% endif %};
   var IS_STORYTELLER = {% if is_storyteller %}true{% else %}false{% endif %};
   var IS_ARCHIVED = {% if is_archived %}true{% else %}false{% endif %};
@@ -265,6 +278,13 @@
 
   var boardState = boardData;
   var selectedQ = null, selectedR = null;
+  // The curator's picker state (D26). Held outside the DOM because the drawer is rebuilt on every
+  // write, and a search that emptied itself whenever a node changed would be unusable.
+  var curateTier = "";
+  var curateQuery = "";
+  var curateItems = null;   // null = not loaded yet
+  var curateTruncated = false;
+  var curateCategories = [];
   var lastEvents = [];
   var lastProgression = null;
   var lastBingos = [];
@@ -584,11 +604,17 @@
 
   function openDrawer(tile) {
     selectedQ = tile.q; selectedR = tile.r;
+    // The curator's picker opens on the node's own band (D26a): the common case is "something of
+    // this tier belongs here". A node with no band (one a resize added) opens the search unfiltered.
+    curateTier = String(tile.target_difficulty || "");
+    curateQuery = "";
+    curateItems = null;
     renderDrawer();
     drawer.classList.add("hex-open");
     backdrop.classList.add("hex-open");
     drawer.setAttribute("aria-hidden", "false");
     drawerClose.focus();
+    if (CAN_EDIT) loadLibrary();
   }
 
   function closeDrawer() {
@@ -733,6 +759,157 @@
       + '</div>';
   }
 
+  // -------- curating a node's content (D26) --------
+  // A board could be built but never filled: the node editor above offers text, tier and state and
+  // no field carries content, and the library could only grow. These are the missing writes — put a
+  // library challenge on this node, take it off again, and fix the challenge from the board that
+  // uses it. Placement is the board's Storyteller's; editing the item is the item author's or
+  // staff's, which is why the form appears only when the payload says `can_edit`.
+
+  function curateItemFormHtml(item) {
+    var tiers = [1, 2, 3, 4].map(function (t) { return { value: t, label: TIER_NAMES[t] }; });
+    var cats = curateCategories.map(function (c) { return { value: c.slug, label: c.name }; });
+    return '<div class="hex-stg-edit hex-curate-edit"><p>Edit this challenge</p>'
+      + '<label>Title<input type="text" id="hex-item-title" maxlength="140" value="' + esc(item.title) + '"></label>'
+      + '<label>Description (markdown)<textarea id="hex-item-body" rows="4">' + esc(item.description_md || "") + '</textarea></label>'
+      + '<label>Tier<select id="hex-item-tier">' + optionsHtml(tiers, item.difficulty) + '</select></label>'
+      + '<label>REZ<input type="text" id="hex-item-rez" value="' + esc(String(item.rez_value == null ? 0 : item.rez_value)) + '"></label>'
+      + (cats.length ? '<label>Category<select id="hex-item-category">' + optionsHtml(cats, item.category.slug) + '</select></label>' : "")
+      + '<div class="hex-curate-row">'
+      + '<button type="button" class="sm-btn" data-action="curate-save">Save challenge</button>'
+      // A retired item is met again on the board still carrying it (the library never lists one),
+      // so the inverse verb has to live here too — otherwise retiring has no way back.
+      + (item.is_active
+        ? '<button type="button" class="sm-btn" data-action="curate-retire">Retire</button>'
+        : '<button type="button" class="sm-btn" data-action="curate-restore">Restore</button>')
+      + '</div>'
+      + '<p class="hex-manage-note">Changing the tier re-bands every board holding this challenge. Retiring leaves every board that already carries it reading exactly as it does — nothing is deleted.</p>'
+      + '</div>';
+  }
+
+  function curatePickerHtml() {
+    var tiers = [{ value: "", label: "Any tier" }].concat(
+      [1, 2, 3, 4].map(function (t) { return { value: t, label: TIER_NAMES[t] }; })
+    );
+    var html = '<div class="hex-curate-row">'
+      + '<input type="text" id="hex-curate-q" placeholder="Search the library…" value="' + esc(curateQuery) + '">'
+      + '<select id="hex-curate-tier">' + optionsHtml(tiers, curateTier) + '</select>'
+      + '<button type="button" class="sm-btn" data-action="curate-search">Search</button>'
+      + '</div>';
+    if (curateItems === null) {
+      html += '<p class="hex-curate-empty">Loading the library…</p>';
+    } else if (!curateItems.length) {
+      html += '<p class="hex-curate-empty">Nothing in the library matches. Add a challenge from the Mesh App page, then search again.</p>';
+    } else {
+      html += '<div class="hex-curate-list">' + curateItems.map(function (it) {
+        return '<div class="hex-curate-item"><span>' + esc(it.title)
+          + '<br><span class="hex-curate-meta">' + esc(it.tier_name) + ' · '
+          + esc(String(it.rez_value)) + ' REZ · ' + esc(it.category.name)
+          + (it.mine ? ' · yours' : '') + '</span></span>'
+          + '<button type="button" class="sm-btn" data-place="' + esc(String(it.id)) + '">Place</button></div>';
+      }).join("") + '</div>';
+      if (curateTruncated) {
+        html += '<p class="hex-manage-note">Showing the first ' + curateItems.length
+          + ' matches — narrow the search to see the rest.</p>';
+      }
+    }
+    return html;
+  }
+
+  function curateHtml(tile) {
+    if (!CAN_EDIT) return "";
+    var held = tile.challenge_item;
+    var html = '<div class="hex-curate"><h4>Curate this node</h4>';
+    if (held) {
+      html += '<div class="hex-curate-held"><span>' + esc(held.title) + ' · ' + esc(held.tier_name)
+        + ' · ' + esc(String(held.rez_value == null ? 0 : held.rez_value)) + ' REZ'
+        + (held.is_active === false ? ' · retired' : '') + '</span>'
+        + '<button type="button" class="sm-btn" data-action="curate-clear">Clear node</button></div>';
+      if (held.can_edit) html += curateItemFormHtml(held);
+    } else {
+      html += '<p class="hex-curate-empty">This node holds nothing. Place a challenge from the library, or leave it as undefined ground for a charting pass to fill.</p>';
+    }
+    return html + curatePickerHtml() + '</div>';
+  }
+
+  function loadLibrary() {
+    var params = [];
+    if (curateTier) params.push("tier=" + encodeURIComponent(curateTier));
+    if (curateQuery) params.push("q=" + encodeURIComponent(curateQuery));
+    var url = LIBRARY_URL + (params.length ? "?" + params.join("&") : "");
+    curateItems = null;
+    renderDrawer();
+    return fetch(url, { credentials: "same-origin" }).then(function (resp) {
+      return resp.json();
+    }).then(function (data) {
+      curateItems = (data && data.items) || [];
+      curateTruncated = !!(data && data.truncated);
+      if (data && data.categories && data.categories.length) curateCategories = data.categories;
+      renderDrawer();
+    }).catch(function () {
+      curateItems = [];
+      setLog("Could not load the library.");
+      renderDrawer();
+    });
+  }
+
+  function postCurate(body, okMessage) {
+    if (busy) return;
+    busy = true;
+    postJson(CURATE_URL, body).then(function (res) {
+      busy = false;
+      var data = res.data || {};
+      if (res.ok && data.ok && data.board) {
+        boardState = data.board;
+        lastError = null;
+        renderBoard(boardState);
+        renderBingos();
+        var moved = data.moved || 0;
+        setLog(moved ? okMessage + ' ' + moved + ' node(s) re-banded.' : okMessage);
+        // The write may have changed the library too (a rename, a tier, a retire), so the picker is
+        // read again rather than left showing the row as it stood a moment ago. A place or a clear
+        // costs one harmless read here.
+        loadLibrary();
+      } else {
+        lastError = (res.ok && data.error) || "That change was refused.";
+        setLog(lastError);
+        renderDrawer();
+      }
+    }).catch(function () {
+      busy = false;
+      lastError = "Request failed — network or server error.";
+      setLog(lastError);
+      renderDrawer();
+    });
+  }
+
+  function curateSaveItem(tile) {
+    var held = tile.challenge_item;
+    if (!held) return;
+    var title = document.getElementById("hex-item-title");
+    var body = document.getElementById("hex-item-body");
+    var tier = document.getElementById("hex-item-tier");
+    var rez = document.getElementById("hex-item-rez");
+    var cat = document.getElementById("hex-item-category");
+    // Read the number here so a typo is refused in words before a round trip; the server refuses it
+    // too, and a refusal writes nothing either way.
+    var rezValue = parseInt((rez ? rez.value : "").trim(), 10);
+    if (isNaN(rezValue)) {
+      lastError = "REZ must be a whole number.";
+      setLog(lastError);
+      renderDrawer();
+      return;
+    }
+    var fields = {
+      title: title ? title.value : held.title,
+      difficulty: tier ? parseInt(tier.value, 10) : held.difficulty,
+      rez_value: rezValue
+    };
+    if (body) fields.description_md = body.value;
+    if (cat && cat.value) fields.category = cat.value;
+    postCurate({ action: "item_edit", item_id: held.id, fields: fields }, "Challenge saved.");
+  }
+
   function renderDrawer() {
     var tile = selectedQ == null || selectedR == null ? null : findTile(boardState, selectedQ, selectedR);
     if (!tile) return;
@@ -762,7 +939,8 @@
     body += claimsRosterHtml(tile) + eventsHtml() + progressionHtml() + errorHtml();
     drawerBody.innerHTML = body;
 
-    drawerFoot.innerHTML = claimButtonHtml(tile) + storytellerTogglesHtml() + tileEditorHtml(tile);
+    drawerFoot.innerHTML = claimButtonHtml(tile) + storytellerTogglesHtml() + tileEditorHtml(tile)
+      + curateHtml(tile);
   }
 
   function postJson(url, body) {
@@ -1005,6 +1183,16 @@
   });
 
   drawerFoot.addEventListener("click", function (e) {
+    // A library row's Place button carries the item's id, not an action, so it is asked first.
+    var placeBtn = e.target.closest("[data-place]");
+    if (placeBtn) {
+      if (busy) return;
+      var placeId = parseInt(placeBtn.getAttribute("data-place"), 10);
+      if (!isNaN(placeId)) {
+        postCurate({ action: "place", q: selectedQ, r: selectedR, item_id: placeId }, "Challenge placed.");
+      }
+      return;
+    }
     var btn = e.target.closest("[data-action]");
     if (!btn || busy) return;
     var tile = findTile(boardState, selectedQ, selectedR);
@@ -1016,6 +1204,31 @@
     else if (action === "st-open") toggleTile(tile.q, tile.r, "open");
     else if (action === "st-claim") toggleTile(tile.q, tile.r, "claimed");
     else if (action === "st-save") saveTile(tile);
+    else if (action === "curate-search") loadLibrary();
+    else if (action === "curate-clear") {
+      postCurate({ action: "clear", q: tile.q, r: tile.r }, "Node cleared — its ground is undefined again.");
+    } else if (action === "curate-save") curateSaveItem(tile);
+    else if (action === "curate-restore" && tile.challenge_item) {
+      postCurate({ action: "item_restore", item_id: tile.challenge_item.id }, "Challenge restored to the library.");
+    } else if (action === "curate-retire" && tile.challenge_item) {
+      var sure = window.confirm("Retire this challenge? It leaves the library and cannot be placed "
+        + "again, but every board that already carries it keeps reading exactly as it does now.");
+      if (sure) {
+        postCurate({ action: "item_retire", item_id: tile.challenge_item.id }, "Challenge retired.");
+      }
+    }
+  });
+
+  // The search box and the tier filter live inside the drawer, which a write rebuilds — so the
+  // typed text is tracked here (module state) rather than read back off the DOM.
+  drawerFoot.addEventListener("input", function (e) {
+    if (e.target && e.target.id === "hex-curate-q") curateQuery = e.target.value;
+  });
+  drawerFoot.addEventListener("change", function (e) {
+    if (e.target && e.target.id === "hex-curate-tier") {
+      curateTier = e.target.value;
+      loadLibrary();
+    }
   });
 
   // The manage panel sits outside the drawer, so it gets its own delegation.

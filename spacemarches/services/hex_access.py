@@ -60,6 +60,51 @@ def can_claim(request) -> bool:
     return bool(user is not None and getattr(user, "is_authenticated", False))
 
 
+def can_edit_challenge(item, request) -> bool:
+    """May this caller edit or retire a **library** challenge? (D26c)
+
+    Its author, or staff — nobody else. Creating a challenge is public (D4), but editing one is a
+    different power: a stranger rewriting the wording of a challenge another person wrote, or
+    retiring it out from under the boards already carrying it, is not the same act as adding a
+    new one. Retiring is `is_active = False` rather than a delete, so a board holding the item
+    never loses what it says (drop nothing; history is narrower than the present).
+
+    Nothing about the *board* is consulted: an item's author holds it on every board, and a
+    Storyteller of a board does not own the library item they placed on it.
+    """
+    if is_challenge_author(item, request):
+        return True
+    user = getattr(request, "user", None)
+    return bool(user is not None and getattr(user, "is_authenticated", False)
+                and getattr(user, "is_staff", False))
+
+
+def is_challenge_author(item, request) -> bool:
+    """Did *this* caller write the challenge? (D26c)
+
+    The one spelling of "who wrote it", and it exists because the two questions are not the same
+    one: **staff may change anything, but only the author may be told "yours"**. The curator's
+    library list marks a row `yours` from this, so a staff member looking at somebody else's
+    challenge is not told it is theirs.
+    """
+    user = getattr(request, "user", None)
+    if user is None or not getattr(user, "is_authenticated", False):
+        return False
+    author_id = getattr(item, "created_by_id", None)
+    return bool(author_id and author_id == user.pk)
+
+
+def can_curate_board(session, request) -> bool:
+    """May this caller place or clear a challenge on this board? (D26a)
+
+    The same authority that edits the board — its Storyteller — because placing content decides
+    what the board *is*, and a board's content is a board edit. An item's author does not get to
+    place it somewhere by virtue of having written it (Q27 leaves a shared-board curator role
+    open).
+    """
+    return is_storyteller(session, request)
+
+
 def _session_granted(request, code: str) -> bool:
     granted = request.session.get(SESSION_KEY) or []
     return code.strip().upper() in {str(c).strip().upper() for c in granted}

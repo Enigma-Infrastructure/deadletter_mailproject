@@ -178,6 +178,10 @@ urlpatterns = [
     path("api/hex/<str:code>/tile/", hex_views.api_hex_tile_update, name="api_hex_tile_update"),
     path("api/hex/<str:code>/update/", hex_views.api_hex_board_update, name="api_hex_board_update"),
     path("api/hex/<str:code>/grid/", hex_views.api_hex_grid, name="api_hex_grid"),
+    # Curating a board's content after it exists (D26): the library a curator picks from, and the
+    # one write path that places, changes or clears what a node holds.
+    path("api/hex/<str:code>/library/", hex_views.api_hex_library, name="api_hex_library"),
+    path("api/hex/<str:code>/curate/", hex_views.api_hex_curate, name="api_hex_curate"),
     path("api/hex/<str:code>/stewards/", hex_views.api_hex_stewards, name="api_hex_stewards"),
     path("hex/<str:code>/", hex_views.hex_canvas, name="hex_canvas"),
 ]

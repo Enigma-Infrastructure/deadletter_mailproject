@@ -1526,6 +1526,10 @@ node, and add or edit challenges in the library from there.
 
 ### 21.3 Decisions to settle
 
+**All four are answered and all four are built — the answers, and what was made of them, are §21.6.**
+The recommendations below are kept exactly as they were written, because they are what was put to the
+user and one of them (D26c) was decided against a *different* one of its own options.
+
 * **D26a — the surface.** (i) a **Curate** section in the existing node drawer: search the library by tier
   and category, set or clear this node's challenge; (ii) a board-level *fill every empty node* action (the
   builder's allocation run again over the empty ground); (iii) both. **Recommendation: (i) now**, and (ii)
@@ -1571,6 +1575,103 @@ item edited by its author re-bands exactly the tiles holding it and says how man
 refused; REZ refuses a negative or a non-integer; retiring an item leaves every board holding it reading
 exactly as before. One browser check on the drawer of a live board, because a picker that never rendered
 has passed every test ever written about it.
+
+### 21.6 As built (2026-12-10i) — the curation surface, and the two powers it separated
+
+**Every promise in §21.5 is a test now, and the one browser check was done.** `test_hex_edit.py` carries
+**32** curation tests in their own class (`HexContentCurationTests`); the module is **81** tests.
+
+**Two doors, and they are not the same door.** This is the whole shape of D26, and getting it wrong is
+the way a Storyteller ends up rewriting somebody else's challenge:
+
+| power | who holds it | function | endpoint |
+| --- | --- | --- | --- |
+| **place / change / clear** a node's challenge | the board's Storyteller (owner or co-Storyteller) | `place_tile_challenge` | `POST /spacemarches/api/hex/<code>/curate/` `{action: place\|clear, q, r, item_id}` |
+| **edit or retire** a library challenge | **its author, or staff** (D26c) | `edit_challenge`, `set_challenge_active` | same endpoint, `{action: item_edit\|item_retire\|item_restore, item_id, fields?}` |
+| read the catalogue to place from | anyone — it is D4's public catalogue | — | `GET /spacemarches/api/hex/<code>/library/?tier=&category=&q=` |
+
+`hex_access.can_curate_board(session, request)` answers the first and
+`hex_access.can_edit_challenge(item, request)` the second (author, or staff — `is_challenge_author` is
+the one spelling of "who wrote it", and `can_edit_challenge` reads it). **The board is never consulted
+for the second**: an item's author holds it on every board, and a board's Storyteller does not own the
+item they placed on it. That is pinned by `test_a_storyteller_of_the_board_does_not_own_the_item_on_it`.
+
+* **D26a — (i), the drawer, as recommended.** A **Curate this node** section is appended to the existing
+  node editor in `simulspace_hex.html`: what the node holds (or "this node holds nothing"), a `Clear
+  node` button, the edit form when the payload says `can_edit`, and a bounded, filtered, searchable
+  library list with one `Place` button a row. The picker opens **on the node's own band** — the common
+  case is "something of this tier belongs here" — and a node with no band opens it unfiltered. The
+  listing is capped (`LIBRARY_PAGE = 40`) and **says when it stopped**, one row past the page read so
+  "truncated" is a fact about the data rather than a guess from a full page. (ii) the *bulk fill* stays
+  a non-goal, as §21.4 said.
+* **D26b — as stated.** Placing sets `challenge_item` **and** `target_difficulty = item.difficulty` in
+  one transaction; the node's text and state are untouched. Clearing sets `challenge_item = None` and
+  the band to `UNCHARTED_BAND` (0), so the cell reads the gradient around it again instead of claiming a
+  difficulty nothing on it supports.
+* **D26c — the user chose (i): its author, or staff.** Retiring is `is_active = False` and **writes
+  nothing to any tile**: a board that already carries the item keeps reading exactly as it did, which is
+  the whole reason this is a flag and not a delete. The library listing is `is_active=True` **always**
+  and never widens for a caller — a retired challenge is met again *on the board that still carries it*,
+  where its author or staff is offered **Restore** beside it. That is also how the inverse verb stays
+  reachable without the picker ever showing something nobody may place.
+* **D26d — REZ is editable, bounded to the product's ladder, 1–4** (not the product's "single digit"
+  read as ≤9: the seeder writes `rez_value = difficulty`, the model's help text says 1–4, and
+  `hex_engine` floors anything under 1 at 1, so the bound is `min/max(CONTENT_BANDS)` in
+  `hex_edit_service` rather than a number invented for the form), and **a tier change re-bands every tile holding the item on
+  every board**, in one statement inside the caller's transaction, reporting `moved`. **Recorded as a
+  stopgap, not a law** (the user's answer): where a tile's band is *meant* to be decided is the
+  reputation/activation and tile-discovery model (S2/S5, Q15/Q16), and this coupling is what that
+  replaces. `retier_tiles_holding` is a **second writer** of `HexTile.target_difficulty` beside
+  `update_tile`, and its docstring says why it is not a loop of `update_tile` calls: those are per-node
+  edits of one board, gated on being *that* board's Storyteller, while an item's tier belongs to its
+  author and lands on every board at once.
+* **One write path, in the service.** The view parses the body and decides no access; the four functions
+  in `hex_edit_service.py` refuse before they write and apply inside `transaction.atomic()`. `TILE_FIELDS`
+  is deliberately **untouched** — a tile's *content* is not a field of `update_tile`, so the node editor
+  cannot overwrite a curated challenge by saving text over it.
+* **The build-time counterpart is not a duplicate.** `hex_engine.assign_items_to_tiles` fills *every*
+  position in one pass while a board is created and writes nothing itself; `place_tile_challenge` is the
+  one write a **finished** board accepts, for a single node.
+* **No migration.** `challenge_item`, `rez_value`, `is_active` and `created_by` were already columns.
+
+#### 21.6.1 Three things the bug pass found
+
+1. **A refusal that said the wrong kind of no.** `place_tile_challenge` distinguishes a retired challenge
+   ("That challenge has been retired from the library.") from one that does not exist ("No such
+   challenge in the library.") — different problems, different fixes — and the two *retire* refusals were
+   made parallel ("already retired" / "already active") after a test caught the second one saying only
+   "is active". The endpoint also answers "No such tile on this board." for a coordinate the board has no
+   node at, *before* the service asks who is calling: a board the caller cannot see should not be
+   distinguished from a coordinate that is not on it.
+2. **The list said "yours" about somebody else's work.** The picker marked a row `· yours` from
+   `can_edit`, and `can_edit` is true for **staff** — so a staff member reading the catalogue was told
+   that sixteen challenges they had never written were theirs. Reading it in the browser is what caught
+   it; a test could not, because every test's fixture author *is* the caller. Split into two questions,
+   the way it should have been: `hex_access.can_edit_challenge` (**may I change it** — author or staff)
+   and `hex_access.is_challenge_author` (**did I write it**), both shipped in the payload, and the
+   template now says `yours` only about a challenge the reader actually wrote. Verified live: the same
+   rows lost their marker and kept their `Place` buttons and the edit form.
+3. **The endpoints answered from a stale board.** `_session_queryset` **prefetches `tiles`**, and a
+   prefetched manager hands `session.tiles.all()` back the board *as it was when the session row was
+   read* — i.e. before the write the caller just made. So `api_hex_tile_update`'s response carried the
+   cell's **previous** `display_tier` and `selector`, and the curation endpoint inherited the same shape
+   by being written on that pattern. Fixed for both by reading the node out of the board payload
+   (`_tile_from_board`) — one read, one naming pass, so the answer cannot disagree with itself. Pinned by
+   `test_the_answers_node_carries_the_band_the_cell_is_drawn_in`.
+
+#### 21.6.2 The browser check (2026-12-10i, dev board `3RP2M6`, R2 inward, integrity 4)
+
+Signed in as a staff scratch user, on a live board: the drawer showed **Curate this node** with the held
+challenge and the edit form (`can_edit` true, staff); filtering the picker to **Green** listed four Green
+items and **Place** put one on the centre White node — the cell went `White-A` -> **`Green-A`**, band,
+paint and name moving together (D14/Q8) — the log reading *"Challenge placed."*; **Save challenge** with
+the tier moved to Red answered *"Challenge saved. **5** node(s) re-banded."* and the centre cell became
+`Red-A`; **Retire** asked its question in a confirm dialog, then *"Challenge retired."*, with the cell
+reading **exactly as before** and the drawer marking the challenge `· retired` and offering **Restore**
+(*"Challenge restored to the library."*); and **Clear node** left the cell **unassigned** —
+`data-empty="1"`, a `polygon` with `stroke-dasharray: 4px, 4px` (the checker, all three renderings), the
+band inherited from the neighbouring White, and the drawer reading "No objective recorded for this node."
+The seeded item's tier was put back to 1 at the end, so the shared dev library is as it was found.
 
 ## 22. Brief — the difficulty grid: a balanced board instead of a ring ladder (2026-12-09, D27)
 
@@ -1672,8 +1773,16 @@ band = the integrity mix's threshold band for v   (inward:  the hard end is low 
                                                   (outward: the hard end is high v)
 ```
 
+> **Corrected 2026-12-10i — what shipped is period 9, basis `(1, 3)`, lean 0.25** (`docs/mesh-app.md`
+> §22.12). Period 8 was measured on its **mix table** and never on its own lattice values, and eight
+> values cannot resolve the dial: integrity **4, 5 and 6 produced the same R4 board**. The sentence
+> below — "period 8 — fine enough that the dial has resolution" — is therefore wrong, and it is kept
+> because it is what was believed when the maps under it were made. Everything else in this section
+> shipped as written: the lattice, the lean measured in *rings*, the phase putting the centre on the
+> lattice's own value, and the guarantee pass.
+
 * **The pattern** is a lattice value, period 8 — fine enough that the dial has resolution, coarse
-  enough to read as a grid.
+  enough to read as a grid. **(Corrected: nine, not eight — see the note above.)**
 * **The profile decides one thing only**: which end of the ladder is hard. `inward` puts the hard end
   at the core, `outward` at the rim. That is the modes' identity in one line, and it is the whole
   difference between them.
@@ -1730,7 +1839,9 @@ harder board:
 | 9 | 10 % | 20 % | 32 % | 38 % | W21 R4 O34 G39 |
 
 All nine levels produce a **distinct** board (the mod-4 fault is gone) and the landed shares track the
-targets within the lattice's own resolution.
+targets within the lattice's own resolution. **(Corrected 2026-12-10i: this was measured on the mix
+table, not on the lattice's own values, and it was false for the period-8 lattice — 4, 5 and 6 agreed.
+It is true of what shipped; §22.12 has the measurement.)**
 
 **Two rules about the dial.** It is read **once, at creation**, and never again: a board is a record
 (D24), so a player spending integrity in play must never re-shape it — and nothing re-derives the layer
@@ -1762,12 +1873,20 @@ So the two changes interact, and the choice is the user's:
 unassigned" — a real White *region*, not one cell) without disarming a win condition, and (ii) can
 follow once there is enough content for a tier to mean something.
 
+**Answered 2026-12-10i — the user chose (i)**, in their own terms: do not solve this by shrinking
+bingos to the dev library's thin supply, because production carries far more user-submitted content
+than this checkout does. An unfilled cell keeps its grid band **and its label**, the tier bingo stays
+**spatial**, and the gradient stays a *display* fact (which D22a/D25 already are — an empty cell draws
+its neighbours' band, never its own). **No code changed for this answer**, which is exactly why it is
+recorded: the behaviour it decides is the behaviour that was already there, and the alternative would
+have been a change nobody had asked for.
+
 ### 22.8 Decisions to settle
 
 | | decision | who |
 | --- | --- | --- |
 | D27a | the grid replaces the ring ladder as **creation's** law for both `outward` and `inward`; the profile only decides which end is hard; `hotspot` keeps its own law over the grid's base (Q23) | engineer (this brief), user may veto |
-| D27b | the lattice: period 8, basis `(1,2)`, lean 0.5 over 4 rings | engineer; **tunable by ear** — §22.5's maps are the evidence |
+| D27b | the lattice: period 8, basis `(1,2)`, lean 0.5 over 4 rings — **superseded: shipped period 9, basis `(1,3)`, lean 0.25 (§22.12), because the period-8 lattice dead-zones the dial at integrity 4/5/6** | engineer; **tunable by ear** — §22.5's maps are the evidence |
 | D27c | `starting_integrity` 1–9 *is* the intensity: low = harder, read once at creation, never re-derived; 3 is the default and reproduces a hard-leaning board | **user** (already given: "low integrity = harder") |
 | D27d | every board carries all four bands, guaranteed by the closest-cell move | engineer |
 | D27e | unfilled cells: **(i) keep the band and the label** (recommended) or (ii) undefined | **user** — §22.7 |
@@ -1805,3 +1924,65 @@ the point of this change.
 * **Q30 — the runs.** If a two-to-five-cell run reads as a blob on a real board, the knobs are the
   lattice period (8 → 12), the basis, the lean, and the mix curve. None of them is structural.
   *Decided by: the user, by looking.*
+
+### 22.12 As built (2026-12-10i) — one parameterised pipeline, and the measurement that changed the spec
+
+**The law is a value, and the value is the whole algorithm.** `spacemarches/services/hex_engine.py`:
+
+```python
+@dataclass(frozen=True)
+class GridSpec:
+    period: int          # the lattice's period, in lattice steps
+    basis: tuple         # the step across the hex grid that advances the lattice by 1
+    phase: float         # where the lattice sits relative to the centre
+    lean: float          # how far the pattern shifts across the board
+    lean_rings: int      # ...measured in RINGS, never in radius fractions
+    mix: Mapping         # integrity 1-9 -> the share of each band
+    guarantee: bool      # move the closest cell so every board carries all four bands
+    salt: str            # non-empty = a randomised mode; empty = a *design* (D27's choice)
+
+GRID_SPEC  = GridSpec(period=9, basis=(1, 3), phase=0.5 / 9, lean=0.25, lean_rings=4, ...)
+BRIEF_SPEC = GridSpec(period=8, basis=(1, 2), phase=0.5 / 8, lean=0.5,  lean_rings=4, ...)
+GENERATION_MODES = {"grid": GRID_SPEC, "brief": BRIEF_SPEC}
+```
+
+`generate_bands(cells, *, profile, integrity, spec=None, seed="")` is **the one pipeline**; `grid_bands`
+is the pattern before the guarantee pass, and `_guarantee_all_bands` is the last step. `layer_tiers(...)`
+gained `integrity=` and `mode=` and routes a ring profile straight to `generate_bands`; `layer_tier(...)`
+follows it; `create_hex_session` reads the layer **once**, with `integrity=starting_integrity`, and a
+resize still reads it never (D25). A new generation mode is a new `GridSpec` — or a `GENERATION_MODES`
+entry naming one; a **randomised** mode is a spec with a non-empty `salt`, which mixes the lattice phase
+by `seed`. `resolve_mode(name)` maps a name to a spec and **falls back to the shipped one**: an unknown
+mode name is not an error, so a board's stored mode can never fail to build.
+
+**Why the shipped spec is not the brief's.** A period-8 lattice takes only **eight** distinct values, and
+the dial works by moving a band boundary across those values — so a boundary that falls *between* two
+values cannot be moved at all. Measured on the real pipeline: at R4 inward, integrity **4, 5 and 6
+produced the same board**. Period 9 with basis `(1, 3)` gives **33** distinct values at R4 and **9 of 9
+distinct boards** across R2–R5. The brief's lattice is kept as the `brief` mode so §22.5's maps stay
+reproducible; **it is not what a board is built with.**
+
+**Also as built.** `INTEGRITY_MIX` for 1–9 and `DEFAULT_INTEGRITY = 3` (low = harder, the user's own
+answer, D27c); the centre on the lattice's own phase, so an inward board's core is White at every
+integrity; the profile deciding **one thing only** — which end of the ladder is hard — which is why the
+two profiles are one law read from opposite ends; and the unknown-profile convention settled in the code
+(`hard_at_low = profile == "inward"`, matching `map_ring_to_difficulty`, so any other value reads
+outward instead of raising).
+
+**Hotspot is unchanged** (D27f): it is still `max(map_ring_to_difficulty, the hotspot law)`, which keeps
+`map_ring_to_difficulty` a live caller and its R1–R5 table pin meaningful. Whether a hotspot should sit
+on the **grid's** base rather than the ring law's is **Q23**, and it is left open.
+
+**Tests: `test_hex_bingo.py` = 129** (was 121: the difficulty class rewritten around the grid, plus the
+guarantee, the dial, the centre, the two profiles, the mode value, the once-at-creation read read and the
+pre-D27 board keeping its stored bands) and **`test_hex_edit.py` = 81** (the grid case renamed: growing
+the board adds a whole ring, moves nothing, and the added ring stores `UNCHARTED_BAND`).
+`test_hex_layout.py` stays **41**. Full suite **1593 OK, 1 skipped** (2026-12-10i).
+
+**Browser check (2026-12-10i)** — a fresh **R4 inward** board (`C3RU7P`) and its outward twin
+(`L101DD`) in the shared dev DB. Inward, R4, integrity 3: **19 White / 19 Red / 13 Orange / 10 Green**
+of 61 cells, the centre reading **White-A** — against the ring law's `1 / 6 / 12 / 42` on the same
+board, which was the report. Outward, same size and dial: 17 / 15 / 21 / 8 with the centre **Green** —
+the same law read from the other end, which is all the two profiles are. The page's own payload agreed
+with the server (61 cells; centre `White-A`, band 4, `empty: false`), and the four bands all reach the
+painted canvas. `docs/hex-bingo-handoff.md` §19 has the record.

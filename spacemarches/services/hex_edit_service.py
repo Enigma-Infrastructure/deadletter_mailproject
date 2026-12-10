@@ -17,12 +17,20 @@ One write path per concern:
 from __future__ import annotations
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.text import slugify
 
-from spacemarches.models import HexChallengeItem, HexSession, HexSteward, HexTile
+from spacemarches.models import (
+    HexCategory,
+    HexChallengeItem,
+    HexSession,
+    HexSteward,
+    HexTile,
+)
 from spacemarches.services import hex_access, hex_engine
-from spacemarches.services.hex_layout import CONTENT_BANDS
+from spacemarches.services.hex_layout import CONTENT_BANDS, UNCHARTED_BAND
 
 # The board's own status machine. `archived_at` is deliberately *not* one of these values:
 # archiving must not say what the board was, or a completed board would come back active.
@@ -34,6 +42,21 @@ MAX_CUSTOM_BODY = 20_000  # a body is prose, not a dump: the drawer is a 430px p
 MAX_STEWARDS = 20  # bounded lists are the house rule; a board is not a mailing list
 TILE_FIELDS = ("custom_title", "custom_body_md", "state", "target_difficulty")
 TILE_STATES = {key for key, _label in HexTile.STATE_CHOICES}
+
+# A **library** challenge's editable face (D26c/D26d). Deliberately does not include `slug`: a
+# slug is an address other rows and tools may quote, and renaming it is not an edit a Storyteller
+# asked for. `is_active` is not here either — retiring has its own verb, so it can never ride in
+# on a normal edit.
+ITEM_FIELDS = ("title", "description_md", "difficulty", "rez_value", "category")
+MAX_ITEM_TITLE = 140
+MAX_ITEM_BODY = 20_000
+# REZ is one per tier: `seed_hex_bingo` writes `rez_value = difficulty`, the model's help text says
+# 1–4, and `hex_engine` already floors anything under 1 at 1 when it scores a claim. So the bound is
+# the product's own ladder — read off `CONTENT_BANDS` rather than written out again — and not a
+# number invented for a form. The column is unbounded: a form without a bound hands the reader a way
+# to write 10**9 into a score.
+MIN_REZ = min(CONTENT_BANDS)
+MAX_REZ = max(CONTENT_BANDS)
 
 _UNSET = object()
 
@@ -195,6 +218,179 @@ def update_tile(request, session, tile, *, fields) -> HexTile:
         setattr(tile, key, value)
     tile.save()
     return tile
+
+
+# --------------------------------------------------------------------------
+# Curating a board's content after it exists (D26)
+# --------------------------------------------------------------------------
+# Two powers meet in this section and must not blur: **placing** a library challenge on a node is
+# a board edit, so it belongs to the board's Storyteller (`hex_access.can_curate_board`); **editing
+# or retiring** the library item itself belongs to its author or staff
+# (`hex_access.can_edit_challenge`) and is the same power on every board. An item's author who is
+# not a Storyteller may fix their own challenge's wording but may not put it anywhere.
+
+
+def _require_item_editor(request, item) -> None:
+    if not hex_access.can_edit_challenge(item, request):
+        raise AccessRefused("Only the challenge's author or staff may change it.")
+
+
+def place_tile_challenge(request, session, tile, *, item_id) -> HexTile:
+    """Set, change or clear the challenge on one node — the write a board never had (D26a).
+
+    An `item_id` of None/""/0 **clears**: the node keeps its text and its state and loses its
+    content, and its band returns to **undefined** (`UNCHARTED_BAND`, 0) rather than keeping a
+    band its content is no longer there to justify — so the cell reads the gradient around it
+    again (D22a/D25) instead of claiming a difficulty nothing on it supports.
+
+    Otherwise the challenge's own tier becomes the node's band, so the cell's name
+    (`<Tier>-<Letter>`, D14), its colour and a tier bingo keep saying the same thing (Q8).
+
+    Validate everything, then apply once inside a transaction: a refusal writes nothing.
+
+    The build-time counterpart is `hex_engine.assign_items_to_tiles`, which fills *every* position in
+    one pass while a board is being created and writes nothing itself; this is the one write a
+    **finished** board accepts for a single node. Neither re-implements the other: creation has one
+    board to fill and a supply to spread; curation has one node and one item.
+    """
+    _require_storyteller(request, session)
+    _require_editable(session)
+    if tile.session_id != session.id:
+        raise HexEditRefused("That node is not on this board.")
+
+    clearing = item_id in (None, "", 0, "0")
+    if not clearing:
+        try:
+            pk = int(item_id)
+        except (TypeError, ValueError):
+            raise HexEditRefused("Choose a challenge from the library.")
+
+    with transaction.atomic():
+        if clearing:
+            tile.challenge_item = None
+            tile.target_difficulty = UNCHARTED_BAND
+        else:
+            item = HexChallengeItem.objects.filter(pk=pk, is_active=True).first()
+            if item is None:
+                # A retired item is not "no such item": the reader who tried is told the
+                # difference, because the fix is different (restore it, or pick another).
+                if HexChallengeItem.objects.filter(pk=pk).exists():
+                    raise HexEditRefused("That challenge has been retired from the library.")
+                raise HexEditRefused("No such challenge in the library.")
+            tile.challenge_item = item
+            tile.target_difficulty = item.difficulty
+        tile.save(update_fields=["challenge_item", "target_difficulty"])
+    return tile
+
+
+def retier_tiles_holding(item, difficulty: int) -> int:
+    """Re-band every tile holding `item` to `difficulty`, returning how many moved (D26d).
+
+    A placed challenge's tier *is* its tile's band (D14/Q8), so an item whose tier is edited must
+    take its tiles with it, in one statement and inside the caller's transaction, reporting what
+    it moved the way a resize reports what it did.
+
+    This is a second writer of `HexTile.target_difficulty` beside `update_tile`, and it is separate
+    on purpose: `update_tile` is a *per-node* edit of one board, gated on being that board's
+    Storyteller, while an item's tier belongs to its author and changes on every board at once. A
+    loop of `update_tile` calls would refuse on a board the author does not run — and would be one
+    query per tile. **Recorded as a stopgap** (D26d): the reputation/activation model
+    (`docs/meshapp-roadmap.md` S2/S5, Q15/Q16) is where a tile's band is meant to be decided, and
+    when it lands this coupling is what it replaces.
+    """
+    return (
+        HexTile.objects.filter(challenge_item=item)
+        .exclude(target_difficulty=difficulty)
+        .update(target_difficulty=difficulty)
+    )
+
+
+def edit_challenge(request, item, *, fields) -> tuple[HexChallengeItem, int]:
+    """Edit a library challenge's own words, tier, REZ or category (D26c/D26d).
+
+    Returns `(item, tiles_moved)` — `tiles_moved` is non-zero only when the tier changed and some
+    tile holding the item was re-banded. Only the keys in `ITEM_FIELDS` are accepted; a field the
+    caller did not send does not move.
+    """
+    _require_item_editor(request, item)
+    if not isinstance(fields, dict) or not fields:
+        raise HexEditRefused("No change was sent.")
+    unknown = [key for key in fields if key not in ITEM_FIELDS]
+    if unknown:
+        raise HexEditRefused(f"Unknown field(s): {', '.join(sorted(unknown))}.")
+
+    to_save: dict = {}
+
+    if "title" in fields:
+        value = fields["title"]
+        if not isinstance(value, str):
+            raise HexEditRefused("A challenge title must be text.")
+        value = value.strip()
+        if not value:
+            raise HexEditRefused("A challenge needs a title.")
+        if len(value) > MAX_ITEM_TITLE:
+            raise HexEditRefused(f"A challenge title may be {MAX_ITEM_TITLE} characters.")
+        to_save["title"] = value
+
+    if "description_md" in fields:
+        value = fields["description_md"]
+        if not isinstance(value, str):
+            raise HexEditRefused("A challenge description must be text.")
+        if len(value) > MAX_ITEM_BODY:
+            raise HexEditRefused(f"A description may be {MAX_ITEM_BODY} characters.")
+        to_save["description_md"] = value
+
+    if "difficulty" in fields:
+        value = fields["difficulty"]
+        if isinstance(value, bool) or not isinstance(value, int) or value not in CONTENT_BANDS:
+            # Band 0 is a display value, not a difficulty an item may carry (D22a).
+            raise HexEditRefused("Tier must be 1, 2, 3 or 4.")
+        to_save["difficulty"] = value
+
+    if "rez_value" in fields:
+        value = fields["rez_value"]
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise HexEditRefused("REZ must be a whole number.")
+        if value < MIN_REZ or value > MAX_REZ:
+            raise HexEditRefused(f"REZ must be between {MIN_REZ} and {MAX_REZ} — one per tier.")
+        to_save["rez_value"] = value
+
+    if "category" in fields:
+        value = (fields["category"] or "").strip() if isinstance(fields["category"], str) else ""
+        category = HexCategory.objects.filter(slug=slugify(value)[:64]).first() if value else None
+        if category is None:
+            raise HexEditRefused("Choose one of the library's categories.")
+        to_save["category"] = category
+
+    moved = 0
+    with transaction.atomic():
+        for key, value in to_save.items():
+            setattr(item, key, value)
+        item.save()
+        if "difficulty" in to_save:
+            moved = retier_tiles_holding(item, to_save["difficulty"])
+    return item, moved
+
+
+def set_challenge_active(request, item, *, active: bool) -> HexChallengeItem:
+    """Retire a challenge (`is_active=False`) or bring it back (D26c).
+
+    Retiring writes **nothing to any tile**: a board holding the item keeps exactly what it drew,
+    which is the whole reason this is a flag and not a delete — the board is a record, and the
+    item's words are part of it. A retired item stops being offered by the library and by
+    placement; a board that already carries it reads as it did.
+    """
+    _require_item_editor(request, item)
+    active = bool(active)
+    if item.is_active == active:
+        # Two refusals that say the same shape of thing, because they are the same mistake from
+        # opposite ends — and each names the state the caller actually found.
+        raise HexEditRefused(
+            "That challenge is already active." if active else "That challenge is already retired."
+        )
+    item.is_active = active
+    item.save(update_fields=["is_active"])
+    return item
 
 
 # --------------------------------------------------------------------------

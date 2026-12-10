@@ -5,7 +5,10 @@ exact same functions.
 """
 from __future__ import annotations
 
+import math
 import random
+from dataclasses import dataclass, field
+from typing import Mapping
 
 from django.db import transaction
 from django.utils import timezone
@@ -116,6 +119,242 @@ def map_ring_to_difficulty(ring: int, radius: int, profile: str = "outward") -> 
 
 
 # ---------------------------------------------------------------------------
+# The difficulty grid (D27) — creation's law for the ring profiles
+# ---------------------------------------------------------------------------
+# A ring ladder is a function of the ring, and a hex board's rings are not the same size, so the
+# band *shares* it hands out are an accident of geometry rather than a design. At R4 outward the
+# hardest band is the largest (7 / 12 / 18 / 24 cells), and inward is that ladder reversed ring for
+# ring, so the two **easiest** bands land on the two biggest rings — 1 White / 6 Red / 12 Orange /
+# 42 Green. The user's report was exactly that, and their instruction was not to invert the ladder
+# but to cut the bands out of a *grid*, with mesh integrity as the intensity dial (`docs/mesh-app.md`
+# §22).
+#
+# The law is a lattice value, `v = frac((P*q + Q*r) / PERIOD + PHASE + LEAN * ring / LEAN_RINGS)`,
+# cut by the integrity mix's thresholds — and every number in that sentence is a field of `GridSpec`
+# below, not a module constant the algorithm reaches for. The phase puts the centre on the lattice's
+# own value, so the core reads White on an inward board and soft ground on an outward one; the lean
+# is measured in *rings*, not in radius fractions, so a small board is not collapsed by it (R1 is a
+# single ring, and a half-cycle shift measured in fractions turned its seven cells into a two-colour
+# stripe). The profile decides one thing only — which end of the ladder is hard — and a guarantee
+# pass gives every board all four bands, because R1 and R3 cannot carry four bands from a ring law
+# at all.
+#
+# The period matters more than it looks: the pattern's resolution is what the dial cuts, so a
+# period too coarse relative to the lean gives the dial a dead zone (see the comment on GRID_SPEC).
+# The integrity dial (1..9): the four bands' shares **from the hard end of the ladder to the soft
+# one** — White, Red, Orange, Green. Integrity 1 is a degraded mesh (a hard board) and 9 a soft one;
+# each row sums to 1.0, and every row cuts the lattice differently, which is what makes the dial a
+# dial. Measured at R4 inward, the landed shares track these within the lattice's own resolution
+# (`docs/mesh-app.md` §22.6).
+INTEGRITY_MIX = {
+    1: (0.40, 0.30, 0.20, 0.10),
+    2: (0.35, 0.30, 0.22, 0.13),
+    3: (0.30, 0.28, 0.24, 0.18),
+    4: (0.26, 0.26, 0.26, 0.22),
+    5: (0.25, 0.25, 0.25, 0.25),
+    6: (0.22, 0.25, 0.26, 0.27),
+    7: (0.18, 0.24, 0.28, 0.30),
+    8: (0.14, 0.22, 0.30, 0.34),
+    9: (0.10, 0.20, 0.32, 0.38),
+}
+DEFAULT_INTEGRITY = 3
+INTEGRITY_CHOICES = tuple(sorted(INTEGRITY_MIX))
+
+
+@dataclass(frozen=True)
+class GridSpec:
+    """One generation mode: every number the lattice is built from, in one object.
+
+    The law is a *value*, not a set of module constants the algorithm reaches for: a new generation
+    mode is a new `GridSpec` (or a variation of the default), and its picture, the dial's cut points
+    and the guarantee pass all travel with it. One pipeline reads it — `generate_bands` — so a caller
+    chooses a mode by name (`GENERATION_MODES`) rather than editing the algorithm in place, which is
+    what makes the pattern, its output and its randomised points easy to swap (the user's
+    instruction, 2026-12-10; §22's numbers are `GRID_SPEC`'s own).
+
+    Fields, and what each one moves:
+      period      how many lattice steps the pattern repeats over — the dial's resolution, and the
+                  knob that broke the old mod-4 period into dead zones (integrity 5 and 7 alike)
+      basis       the lattice's `(q, r)` coefficients
+      phase       where the pattern starts, in lattice steps (0.5 puts the centre on the first band)
+      lean        how far the grid bends, in lattice steps per ring
+      lean_rings  the ring span a full `lean` is measured over — **rings**, not radius fractions,
+                  so R1's single ring is not collapsed by a half-cycle shift
+      mix         the integrity dial: the four shares, hard end first (White, Red, Orange, Green)
+      guarantee   whether a band the pattern missed is carried by moving its least-committed cell
+      salt        a string mixed into the phase when non-empty — a **randomised** mode; empty is a
+                  *design* (two boards of the same shape read alike), which is D27's choice
+    """
+
+    period: int = 9
+    basis: tuple[int, int] = (1, 3)
+    phase: float = 0.5 / 9
+    lean: float = 0.25
+    lean_rings: int = 4
+    mix: Mapping[int, tuple[float, float, float, float]] = field(
+        default_factory=lambda: INTEGRITY_MIX
+    )
+    guarantee: bool = True
+    salt: str = ""
+
+    def phase_for(self, seed: str = "") -> float:
+        """Where this mode actually starts: the spec's own phase, plus the seed when it randomises."""
+        salt = f"{self.salt}:{seed}" if self.salt else ""
+        if not salt:
+            return self.phase
+        return self.phase + random.Random(f"grid-phase:{salt}").random()
+
+    def value(self, q: int, r: int, seed: str = "") -> float:
+        """A cell's lattice value in [0, 1) — pure geometry, no radius in it."""
+        raw = (
+            (self.basis[0] * q + self.basis[1] * r) / self.period
+            + self.phase_for(seed)
+            + self.lean * (hex_ring(q, r) / self.lean_rings)
+        )
+        return raw - math.floor(raw)
+
+    def shares(self, integrity) -> tuple[float, float, float, float]:
+        """The mix row for an integrity, clamped into the dial — the database does not enforce 1..9."""
+        levels = tuple(sorted(self.mix))
+        try:
+            value = int(integrity)
+        except (TypeError, ValueError):
+            value = DEFAULT_INTEGRITY
+        value = min(max(value, levels[0]), levels[-1])
+        return self.mix[value]
+
+    def cuts(self, integrity) -> list[float]:
+        """The three cumulative thresholds this mode cuts the lattice into four bands with."""
+        out, acc = [], 0.0
+        for share in self.shares(integrity):
+            acc += share
+            out.append(acc)
+        return out
+
+
+# The mode the product ships (D27), and the register a caller names a mode from — a new construction
+# (a different basis, a randomised `salt`, a mode that does not guarantee all four bands) is another
+# entry here and nothing else changes.
+#
+# The shipped spec is **not** the one §22.5 was measured with. That prototype used period 8 with
+# basis (1, 2), and measuring it against the dial found its own dead zone: at period 8 the lean's
+# `0.5 * ring / 4` lands on the same 1/8 grid as the basis, so the lattice holds only **8 distinct
+# values** and the cuts for integrity 4, 5 and 6 all fall between the same pair of them — three
+# settings, one board (`docs/mesh-app.md` §22.5 annotates this). Period 9 with basis (1, 3) holds 33
+# distinct values at R4, and every one of the nine integrity levels produces a different board at
+# R2–R5; the brief's construction is kept as the `brief` mode so the maps it printed are still
+# reproducible from the shipped pipeline.
+GRID_SPEC = GridSpec()
+BRIEF_SPEC = GridSpec(period=8, basis=(1, 2), phase=0.5 / 8, lean=0.5, lean_rings=4)
+GENERATION_MODES: dict[str, GridSpec] = {
+    "grid": GRID_SPEC,
+    "brief": BRIEF_SPEC,
+}
+DEFAULT_MODE = "grid"
+
+
+def resolve_mode(mode=None) -> GridSpec:
+    """A generation mode by name (or a `GridSpec` itself, or nothing = the default mode).
+
+    An unknown name is the default rather than an error, the same convention `layer_tiers` keeps for
+    an unknown *profile* — the model's choices are not enforced by the database, and a board must
+    still be buildable from a value this module has never heard of.
+    """
+    if isinstance(mode, GridSpec):
+        return mode
+    if isinstance(mode, str) and mode:
+        return GENERATION_MODES.get(mode, GRID_SPEC)
+    return GRID_SPEC
+
+
+def grid_value(q: int, r: int, *, spec: GridSpec = None, seed: str = "") -> float:
+    """A cell's lattice value under a mode — `GridSpec.value` with the default filled in."""
+    return (spec or GRID_SPEC).value(q, r, seed)
+
+
+def generate_bands(
+    cells, *, profile: str, integrity, spec: GridSpec = None, seed: str = ""
+) -> dict[tuple[int, int], int]:
+    """**The one generation pipeline**: a set of cells in, a band for each out, under one mode.
+
+    `profile` decides which end of the ladder is hard and nothing else — `inward` puts the hard end
+    at the core (a low lattice value is White), any other profile at the rim — `integrity` picks the
+    shares, `spec` is the mode and `seed` is read only by a mode that randomises. A guarantee pass
+    gives every board all four bands. Pure over its arguments: it reads no database, writes nothing
+    and is bounded by the cells it was handed.
+    """
+    spec = spec or GRID_SPEC
+    cuts = spec.cuts(integrity)
+    # The same convention `map_ring_to_difficulty` keeps: **any** profile that is not `inward`
+    # reads outward, because the model's choices are not enforced by the database and a board must
+    # still be buildable from a value this module has never heard of.
+    hard_at_low = profile == "inward"
+    tiers: dict[tuple[int, int], int] = {}
+    for q, r in cells:
+        value = spec.value(q, r, seed)
+        u = value if hard_at_low else 1.0 - value
+        if u < cuts[0]:
+            band = 4
+        elif u < cuts[1]:
+            band = 3
+        elif u < cuts[2]:
+            band = 2
+        else:
+            band = 1
+        tiers[(q, r)] = band
+    if spec.guarantee and len(tiers) >= len(CONTENT_BANDS):
+        _guarantee_all_bands(tiers, spec=spec, seed=seed)
+    return tiers
+
+
+def grid_bands(
+    cells, *, profile: str, integrity, spec: GridSpec = None, seed: str = ""
+) -> dict[tuple[int, int], int]:
+    """The pattern **before** the guarantee pass — `generate_bands` with the guarantee switched off.
+
+    Kept as its own name because a caller measuring the lattice (or a test pinning the raw shares)
+    wants the pattern itself, not the pattern after it was helped.
+    """
+    spec = spec or GRID_SPEC
+    bare = GridSpec(
+        period=spec.period,
+        basis=spec.basis,
+        phase=spec.phase,
+        lean=spec.lean,
+        lean_rings=spec.lean_rings,
+        mix=spec.mix,
+        guarantee=False,
+        salt=spec.salt,
+    )
+    return generate_bands(cells, profile=profile, integrity=integrity, spec=bare, seed=seed)
+
+
+def _guarantee_all_bands(tiers, *, spec: GridSpec, seed: str = "") -> list[tuple]:
+    """Move the least-committed cell into any band the lattice missed, so every board has all four.
+
+    A lattice alone cannot promise R1 (seven cells) four bands, and a mode that shows one colour on
+    the smallest board is the defect this change exists to fix. The cell chosen is the one whose
+    lattice value sits nearest the pattern's midpoint — ground the lattice never committed to either
+    end — so the move is the smallest rewrite available and, unlike a re-roll, identical on every
+    board of that shape under the same mode. Returns the moves `(cell, old, new)`, empty when the
+    pattern already carried every band.
+    """
+    missing = [band for band in CONTENT_BANDS if band not in tiers.values()]
+    if not missing:
+        return []
+    ranked = sorted(tiers, key=lambda cell: abs(spec.value(*cell, seed=seed) - 0.5))
+    moved: list[tuple] = []
+    for band in missing:
+        for cell in ranked:
+            if tiers[cell] in missing:
+                continue  # never rob a band that is itself missing — two faults are not one fix
+            moved.append((cell, tiers[cell], band))
+            tiers[cell] = band
+            break
+    return moved
+
+
+# ---------------------------------------------------------------------------
 # Difficulty layers (D21) — what tier a *cell* gets
 # ---------------------------------------------------------------------------
 # A layer plants difficulty deliberately instead of only scaling it from the edge. `hotspot` is
@@ -172,36 +411,76 @@ def hotspot_coords(radius: int, seed: str) -> list[tuple[int, int]]:
 
 
 def layer_tiers(
-    cells, *, radius: int, profile: str, seed: str = ""
+    cells,
+    *,
+    radius: int,
+    profile: str,
+    seed: str = "",
+    integrity=DEFAULT_INTEGRITY,
+    mode=None,
 ) -> dict[tuple[int, int], int]:
-    """Every cell's tier under one layer, in one pass.
+    """Every cell's tier under one layer, in one pass — the single entry point (D21).
 
-    The single entry point for "what tier is this cell" (D21): `create_hex_session` and
-    `resize_grid` both read their tiers from here, so a board's bands have one author and two
-    callers cannot disagree about them.
+    `create_hex_session` is the only caller that *builds* from this (`resize_grid` deliberately does
+    not read the layer at all since D25), so a board's bands have one author and no second caller
+    can disagree about them.
 
-    A ring layer answers `map_ring_to_difficulty` and nothing else, cell for cell — the table test
-    in `test_hex_bingo` holds that promise, so adding a layer cannot move an existing board's
-    bands. A hotspot layer takes the **maximum** of the ring law and the hotspot law
+    The two ring profiles answer the **difficulty grid** (D27): a lattice cut by the integrity mix's
+    thresholds, with the profile deciding only which end of the ladder is hard and a guarantee pass
+    giving every board all four bands. This replaces the ring ladder as *creation's* law — until
+    2026-12-09 `layer_tiers` was `map_ring_to_difficulty` cell for cell, and the table test that
+    pinned that promise is now `map_ring_to_difficulty`'s own (the pin moved with the law; a board
+    built before D27 keeps the bands it stored, which is the no-migration promise in §22.9).
+
+    A hotspot layer is unchanged: the **maximum** of the ring law and the hotspot law
     (`HOTSPOT_TIER` less the hex distance to the nearest elite), so the edge keeps scaling and the
-    interior gains pockets. The walk is bounded by the board: at most 91 cells against at most two
-    elites at R5.
+    interior gains pockets. `map_ring_to_difficulty` therefore keeps a caller and its R1–R5 table
+    pin (D27f); whether a hotspot should sit on the grid's base instead is Q23, left open.
+
+    `mode` names a generation mode (`GENERATION_MODES`) for the ring profiles; the default is
+    `DEFAULT_MODE`, and a caller may pass a `GridSpec` directly. The hotspot profile ignores it —
+    the hotspot law is its own construction (Q23).
+
+    The guarantee pass is a *board* property and needs a board: it is skipped for a set too small to
+    carry four bands, so `layer_tier`'s one-cell question answers the pattern rather than inventing
+    a band for a cell that is nobody's board.
     """
-    hotspots = hotspot_coords(radius, seed) if profile == HOTSPOT_PROFILE else []
-    tiers: dict[tuple[int, int], int] = {}
-    for q, r in cells:
-        tier = map_ring_to_difficulty(hex_ring(q, r), radius, profile)
-        if hotspots:
-            tier = max(
-                tier, max(HOTSPOT_TIER - _hex_distance((q, r), hot) for hot in hotspots)
-            )
-        tiers[(q, r)] = tier
-    return tiers
+    cells = list(cells)
+    if profile == HOTSPOT_PROFILE:
+        hotspots = hotspot_coords(radius, seed)
+        tiers: dict[tuple[int, int], int] = {}
+        for q, r in cells:
+            tier = map_ring_to_difficulty(hex_ring(q, r), radius, profile)
+            if hotspots:
+                tier = max(
+                    tier, max(HOTSPOT_TIER - _hex_distance((q, r), hot) for hot in hotspots)
+                )
+            tiers[(q, r)] = tier
+        return tiers
+    return generate_bands(
+        cells, profile=profile, integrity=integrity, spec=resolve_mode(mode), seed=seed
+    )
 
 
-def layer_tier(q: int, r: int, *, radius: int, profile: str, seed: str = "") -> int:
+def layer_tier(
+    q: int,
+    r: int,
+    *,
+    radius: int,
+    profile: str,
+    seed: str = "",
+    integrity=DEFAULT_INTEGRITY,
+    mode=None,
+) -> int:
     """One cell's tier under a layer — `layer_tiers` for a single cell (one implementation)."""
-    return layer_tiers([(q, r)], radius=radius, profile=profile, seed=seed)[(q, r)]
+    return layer_tiers(
+        [(q, r)],
+        radius=radius,
+        profile=profile,
+        seed=seed,
+        integrity=integrity,
+        mode=mode,
+    )[(q, r)]
 
 
 def _score_candidate(
@@ -539,9 +818,17 @@ def create_hex_session(
         selection_by_tier.setdefault(item.difficulty, []).append(item)
 
     # One read of the layer for the whole board, before a single tile is built: the elites a
-    # hotspot layer plants are a property of the board, not of a tile (D21).
+    # hotspot layer plants are a property of the board, not of a tile (D21), and since D27 the
+    # integrity is read here too — `starting_integrity` is the difficulty grid's intensity, and it
+    # is read **once**, at creation, so a board people are playing against never re-shapes itself.
     coords = generate_axial_coords(grid_radius)
-    tiers = layer_tiers(coords, radius=grid_radius, profile=ring_profile, seed=session.code)
+    tiers = layer_tiers(
+        coords,
+        radius=grid_radius,
+        profile=ring_profile,
+        seed=session.code,
+        integrity=starting_integrity,
+    )
 
     tiles_to_create = []
     for q, r in coords:

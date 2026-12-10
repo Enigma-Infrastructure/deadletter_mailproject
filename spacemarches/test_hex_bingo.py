@@ -45,7 +45,9 @@ def make_category(slug="infosec-intrusion", name="Infosec & Mesh Intrusion", sor
     )
 
 
-def make_item(category, slug, difficulty=1, rez_value=1, title=None):
+def make_item(category, slug, difficulty=1, rez_value=1, title=None, created_by=None):
+    # `created_by` matters since D26c: a library item is edited or retired by its author or staff,
+    # so a test that needs an item its own author can change has to say who wrote it.
     return HexChallengeItem.objects.create(
         category=category,
         slug=slug,
@@ -53,6 +55,7 @@ def make_item(category, slug, difficulty=1, rez_value=1, title=None):
         description_md="Test objective.",
         difficulty=difficulty,
         rez_value=rez_value,
+        created_by=created_by,
         is_active=True,
     )
 
@@ -458,10 +461,12 @@ class HexTierAndRezTests(TestCase):
 
     def test_create_session_reports_unplaced_selection(self):
         category = make_category()
-        items = [make_item(category, f"green-{i}", difficulty=1, rez_value=1) for i in range(3)]
-        # A radius-1 board has exactly one Green tile, so two selections cannot be placed.
+        items = [make_item(category, f"green-{i}", difficulty=1, rez_value=1) for i in range(6)]
+        # A radius-1 outward board under the grid (D27) carries two Green cells and its Orange
+        # cells step one tier down (D18), so four of six Green selections can be placed and two
+        # cannot — and a selection that cannot be placed is reported, never dropped in silence.
         session = make_session(mode="bingo_standard", grid_radius=1, placed_items=items)
-        self.assertEqual(session.placed_selection_count, 1)
+        self.assertEqual(session.placed_selection_count, 4)
         self.assertEqual(session.unplaced_selection_count, 2)
 
 
@@ -597,13 +602,14 @@ class HexMeshAppTests(TestCase):
         self.assertContains(resp, "Unassigned")
 
     def test_builder_reports_selections_that_did_not_fit(self):
-        a = make_item(self.cat, "g-a", difficulty=1, rez_value=1)
-        b = make_item(self.cat, "g-b", difficulty=1, rez_value=1)
-        c = make_item(self.cat, "g-c", difficulty=1, rez_value=1)
+        # More selections than any radius-1 board can hold — under the grid (D27) a radius-1
+        # outward board takes four Green items (two Green cells plus two Orange cells stepping
+        # one tier down), so six selections leave two over and the page has to say so.
+        picks = [make_item(self.cat, f"g-{i}", difficulty=1, rez_value=1) for i in range(6)]
         resp = self.client.post(self.url("mesh_app"), {
             "action": "build_board", "title": "Overflow", "mode": "bingo_standard",
             "ring_profile": "outward", "grid_radius": "1",
-            "items": [str(a.id), str(b.id), str(c.id)],
+            "items": [str(i.id) for i in picks],
         }, follow=True)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "did not fit")
@@ -1064,8 +1070,9 @@ class DisplayBandTests(TestCase):
 
     The band a cell *draws* is read off the whole board every time it is drawn — the tile's own
     band when it holds something, the strongest band beside it when it does not, grey when
-    nothing beside it does — and it is never written back: `target_difficulty` keeps the ring
-    law's number, which is what placement, tier bingos and a name in a command keep reading.
+    nothing beside it does — and it is never written back: `target_difficulty` keeps the number
+    creation's layer gave it (the difficulty grid since D27), which is what placement, tier
+    bingos and a name in a command keep reading.
     """
 
     def setUp(self):
@@ -1250,12 +1257,13 @@ class DisplayBandTests(TestCase):
         # One step from the Red objective, so the reader sees Orange rather than a copy of it (D25).
         self.assertEqual(empty["display_tier"], 2)
         self.assertTrue(empty["empty"])
-        # The data band is untouched, so the editor and a re-deal still see the ring law's own
-        # number on the empty cell (the user's F1).
-        self.assertEqual(
-            empty["target_difficulty"],
-            map_ring_to_difficulty(hex_ring(1, -1), 2, "outward"),
+        # The data band is untouched, so the editor and a re-deal still see the number
+        # *creation's* layer wrote on the empty cell (the user's F1) — read here from the same
+        # law creation uses, so the assertion cannot drift from the engine.
+        creation = hex_engine.layer_tiers(
+            generate_axial_coords(2), radius=2, profile="outward", integrity=3
         )
+        self.assertEqual(empty["target_difficulty"], creation[(1, -1)])
 
     def test_fog_keeps_its_own_badge_and_never_checkers(self):
         session = self._board(radius=1)
@@ -1387,8 +1395,14 @@ class ThinSupplyTests(TestCase):
         session = make_session(mode="bingo_standard", grid_radius=1)
         blank = session.tiles.filter(challenge_item__isnull=True)
         self.assertEqual(blank.count(), 6)
+        # "Its own band" is the band creation's layer gave the cell (the difficulty grid, D27),
+        # read here from that same law rather than assumed to be one colour: a tile nothing could
+        # fill is never re-banded downward, and it stays a position a later pass can write into.
+        creation = hex_engine.layer_tiers(
+            generate_axial_coords(1), radius=1, profile="outward", integrity=3
+        )
         for tile in blank:
-            self.assertEqual(tile.target_difficulty, 4)  # its own band, never a lower one
+            self.assertEqual(tile.target_difficulty, creation[(tile.q, tile.r)])
             self.assertEqual(tile.label, "Unassigned")
 
 
@@ -1435,47 +1449,64 @@ class HexPlacementTests(TestCase):
             chosen.append(cell)
 
     def test_a_band_that_runs_out_steps_down_one_tier_and_no_further(self):
-        # R1: the outer ring is tier 4 and there are four White items for six corners, so two
-        # step down to Red. Nothing steps to Orange or Green — that is what would paint the
-        # farthest corner of the board Green (D18).
-        session = make_session(mode="bingo_standard", grid_radius=1)
-        self.assertEqual(
-            {(t.q, t.r) for t in session.tiles.filter(target_difficulty=4)},
-            {(1, -1), (1, 0), (0, 1), (-1, 1)},
+        # A band that cannot fill its own positions hands them **one** step down — never two,
+        # which is what would paint a far corner of the board Green (D18). The grid (D27)
+        # scatters a band over the whole board, so the test reads the board's own creation bands
+        # rather than assuming a ring: at radius 2 outward the White band is seven cells and the
+        # pool carries four White items, so exactly three step down, and all three to Red.
+        # A step only happens when a band has more cells than items *and* the band below has more
+        # items than cells, so this supplies four spare Red items too: the White band's three
+        # leftovers are the only place those Red items can go.
+        for i in range(4):
+            make_item(self.cat, f"spare-red-{i}", difficulty=3, rez_value=3)
+        session = make_session(mode="bingo_standard", grid_radius=2)
+        creation = hex_engine.layer_tiers(
+            generate_axial_coords(2), radius=2, profile="outward", integrity=3
         )
-        self.assertEqual(
-            {(t.q, t.r) for t in session.tiles.filter(target_difficulty=3)},
-            {(-1, 0), (0, -1)},
+        tiles = {(t.q, t.r): t for t in session.tiles.all()}
+        whites = [cell for cell, band in creation.items() if band == 4]
+        self.assertEqual(len(whites), 7)
+        moved = [cell for cell in whites if tiles[cell].target_difficulty != 4]
+        self.assertEqual(len(moved), 3, "four White items for seven White cells")
+        self.assertTrue(
+            all(tiles[cell].target_difficulty == 3 for cell in moved),
+            "a leftover position steps exactly one band down, never two",
         )
-        self.assertFalse(session.tiles.filter(target_difficulty=2).exists())
-        self.assertEqual(session.tiles.get(q=0, r=0).target_difficulty, 1)
 
     def test_a_selection_no_band_can_take_is_reported_rather_than_dropped(self):
-        # An Orange pick on a radius-1 board: there is no Orange band, and the ring below has
-        # already stepped down as far as it may, so the item is honestly unplaced.
+        # Five Orange picks on a radius-1 outward board, whose Orange band is two cells wide with
+        # nothing stepping into it (D27's grid): two are placed and three are honestly unplaced,
+        # never dropped in silence.
         misfit = make_category(slug="misfit", name="Misfit")
-        orange = make_item(misfit, "orange-pick", difficulty=2, rez_value=2)
-        session = make_session(mode="bingo_standard", grid_radius=1, placed_items=[orange])
-        self.assertEqual(session.placed_selection_count, 0)
-        self.assertEqual(session.unplaced_selection_count, 1)
-        self.assertFalse(session.tiles.filter(challenge_item=orange).exists())
+        oranges = [
+            make_item(misfit, f"orange-pick-{i}", difficulty=2, rez_value=2) for i in range(5)
+        ]
+        session = make_session(mode="bingo_standard", grid_radius=1, placed_items=oranges)
+        self.assertEqual(session.placed_selection_count, 2)
+        self.assertEqual(session.unplaced_selection_count, 3)
+        self.assertEqual(session.tiles.filter(challenge_item__in=oranges).count(), 2)
 
     def test_a_bands_own_positions_are_filled_before_the_ones_that_stepped_down(self):
         # The bug this pins was found in a browser, not here: with a five-ring board the four
-        # Green items went to ring 2 (cells that had stepped down from Orange) and the Green
-        # band's own seven cells — rings 0 and 1 — were left blank. `placement_order` corner-picks
-        # the outermost ring of whatever set it is handed, so ordering the whole demand at once
-        # sent a tier's items outward.
+        # Green items went to cells that had stepped down from Orange and the Green band's own
+        # cells were left blank. `placement_order` corner-picks the outermost ring of whatever set
+        # it is handed, so ordering the whole demand at once sent a tier's items outward. The grid
+        # (D27) scatters a band, so "its own cells" is read from the board's own bands rather than
+        # assumed to be an inner ring.
         session = make_session(mode="bingo_standard", grid_radius=5)
-        inner = session.tiles.filter(ring__lte=1)
-        self.assertEqual(inner.count(), 7)
-        self.assertEqual(
-            sum(1 for tile in inner if tile.challenge_item_id), 4, "the Green band's own cells"
+        creation = hex_engine.layer_tiers(
+            generate_axial_coords(5), radius=5, profile="outward", integrity=3
         )
-        self.assertEqual(
-            {tile.target_difficulty for tile in inner if tile.challenge_item_id},
-            {1},
-            "and they carry Green items, not Orange ones stepping down",
+        green_cells = {cell for cell, band in creation.items() if band == 1}
+        carrying = [
+            tile
+            for tile in session.tiles.select_related("challenge_item")
+            if tile.challenge_item_id and tile.challenge_item.difficulty == 1
+        ]
+        self.assertEqual(len(carrying), 4, "the Green band's own cells")
+        self.assertTrue(
+            {(tile.q, tile.r) for tile in carrying} <= green_cells,
+            "and they carry Green items on Green cells, not Orange ones stepping down",
         )
 
     def test_a_board_that_has_the_items_for_every_band_leaves_no_hole(self):
@@ -1512,22 +1543,173 @@ def _layer_distance(a, b):
 class DifficultyLayerTests(TestCase):
     """A layer is a law over cells, not only over rings (D21) — `docs/meshapp-roadmap.md` S1."""
 
-    def test_a_ring_layer_is_the_ring_law_cell_for_cell(self):
-        # The safety net for D21's refactor: for the two profiles that were the whole story before
-        # this pass, `layer_tiers` must answer exactly what `map_ring_to_difficulty` answered, or
-        # boards that already exist would re-band under a change nobody asked for.
+    def test_the_ring_law_still_answers_its_own_table(self):
+        # `map_ring_to_difficulty` is no longer creation's law (the difficulty grid is, D27), but
+        # it kept a caller — the hotspot layer's base — so its table is pinned here, cell for cell,
+        # over every radius and both profiles (D27f).
+        expected = {
+            (1, "outward"): {0: 1, 1: 4},
+            (2, "outward"): {0: 1, 1: 2, 2: 4},
+            (3, "outward"): {0: 1, 1: 2, 2: 3, 3: 4},
+            (4, "outward"): {0: 1, 1: 1, 2: 2, 3: 3, 4: 4},
+            (5, "outward"): {0: 1, 1: 1, 2: 2, 3: 3, 4: 3, 5: 4},
+        }
+        for (radius, profile), by_ring in expected.items():
+            for ring, band in by_ring.items():
+                self.assertEqual(
+                    map_ring_to_difficulty(ring, radius, profile), band,
+                    f"{profile} R{radius} ring {ring}",
+                )
+            # Inward is the same ladder reversed ring for ring — the geometry accident the grid
+            # exists to fix, kept here because the hotspot layer still leans on it.
+            for ring, band in by_ring.items():
+                self.assertEqual(
+                    map_ring_to_difficulty(ring, radius, "inward"),
+                    map_ring_to_difficulty(radius - ring, radius, "outward"),
+                )
+
+    def test_every_board_carries_all_four_bands(self):
+        # A ring ladder cannot do this: R1's seven cells are two rings, and R3's pattern carried no
+        # Orange at all (docs/mesh-app.md §22.3). The guarantee pass is what makes the smallest
+        # board a board rather than a stripe.
         for radius in range(1, MAX_GRID_RADIUS + 1):
-            coords = generate_axial_coords(radius)
             for profile in ("outward", "inward"):
                 tiers = hex_engine.layer_tiers(
-                    coords, radius=radius, profile=profile, seed="SEED"
+                    generate_axial_coords(radius), radius=radius, profile=profile, integrity=3
                 )
-                for q, r in coords:
-                    self.assertEqual(
-                        tiers[(q, r)],
-                        map_ring_to_difficulty(hex_ring(q, r), radius, profile),
-                        f"{profile} R{radius} ({q},{r})",
-                    )
+                self.assertEqual(
+                    {band for band in tiers.values()}, set(CONTENT_BANDS),
+                    f"{profile} R{radius} is missing a band",
+                )
+
+    def test_the_integrity_dial_moves_and_no_two_levels_agree(self):
+        # The defect period 8 carried: its lattice held only eight distinct values, so the cuts
+        # for integrity 4, 5 and 6 fell between the same pair of them and three settings produced
+        # one board. Every level must now move the picture at R2 and above.
+        for radius in (2, 3, 4, 5):
+            seen = {}
+            for integrity in range(1, 10):
+                tiers = hex_engine.layer_tiers(
+                    generate_axial_coords(radius), radius=radius, profile="inward",
+                    integrity=integrity,
+                )
+                seen.setdefault(tuple(tiers[c] for c in sorted(tiers)), []).append(integrity)
+            self.assertEqual(
+                len(seen), 9, f"R{radius}: two integrity levels make the same board: {seen}"
+            )
+
+    def test_low_integrity_is_the_harder_board(self):
+        # The user's dial: "low integrity = harder". Fewer cells carry the easiest band and more
+        # carry the hardest one as integrity falls.
+        radius = 4
+        coords = generate_axial_coords(radius)
+
+        def counts(integrity):
+            tiers = hex_engine.layer_tiers(
+                coords, radius=radius, profile="inward", integrity=integrity
+            )
+            return {band: sum(1 for v in tiers.values() if v == band) for band in CONTENT_BANDS}
+
+        hard, soft = counts(1), counts(9)
+        self.assertGreater(hard[4], soft[4], "integrity 1 should be the whiter board inward")
+        self.assertLess(hard[1], soft[1], "and the one with less easy ground")
+
+    def test_the_centre_is_the_hard_end_inward_and_the_soft_end_outward(self):
+        coords = generate_axial_coords(4)
+        inward = hex_engine.layer_tiers(coords, radius=4, profile="inward")
+        outward = hex_engine.layer_tiers(coords, radius=4, profile="outward")
+        self.assertEqual(inward[(0, 0)], 4)
+        self.assertEqual(outward[(0, 0)], 1)
+
+    def test_the_two_profiles_are_one_law_read_from_opposite_ends(self):
+        # The profile decides which end of the ladder is hard and nothing else — the same lattice,
+        # the same cut points, cut from the other end. They are *not* cell-for-cell complements:
+        # the mix's four shares differ, so the bins the lattice value is cut into are not symmetric
+        # about the middle, and the value distribution is not symmetric either. What the profile
+        # buys is the orientation, and that is what is pinned here.
+        coords = generate_axial_coords(4)
+        inward = hex_engine.layer_tiers(coords, radius=4, profile="inward", integrity=3)
+        outward = hex_engine.layer_tiers(coords, radius=4, profile="outward", integrity=3)
+        self.assertEqual(inward[(0, 0)], 4, "an inward board's core is its hard ground")
+        self.assertEqual(outward[(0, 0)], 1, "an outward board's core is its easy ground")
+        self.assertNotEqual(inward, outward, "the profile has to matter")
+        for tiers in (inward, outward):
+            self.assertEqual({band for band in tiers.values()}, set(CONTENT_BANDS))
+        # The hard end really is the end: a cell's band can only reach the top band from the cut
+        # the mix makes first, read from whichever end the profile names.
+        cuts = hex_engine.GRID_SPEC.cuts(3)
+        for cell in coords:
+            value = hex_engine.grid_value(*cell)
+            self.assertEqual(inward[cell] == 4, value < cuts[0], f"{cell} inward")
+            self.assertEqual(outward[cell] == 4, 1.0 - value < cuts[0], f"{cell} outward")
+
+    def test_a_generation_mode_is_a_value_the_pipeline_reads(self):
+        # The user's instruction (2026-12-10): the algorithm, its output and its randomised points
+        # are easy to swap because one pipeline reads a mode. The `brief` mode is the construction
+        # §22.5 was measured with, and it must still reproduce those maps through the same
+        # pipeline that ships the `grid` mode.
+        coords = generate_axial_coords(4)
+        brief = hex_engine.layer_tiers(
+            coords, radius=4, profile="inward", mode="brief", integrity=3
+        )
+        shipped = hex_engine.layer_tiers(
+            coords, radius=4, profile="inward", mode="grid", integrity=3
+        )
+        self.assertNotEqual(brief, shipped, "two modes, two boards")
+        expected_brief = {
+            (0, 0): 4, (1, -1): 4, (2, -2): 4, (3, -3): 4, (4, -4): 4,
+        }
+        for cell, band in expected_brief.items():
+            self.assertEqual(brief[cell], band, f"the brief mode moved at {cell}")
+        # A name nobody registered is the default mode, not an error (the same convention an
+        # unknown *profile* keeps) — a board must be buildable from a value we never heard of.
+        self.assertEqual(
+            hex_engine.layer_tiers(coords, radius=4, profile="inward", mode="nonesuch"),
+            shipped,
+        )
+        # A randomised mode is the same spec plus a salt: same code, same board; another code, a
+        # different one.
+        rnd = hex_engine.GridSpec(salt="salt")
+        a = hex_engine.layer_tiers(coords, radius=4, profile="inward", mode=rnd, seed="AAA")
+        b = hex_engine.layer_tiers(coords, radius=4, profile="inward", mode=rnd, seed="AAA")
+        c = hex_engine.layer_tiers(coords, radius=4, profile="inward", mode=rnd, seed="BBB")
+        self.assertEqual(a, b)
+        self.assertNotEqual(a, c)
+
+    def test_creation_reads_the_layer_once_and_a_resize_never_does(self):
+        # A board is a record (D24): the integrity is the intensity at *creation*, and a later
+        # resize must not re-derive anything. This is D25's rule kept under D27's law.
+        session = make_session(mode="bingo_standard", grid_radius=2, ring_profile="inward",
+                               starting_integrity=1)
+        creation = hex_engine.layer_tiers(
+            generate_axial_coords(2), radius=2, profile="inward", integrity=1
+        )
+        for tile in session.tiles.all():
+            self.assertEqual(tile.target_difficulty, creation[(tile.q, tile.r)])
+        before = {(t.q, t.r): t.target_difficulty for t in session.tiles.all()}
+        hex_engine.resize_grid(session, 3)
+        after = {(t.q, t.r): t.target_difficulty for t in session.tiles.all()}
+        for cell, band in before.items():
+            self.assertEqual(after[cell], band, f"a resize re-banded {cell}")
+        # The added ring is undefined ground, not the grid read for a bigger shape (D25).
+        self.assertTrue(all(after[c] == UNCHARTED_BAND for c in set(after) - set(before)))
+
+    def test_a_board_built_before_the_grid_keeps_its_stored_bands(self):
+        # The no-migration promise (§22.9): a board stores its bands, so a change to creation's
+        # law cannot re-shape a board that already exists. Simulated by writing bands the grid
+        # would never choose and reading them back through every read path a player touches.
+        session = make_session(mode="bingo_standard", grid_radius=2)
+        HexTile.objects.filter(session=session).update(target_difficulty=4)
+        for tile in session.tiles.all():
+            self.assertEqual(tile.target_difficulty, 4)
+        payload = api_board_for(session)
+        self.assertTrue(all(t["target_difficulty"] == 4 for t in payload["tiles"]))
+        # Names are lettered by the band a reader *draws*, and these cells hold nothing, so they
+        # read as Uncharted ground — the point here is only that naming stays total and unique, not
+        # which prefix it uses.
+        names = hex_engine.selector_names(session)
+        self.assertEqual(len(set(names.values())), session.tiles.count())
+
 
     def test_an_unknown_profile_reads_as_outward(self):
         # The choices are not enforced by the database and `map_ring_to_difficulty` already treats
@@ -1578,12 +1760,16 @@ class DifficultyLayerTests(TestCase):
             self.assertGreaterEqual(tiers[(q, r)], max(1, 4 - nearest))
 
     def test_a_hotspot_cell_is_never_easier_than_the_ring_law(self):
+        # The hotspot layer's base is still `map_ring_to_difficulty` (D27f), not the grid — the
+        # comparison has to be against the ring law itself now that this reads a different
+        # construction for the ring profiles.
         radius = 5
         coords = generate_axial_coords(radius)
         hotspot = hex_engine.layer_tiers(coords, radius=radius, profile="hotspot", seed="SEED")
-        ring = hex_engine.layer_tiers(coords, radius=radius, profile="outward", seed="SEED")
         for coord in coords:
-            self.assertGreaterEqual(hotspot[coord], ring[coord])
+            self.assertGreaterEqual(
+                hotspot[coord], map_ring_to_difficulty(hex_ring(*coord), radius, "outward")
+            )
 
     def test_a_pocket_takes_easy_ground_away_and_never_gives_it(self):
         # The point of the layer: the interior is not uniformly Green any more. Measured at R5 the
@@ -1593,7 +1779,7 @@ class DifficultyLayerTests(TestCase):
         radius = 5
         coords = generate_axial_coords(radius)
         hotspot = hex_engine.layer_tiers(coords, radius=radius, profile="hotspot", seed="SEED")
-        ring = hex_engine.layer_tiers(coords, radius=radius, profile="outward", seed="SEED")
+        ring = {c: map_ring_to_difficulty(hex_ring(*c), radius, "outward") for c in coords}
         harder = [c for c in coords if hotspot[c] > ring[c]]
         self.assertTrue(harder, "the hotspot layer changed nothing")
         self.assertGreaterEqual(max(ring[c] for c in coords), max(hotspot[c] for c in coords))

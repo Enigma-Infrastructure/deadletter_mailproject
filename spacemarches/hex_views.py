@@ -23,7 +23,7 @@ import json
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -139,6 +139,13 @@ def _tile_payload(
                 "difficulty": challenge.difficulty,
                 "tier_name": tier_name(challenge.difficulty),
                 "rez_value": challenge.rez_value,
+                "is_active": challenge.is_active,
+                # Whether *this* viewer may edit or retire the item (D26c: its author or staff) and
+                # whether they wrote it. Answered here rather than re-derived in the template, so
+                # the drawer offers an edit form only where the endpoint would accept one — and so
+                # "yours" is said only about one's own challenge.
+                "can_edit": hex_access.can_edit_challenge(challenge, request),
+                "mine": hex_access.is_challenge_author(challenge, request),
                 "category": {
                     "slug": challenge.category.slug,
                     "name": challenge.category.name,
@@ -273,6 +280,21 @@ def _board_payload(request, session, participant=None):
     if participant is None:
         participant = _viewer_participant(request, session)
     return _session_payload(session, request, participant)
+
+
+def _tile_from_board(board_payload, tile):
+    """The node the caller just wrote, **as the board payload reads it**.
+
+    One read, one naming pass, one answer. Recomputing `selector`/`display_tier` beside the board
+    payload looks equivalent and is not: `_session_queryset` prefetches `tiles`, and a prefetched
+    manager hands back the board as it was when the *session* was fetched — before the write the
+    caller just made. The band in the response would be the band the cell had a moment ago (found
+    2026-12-10 in the tile editor's own answer, while building D26 on the same pattern).
+    """
+    for row in board_payload.get("tiles", []):
+        if row["q"] == tile.q and row["r"] == tile.r:
+            return row
+    return None
 
 
 def _session_queryset():
@@ -594,22 +616,155 @@ def api_hex_tile_update(request, code: str):
     except hex_edit_service.HexEditRefused as exc:
         return _edit_refusal(exc)
 
-    # This endpoint answers the Storyteller who just edited the row, so the fog is off: names and
-    # painted bands are read with `include_locked=True`, the way `_board_payload` reads them.
-    board_tiles = list(session.tiles.all())
-    selectors = hex_engine.selector_names(session, board_tiles, include_locked=True)
-    bands = hex_engine.display_bands(board_tiles, include_locked=True)
+    # This endpoint answers the Storyteller who just edited the row, so the fog is off: the board
+    # payload reads names and painted bands with `include_locked=is_storyteller`, and the node in
+    # the answer is read out of that same payload rather than recomputed beside it.
+    board = _board_payload(request, session)
+    return JsonResponse({
+        "ok": True,
+        "tile": _tile_from_board(board, tile),
+        "board": board,
+    })
+
+
+# The library listing is bounded, and says so when it truncates (a silent cap reads as "this is
+# all of it"). It is the same public catalogue the Mesh App hub shows (D4) — reading it needs no
+# more standing than reading a board does.
+LIBRARY_PAGE = 40
+
+
+def _challenge_payload(item, request) -> dict:
+    return {
+        "id": item.id,
+        "slug": item.slug,
+        "title": item.title,
+        # Carried so the curator's edit form can be prefilled from the same row the drawer is
+        # showing — an edit form that opened blank would invite a retype of work already done.
+        "description_md": item.description_md,
+        "difficulty": item.difficulty,
+        "tier_name": tier_name(item.difficulty),
+        "rez_value": item.rez_value,
+        "is_active": item.is_active,
+        "can_edit": hex_access.can_edit_challenge(item, request),
+        "mine": hex_access.is_challenge_author(item, request),
+        "category": {
+            "slug": item.category.slug,
+            "name": item.category.name,
+            "icon": item.category.icon,
+            "color_hex": item.category.color_hex,
+        },
+    }
+
+
+@require_GET
+def api_hex_library(request, code: str):
+    """The catalogue a curator picks from: the library, filtered, bounded, and public (D26a).
+
+    Board-scoped in the URL only so the drawer has one origin to talk to — and so a nonsense code
+    is a 404 rather than an empty list that reads like "the library is empty". Reading it is the
+    same act as reading the Mesh App's catalogue, so it asks no more standing than that does; only
+    the *writes* beside it are gated, and they are gated in `hex_edit_service` and `hex_access`.
+    """
+    session = get_object_or_404(_session_queryset(), code=code.strip().upper())
+    tier = request.GET.get("tier") or ""
+    category = (request.GET.get("category") or "").strip()
+    query = (request.GET.get("q") or "").strip()
+
+    # Active only, always: this is the list a curator **places from**, and a retired challenge is
+    # one nobody may place. Nothing here widens for a caller — an item retired from a board is met
+    # again *on that board*, which offers its author a Restore beside it.
+    items = HexChallengeItem.objects.select_related("category").filter(is_active=True)
+    if tier.isdecimal() and int(tier) in CONTENT_BANDS:
+        items = items.filter(difficulty=int(tier))
+    if category:
+        items = items.filter(category__slug=category)
+    if query:
+        items = items.filter(Q(title__icontains=query) | Q(description_md__icontains=query))
+    # One read one row longer than the page, so "truncated" is a fact about the data rather than a
+    # guess from a full page (the same shape the hub's board list uses).
+    rows = list(items.order_by("difficulty", "title")[: LIBRARY_PAGE + 1])
+    truncated = len(rows) > LIBRARY_PAGE
+    return JsonResponse({
+        "ok": True,
+        "code": session.code,
+        "items": [_challenge_payload(item, request) for item in rows[:LIBRARY_PAGE]],
+        "truncated": truncated,
+        "limit": LIBRARY_PAGE,
+        # The categories are a small fixed taxonomy (4 rows in the dev DB) and the edit form needs
+        # every one of them, so this read is unbounded on purpose: a page bound here would silently
+        # hide a category from the form. `items` above is the list that grows, and it is bounded.
+        "categories": [
+            {"slug": c.slug, "name": c.name} for c in HexCategory.objects.all()
+        ],
+    })
+
+
+@require_POST
+def api_hex_curate(request, code: str):
+    """Storyteller: place, change or clear a node's challenge; author/staff: edit the item (D26).
+
+    One endpoint, explicit `action` (the claim and board endpoints' shape), so a body with several
+    intentions can never half-apply: what was asked is what happens, or nothing does. Placement and
+    clearing are answered by the board's Storyteller; editing or retiring the library item itself
+    is answered by its author or staff — two different powers, each decided in `hex_access`.
+    """
+    session = get_object_or_404(_session_queryset(), code=code.strip().upper())
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except (ValueError, TypeError):
+        return JsonResponse({"ok": False, "error": "Provide a JSON body."}, status=400)
+    action = str(body.get("action") or "").strip().lower()
+
+    tile = None
+    item = None
+    moved = 0
+    try:
+        if action in ("place", "clear"):
+            try:
+                q = int(body.get("q"))
+                r = int(body.get("r"))
+            except (TypeError, ValueError):
+                raise hex_edit_service.HexEditRefused("Name the node to curate.")
+            tile = HexTile.objects.filter(session=session, q=q, r=r).first()
+            if tile is None:
+                raise hex_edit_service.HexEditRefused("No such tile on this board.")
+            item_id = None if action == "clear" else body.get("item_id")
+            hex_edit_service.place_tile_challenge(request, session, tile, item_id=item_id)
+        elif action in ("item_edit", "item_retire", "item_restore"):
+            try:
+                item_id = int(body.get("item_id"))
+            except (TypeError, ValueError):
+                raise hex_edit_service.HexEditRefused("Name the challenge to change.")
+            item = HexChallengeItem.objects.filter(pk=item_id).first()
+            if item is None:
+                raise hex_edit_service.HexEditRefused("No such challenge in the library.")
+            if action == "item_edit":
+                item, moved = hex_edit_service.edit_challenge(
+                    request, item, fields=body.get("fields") or {}
+                )
+            else:
+                item = hex_edit_service.set_challenge_active(
+                    request, item, active=(action == "item_restore")
+                )
+        else:
+            raise hex_edit_service.HexEditRefused(
+                "Action must be place, clear, item_edit, item_retire or item_restore."
+            )
+    except hex_edit_service.HexEditRefused as exc:
+        return _edit_refusal(exc)
+
+    board = _board_payload(request, session)
     payload = {
         "ok": True,
-        "tile": _tile_payload(
-            tile,
-            True,
-            request,
-            selector=selectors.get((tile.q, tile.r), ""),
-            display_tier=bands.get((tile.q, tile.r), tile.target_difficulty or 1),
-        ),
-        "board": _board_payload(request, session),
+        "board": board,
+        "library": _challenge_payload(item, request) if item is not None else None,
+        # How many tiles holding the item were re-banded, when a tier edit moved any (D26d).
+        "moved": moved,
     }
+    if tile is not None:
+        # The node the caller just curated, read out of the board payload above — one read, one
+        # naming pass, so the answer cannot disagree with itself.
+        payload["tile"] = _tile_from_board(board, tile)
     return JsonResponse(payload)
 
 

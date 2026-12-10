@@ -176,6 +176,20 @@ claim in a document turned out to be false, correct it and keep the error on the
 - **Django 6.1 has no `{% json_script %}` tag** — use the filter form `{{ value|json_script:"id" }}` (same `<script id="..." type="application/json">` output).
 - **URL ordering**: register literal/static routes (e.g. `api/hex/mastery/`) BEFORE `<str:code>`-style patterns — otherwise the generic pattern swallows them and you get 404s.
 - **Discarded-instance test bug**: `obj.tiles.get(...).field = x` silently does nothing (no variable, no save) — assign to a variable, then `.save()`.
+- **Templates are compiled once per server process** (found 2026-12-10): this Django installs
+  `cached.Loader` in the default loader chain **even with `DEBUG=True`** — checked in a shell with
+  `engines["django"].engine.template_loaders` → `[django.template.loaders.cached.Loader]`, while
+  `engine.debug` was `True`. A **template-only edit therefore needs a server restart too**, exactly
+  like a Python edit. A browser check run against a stale template reads as "the fix does nothing":
+  the D26 curation pass watched a picker look frozen for several minutes until `127.0.0.1:8012` was
+  restarted, after which the same edit worked first time.
+- **An HTML probe placed outside `{% block %}` proves nothing** in a child template that
+  `{% extends %}` — content outside blocks is silently discarded, so the probe is missing whether or
+  not the template is cached. Put a probe inside a block (or in a JS string inside one). Hit while
+  testing the bullet above.
+- **Do not edit a test module while `--parallel` is running**: the run enumerates its tests up front,
+  so a renamed/removed test surfaces as a worker crash `AttributeError: 'X' object has no attribute
+  'test_…'` (2026-12-10) that reads like a real defect. Wait for the run, or edit only non-test files.
 
 ### Custom user model
 - `AUTH_USER_MODEL = "accounts.User"` — the project uses a **custom user model** (`accounts.User(AbstractUser)` with `is_collaborator`).

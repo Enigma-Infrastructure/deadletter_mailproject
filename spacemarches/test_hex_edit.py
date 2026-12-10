@@ -11,15 +11,16 @@ the Mesh App lives under `/spacemarches/`, not at the root.
 from __future__ import annotations
 
 import json
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from spacemarches.models import HexTile, HexTileClaim, HexSteward
+from spacemarches.models import HexChallengeItem, HexTile, HexTileClaim, HexSteward
 from spacemarches.services import hex_engine
-from spacemarches.services.hex_engine import MAX_GRID_RADIUS, map_ring_to_difficulty
+from spacemarches.services.hex_engine import MAX_GRID_RADIUS
 from spacemarches.services.hex_layout import UNCHARTED_BAND
 from spacemarches.test_hex_bingo import make_category, make_item, make_participant, make_session
 
@@ -240,8 +241,9 @@ class HexTileEditTests(BoardEditTestCase):
 
 
 class HexGridEditTests(BoardEditTestCase):
-    def test_growing_the_board_adds_a_whole_ring_and_re_reads_the_tiers(self):
+    def test_growing_the_board_adds_a_whole_ring_and_moves_nothing(self):
         self.assertEqual(self.session.tiles.count(), 19)  # radius 2
+        before = {(t.q, t.r): t.target_difficulty for t in self.session.tiles.all()}
         status, payload = post_json(
             self.owner_client, self.url("api_hex_grid"), {"action": "add_ring"}
         )
@@ -250,12 +252,18 @@ class HexGridEditTests(BoardEditTestCase):
         self.session.refresh_from_db()
         self.assertEqual(self.session.grid_radius, 3)
         self.assertEqual(self.session.tiles.count(), 37)
-        # Ring 1 means something different at radius 3 than it did at radius 2 — the tiers are
-        # re-read so the board still reads as one build.
-        ring_one = self.session.tiles.filter(ring=1)
-        self.assertTrue(ring_one.exists())
-        for tile in ring_one:
-            self.assertEqual(tile.target_difficulty, map_ring_to_difficulty(1, 3, "outward"))
+        # This test used to assert that the tiers were *re-read* for the new shape, which was the
+        # behaviour until D24/D25 and is now exactly what must not happen: a board people are
+        # playing against is a record, so every surviving tile keeps its band and the added ring is
+        # undefined ground (stored band 0, reading the gradient around it). Renamed with D27, when
+        # creation's own law changed under it — the promise is the same one.
+        after = {(t.q, t.r): t.target_difficulty for t in self.session.tiles.all()}
+        for cell, band in before.items():
+            self.assertEqual(after[cell], band, f"a resize re-banded {cell}")
+        added = set(after) - set(before)
+        self.assertEqual(len(added), 18)
+        for cell in added:
+            self.assertEqual(after[cell], UNCHARTED_BAND)
 
     def test_shrinking_the_board_removes_the_outer_ring(self):
         post_json(self.owner_client, self.url("api_hex_grid"), {"action": "add_ring"})
@@ -677,3 +685,403 @@ class HexCanvasSignInDoorTests(BoardEditTestCase):
         page = self.owner_client.get(self.canvas_url())
         self.assertContains(page, "var CAN_CLAIM = true")
         self.assertNotContains(page, "disabled>Sign in to mark")
+
+
+class HexContentCurationTests(BoardEditTestCase):
+    """D26: curating a board's content after it exists.
+
+    A board could be built but never *filled* — `TILE_FIELDS` carried custom text, a tier and a
+    state, and no field carried content, so the library could only grow and the only way onto a
+    node was the build-time pass. These pin the two powers that meet here and must not blur:
+    **placing** a challenge on a node is the board Storyteller's, **editing or retiring** the
+    library item is its author's or staff's — D26a and D26c.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.author = User.objects.create_user(username="author", password="pw")
+        self.author_client = Client()
+        self.author_client.force_login(self.author)
+        self.staff = User.objects.create_user(username="staff", password="pw", is_staff=True)
+        self.staff_client = Client()
+        self.staff_client.force_login(self.staff)
+        # REZ deliberately differs from the tier (3 vs 2), so a test can show editing one leaves the
+        # other alone — and both are on the product's ladder, which is what a real row holds.
+        self.mine = make_item(self.category, "mine", 3, 2, "Mine", created_by=self.author)
+        self.theirs = make_item(self.category, "theirs", 1, 1, "Theirs", created_by=self.owner)
+        self.curate_url = self.url("api_hex_curate")
+        self.library_url = self.url("api_hex_library")
+
+    def curate(self, client, payload):
+        return post_json(client, self.curate_url, payload)
+
+    def place(self, client, item, q=0, r=0):
+        return self.curate(client, {"action": "place", "q": q, "r": r, "item_id": item.id})
+
+    def get_json(self, client, url):
+        response = client.get(url)
+        return response.status_code, response.json()
+
+    # ---- placing and clearing: the board Storyteller's power (D26a) ----
+
+    def test_a_stranger_may_not_place_and_nothing_is_written(self):
+        tile = HexTile.objects.get(session=self.session, q=0, r=0)
+        before = (tile.challenge_item_id, tile.target_difficulty)
+        status, payload = self.place(self.stranger_client, self.mine)
+        self.assertEqual(status, 403)
+        self.assertIn("Storyteller", payload["error"])
+        tile.refresh_from_db()
+        self.assertEqual((tile.challenge_item_id, tile.target_difficulty), before)
+
+    def test_an_anonymous_reader_may_not_place(self):
+        status, _payload = self.place(self.anon_client, self.mine)
+        self.assertEqual(status, 403)
+
+    def test_a_co_storyteller_may_place(self):
+        self.grant_steward()
+        status, payload = self.place(self.steward_client, self.mine)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["tile"]["challenge_item"]["id"], self.mine.id)
+
+    def test_the_answers_node_carries_the_band_the_cell_is_drawn_in(self):
+        """The board payload and the single node in the answer come from one read — a bug pass fix.
+
+        Recomputing the node beside the board payload reads `session.tiles.all()`, which a
+        prefetched session answers from the board as it was *before* the write, so the response's
+        `display_tier` was the cell's previous band. The two must be the same answer.
+        """
+        status, payload = self.place(self.owner_client, self.mine)
+        self.assertEqual(status, 200)
+        row = [t for t in payload["board"]["tiles"] if (t["q"], t["r"]) == (0, 0)][0]
+        self.assertEqual(payload["tile"], row)
+        self.assertEqual(payload["tile"]["display_tier"], self.mine.difficulty)
+
+    def test_the_storyteller_places_a_challenge_and_the_band_comes_with_it(self):
+        tile = HexTile.objects.get(session=self.session, q=0, r=0)
+        self.assertNotEqual(tile.challenge_item_id, self.mine.id)
+        status, payload = self.place(self.owner_client, self.mine)
+        self.assertEqual(status, 200)
+        tile.refresh_from_db()
+        self.assertEqual(tile.challenge_item_id, self.mine.id)
+        # D14/Q8: a cell's name is `<Tier>-<Letter>`, so the band the *item* names is the band the
+        # node must carry. A node holding a Red challenge and calling itself Green says two things.
+        self.assertEqual(tile.target_difficulty, self.mine.difficulty)
+        self.assertEqual(payload["tile"]["challenge_item"]["title"], "Mine")
+        self.assertEqual(payload["tile"]["display_tier"], self.mine.difficulty)
+        # The owner is not the item's author, so the edit form must not be offered to them.
+        self.assertFalse(payload["tile"]["challenge_item"]["can_edit"])
+
+    def test_placing_an_item_moves_the_node_out_of_the_tier_it_happened_to_be_in(self):
+        tile = HexTile.objects.get(session=self.session, q=0, r=0)
+        HexTile.objects.filter(pk=tile.pk).update(target_difficulty=1, challenge_item=None)
+        status, _payload = self.place(self.owner_client, self.mine)
+        self.assertEqual(status, 200)
+        tile.refresh_from_db()
+        self.assertEqual(tile.target_difficulty, 3)
+
+    def test_clearing_a_node_returns_its_ground_to_undefined_and_keeps_its_text(self):
+        HexTile.objects.filter(session=self.session, q=0, r=0).update(
+            custom_title="Old words", custom_body_md="Body", challenge_item=self.mine,
+            target_difficulty=3,
+        )
+        status, payload = self.curate(self.owner_client, {"action": "clear", "q": 0, "r": 0})
+        self.assertEqual(status, 200)
+        tile = HexTile.objects.get(session=self.session, q=0, r=0)
+        self.assertIsNone(tile.challenge_item_id)
+        # Band 0, not a remembered 3: the cell must stop claiming a difficulty nothing on it
+        # supports, so it reads the gradient around it again (D22a/D25).
+        self.assertEqual(tile.target_difficulty, UNCHARTED_BAND)
+        self.assertEqual(tile.custom_title, "Old words")
+        self.assertIsNone(payload["tile"].get("challenge_item"))
+
+    def test_a_node_that_is_not_on_this_board_is_refused(self):
+        status, payload = self.place(self.owner_client, self.mine, q=99, r=99)
+        self.assertEqual(status, 400)
+        # The endpoint answers for the board it was addressed to before the service sees a tile:
+        # a coordinate the board has no node at is "no such tile", not "you may not".
+        self.assertIn("on this board", payload["error"])
+
+    def test_a_retired_challenge_cannot_be_placed_and_the_words_say_which_kind_of_no(self):
+        HexChallengeItem.objects.filter(pk=self.mine.pk).update(is_active=False)
+        status, payload = self.place(self.owner_client, self.mine)
+        self.assertEqual(status, 400)
+        # "Retired" and "no such challenge" are different problems with different fixes.
+        self.assertIn("retired", payload["error"])
+
+    def test_placing_a_challenge_that_does_not_exist_is_refused(self):
+        status, payload = self.curate(
+            self.owner_client, {"action": "place", "q": 0, "r": 0, "item_id": 999999}
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("No such challenge", payload["error"])
+
+    def test_an_archived_board_accepts_no_placement(self):
+        post_json(self.owner_client, self.url("api_hex_board_update"), {"action": "archive"})
+        status, _payload = self.place(self.owner_client, self.mine)
+        self.assertEqual(status, 400)
+
+    # ---- editing a library challenge: its author's or staff's power (D26c) ----
+
+    def test_the_author_edits_their_own_challenge_and_a_stranger_cannot(self):
+        status, payload = self.curate(self.author_client, {
+            "action": "item_edit", "item_id": self.mine.id,
+            "fields": {"title": "  Reworded  ", "rez_value": 4},
+        })
+        self.assertEqual(status, 200)
+        self.mine.refresh_from_db()
+        self.assertEqual(self.mine.title, "Reworded")
+        self.assertEqual(self.mine.rez_value, 4)
+        # Rewriting the score did not rewrite the tier with it.
+        self.assertEqual(self.mine.difficulty, 3)
+        self.assertEqual(payload["library"]["title"], "Reworded")
+        # `can_edit` and `mine` are two questions: staff may change anything, but only the author
+        # is told the challenge is theirs.
+        self.assertTrue(payload["library"]["can_edit"])
+        self.assertTrue(payload["library"]["mine"])
+
+        status, payload = self.curate(self.stranger_client, {
+            "action": "item_edit", "item_id": self.mine.id, "fields": {"title": "Mine now"},
+        })
+        self.assertEqual(status, 403)
+        self.assertIn("author or staff", payload["error"])
+        self.mine.refresh_from_db()
+        self.assertEqual(self.mine.title, "Reworded")
+
+    def test_a_storyteller_of_the_board_does_not_own_the_item_on_it(self):
+        """The two powers are separate: placing is the board's, rewriting is the author's."""
+        self.place(self.owner_client, self.mine)
+        status, payload = self.curate(self.owner_client, {
+            "action": "item_edit", "item_id": self.mine.id, "fields": {"title": "Rewritten"},
+        })
+        self.assertEqual(status, 403)
+        self.assertIn("author or staff", payload["error"])
+
+    def test_staff_may_edit_anyones_challenge_and_is_not_told_it_is_theirs(self):
+        status, payload = self.curate(self.staff_client, {
+            "action": "item_edit", "item_id": self.mine.id, "fields": {"title": "Staff words"},
+        })
+        self.assertEqual(status, 200)
+        self.mine.refresh_from_db()
+        self.assertEqual(self.mine.title, "Staff words")
+        self.assertTrue(payload["library"]["can_edit"])
+        self.assertFalse(payload["library"]["mine"])
+
+    def test_an_edit_that_sends_nothing_is_refused(self):
+        status, payload = self.curate(self.author_client, {
+            "action": "item_edit", "item_id": self.mine.id, "fields": {},
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("No change was sent.", payload["error"])
+        status, payload = self.curate(self.author_client, {
+            "action": "item_edit", "item_id": self.mine.id, "fields": {"slug": "renamed"},
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("Unknown field", payload["error"])
+        self.mine.refresh_from_db()
+        self.assertEqual(self.mine.slug, "mine")
+
+    def test_a_tier_must_be_a_content_band_and_rez_must_be_on_the_ladder(self):
+        cases = [
+            {"title": ""},
+            {"title": "x" * 141},
+            {"difficulty": 0},
+            {"difficulty": 5},
+            {"difficulty": "3"},
+            {"rez_value": -1},
+            {"rez_value": 0},
+            {"rez_value": 5},
+            {"rez_value": "3"},
+            {"category": "not-a-category"},
+        ]
+        for fields in cases:
+            status, payload = self.curate(self.author_client, {
+                "action": "item_edit", "item_id": self.mine.id, "fields": fields,
+            })
+            self.assertEqual(status, 400, fields)
+            self.assertFalse(payload["ok"], fields)
+        self.mine.refresh_from_db()
+        self.assertEqual(self.mine.title, "Mine")
+        self.assertEqual(self.mine.difficulty, 3)
+        self.assertEqual(self.mine.rez_value, 2)
+
+    # ---- D26d: the coupling, recorded as a stopgap ----
+
+    def test_editing_a_challenges_tier_re_bands_every_board_holding_it(self):
+        other = make_session(mode="goals_map", grid_radius=2, created_by=self.steward)
+        # The subject is the re-band statement, not placement, so the holders are set up directly
+        # and normalised to the item's old tier first — the build may have spread it further.
+        HexTile.objects.filter(challenge_item=self.mine).update(target_difficulty=3)
+        HexTile.objects.filter(session=self.session, q=0, r=0).update(
+            challenge_item=self.mine, target_difficulty=3
+        )
+        HexTile.objects.filter(session=other, q=0, r=0).update(
+            challenge_item=self.mine, target_difficulty=3
+        )
+        holders = HexTile.objects.filter(challenge_item=self.mine).count()
+        self.assertGreaterEqual(holders, 2)
+
+        status, payload = self.curate(self.author_client, {
+            "action": "item_edit", "item_id": self.mine.id, "fields": {"difficulty": 4},
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["moved"], holders)
+        self.assertEqual(
+            HexTile.objects.filter(challenge_item=self.mine).exclude(target_difficulty=4).count(), 0
+        )
+        # The author holds no Storyteller seat on `other`; the item's tier crosses boards anyway,
+        # which is exactly why it cannot go through the per-node endpoint.
+        self.assertFalse(HexSteward.objects.filter(session=other, user=self.author).exists())
+
+    def test_a_tier_edit_that_changes_nothing_moves_nothing(self):
+        self.place(self.owner_client, self.mine)
+        status, payload = self.curate(self.author_client, {
+            "action": "item_edit", "item_id": self.mine.id, "fields": {"difficulty": 3},
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["moved"], 0)
+
+    def test_an_edit_that_is_not_a_tier_change_touches_no_tile(self):
+        tile = HexTile.objects.get(session=self.session, q=0, r=0)
+        HexTile.objects.filter(pk=tile.pk).update(challenge_item=None, target_difficulty=1)
+        self.place(self.owner_client, self.mine)
+        self.assertEqual(HexTile.objects.get(pk=tile.pk).target_difficulty, 3)
+        status, payload = self.curate(self.author_client, {
+            "action": "item_edit", "item_id": self.mine.id, "fields": {"title": "Renamed"},
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["moved"], 0)
+        self.assertEqual(HexTile.objects.get(pk=tile.pk).target_difficulty, 3)
+
+    # ---- retiring is a flag, not a delete (D26c) ----
+
+    def test_retiring_leaves_every_board_carrying_it_reading_exactly_as_it_did(self):
+        self.place(self.owner_client, self.mine)
+        before = HexTile.objects.get(session=self.session, q=0, r=0)
+        status, _payload = self.curate(
+            self.author_client, {"action": "item_retire", "item_id": self.mine.id}
+        )
+        self.assertEqual(status, 200)
+        after = HexTile.objects.get(pk=before.pk)
+        self.assertEqual(after.challenge_item_id, self.mine.id)
+        self.assertEqual(after.target_difficulty, before.target_difficulty)
+        self.mine.refresh_from_db()
+        self.assertFalse(self.mine.is_active)
+        self.assertTrue(HexChallengeItem.objects.filter(pk=self.mine.pk).exists())
+
+    def test_retiring_twice_is_refused_and_restoring_brings_it_back(self):
+        self.curate(self.author_client, {"action": "item_retire", "item_id": self.mine.id})
+        status, payload = self.curate(
+            self.author_client, {"action": "item_retire", "item_id": self.mine.id}
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("already retired", payload["error"])
+
+        status, payload = self.curate(
+            self.author_client, {"action": "item_restore", "item_id": self.mine.id}
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["library"]["is_active"])
+        status, payload = self.curate(
+            self.author_client, {"action": "item_restore", "item_id": self.mine.id}
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("already", payload["error"])
+
+    def test_a_stranger_may_not_retire_a_challenge(self):
+        status, _payload = self.curate(
+            self.stranger_client, {"action": "item_retire", "item_id": self.mine.id}
+        )
+        self.assertEqual(status, 403)
+        self.mine.refresh_from_db()
+        self.assertTrue(self.mine.is_active)
+
+    # ---- the endpoint's own contract ----
+
+    def test_an_unknown_action_is_refused_and_names_the_ones_it_accepts(self):
+        status, payload = self.curate(self.owner_client, {"action": "delete_everything"})
+        self.assertEqual(status, 400)
+        for word in ("place", "clear", "item_edit", "item_retire", "item_restore"):
+            self.assertIn(word, payload["error"])
+
+    def test_a_body_that_is_not_json_is_refused(self):
+        response = self.owner_client.post(
+            self.curate_url, data="not json", content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("JSON", response.json()["error"])
+
+    def test_the_curation_door_is_a_post_and_the_library_is_a_get(self):
+        self.assertEqual(self.owner_client.get(self.curate_url).status_code, 405)
+        self.assertEqual(
+            self.owner_client.post(
+                self.library_url, data="{}", content_type="application/json"
+            ).status_code,
+            405,
+        )
+
+    # ---- the library listing (D4: the catalogue is public) ----
+
+    def test_the_library_lists_by_tier_and_is_readable_without_signing_in(self):
+        for n in range(3):
+            make_item(self.category, f"t4-{n}", 4, 2, f"Tier four {n}", created_by=self.author)
+        status, listing = self.get_json(self.anon_client, self.library_url + "?tier=4")
+        self.assertEqual(status, 200)
+        self.assertTrue(listing["items"])
+        self.assertEqual({it["difficulty"] for it in listing["items"]}, {4})
+        # `can_edit` is answered for the anonymous reader rather than dropped: nobody owns it.
+        self.assertEqual({it["can_edit"] for it in listing["items"]}, {False})
+
+    def test_the_library_hides_retired_challenges_from_everyone(self):
+        HexChallengeItem.objects.filter(pk=self.mine.pk).update(is_active=False)
+        status, listing = self.get_json(self.author_client, self.library_url)
+        self.assertEqual(status, 200)
+        self.assertNotIn(self.mine.id, [it["id"] for it in listing["items"]])
+
+    def test_the_library_search_reads_title_and_description(self):
+        for n in range(2):
+            make_item(self.category, f"found-{n}", 2, 1, f"Tier four {n}", created_by=self.author)
+        make_item(self.category, "unfound", 2, 1, "Something else", created_by=self.author)
+        status, listing = self.get_json(self.owner_client, self.library_url + "?q=Tier+four")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(listing["items"]), 2)
+        self.assertTrue(all("Tier four" in it["title"] for it in listing["items"]))
+
+    def test_a_full_page_says_it_stopped(self):
+        for n in range(3):
+            make_item(self.category, f"page-{n}", 2, 1, f"Paged {n}", created_by=self.author)
+        with patch("spacemarches.hex_views.LIBRARY_PAGE", 2):
+            status, listing = self.get_json(self.owner_client, self.library_url)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(listing["items"]), 2)
+        self.assertTrue(listing["truncated"])
+        with patch("spacemarches.hex_views.LIBRARY_PAGE", 200):
+            status, listing = self.get_json(self.owner_client, self.library_url)
+        self.assertFalse(listing["truncated"])
+
+    def test_the_library_carries_the_categories_the_edit_form_needs(self):
+        status, listing = self.get_json(self.owner_client, self.library_url)
+        self.assertEqual(status, 200)
+        self.assertIn(self.category.slug, [c["slug"] for c in listing["categories"]])
+
+    def test_a_nonsense_board_code_is_a_404_not_an_empty_library(self):
+        url = reverse("spacemarches:api_hex_library", kwargs={"code": "ZZZZZZ"})
+        self.assertEqual(self.owner_client.get(url).status_code, 404)
+        curate = reverse("spacemarches:api_hex_curate", kwargs={"code": "ZZZZZZ"})
+        self.assertEqual(
+            self.owner_client.post(curate, data="{}", content_type="application/json").status_code,
+            404,
+        )
+
+    # ---- the drawer's door ----
+
+    def test_the_board_page_arms_the_curation_door_for_a_storyteller_only(self):
+        canvas = reverse("spacemarches:hex_canvas", kwargs={"code": self.session.code})
+        page = self.owner_client.get(canvas)
+        self.assertContains(page, "var CURATE_URL =")
+        self.assertContains(page, "Curate this node")
+        # The section is drawn from `CAN_EDIT`, which the template derives from these two flags
+        # rather than printing — so the flags are what a page can be asked about.
+        self.assertContains(page, "var IS_STORYTELLER = true")
+        self.assertContains(page, "var IS_ARCHIVED = false")
+        stranger = self.stranger_client.get(canvas)
+        self.assertContains(stranger, "var IS_STORYTELLER = false")

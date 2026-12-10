@@ -764,3 +764,146 @@ ring drew only bands 2 and 3, never 4.
 **Mistake kept.** The as-built section in `docs/mesh-app.md` §20.5 first carried a full-suite *time*
 written before the suite ran — the count happened to come out right and the time did not. Corrected
 against the run and left annotated: a figure nobody has seen yet is not a measurement.
+
+## 19. Checkpoint — 2026-12-10i: the difficulty grid, as one pipeline (D27)
+
+**About the date.** The clock crossed midnight while this was written: the grid was built on the
+9th, the curation surface and these records on the 10th. The batch is therefore labelled
+`2026-12-10i` — the next letter after §16's `2026-12-10h` in this file — rather than reusing the
+evening's `2026-12-09b`, which belongs to the EP2 CSV pass and is cited as such in
+`spacemarches-meshnet-handoff.md` and `spacemarches/fixtures/ATTRIBUTION.md`.
+
+**What the user reported.** An inward (Core Breach) board gave *"only 1 white tile in the center, and a
+ton of green unassigned"* — and the measurement agreed: at R4 inward the ring law is the outward ladder
+reversed ring-for-ring, so the two easiest bands land on the two biggest rings, **1 White / 6 Red / 12
+Orange / 42 Green** where outward R4 is 7/12/18/24. It is also a *win-condition* defect, because a tier
+bingo demands every cell of the band: 42 claims for Green against 1 for White.
+
+**What shipped.** `hex_engine` now has a `GridSpec` (period, basis, phase, lean, lean_rings, mix,
+guarantee, salt) and **one pipeline**, `generate_bands(cells, *, profile, integrity, spec=None,
+seed="")`, which `layer_tiers` routes both ring profiles through. A generation mode *is* a `GridSpec`
+(`GENERATION_MODES`); a randomised mode is a spec with a non-empty `salt`; `resolve_mode` falls back to
+the shipped spec so an unknown mode name can never fail to build a board. `starting_integrity` 1–9 is
+the dial (low = harder), read **once at creation**; a resize still reads the layer never (D25); hotspot
+is unchanged — `max(map_ring_to_difficulty, the hotspot law)` — which keeps both the old function and
+its R1–R5 table pin alive (D27f, with whether hotspot should sit on the grid's base left as **Q23**).
+
+**The spec is not the brief's spec, and the reason is a measurement.** The brief's period-8 basis-(1,2)
+lattice takes only **eight** distinct values, and a dial moves a band boundary across those values — so
+integrity **4, 5 and 6 produced the same R4 board**. Tried and rejected nothing else: period **9** with
+basis **(1, 3)** gives 33 distinct values at R4 and **9/9 distinct boards** across R2–R5. The brief's
+lattice is kept as the `brief` mode so §22.5's maps stay reproducible, and it **is not what a board is
+built with**. `docs/mesh-app.md` §22.5 and §22.6 are annotated in place beside their corrections,
+because both said "period 8" and one said "all nine levels produce a distinct board" — true of the mix
+table, false of the lattice they were measured against.
+
+**D27e, the user's answer:** an unfilled cell **keeps its band and its label**. Their words: do not
+shrink bingos to the dev library's thin supply, because production carries far more user-submitted
+content than this checkout. Nothing in the code changed for that answer — it decides the behaviour that
+was already there, which is why it is written down.
+
+**Verification.** `manage.py check` no issues; `makemigrations --check --dry-run` No changes detected;
+`test_hex_bingo` **129** + `test_hex_layout` **41** + `test_hex_edit` **81**; full suite
+`manage.py test --parallel 4` — **Ran 1593 tests in 330.453s, OK (skipped=1)**.
+
+**Browser check** (`127.0.0.1:8012`): fresh **R4 inward** board `C3RU7P` and its outward twin `L101DD`
+in the shared dev DB. Inward, integrity 3 → **19 White / 19 Red / 13 Orange / 10 Green** of 61 cells,
+centre **`White-A`**; outward, same size and dial → 17 / 15 / 21 / 8, centre **Green**. The page's own
+embedded payload agreed with the server (61 cells, centre band 4, `empty: false`), so the canvas is
+drawing the bands the server decided.
+
+**Mistake kept.** The first attempt at the as-built record claimed a browser check on a fresh R4 inward
+board before one had been run — the numbers in that sentence were the *server-side* ones, and the page
+had not been opened. Corrected by actually building and opening the two boards above; the screenshot is
+two tiles of a 716x1674 page.
+
+## 20. Checkpoint — 2026-12-10i: curating a board's content after it exists (D26)
+
+*(Same batch as §19 — see its note on the date; this half was built, tested and checked in the
+browser on the 10th.)*
+
+**What the user reported.** *"It seems like after a board is created, there is no way to adjust the tiles
+using the database ones and/or add more to the database."* Both halves were built in one pass, on their
+instruction.
+
+**Two powers, and they are not the same power.** Placing/changing/clearing a node's challenge is the
+**board's Storyteller's** (`hex_access.can_curate_board`); editing or retiring the **library item** is
+**its author's or staff's** (`hex_access.can_edit_challenge`, D26c, the user's answer). The board is
+never consulted for the second: an item's author holds it on every board, and a Storyteller does not own
+the item they placed. Pinned by `test_a_storyteller_of_the_board_does_not_own_the_item_on_it`.
+
+**The surface.** `GET|POST /spacemarches/api/hex/<code>/library/` and `/curate/`; a **Curate this node**
+section appended to the existing node drawer, opening its picker on the node's own band, with the edit
+form shown only when the payload says `can_edit`. The listing is bounded (`LIBRARY_PAGE = 40`) and says
+when it stopped.
+
+**What placing and clearing do.** Placing sets `challenge_item` **and** `target_difficulty =
+item.difficulty` in one transaction, so the cell's name, its paint and a tier bingo keep saying one
+thing (D14/Q8). Clearing sets the band to `UNCHARTED_BAND` (0), so the cell reads the gradient around it
+again instead of claiming a difficulty nothing on it supports.
+
+**Retiring is a flag, not a delete** (D26c): `is_active = False` writes **nothing to any tile**, and a
+board that carries the item keeps reading exactly as it did. The library listing is active-only and
+never widens for a caller; a retired item is met again on the board still carrying it, where its author
+or staff is offered **Restore**. REZ is editable and bounded to the product's own ladder —
+`MAX_REZ`/`MIN_REZ` are read off `CONTENT_BANDS` (1–4, the model's own help text, and what the
+seeder writes) rather than invented for the form.
+
+**A tier edit re-bands every tile holding the item, on every board**, in one statement inside the
+caller's transaction, reporting `moved` — **recorded as a stopgap** (the user's answer), because where a
+tile's band is *meant* to be decided is the reputation/activation and tile-discovery model (S2/S5,
+Q15/Q16). `retier_tiles_holding`'s docstring says why it is not a loop of `update_tile` calls.
+
+**A real defect the bug pass found.** `_session_queryset` prefetches `tiles`, so `session.tiles.all()`
+in `api_hex_tile_update` returned the board **as it was before the write** — the response's
+`display_tier` and `selector` were the cell's *previous* band and name. Found while writing the
+curation answer on the same pattern; both now read the node out of the board payload
+(`_tile_from_board`). Pinned by `test_the_answers_node_carries_the_band_the_cell_is_drawn_in`, which
+asserts the single node **equals** its row in the board payload rather than matching a number.
+
+**Verification.** `manage.py check` no issues; `makemigrations --check --dry-run` No changes detected;
+`test_hex_edit` **81** (32 of them in `HexContentCurationTests`); full suite
+`manage.py test --parallel 4` — **Ran 1593 tests in 380.283s, OK (skipped=1)**, re-run after the
+`yours` fix below (the same count, which is the thing that has to hold), and then a third time on the
+tree as committed — after the REZ bound changed from the invented 0–9 to the ladder read off
+`CONTENT_BANDS`, which moved the curation fixture's challenge from REZ 5 to 2:
+**Ran 1593 tests in 343.268s, OK (skipped=1)** (`test_hex_edit` **81**, `test_hex_bingo` **129**,
+`test_hex_layout` **41**; `check` no issues; `makemigrations --check --dry-run` No changes detected).
+
+**Browser check** (`127.0.0.1:8012`, dev board `3RP2M6`, R2 inward, integrity 4, signed in as a staff
+scratch user): the drawer showed **Curate this node** with the held challenge and the edit form;
+filtering the picker to **Green** and pressing **Place** moved the centre cell `White-A` to `Green-A`
+(*"Challenge placed."*) — band, paint and name together; **Save challenge** with the tier at Red answered
+*"Challenge saved. 5 node(s) re-banded."* and the cell became `Red-A`; **Retire** confirmed in a dialog,
+logged *"Challenge retired."*, left the cell reading exactly as before and offered **Restore**
+(*"Challenge restored to the library."*); and **Clear node** left the cell unassigned —
+`data-empty="1"`, a `polygon` with `stroke-dasharray: 4px, 4px`, the band inherited from its White
+neighbour, and the drawer reading "No objective recorded for this node." The seeded item's tier was put
+back to 1 afterwards, so the shared dev library is as it was found.
+
+**Mistake kept, and it is the instructive one.** The picker marked a library row `· yours` from
+`can_edit` — and `can_edit` is true for **staff**, so a staff reader was told sixteen challenges they
+had never written were theirs. Every test passed, because a test's fixture author *is* the caller.
+Opening the page is what showed it, which is the whole argument for the browser check. Split into
+`can_edit_challenge` (may I change it) and `is_challenge_author` (did I write it), both in the payload,
+and re-checked live. **Two smaller ones:** the retire and restore refusals were not parallel ("already
+retired" / "is active"), and a test asserting the drawer's door looked for `var CAN_EDIT = true` when
+the template *derives* `CAN_EDIT` from two flags rather than printing it — reading the template once
+would have avoided the second. **A third, found by reading the code back against its own promises:**
+the first bound on REZ was `MAX_REZ = 9`, justified as "the product's single digit (D2)" — a bound
+invented for a form when the product already states one. `seed_hex_bingo` writes `rez_value =
+difficulty`, the model's help text says 1–4 and `hex_engine` floors anything under 1 at 1, so
+`MIN_REZ`/`MAX_REZ` are now read off `CONTENT_BANDS`; the test fixture's challenge (tier 3, REZ 5) was
+off-ladder too and is now tier 3 / REZ 2, which also lets a test prove rewriting the score leaves the
+tier alone.
+
+**One more thing the browser check taught, and it is about the harness rather than the feature.** After
+a write the picker list still showed the row as it had been a moment before (a renamed challenge kept
+its old name in the list), so `postCurate` now re-reads the library on success. Chasing that cost half
+an hour because the edit appeared to do nothing: this Django installs `cached.Loader` in the default
+chain **even with `DEBUG=True`** (`engines["django"].engine.template_loaders` →
+`[django.template.loaders.cached.Loader]`, `engine.debug` still `True`), so a **template-only edit needs
+a server restart** like any Python edit. The first probe used to test that was itself wrong — an HTML
+comment placed outside `{% block %}` in an `{% extends %}` template is silently discarded, so "the
+probe is missing" proved nothing until it moved into a block. Both are now in `AGENTS.md` →
+*Harness operations & speedups*.
