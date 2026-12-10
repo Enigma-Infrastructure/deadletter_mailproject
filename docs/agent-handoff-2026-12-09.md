@@ -2,7 +2,9 @@
 
 Written at commit **`68b4a19`** (the D27 brief) as a cold-start document for the next thread, and
 landed as **`f6304c8`** with its index row — so if `HEAD` is the latter and the reflog says the
-former, that is this file arriving rather than a missing commit.
+former, that is this file arriving rather than a missing commit. **The pass it briefed landed as
+`5714832`** — D27 the difficulty grid and D26 the curation surface, both built, both green — and this
+file was updated to record that rather than rewritten around it.
 It is a *map*, not an authority: every claim here was true at that commit, and every one of them is
 checkable against the code. Spot-check anything you intend to rely on.
 

@@ -773,6 +773,10 @@ against the run and left annotated: a figure nobody has seen yet is not a measur
 evening's `2026-12-09b`, which belongs to the EP2 CSV pass and is cited as such in
 `spacemarches-meshnet-handoff.md` and `spacemarches/fixtures/ATTRIBUTION.md`.
 
+**Landed as `5714832`** (*The grid, and something to place on it*), which carries §19, §20, their tests
+and their documentation in one change set — so if `HEAD` is that commit and the working tree is clean,
+nothing from this pass is missing.
+
 **What the user reported.** An inward (Core Breach) board gave *"only 1 white tile in the center, and a
 ton of green unassigned"* — and the measurement agreed: at R4 inward the ring law is the outward ladder
 reversed ring-for-ring, so the two easiest bands land on the two biggest rings, **1 White / 6 Red / 12
