@@ -221,6 +221,15 @@
         </select>
       </label>
       <button type="button" class="sm-btn" data-board-action="status">Set status</button>
+      <label class="hex-manage-field">
+        <span>Charts</span>
+        <select id="hex-manage-approval">
+          {% for key, label in chart_approval_choices %}
+          <option value="{{ key }}"{% if session.chart_approval == key %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="button" class="sm-btn" data-board-action="approval">Set approval</button>
       <button type="button" class="sm-btn" data-board-action="archive">Archive board…</button>
     </div>
     <div class="hex-manage-row">
@@ -292,10 +301,8 @@
       </div>
     </div>
     <p class="hex-rail-note">
-      A <strong>chart</strong> proposes what belongs on an empty node and why — the Storyteller accepts or
-      refuses it, and nothing is written to the node until they do. <strong>Evidence</strong> documents a node
-      you have marked yourself, with the words of the message that recorded it.
-      {% if not board.can_submit %}<a href="{{ sign_in_url|escape }}">Sign in</a> to chart a node or document a mark.{% endif %}
+      A <strong>chart</strong> proposes what belongs on an empty node and why — {% if board.chart_approved_on_submit %}this board approves charts as they are submitted, so it is written to the node at once{% else %}the Storyteller accepts or refuses it, and nothing is written to the node until they do{% endif %}. <strong>Evidence</strong> documents a node you have marked yourself, with the words of the message that recorded it.
+      {% if not user.is_authenticated %}You are charting as <strong>{{ board.audience_display_name }}</strong> — <a href="{{ sign_in_url|escape }}">sign in</a> to describe a challenge of your own, keep your charts as yours, and document a mark.{% endif %}
     </p>
     <div class="hex-rail-list" id="hex-rail-list"><p class="hex-rail-empty">Loading submissions…</p></div>
   </section>
@@ -345,6 +352,13 @@
   // decides both again, so these only choose what the page offers.
   var CAN_SUBMIT = {% if board.can_submit %}true{% else %}false{% endif %} && !IS_ARCHIVED;
   var CAN_RESOLVE = {% if board.can_resolve %}true{% else %}false{% endif %} && !IS_ARCHIVED;
+  // D39: an anonymous reader charts as the board's one Audience seat, and may **choose** from the
+  // library rather than write their own — which is the one thing an account adds to a chart.
+  // D41: a board whose approval is "All" writes a chart as it is submitted, so the form has to say
+  // that instead of promising a ruling that will not come. Both are answered by the server and only
+  // choose what this page offers.
+  var IS_AUDIENCE = {% if user.is_authenticated %}false{% else %}true{% endif %};
+  var CHART_APPROVED_ON_SUBMIT = {% if board.chart_approved_on_submit %}true{% else %}false{% endif %};
   var SHARED = !!boardData.shared_board;
   var VIEWER_COLOR = (boardData.viewer_participant && boardData.viewer_participant.faction_color) || "";
 
@@ -1192,8 +1206,9 @@
     }
     if (item.reason) html += '<p class="hex-rail-reason">' + esc(item.reason) + '</p>';
     if (item.resolution) {
-      var who = item.resolution.by ? ("Ruled by " + item.resolution.by) : "Confirmed by the player";
-      html += '<p class="hex-rail-reason">' + esc(who)
+      // The wording is the server's (`resolution.by_label`): a chart a board's rule approved has no
+      // ruler, and this page cannot tell that from an evidence row that has none either (D41).
+      html += '<p class="hex-rail-reason">' + esc(item.resolution.by_label)
         + (item.resolution.at ? " · " + esc(formatWhen(item.resolution.at)) : "")
         + (item.resolution.reason ? " — " + esc(item.resolution.reason) : "") + '</p>';
     }
@@ -1311,29 +1326,49 @@
     if (!canChartHere(tile)) return "";
     // Someone else's open chart shows on the node below; yours is replaced by its card.
     var html = '<div class="hex-submit" id="hex-chart-form"><h4>Chart this node</h4>'
-      + '<p class="hex-manage-note">Propose what belongs here and why it is that tier. Nothing is written to the node until the Storyteller accepts it.</p>';
+      + '<p class="hex-manage-note">Propose what belongs here and why it is that tier. '
+      + (CHART_APPROVED_ON_SUBMIT
+        ? 'This board approves charts as they are submitted, so it is written to the node at once.'
+        : 'Nothing is written to the node until the Storyteller accepts it.')
+      + '</p>';
+    // The list the endpoint sent is already the list this reader may chart with (D39): a charter's
+    // catalogue arrives minus what the board carries, because the *server* knows about nodes this
+    // reader was never shown and this page does not. A filter here would be a second, weaker
+    // spelling of that rule — and the first version of it read a global that does not exist, so it
+    // filtered nothing (found in the browser check).
     var items = curateItems || [];
     if (curateItems === null) {
       html += '<p class="hex-curate-empty">Loading the library…</p>';
     } else if (items.length) {
       html += '<label>From the library<select id="hex-chart-item">'
-        + '<option value="">— write my own —</option>'
+        + '<option value="">' + (IS_AUDIENCE ? '— choose a challenge —' : '— write my own —') + '</option>'
         + items.map(function (it) {
           return '<option value="' + esc(String(it.id)) + '" data-tier="' + esc(String(it.difficulty)) + '">'
             + esc(it.title) + ' · ' + esc(it.tier_name) + '</option>';
         }).join("") + '</select></label>';
+    } else if (CAN_EDIT) {
+      // A Storyteller's list is the whole catalogue, so an empty one is the search's doing.
+      html += '<p class="hex-curate-empty">Nothing in the library matches. Add a challenge from the Mesh App page, then search again.</p>';
     } else {
-      html += '<p class="hex-curate-empty">The library has nothing of this tier — write your own below.</p>';
+      html += '<p class="hex-curate-empty">Nothing here is free to chart with — this board already '
+        + 'carries what the search found.</p>';
     }
-    // "Proposed title", not "Title": the Storyteller's node editor above already has a field by that
-    // name, and two controls with one label is a question about which one is meant.
-    html += '<label>Proposed title<input type="text" id="hex-chart-title" maxlength="140" placeholder="What is here"></label>'
-      + '<label>Detail (markdown)<textarea id="hex-chart-body" rows="3"></textarea></label>'
-      + '<label>Claimed tier<select id="hex-chart-tier">'
-      + optionsHtml([1, 2, 3, 4].map(function (t) { return { value: t, label: TIER_NAMES[t] }; }),
-        tile.display_tier || tile.target_difficulty || 1)
-      + '</select></label>'
-      + '<label>Why<textarea id="hex-chart-reason" rows="2" placeholder="Why this node, and why that tier"></textarea></label>'
+    if (IS_AUDIENCE) {
+      // A chart from the library carries the challenge's own tier (the service takes it from the
+      // item), so an anonymous chart is a *choice* and there is nothing to fill in but why.
+      html += '<p class="hex-manage-note">A library challenge brings its own tier. Charting as the board\u2019s '
+        + 'Audience is a choice from the compendium — sign in to describe something of your own.</p>';
+    } else {
+      // "Proposed title", not "Title": the Storyteller's node editor above already has a field by that
+      // name, and two controls with one label is a question about which one is meant.
+      html += '<label>Proposed title<input type="text" id="hex-chart-title" maxlength="140" placeholder="What is here"></label>'
+        + '<label>Detail (markdown)<textarea id="hex-chart-body" rows="3"></textarea></label>'
+        + '<label>Claimed tier<select id="hex-chart-tier">'
+        + optionsHtml([1, 2, 3, 4].map(function (t) { return { value: t, label: TIER_NAMES[t] }; }),
+          tile.display_tier || tile.target_difficulty || 1)
+        + '</select></label>';
+    }
+    html += '<label>Why<textarea id="hex-chart-reason" rows="2" placeholder="Why this node, and why that tier"></textarea></label>'
       + '<button type="button" class="sm-btn" data-rail-action="chart-submit">Submit chart</button>'
       + '</div>';
     return html;
@@ -1376,6 +1411,13 @@
       reason: valueOf("hex-chart-reason") };
     if (itemId) {
       body.item_id = parseInt(itemId, 10);
+    } else if (IS_AUDIENCE) {
+      // There is no "write my own" for the Audience (D39): the service would refuse a chart with no
+      // item and no title, so the reader is told here rather than by a round trip.
+      lastError = "Choose a challenge from the library — describing your own takes an account.";
+      setLog(lastError);
+      renderDrawer();
+      return;
     } else {
       if (!title) { lastError = "Give the chart a title, or pick a challenge from the library."; setLog(lastError); renderDrawer(); return; }
       body.title = title;
@@ -1383,7 +1425,9 @@
       var tier = parseInt(valueOf("hex-chart-tier"), 10);
       body.claimed_difficulty = isNaN(tier) ? null : tier;
     }
-    postRail(body, "Chart submitted — the Storyteller decides.");
+    postRail(body, CHART_APPROVED_ON_SUBMIT
+      ? "Chart submitted — this board writes it to the node."
+      : "Chart submitted — the Storyteller decides.");
   }
 
   function submitEvidence(tile) {
@@ -1835,6 +1879,9 @@
       } else if (boardAction === "status") {
         var select = document.getElementById("hex-manage-status");
         postBoard("status", { status: select ? select.value : "" }, "Status updated.");
+      } else if (boardAction === "approval") {
+        var approval = document.getElementById("hex-manage-approval");
+        postBoard("approval", { mode: approval ? approval.value : "" }, "Chart approval updated.");
       } else if (boardAction === "archive") {
         var sure = window.confirm("Archive this board? It is hidden from the hub and nothing can be marked on it. "
           + "Nothing is deleted — its nodes, marks and REZ stay, and you can restore it.");

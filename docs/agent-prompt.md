@@ -159,4 +159,7 @@ These are the rules that carry to any codebase; take them when you leave.
     re-derives it goes on passing while asserting a record nobody wrote. (§4 rule 27 in `AGENTS.md`.)
 16. A pin owns the control it reads: a test that scrapes a whole page for the value it pins goes on
     passing when the value moves, because the same string sits somewhere else on the page. Read the
-    element that owns it and assert the exact list, not membership. (§4 rule 28 in `AGENTS.md`.)
+    element that owns it and assert the exact list, not membership. And a pin must own the value, not
+    the text that computes it: a test asserting a filter's source string passed while the filter
+    filtered nothing (a JS `board` that is not a variable on that page). Put the decision on the
+    server and assert the list. (§4 rule 28 in `AGENTS.md`.)

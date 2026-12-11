@@ -92,6 +92,12 @@
     Read the element that owns the value, and assert the **exact** list rather than membership: a
     membership assertion cannot notice an extra option, and a page-wide scrape cannot notice that it
     is reading a different field.
+    **The second half of the rule (2026-12-11, D39): a pin must own the *value*, not the text that
+    computes it.** A JavaScript filter shipped with a Django test that asserted its **source text**;
+    the filter read `board.tiles`, and `board` is not a variable on that page — it resolved through the
+    browser's named-element globals to the `<script id="board">` element — so it filtered nothing while
+    the pin passed. The rule now lives in the endpoint, where a test asserts the list. If the only
+    thing a checkpoint can assert is a string in a template, put the decision on the server instead.
 
 ### 5. Code you add must not contain
 

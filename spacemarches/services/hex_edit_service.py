@@ -35,6 +35,9 @@ from spacemarches.services.hex_layout import CONTENT_BANDS, UNCHARTED_BAND
 # The board's own status machine. `archived_at` is deliberately *not* one of these values:
 # archiving must not say what the board was, or a completed board would come back active.
 EDITABLE_STATUSES = ("lobby", "active", "complete")
+# Read off the model rather than spelled again: the label a Storyteller chooses and the value a
+# ruling reads are one list (D41). `test_hex_edit` pins that this list is what the field offers.
+CHART_APPROVAL_MODES = tuple(value for value, _label in HexSession.CHART_APPROVAL_CHOICES)
 
 MAX_TITLE = 160
 MAX_CUSTOM_TITLE = 140
@@ -122,6 +125,25 @@ def set_status(request, session, *, status) -> HexSession:
     return session
 
 
+def set_chart_approval(request, session, *, mode) -> HexSession:
+    """Choose how this board approves a chart: awaited, or pre-approved (D41).
+
+    Same shape as `set_status` — the Storyteller, an editable board, a value the field actually
+    offers — because it is the same kind of change: a setting of the board, not an edit of what is
+    on it. The write it governs is in `hex_submission_service`.
+    """
+    _require_storyteller(request, session)
+    _require_editable(session)
+    mode = (mode or "").strip()
+    if mode not in CHART_APPROVAL_MODES:
+        raise HexEditRefused(
+            f"Approval must be one of: {', '.join(CHART_APPROVAL_MODES)}."
+        )
+    session.chart_approval = mode
+    session.save(update_fields=["chart_approval", "updated_at"])
+    return session
+
+
 def archive_board(request, session) -> HexSession:
     """Delete, in the only form that keeps what is on it (D12).
 
@@ -160,6 +182,18 @@ def update_tile(request, session, tile, *, fields) -> HexTile:
     is not a knob worth offering.
     """
     _require_storyteller(request, session)
+    return _update_tile(session, tile, fields=fields)
+
+
+def _update_tile(session, tile, *, fields) -> HexTile:
+    """`update_tile`'s write, with no authority asked — the door asks it.
+
+    Split out for the one caller whose authority is a *ruling* rather than a request: a board set
+    to approve charts outright writes an accepted chart through this function, inside
+    `hex_submission_service`, where `can_resolve_submission` has already answered. One write, two
+    doors — the second door (a pre-approving board) exists because the first one requires a
+    Storyteller's request and an auto-accept has none.
+    """
     _require_editable(session)
     if tile.session_id != session.id:
         raise HexEditRefused("That node is not on this board.")
@@ -254,6 +288,15 @@ def place_tile_challenge(request, session, tile, *, item_id) -> HexTile:
     board to fill and a supply to spread; curation has one node and one item.
     """
     _require_storyteller(request, session)
+    return _place_tile_challenge(session, tile, item_id=item_id)
+
+
+def _place_tile_challenge(session, tile, *, item_id) -> HexTile:
+    """`place_tile_challenge`'s write, with no authority asked — the door asks it.
+
+    Split out for the same reason as `_update_tile`: a board whose approval mode is "approve all"
+    accepts a chart as it is submitted, and there the **ruling** is the authority, not a request.
+    """
     _require_editable(session)
     if tile.session_id != session.id:
         raise HexEditRefused("That node is not on this board.")

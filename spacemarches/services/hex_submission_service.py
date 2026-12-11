@@ -13,6 +13,16 @@ is *documented* when the person who marked it also has an accepted evidence row 
 (`documented_nodes`), so retracting a mark cannot leave a confirmation behind, and an evidence row
 that loses its mark stops saying anything without anything having to be cleaned up.
 
+**A board may pre-approve its charts.** `HexSession.chart_approval` is *custom* — every chart waits
+for the Storyteller, the behaviour the rail shipped with — or *all* (D41): under *all* a chart is
+written to its node as it is submitted, and the row records that **no person ruled on it**
+(`resolved_by` stays NULL). A decision a rule made says that it was the rule's.
+
+**The Audience charts too.** An anonymous reader submits as the board's single `Audience` seat
+(D39), so the participant this module is handed may have no account — and everything that compares
+a participant to a viewer (`is_open`, withdrawal, ratings) still compares the same field it always
+did.
+
 **Nothing here is reversible by accident.** A refusal writes nothing (`hex_edit_service.HexEditRefused`,
 so the reader gets the service's own words back), a judged submission is not judged twice, and the one
 way out of a rejection is a new row — which the model's partial unique constraint deliberately allows.
@@ -24,7 +34,10 @@ from django.db import transaction
 from django.utils import timezone
 
 from spacemarches.models import (
+    HexChallengeItem,
+    HexSession,
     HexSubmissionRating,
+    HexTile,
     HexTileClaim,
     HexTileSubmission,
 )
@@ -100,7 +113,13 @@ def submit_chart(
     claim, so what the rail shows and what placement will write cannot disagree.
 
     The node must be empty: charting a node that already says something is asking the Storyteller to
-    *change* content, which is the curator's power (D26) and not a player's proposal.
+    *change* content, which is the curator's power (D26) and not a player's proposal. And a challenge
+    the board already carries is refused for the same reason (D39) — an item standing on a node is
+    content of this board, wherever it stands.
+
+    The participant may be the board's shared **Audience** seat (D39): the rail neither knows nor
+    asks whether the charter has an account, except for the one difference the user named — a seat
+    with no account chooses from the library and may not describe a challenge of its own.
     """
     _playable(session)
     if tile.session_id != session.id:
@@ -118,15 +137,31 @@ def submit_chart(
             pk = int(item_id)
         except (TypeError, ValueError):
             raise HexEditRefused("Choose a challenge from the library, or write one.")
-        from spacemarches.models import HexChallengeItem
-
         item = HexChallengeItem.objects.filter(pk=pk, is_active=True).first()
         if item is None:
             raise HexEditRefused("No such challenge in the library.")
+        # D39: an item already standing on this board is not a chart of this node — it is a request
+        # to *change* what the board says, which is the curator's power (D26) and not a player's
+        # proposal. Refused here rather than only hidden from the picker, because the picker is
+        # presentation and this is the guarantee: `exclude_placed` in the drawer can only filter
+        # the tiles that reader may see, and a locked node's item is not one of them.
+        if HexTile.objects.filter(session=session, challenge_item=item).exists():
+            raise HexEditRefused(
+                "That challenge is already on this board. Chart a node with one it does not have."
+            )
         title = ""
         body_md = ""
         claimed_difficulty = item.difficulty
     else:
+        # D39: describing your own challenge is the one thing an account adds to a chart — the
+        # user's answer turned into a rule. Asked here as well as in the form, because a form is a
+        # suggestion and this is the rule: an anonymous caller posting a title is refused, not
+        # quietly filed as the Audience's own words.
+        if participant.is_audience:
+            raise HexEditRefused(
+                "Charting as the Audience means choosing a challenge from the library — sign in to "
+                "describe one of your own."
+            )
         title = _clean(title, MAX_CHART_TITLE, "A chart title")
         body_md = _clean(body_md, MAX_CHART_BODY, "A chart body")
         if not title:
@@ -166,6 +201,12 @@ def submit_chart(
             body_md=body_md,
             claimed_difficulty=claimed_difficulty,
         )
+        if session.chart_approval == HexSession.CHART_APPROVAL_ALL:
+            # D41: the board pre-approves, so the ruling happens here — inside the same
+            # transaction, through the same writer a Storyteller's acceptance uses, and recorded
+            # as nobody's. A chart that the writer refuses takes the row with it: the board did not
+            # accept a chart it could not write.
+            return _accept_submission(session, submission, request=None, reason="")
     return submission
 
 
@@ -331,13 +372,12 @@ def resolve_submission(request, submission, *, accept: bool, reason="") -> HexTi
             "again, which leaves the first attempt on the record."
         )
 
+    if accept:
+        return _accept_submission(session, submission, request=request, reason=reason)
+
     with transaction.atomic():
-        if accept:
-            _write_accepted_chart(request, session, submission)
-        submission.state = (
-            HexTileSubmission.STATE_ACCEPTED if accept else HexTileSubmission.STATE_REJECTED
-        )
-        submission.resolved_by = request.user
+        submission.state = HexTileSubmission.STATE_REJECTED
+        submission.resolved_by = _ruling_account(request)
         submission.resolved_at = timezone.now()
         submission.resolution_reason = reason
         submission.save(
@@ -346,16 +386,68 @@ def resolve_submission(request, submission, *, accept: bool, reason="") -> HexTi
     return submission
 
 
-def _write_accepted_chart(request, session, submission) -> None:
-    """Hand an accepted chart to the one writer that owns that kind of content (D29)."""
+def _ruling_account(request):
+    """The account a ruling is filed under — or `None` when the ruler has no account.
+
+    An **anonymous Storyteller** may rule on the board they built (the session grant is one of the
+    four ways to hold that authority), and `request.user` is then `AnonymousUser`, which the FK
+    rejects with a `ValueError`. Found 2026-12-11 by reading `resolve_submission` against its own
+    promise, while splitting this path: accepting a chart on a board built while signed out would
+    have been a 500 rather than a ruling. A ruler with no account records no account — the reason
+    and the timestamp still say the ruling happened, and `resolved_by` being NULL is already how a
+    rule's own decision is written down (D41).
+    """
+    user = getattr(request, "user", None)
+    if user is not None and getattr(user, "is_authenticated", False):
+        return user
+    return None
+
+
+def _accept_submission(session, submission, *, request, reason) -> HexTileSubmission:
+    """Write an accepted chart and record the ruling — one ruling, whichever door it came through.
+
+    Two callers reach this, and that is why it exists: `resolve_submission`, where a Storyteller
+    accepted it, and `submit_chart` on a board whose approval mode pre-approves (D41), where nobody
+    did. The write and the bookkeeping are the same in both; `resolved_by` is the one thing that
+    differs, and it is **NULL** for the pre-approval because a decision a rule made is not a
+    person's.
+    """
+    with transaction.atomic():
+        _write_accepted_chart(session, submission)
+        submission.state = HexTileSubmission.STATE_ACCEPTED
+        submission.resolved_by = None if request is None else _ruling_account(request)
+        submission.resolved_at = timezone.now()
+        submission.resolution_reason = (
+            reason
+            if request is not None
+            else "Approved by this board's rule: it writes a chart as it is submitted."
+        )
+        submission.save(
+            update_fields=["state", "resolved_by", "resolved_at", "resolution_reason"]
+        )
+    return submission
+
+
+def _write_accepted_chart(session, submission) -> None:
+    """Hand an accepted chart to the one writer that owns that kind of content (D29).
+
+    It calls the **write** rather than the door: `place_tile_challenge` and `update_tile` each ask
+    for a Storyteller's request, and a ruling that a board made by rule carries none (D41). Those
+    two private names are reached across the module boundary deliberately — there is one write here
+    either way, and a second *public* spelling of it is exactly what this design exists to avoid
+    (the same call `hex_service` makes on `discord_bingo._faction_color_for`).
+
+    Neither writer is told who is asking, and neither needs to be: what a tile's content may be is
+    decided by `HexTile`'s own rules, and who may ask was settled at the door — for the Storyteller's
+    ruling in `resolve_submission`, for the pre-approval in `submit_chart`.
+    """
     tile = submission.tile
     if submission.challenge_item_id:
-        hex_edit_service.place_tile_challenge(
-            request, session, tile, item_id=submission.challenge_item_id
+        hex_edit_service._place_tile_challenge(
+            session, tile, item_id=submission.challenge_item_id
         )
         return
-    hex_edit_service.update_tile(
-        request,
+    hex_edit_service._update_tile(
         session,
         tile,
         fields={

@@ -2611,3 +2611,292 @@ Enter in the search box searches. Nothing about the write changed: it is still o
   click and the hint says so, but a tablet reading an R3 board is a case the old behaviour served
   better. Options: keep pan + Fit; auto-Fit below a width threshold; or responsive cell sizes below
   a breakpoint. *Decided by: the user, by looking.*
+
+## 26. Brief — the status trigger, the chart door, and the board's approval mode (2026-12-11, D39–D41)
+
+Asked for as one message: *"a slight menu trigger"* — while a board is in **Lobby / Staging** its
+Storyteller can edit the ring size and adjust the board from saved library nodes; **everyone,
+including anonymous readers**, can see "Chart this tile"; an anonymous charter picks from the
+compendium's categories, a signed-in one may *also* suggest their own; and the board's
+Storyteller/creator/admin chooses how charts are approved — **Storyteller Approve All**,
+**Storyteller Approve Custom**, or a **Rep System Approval** that is TBD.
+
+### 26.1 What exists (verified 2026-12-11, against the code)
+
+* **The status is a label and nothing else.** `HexSession.status` is `lobby | active | complete`
+  (default `active`), set by `hex_edit_service.set_status` (Storyteller + not archived), and a grep
+  over the whole app finds **no permission, service or view that reads `HexSession.status`** — only
+  the header chip and the manage panel's button. The trigger this slice wants does not exist yet;
+  the column is waiting for its first meaning.
+* **The rail already carries everything a chart needs** (D28–D32): `HexTileSubmission` — kind
+  `chart|evidence`, state `proposed|accepted|rejected`, **either** a `challenge_item` **or**
+  `title` + `body_md` + `claimed_difficulty`, plus `reason`, a nullable `resolved_by` and a
+  `resolution_reason`. `submit_chart(session, participant, tile, *, item_id=…, title=…, body_md=…,
+  claimed_difficulty=…, reason=…)` is the one entry, and the *view* resolves the participant.
+* **The chart form is already both shapes**: `<select id="hex-chart-item">` whose first option is
+  **"— write my own —"**, then proposed title / detail / claimed tier / why. It renders when
+  `canChartHere(tile)` = `CAN_SUBMIT && tile.empty && !tile.locked`.
+* **Who may chart today**: `hex_access.can_submit` = **any signed-in user** (D28's own answer).
+  `can_resolve_submission` = the board's Storyteller. `hex_service.get_or_join_participant(session,
+  user)` returns **`None` for an anonymous caller**, and it is the one spelling of "join this board"
+  (a claim joins you, so does a submission).
+* **A user-less participant is already legal**: `HexParticipant.user` is nullable and its unique
+  constraint is gated on `user IS NOT NULL` — a Discord-only member is exactly that row — but
+  nothing on the web creates one. The precedent for an anonymous *standing* on a board is
+  `hex_access.grant_storyteller`, which remembers an anonymous creator's board code in their own
+  Django session (bounded to the last 50).
+* **`is_storyteller` has three ways and no others**: creator (signed in), a named co-Storyteller, or
+  that session grant. **Staff is not one of them.**
+* **The library's axes are tier and category.** `HexChallengeItem` (`difficulty` 1–4 *is* its REZ
+  tier, `category` FK, `is_active`), `HexCategory` (slug/name/icon/colour/description/sort order);
+  the hub groups by tier (`_challenge_groups`). **There is no "genre"** — the string does not occur
+  anywhere in `spacemarches`.
+* **The library search does not know what is already on the board**: the drawer's query takes `tier`
+  and `q` only, so the same challenge can be proposed for two nodes, or placed on one and proposed
+  for the next.
+* **Nothing adjusts a board from the library after creation.** A resize is additive and re-deals
+  nothing (D24/D25) — deliberately, because people are playing against the board it would move.
+
+### 26.2 What is missing precisely
+
+1. The status gates nothing, so there is no "menu trigger" to point at.
+2. No **unplaced** filter exists on the library query, so "chart this node with something not
+   already here" is not a thing the picker can offer.
+3. Anonymous readers **see no chart form and cannot submit** — and there is **no identity to attach a
+   submission to**, because `HexTileSubmission.participant` is a non-null FK.
+4. "Write your own" and "pick from the library" are not separated by *who is asking*: both are on
+   one form behind the signed-in gate.
+5. There is no approval mode, and **the one that means "no waiting" cannot run where the
+   submission is made**: `resolve_submission` requires a Storyteller's request, and the write it
+   performs (`place_tile_challenge` / `update_tile`) each call `_require_storyteller` again. An
+   auto-accept has to be given an actor deliberately rather than faked with one.
+6. A lobby resize that re-lays a board from the library does not exist — and it is the one place it
+   would be safe, because nothing is at stake yet.
+
+### 26.3 Decisions to settle
+
+* **D39 — who is an anonymous charter?** Whether they become a real (user-less) participant of the
+  board, remembered in their own session like the anonymous Storyteller grant — or a submission is
+  allowed to carry no participant at all. *Decided by: the user.*
+  **ANSWERED 2026-12-11:** *"Hmm - Anonymous, named a single seat 'Audience'"* — the board gets **one
+  user-less participant called "Audience"**, created on the first anonymous chart and shared by
+  every anonymous reader of that board; a chart of one's own stays the thing an account adds. Built
+  as §27.2 below.
+* **D40 — what does the lobby resize do?** Whether a resize in Lobby / Staging re-lays the board from
+  the library (and whether the control is *only* there), while a live board keeps D24/D25's rule
+  that a resize moves nothing. *Decided by: the user.*
+  **ANSWERED 2026-12-11: never re-lay, always additive** — *"a slider? 0-99 (regular EP roll -
+  perhaps style it the same?) to determine how much of the ring (or perhaps a button for 'one ring' to
+  'all board') is populated vs 'unassigned' (defaulting to unassigned if there are no more unique
+  tiles to put on board"*. So the lobby trigger is not a re-lay: the ring control keeps D24/D25's
+  additive rule everywhere, and what Lobby / Staging adds is a **deploy** — fill *unassigned* nodes
+  from the saved library up to a chosen share (0–99, the EP roll's own presentation), never touching a
+  node that says anything, and leaving the rest Unassigned when the library runs out of unique
+  items. **Recorded and not built** (§27.3).
+* **D41 — which approval modes ship, and who may set them?** 'Storyteller Approve Custom' is today's
+  behaviour and the only one with no new machinery. 'Approve All' needs an actor for the write;
+  'Rep System Approval' is explicitly TBD and there is no tally that decides anything
+  (`HexSubmissionRating` records opinions only, Q31). *Decided by: the user.*
+  **ANSWERED 2026-12-11:** *"Custom + Approve All"* — both ship, `HexSession.chart_approval` defaults
+  to Custom, and **the reputation mode is not offered at all** rather than offered and inert: there
+  is no tally to read, so the field's two choices are the two behaviours the code has (§27.2).
+* **Does "admins" add a fourth way to hold board authority?** `is_storyteller` has exactly three. If
+  staff may set the approval mode (or resize a board they do not own), that is a new rule and gets
+  its own test rather than being folded into the existing one silently. *Decided by: the user.*
+  **ANSWERED 2026-12-11:** *"Staff joins is_storyteller as a fourth way"* — **D42**: an admin holds
+  Storyteller authority on every board (its content, its grid, its rulings, this setting). `is_owner`
+  is deliberately untouched, so naming co-Storytellers stays the creator's alone (§27.2, with both
+  halves pinned).
+
+### 26.4 What the data does not support
+
+* **A genre.** The library has tiers and categories; "compendium/categories/genre" names one axis
+  that exists (category) and one that does not. The picker can filter by tier and category; anything
+  called a genre would first have to be modelled.
+* **A reputation that decides.** `HexSubmissionRating` stores what people thought; nothing reads a
+  tally to make a ruling, and Q31 keeps it that way until someone decides otherwise.
+
+### 26.5 Non-goals for this pass
+
+* The reputation system itself (D41 records the mode's name and ships it *disabled*, or not at all).
+* Anonymous users writing their own content — the ask is that they pick from the library.
+* Gating *claims* or play behind the status: the ask names the ring-size control and the chart door.
+* Re-litigating D24/D25 for live boards: whatever the lobby rule becomes, a board with marks on it
+  still never moves.
+
+### 26.6 What will pin it
+
+* The status trigger: a test per rule (what is offered in `lobby` that is not offered in `active`).
+* The anonymous door: a chart from an anonymous client lands, is attached to a participant, and the
+  *same* browser session gets the same participant back; the service still refuses what it always
+  refused (nothing but an empty node, one live chart per node per participant).
+* The unplaced filter: a query that never returns an item the board already carries.
+* The approval modes: one test per mode, and for 'Approve All' a test that the write happened
+  **once**, through the existing writer, with the ruling recorded as the system's rather than a
+  person's.
+
+## 27. As built — the chart door is open to the audience, and the board decides how it approves (2026-12-11, D39/D41/D42)
+
+The first half of the same message that produced §26's brief: *"Users of all kinds (public, logged in)
+can see the 'Chart this tile' nodes... Public users (anon) can 'chart the tile' with any unplaced
+tiles from the compendium/categories/genre. Logged in users additionally get an option to suggest
+their own... Storytellers/board creator/admins can choose between '{Rep System Approval - TBD}'
+'Storyteller Approve All' 'Storyteller Approve Custom'."*
+
+### 27.1 The rule, in one paragraph
+
+An anonymous reader charts an empty node as the board's single **Audience** seat, choosing from the
+catalogue of challenges the board **does not already carry**; a signed-in reader may additionally
+*describe* one of their own. Both arrive as the same rail row a signed-in charter has always written
+(`HexTileSubmission`, D28–D31), and the board's Storyteller — staff included, since D42 — decides what
+happens to it: **Custom** leaves it awaiting a ruling, **All** writes it to the node as it is
+submitted and records that no person ruled. The lobby *trigger* in that same message (D40) is decided
+and not built; §27.3 carries the design.
+
+### 27.2 What exists now (each pinned by a test that names what it pins)
+
+* **The Audience seat** — `HexParticipant.is_audience` plus a **partial unique constraint on
+  `(session)` where `is_audience`** (migration `0033_audience_seat_and_chart_approval`), and
+  `hex_service.get_or_join_audience(session)` beside `get_or_join_participant` (the two questions stay
+  two functions; the anonymous caller is answered `None` by the account one, on purpose).
+  `AUDIENCE_DISPLAY_NAME = "Audience"` is the one spelling of the name. It is a real roster row
+  because it owns real content, and its costs are written down at the function: what one anonymous
+  reader submits, the next may withdraw. No seat existed before the first anonymous chart and none is
+  made for a board nobody charts on.
+* **The door** — `hex_access.can_submit` returns **True for everyone** now (it was "any signed-in
+  user"); `can_claim` is untouched, so the Audience holds no marks, appears in no bingo and can
+  document nothing, and `submit_evidence` refuses it with its own words ("Mark the field first").
+* **Staff as the fourth way** (D42) — `hex_access.is_storyteller` gains `user.is_staff` before any
+  other standing, so every board write that already asks *this* function opens at once and needs no
+  second spelling. `is_owner` does not move: `test_staff_may_not_name_co_storytellers` and
+  `test_staff_gets_the_panel_but_not_the_creators_powers` hold that edge.
+* **What may be charted** — `submit_chart` refuses a challenge the board already carries (*"That
+  challenge is already on this board"*), and `api_hex_library` **omits those items for a caller who
+  cannot curate** (a Storyteller's own list is the whole catalogue: placing one challenge on two nodes
+  is theirs to do). A written chart from the Audience seat is refused in the service as well as
+  unoffered in the form.
+* **The approval mode** — `HexSession.chart_approval` (`CHART_APPROVAL_CUSTOM` default /
+  `CHART_APPROVAL_ALL`) with `CHART_APPROVAL_CHOICES` as the one list, `hex_edit_service.CHART_APPROVAL_MODES`
+  read off it, `set_chart_approval` (Storyteller + editable board + a value the field offers — the
+  same shape as `set_status`), the `CHARTS` select and *Set approval* button on the manage panel, and
+  the `approval` action on the board endpoint.
+* **One write, two doors** — `place_tile_challenge` / `update_tile` each split into the door (which
+  asks for a Storyteller's request) and the **write** (`_place_tile_challenge` / `_update_tile`, no
+  authority asked). `hex_submission_service._accept_submission` is the one ruling — reached by a
+  Storyteller's `resolve_submission` and by a pre-approving board's `submit_chart` — and it is why an
+  accepted node is still written by exactly one function per kind of content (D29 holds).
+* **A rule's decision is not a person's** — a pre-approved row is `resolved_by = NULL` with a
+  `resolution_reason` that says so, the auto-accept runs inside the submitting transaction (a chart
+  the writer refuses takes the row with it), and the rail's wording is decided **by the server** as
+  `resolution.by_label`: "Ruled by <name>", "Confirmed by the player" (evidence, D31), or "Approved by
+  this board's rule". The template used to choose between the first two itself, which told the reader
+  a person had confirmed what a rule did.
+* **The page** — the rail note reads what *this* board does with a chart (and the payload carries
+  `chart_approved_on_submit`, decided in the view from the field's own constant, so neither the
+  template nor its JavaScript spells `st_all`); an anonymous reader is told which seat they chart as;
+  the chart form's authoring fields (title / detail / claimed tier) exist only for a signed-in reader,
+  whose select keeps "— write my own —" as its first option.
+
+### 27.3 D40 — the lobby trigger and the deploy dial: decided, not built
+
+The user's answer is quoted in §26.3. What it means for the code, so the next pass does not have to
+re-derive it: `HexSession.status` finally gets a **reader** — a `deploy_staging_content(session, …)`
+offered in Lobby / Staging that fills **unassigned** nodes from the library, never moving a node that
+says anything (D24/D25 stand at every status) — with the share it fills to as a 0–99 value presented
+the way the system's roll is presented, a scope of the new ring or the whole board, and the remainder
+left **Unassigned** when the library has no unique items left. It writes through
+`hex_edit_service.place_tile_challenge` (the one writer for one node) over a set of nodes the engine's
+allocator chose, which is the same division creation already uses: the engine decides *which*, the
+service writes *once per node*. The ring control itself is **not** gated on the status.
+
+### 27.4 Open questions
+
+* **Q39 — an exhausted library leaves nothing to chart.** Since D39 a charter may only pick a
+  challenge the board does not carry, and creation **deals the library it is built with** onto the
+  tiles. On the dev board `1RK1DT` (169 tiles, a 16-item library) every item was placed at creation,
+  so the picker was empty until two probe items were added. On production's library (hundreds of
+  items) there is a surplus and the rule works; on a small library the charter's door is *"sign in to
+  describe your own"*. Options: accept it (the Storyteller grows the catalogue, or the charter signs
+  in); let a chart reuse a challenge that stands on a node the reader **cannot see**; or seed boards
+  with fewer items than the library holds. *Decided by: the user.*
+* **Q40 — what a refusal tells a reader.** A hand-written POST naming a challenge the board carries is
+  refused with *"That challenge is already on this board"*, which tells the caller something about a
+  node they may not see (a locked cell's content is left out of the board payload). The picker itself
+  now discloses nothing (the endpoint filters), so this is the residual: keep the sentence, or answer
+  without saying why. *Decided by: the user.* Note that the disclosure is already made by the rule
+  itself — an *item that is on the board* is a fact about this board — so the honest fix, if one is
+  wanted, is to re-word the refusal rather than to hide the filter.
+
+### 27.5 What the data still does not support
+
+A **genre**: the library's axes are tier and category, and nothing in `spacemarches` says "genre"
+(§26.4). A **reputation**: `HexSubmissionRating` records opinions and decides nothing (Q31), so the
+third approval mode is not offered rather than offered and inert.
+
+### 27.6 The browser check (2026-12-11, fresh port 8022)
+
+The dev server on 8021 (D37) was left alone and a **new** one started on 8022 with `--noreload`, and
+the anonymous half was driven on `http://localhost:8022/...` — a different **host** for cookies, so a
+genuinely logged-out session while the 127.0.0.1 session stayed signed in as the board's Storyteller.
+Board `1RK1DT` (R7, 169 tiles, all 16 library items placed, plus two items added for this check).
+What was seen, on the page and in the DB:
+
+* Anonymous, Custom: `can_submit true`, `audience_display_name "Audience"`,
+  `chart_approved_on_submit false`; rail note *"…the Storyteller accepts or refuses it, and nothing
+  is written to the node until they do… You are charting as **Audience** — sign in to describe a
+  challenge of your own, keep your charts as yours, and document a mark."*; the chart form has **no**
+  title / detail / tier field, its select offers exactly the one unplaced tier-1 challenge, and it
+  carries the choose-from-the-compendium note. Chart submitted → rail card *"by Audience (you)"* with
+  *Withdraw*, log *"Chart submitted — the Storyteller decides."*, and the node still *"No objective
+  recorded for this node."* — nothing written.
+* Storyteller session, 127.0.0.1: the manage panel's **CHARTS** select offers exactly
+  `st_custom` / `st_all` and *Set approval* sets it (*"Chart approval updated."*); after a reload the
+  anonymous reader's note reads *"this board approves charts as they are submitted, so it is written
+  to the node at once"* and the payload flips `chart_approved_on_submit true`.
+* Anonymous, Approve All: chart submitted → log *"Chart submitted — this board writes it to the node."*,
+  the node immediately reads *"Category Infosec & Mesh Intrusion · 1 REZ"* with the challenge's
+  description, and the rail card reads **Accepted … "Approved by this board's rule"** with the
+  auto-accept's own reason. In the database: submission 6 `state=accepted` `resolved_by NULL`,
+  `resolution_reason "Approved by this board's rule: it writes a chart as it is submitted."`, one
+  `Audience` participant (`user NULL`) holding both charts, and node `(-1, 1)` carrying item 18.
+* Storyteller session, same node: the chart form *does* offer "— write my own —" and the title /
+  detail / tier fields, and the picker is the **whole** catalogue (the tier filter's 5 items, not the
+  charter's 1) — the curator's list, as designed.
+* No console errors on any of the three loads.
+
+The board's approval mode was returned to `st_custom` afterwards; the two Audience charts, the seat
+and the two probe items (*"Audience Probe — Green"* / *"— Red"*, one still unplaced) are left in the
+shared dev DB. The server for this check is on **127.0.0.1:8022**.
+
+### 27.7 The mistakes this pass made, and what each one is worth
+
+1. **A filter in the template read a JavaScript global that does not exist.** The first version of
+   "do not offer what the board carries" filtered `curateItems` by `board.tiles` — and `board` is not
+   a variable in that page: the parsed payload is `boardData`, and `board` resolved through the
+   browser's *named element* globals to the `<script id="board">` element, so `board.tiles` was
+   `undefined` and the filter kept everything. A Django test *did* pin the function, and it pinned its
+   **source text** — which was exactly as written. The browser check found it in one look: the picker
+   offered five challenges, four of them standing on the board. **Rule 28, second lesson: a pin must
+   own the *value*, not the text.** The rule moved to the endpoint (`api_hex_library`), where a test
+   asserts the list, and the drawer's comment now says why a filter *there* would be a weaker second
+   spelling anyway (it cannot see a node's content the reader was never shown).
+2. **"Confirmed by the player" for a decision a rule made.** The rail card chose its wording in the
+   template from `resolution.by` alone, so an auto-accepted chart fell through to the evidence
+   wording. Split into three answers **on the server** (`resolution.by_label`), because the page
+   cannot tell an auto-accepted chart from an evidence row by looking: both have no ruler.
+3. **A fixture whose challenge was already on the board.** `SubmissionTestCase` created its one
+   library item *before* the board — and creation **deals the library onto the tiles**, so every test
+   that charted it was charting something the board carried. Under the new rule that is a refusal, and
+   eleven tests said so at once. The fix is the fixture's ordering (item after board, with the
+   assertion that says why), and the reason it is instructive: the rail's fixtures had been quietly
+   exercising "chart with something the board already has" for a year, which is a case the product now
+   refuses.
+4. **`resolved_by = request.user` for an anonymous Storyteller.** Found by reading `resolve_submission`
+   against its own promise while splitting the accept path, not by a test: an anonymous board creator
+   *may* rule (their session grant is one of the four ways), and `request.user` is then `AnonymousUser`,
+   which the FK rejects with a `ValueError` — a **500 where a ruling should be**. Now
+   `_ruling_account(request)`, pinned by `test_an_anonymous_storyteller_may_rule_and_the_ruling_records_no_account`.
+5. **A probe script that asserted on the substring `"import re"`** and failed because the file also
+   contains `from django.urls import reverse`. Not shipped — but it is the same species as mistake 1:
+   a check that matches text will pass or fail on text, and the fix is to assert the thing, not its
+   spelling.

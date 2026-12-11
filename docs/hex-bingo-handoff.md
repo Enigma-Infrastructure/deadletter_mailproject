@@ -1200,3 +1200,99 @@ were columns (`unplaced_selection_count` is an attribute `create_hex_session` *r
 matters most is the **pin that could not fail**: the old builder-options test scraped every
 `<option value="N">` on the page and kept passing after the range moved, on the *integrity* select's
 numbers. It reads the radius select's own options now (AGENTS.md rule 28).
+
+## 25. Checkpoint — 2026-12-11: anyone may chart a node, and the board decides whether a chart waits (D39/D41/D42)
+
+**The line that started it:** *"Users of all kinds (public, logged in) can see the 'Chart this tile'
+nodes... Public users (anon) can 'chart the tile' with any unplaced tiles from the compendium/
+categories/genre. Logged in users additionally get an option to suggest their own... Storytellers/
+board creator/admins can choose between '{Rep System Approval - TBD}' 'Storyteller Approve All'
+'Storyteller Approve Custom'."* — one message carrying a door, a library filter, an approval setting
+and a role question, and half of a second feature (the lobby trigger, §25.5).
+
+### 25.1 What the recon said before any code
+
+The brief is `docs/mesh-app.md` §26 and it was written first, so the four things it found are the
+reason this pass is shaped the way it is:
+
+1. **`HexSession.status` gated nothing.** The Lobby / Staging menu item is in the message, and the
+   field existed already — but nothing in `spacemarches` read it outside the model. So the *status
+   trigger* could not simply be wired up; it needed a rule of its own (D40, §25.5).
+2. **No "genre" exists** anywhere in the data. The library's axes are tier and category
+   (`HexChallengeItem`), so "unplaced tiles from the compendium/categories/genre" is a catalogue
+   question this pass cannot answer, and it was recorded rather than invented (§27.5 of the topical
+   doc).
+3. **An anonymous caller had no participant.** `hex_service.get_or_join_participant` answers `None`
+   for a caller with no account, and `HexTileSubmission.participant` is a non-null FK — so "anonymous
+   may chart" was not a permission change, it was an object the schema did not have.
+4. **`is_storyteller` had exactly three ways**, and staff was not one of them: an admin could not
+   rename a board they did not own. The user's answer made that a rule change (D42) with two halves,
+   only one of which moved.
+
+### 25.2 What shipped
+
+* **The Audience** (D39): one user-less `HexParticipant` per board, `is_audience=True`, named
+  **"Audience"** from `hex_service.AUDIENCE_DISPLAY_NAME`, made on the first anonymous chart by
+  `get_or_join_audience` — find-or-create, with the **partial unique constraint**
+  (`uniq_hex_audience_per_session`) as the thing that makes it one even under a race. Migration
+  `0033_audience_seat_and_chart_approval`.
+* **The door**: `hex_access.can_submit` is `True` for everyone; `can_claim` (and therefore marks,
+  bingoes and evidence) is unchanged, and `submit_evidence` tells the Audience to mark the field
+  first. A written chart from the seat is refused in the service, not merely absent from the form.
+* **Staff as the fourth way** (D42): `is_staff` is checked before creator/co-ST/administrator, so a
+  board write that asks `is_storyteller` opens for an admin at once. `is_owner` is untouched —
+  pinned both ways (`test_staff_holds_storyteller_authority_on_a_board_they_do_not_own`,
+  `test_staff_may_not_name_co_storytellers`).
+* **The approval mode** (D41): `HexSession.chart_approval` (`st_custom` default / `st_all`),
+  `set_chart_approval` behind the Storyteller's authority, the **CHARTS** select on the manage panel,
+  and an `approval` action on the board endpoint. `CHART_APPROVAL_MODES` is read off the field's own
+  `CHART_APPROVAL_CHOICES`, so the panel and the door cannot drift from the field.
+* **One writer, still**: `place_tile_challenge`/`update_tile` split into a door and a write, and
+  `_accept_submission` is now the **one** ruling — reached by a Storyteller's accept and by a
+  pre-approving board's submit. An auto-accepted row has `resolved_by NULL` and a reason that says a
+  rule did it, and the rail's wording for any ruling is now the server's (`resolution.by_label`).
+* **The library filter**: `api_hex_library` omits the challenges the board carries for a caller who
+  cannot curate. The Storyteller's own list stays the whole catalogue, because placing one challenge
+  on two nodes is theirs to do.
+
+### 25.3 What the browser check found that the tests could not
+
+The first version of the library filter lived in the template and read `board.tiles` — and **`board`
+is not a variable on that page**: the parsed payload is `boardData`, and `board` resolved through the
+browser's named-element globals to the `<script id="board">` element, so the filter compared against
+`undefined` and kept everything. **A Django test pinned that function and passed**, because it pinned
+the function's *source text*. The browser check saw it in one look — five options where there should
+have been one, four of them standing on the board — and the rule moved to the endpoint, where a test
+asserts the list.
+
+That is **rule 28's second lesson** (`AGENTS.md`): *a pin must own the value it pins, not the text of
+the thing that computes it.* The first lesson (2026-12-10n) was a pin that scraped every option on the
+page; this one is a pin that read a string. Both are the same failure — the pin was about the code
+rather than about the answer.
+
+### 25.4 What was left as it was
+
+* `HexSubmissionRating` still decides nothing (Q31), which is why **the reputation mode is not offered
+  at all** — a select that offers a behaviour nothing implements is worse than two that ship.
+* The Audience seat is a real roster row, and that has costs, written down at the function that makes
+  it: what one anonymous reader submits, the next may withdraw. The alternative (a submission with no
+  participant) would have been a schema lie about who wrote it.
+* **Q39** is new and honest: on a board whose library is *entirely* dealt onto its tiles at creation —
+  which is what the dev board `1RK1DT` is — an anonymous picker is empty until the Storyteller adds
+  items. Production's library is hundreds of items and a board places one per node, so the surplus is
+  the door's supply; the question is what a *small* library should do (§27.4).
+
+### 25.5 D40 — the lobby trigger: decided, not built
+
+The user's answer (*"never re-lay, always additive"*, plus a 0–99 deploy dial in the roll's own
+presentation, "one ring" to "all board", defaulting to unassigned when the library has nothing left)
+is recorded in `docs/mesh-app.md` §26.3 and its design in §27.3: a `deploy_staging_content` that fills
+**unassigned** nodes through the one writer per node, offered at Lobby / Staging but not gated on it,
+with the ring control itself ungated. Nothing of it is in this pass, deliberately.
+
+**Verified:** `manage.py check` — no issues; `makemigrations --check --dry-run` — no changes;
+`test_hex_submission` **75 OK**, `test_hex_bingo` **142 OK**, `test_hex_edit` **90 OK**,
+`test_hex_layout` **41 OK**, `test_templates` **4 OK**; the whole suite (`manage.py test --parallel 4`)
+— **`Ran 1690 tests in 441.315s — OK (skipped=1)`** (1665 before this pass). Browser check on `1RK1DT` over a **fresh port (8022)** with
+the anonymous half on `localhost` (a different host, hence a different session) and the Storyteller's
+on `127.0.0.1`; no console errors; the board's approval mode returned to `st_custom` afterwards.

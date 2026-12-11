@@ -1,5 +1,6 @@
 """Tests for the Hex-Bingo / Simulspace Mesh App (engine, renderers, API, canvas)."""
 
+import json
 import re
 from io import BytesIO
 
@@ -7,7 +8,7 @@ from PIL import Image
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
 
 from spacemarches.models import (
@@ -20,7 +21,7 @@ from spacemarches.models import (
     HexTileClaim,
     PlayerCategoryProgress,
 )
-from spacemarches.services import hex_access, hex_engine
+from spacemarches.services import hex_access, hex_engine, hex_service
 from spacemarches.services.hex_layout import (
     CHECKER_DASH,
     CONTENT_BANDS,
@@ -2136,3 +2137,79 @@ class SeedGradientTests(TestCase):
                 )
                 self.assertEqual(first, again, f"{algorithm}/{profile}: the seed does not pin it")
                 self.assertNotEqual(first, other, f"{algorithm}/{profile}: the seed does nothing")
+
+
+class ChartDoorOnTheCanvasTests(TestCase):
+    """D39/D41 where a *reader* meets them: the board payload, and what the rail promises.
+
+    The rules themselves are pinned beside their services (`test_hex_submission`). What is pinned
+    here is the second telling a page renders from, because a page can disagree with the service
+    silently: a rail still promising "nothing is written until the Storyteller accepts" on a board
+    that writes a chart at once, or still asking an anonymous reader to sign in to chart, would be
+    describing a board this server does not run.
+    """
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="door-owner", password="pw")
+        self.session = make_session(
+            mode="bingo_standard", grid_radius=MIN_GRID_RADIUS, created_by=self.owner
+        )
+
+    def canvas(self, client=None):
+        response = (client or Client()).get(
+            reverse("spacemarches:hex_canvas", kwargs={"code": self.session.code})
+        )
+        self.assertEqual(response.status_code, 200)
+        return response.content.decode()
+
+    def board_payload(self, client=None):
+        """The JSON the canvas is drawn from — the same object its JavaScript reads."""
+        block = re.search(
+            r'<script id="board" type="application/json">(.*?)</script>', self.canvas(client), re.S
+        )
+        self.assertIsNotNone(block, "the canvas no longer carries the board payload")
+        return json.loads(block.group(1))
+
+    def set_approval(self, mode):
+        self.session.chart_approval = mode
+        self.session.save(update_fields=["chart_approval"])
+        return mode
+
+    def test_the_payload_opens_charting_to_a_reader_with_no_account(self):
+        payload = self.board_payload()
+        self.assertTrue(payload["can_submit"])
+        self.assertEqual(payload["audience_display_name"], hex_service.AUDIENCE_DISPLAY_NAME)
+
+    def test_the_payload_says_whether_a_chart_is_written_as_it_is_submitted(self):
+        """The page must not have to spell a choice to find out what it means (rule 27)."""
+        payload = self.board_payload()
+        self.assertEqual(payload["chart_approval"], HexSession.CHART_APPROVAL_CUSTOM)
+        self.assertFalse(payload["chart_approved_on_submit"])
+        self.set_approval(HexSession.CHART_APPROVAL_ALL)
+        payload = self.board_payload()
+        self.assertEqual(payload["chart_approval"], HexSession.CHART_APPROVAL_ALL)
+        self.assertTrue(payload["chart_approved_on_submit"])
+
+    def test_the_rail_note_says_what_this_board_does_with_a_chart(self):
+        self.set_approval(HexSession.CHART_APPROVAL_ALL)
+        html = self.canvas()
+        self.assertIn("this board approves charts as they are submitted", html)
+        self.set_approval(HexSession.CHART_APPROVAL_CUSTOM)
+        html = self.canvas()
+        self.assertIn("the Storyteller accepts or refuses it", html)
+        self.assertNotIn("this board approves charts as they are submitted", html)
+
+    def test_an_anonymous_reader_is_told_which_seat_they_chart_as(self):
+        html = self.canvas()
+        self.assertIn("You are charting as", html)
+        self.assertIn(hex_service.AUDIENCE_DISPLAY_NAME, html)
+        # The door it used to offer for charting is gone with the rule it belonged to.
+        self.assertNotIn("Sign in</a> to chart a node or document a mark", html)
+
+    def test_a_signed_in_reader_is_told_nothing_about_the_audience_seat(self):
+        client = Client()
+        client.force_login(self.owner)
+        html = self.canvas(client)
+        self.assertNotIn("You are charting as", html)
+        # And the rail still describes the other half of it, which does want an account.
+        self.assertIn("documents a node you have marked yourself", html)

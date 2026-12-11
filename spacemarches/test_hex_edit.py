@@ -19,7 +19,13 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from spacemarches.models import HexChallengeItem, HexTile, HexTileClaim, HexSteward
+from spacemarches.models import (
+    HexChallengeItem,
+    HexSession,
+    HexTile,
+    HexTileClaim,
+    HexSteward,
+)
 from spacemarches.services import hex_engine
 from spacemarches.services.hex_engine import MAX_GRID_RADIUS, MIN_GRID_RADIUS
 from spacemarches.services.hex_layout import UNCHARTED_BAND
@@ -117,6 +123,36 @@ class HexBoardEditTests(BoardEditTestCase):
         self.assertEqual(status, 200)
         self.session.refresh_from_db()
         self.assertEqual(self.session.status, "complete")
+
+    def test_staff_holds_storyteller_authority_on_a_board_they_do_not_own(self):
+        """D42: the **fourth** way to hold it, and the only one that is not about this board."""
+        staff = User.objects.create_user(username="board-staff", password="pw", is_staff=True)
+        staff_client = Client()
+        staff_client.force_login(staff)
+        status, _payload = post_json(
+            staff_client, self.url("api_hex_board_update"), {"action": "rename", "title": "Staff cut"}
+        )
+        self.assertEqual(status, 200)
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.title, "Staff cut")
+        # And it is staff, not everybody: a signed-in stranger still cannot.
+        status, _payload = post_json(
+            self.stranger_client, self.url("api_hex_board_update"), {"action": "rename", "title": "Not mine"}
+        )
+        self.assertEqual(status, 403)
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.title, "Staff cut")
+
+    def test_staff_may_not_name_co_storytellers(self):
+        """`is_owner` is untouched by D42 — naming co-Storytellers stays the creator's alone (D11)."""
+        staff = User.objects.create_user(username="naming-staff", password="pw", is_staff=True)
+        staff_client = Client()
+        staff_client.force_login(staff)
+        status, _payload = post_json(
+            staff_client, self.url("api_hex_stewards"), {"action": "add", "username": self.stranger.username}
+        )
+        self.assertEqual(status, 403)
+        self.assertFalse(HexSteward.objects.exists())
 
     def test_an_unknown_action_is_refused_not_ignored(self):
         status, payload = post_json(
@@ -716,6 +752,34 @@ class HexManagePanelTests(BoardEditTestCase):
         self.assertContains(page, 'data-grid-action="add_ring"')
         self.assertContains(page, "var IS_STORYTELLER = true")  # the node editor is armed for them
 
+    def test_the_manage_panel_offers_exactly_the_modes_the_field_has(self):
+        """Read out of the *approval* select, not the page (rule 28).
+
+        The page carries several selects — the status one, the tier pickers, the library picker —
+        and a scrape of every `<option value="...">` would pass on another control's values.
+        """
+        self.session.chart_approval = HexSession.CHART_APPROVAL_ALL
+        self.session.save(update_fields=["chart_approval"])
+        page = self.owner_client.get(reverse("spacemarches:hex_canvas", kwargs={"code": self.session.code}))
+        html = page.content.decode()
+        select = re.search(r'<select id="hex-manage-approval"[^>]*>(.*?)</select>', html, re.S)
+        self.assertIsNotNone(select, "the manage panel has no approval control")
+        options = re.findall(r'<option value="([^"]+)"', select.group(1))
+        self.assertEqual(options, [value for value, _label in HexSession.CHART_APPROVAL_CHOICES])
+        for winner in re.findall(r'<option value="([^"]+)" selected>', select.group(1)):
+            self.assertEqual(winner, HexSession.CHART_APPROVAL_ALL)
+        self.assertIn("Storyteller Approve All", select.group(1))
+
+    def test_staff_gets_the_panel_but_not_the_creators_powers(self):
+        """D42 widens `is_storyteller`, not `is_owner`: the panel appears, the naming does not."""
+        staff = User.objects.create_user(username="panel-staff", password="pw", is_staff=True)
+        staff_client = Client()
+        staff_client.force_login(staff)
+        page = staff_client.get(reverse("spacemarches:hex_canvas", kwargs={"code": self.session.code}))
+        self.assertContains(page, "Board · Storyteller")
+        self.assertContains(page, 'id="hex-manage-approval"')
+        self.assertNotContains(page, 'id="hex-steward-name"')
+
     def test_an_archived_board_offers_restore_and_nothing_else(self):
         post_json(self.owner_client, self.url("api_hex_board_update"), {"action": "archive"})
         page = self.owner_client.get(reverse("spacemarches:hex_canvas", kwargs={"code": self.session.code}))
@@ -1111,6 +1175,34 @@ class HexContentCurationTests(BoardEditTestCase):
         status, listing = self.get_json(self.author_client, self.library_url)
         self.assertEqual(status, 200)
         self.assertNotIn(self.mine.id, [it["id"] for it in listing["items"]])
+
+    def test_a_charters_catalogue_leaves_out_what_the_board_already_carries(self):
+        """D39: a challenge standing on a node is this board's content — a charter may not chart it.
+
+        Filtered **in the endpoint**, and a locked node is the reason: the board payload leaves out
+        the content of a node a reader may not see, so a filter in the drawer would offer this item
+        and learn about the hidden node only by being refused. (The first version of this filter was
+        written in the template, read a JavaScript global named `board` that does not exist, and so
+        filtered nothing at all — found in the browser check on 2026-12-11, which is why the rule
+        lives here where a test owns the value and not the source text.)
+        """
+        self.place(self.owner_client, self.mine)  # the Storyteller puts it on the centre node
+        tile = HexTile.objects.get(session=self.session, q=0, r=0)
+        tile.state = "locked"
+        tile.save(update_fields=["state"])
+
+        status, listing = self.get_json(self.stranger_client, self.library_url)
+        self.assertEqual(status, 200)
+        listed = [it["id"] for it in listing["items"]]
+        self.assertNotIn(self.mine.id, listed, "a challenge on a hidden node is still on the board")
+        self.assertIn(self.theirs.id, listed)
+
+    def test_the_storytellers_catalogue_is_the_whole_library(self):
+        """Placing one challenge on two nodes is the curator's to do, so their list is unfiltered."""
+        self.place(self.owner_client, self.mine)
+        status, listing = self.get_json(self.owner_client, self.library_url)
+        self.assertEqual(status, 200)
+        self.assertIn(self.mine.id, [it["id"] for it in listing["items"]])
 
     def test_the_library_search_reads_title_and_description(self):
         for n in range(2):

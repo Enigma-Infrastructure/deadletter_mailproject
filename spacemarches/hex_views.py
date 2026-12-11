@@ -168,6 +168,9 @@ def _participant_payload(participant, request):
     return {
         "id": participant.id,
         "display_name": participant.display_name,
+        # D39: the board's shared Audience seat, said here rather than guessed from an absent user —
+        # a Discord-only participant has no account either, and the two are not the same thing.
+        "is_audience": participant.is_audience,
         "faction_color": participant.faction_color,
         "focus_category": {
             "slug": participant.focus_category.slug,
@@ -232,8 +235,17 @@ def _session_payload(session, request, participant):
         "updated_at": session.updated_at.isoformat(),
         "viewer_is_storyteller": viewer_is_storyteller,
         "can_claim": hex_access.can_claim(request),
-        # D28/D30: charting is open to any signed-in reader; ruling on a chart is the Storyteller's.
+        # D28/D39: charting is open to **everyone**, anonymous included (they chart as the board's
+        # one Audience seat); ruling on a chart is the Storyteller's, and documenting a mark still
+        # needs one — which is a precondition of that write, not a second gate here.
         "can_submit": hex_access.can_submit(session, request),
+        "chart_approval": session.chart_approval,
+        "chart_approval_label": session.get_chart_approval_display(),
+        # D41: whether a chart is written as it is submitted. Decided **here**, from the field's own
+        # constant, so neither the template nor its JavaScript has to spell "st_all" to find out
+        # (rule 27 — a value the law decides is read from the object, never re-derived).
+        "chart_approved_on_submit": session.chart_approval
+        == HexSession.CHART_APPROVAL_ALL,
         "can_resolve": hex_access.can_resolve_submission(session, request),
         "shared_board": shared,
         # The viewer's own marks, **derived** from the evidence rows rather than stored on the claim:
@@ -247,6 +259,7 @@ def _session_payload(session, request, participant):
         ).count(),
         "viewer_bingos": _viewer_bingos(participant),
         "participant_count": players.count(),
+        "audience_display_name": hex_service.AUDIENCE_DISPLAY_NAME,
         "claimed_count": sum(1 for t in tiles if t["state"] == "claimed"),
         "burned_count": sum(1 for t in tiles if t["state"] == "burned"),
         "contested_count": sum(1 for t in tiles if t["state"] == "contested"),
@@ -687,6 +700,25 @@ def api_hex_library(request, code: str):
         items = items.filter(category__slug=category)
     if query:
         items = items.filter(Q(title__icontains=query) | Q(description_md__icontains=query))
+    # D39: what a **charter** may choose from is the catalogue this board does not already carry.
+    # A challenge standing on a node is this board's content, so charting it would be asking to
+    # move it — refused by `hex_submission_service` whatever the picker says, and filtered here so
+    # the form does not offer what the write will turn down.
+    #
+    # It is filtered **on the server** because the client cannot: the board payload leaves the
+    # content of a node this reader may not see out, so a filter in the drawer would offer a
+    # challenge standing on a hidden node and learn about that node only by being refused (found in
+    # the browser check on 2026-12-11 — the first version of it read a JavaScript global named
+    # `board` that does not exist, so it filtered nothing at all).
+    #
+    # A **Storyteller** sees the whole catalogue: placing one challenge on two nodes is theirs to
+    # do, and this is the same question `can_curate_board` answers for the place form.
+    if not hex_access.can_curate_board(session, request):
+        items = items.exclude(
+            pk__in=HexTile.objects.filter(session=session)
+            .exclude(challenge_item=None)
+            .values("challenge_item_id")
+        )
     # One read one row longer than the page, so "truncated" is a fact about the data rather than a
     # guess from a full page (the same shape the hub's board list uses).
     rows = list(items.order_by("difficulty", "title")[: LIBRARY_PAGE + 1])
@@ -802,12 +834,23 @@ def _submission_payload(submission, request, selectors=None, viewer_pid=None) ->
     )
     resolution = None
     if submission.resolved_at is not None:
+        # **Who ruled** is decided here rather than pieced together by the reader (rule 27), because
+        # there are three answers and the third would otherwise be wrong: a chart a board's rule
+        # approved (D41) has no ruler at all, and the wording that is honest for evidence —
+        # "Confirmed by the player", D31 — would tell the reader a person confirmed it.
+        if submission.resolved_by_id:
+            by_label = f"Ruled by {submission.resolved_by.get_username()}"
+        elif submission.is_evidence:
+            by_label = "Confirmed by the player"
+        else:
+            by_label = "Approved by this board's rule"
         resolution = {
             "by": (
                 submission.resolved_by.get_username()
                 if submission.resolved_by_id
                 else None
             ),
+            "by_label": by_label,
             "at": submission.resolved_at.isoformat(),
             "reason": submission.resolution_reason,
         }
@@ -897,9 +940,10 @@ def api_hex_submissions(request, code: str):
     """The submission rail: read it, or write to it (D28–D31).
 
     **Reading is public**, like the library and the board it sits on: a rail only one person can see
-    is not a community's judgement, and the same rows are already on a board anyone may read. Only
-    the *writes* ask for anything — submitting needs a signed-in reader (D28), ruling on a chart
-    needs the board's Storyteller (D30), and each is decided in `hex_access` or in the service.
+    is not a community's judgement, and the same rows are already on a board anyone may read. Of the
+    *writes*, **submitting is open to anyone** since D39 — an anonymous reader charts as the board's
+    one Audience seat — while ruling on a chart is the board's Storyteller's (D30), and each is
+    decided in `hex_access` or in the service rather than here.
 
     One endpoint with an explicit `action`, the shape every other hex write here uses, so a body with
     several intentions can never half-apply.
@@ -1003,10 +1047,14 @@ def _read_submissions(request, session) -> JsonResponse:
 
 
 def _submit_from_body(request, session, body):
-    """A `submit` action: resolve the node, join the board, hand it to the service (D28).
+    """A `submit` action: resolve the node, join the board, hand it to the service (D28, D39).
 
     The join is the point of D28 — *submitting is what makes you part of the board* — and it is the
     same call the claim path makes, so a charter appears in the roster and on the canvas.
+
+    An **anonymous** caller joins as the board's one `Audience` seat (D39) rather than being turned
+    away: the seat is found or made here, and the service is handed it exactly as it is handed an
+    account's participant — the rail neither knows nor asks which kind it is.
     """
     if not hex_access.can_submit(session, request):
         raise hex_edit_service.AccessRefused("Sign in to chart a node or document a mark.")
@@ -1018,8 +1066,12 @@ def _submit_from_body(request, session, body):
     tile = HexTile.objects.filter(session=session, q=q, r=r).first()
     if tile is None:
         raise hex_edit_service.HexEditRefused("No such tile on this board.")
-    participant = hex_service.get_or_join_participant(session, request.user)
+    participant = hex_service.get_or_join_participant(
+        session, request.user
+    ) or hex_service.get_or_join_audience(session)
     if participant is None:
+        # Reachable only if a racing writer made a row and then vanished (see
+        # `get_or_join_participant`); an audience seat is created here rather than found.
         raise hex_edit_service.AccessRefused("Sign in to chart a node or document a mark.")
 
     kind = str(body.get("kind") or "").strip().lower()
@@ -1124,13 +1176,15 @@ def api_hex_board_update(request, code: str):
             hex_edit_service.rename_board(request, session, title=body.get("title"))
         elif action == "status":
             hex_edit_service.set_status(request, session, status=body.get("status"))
+        elif action == "approval":
+            hex_edit_service.set_chart_approval(request, session, mode=body.get("mode"))
         elif action == "archive":
             hex_edit_service.archive_board(request, session)
         elif action == "restore":
             hex_edit_service.restore_board(request, session)
         else:
             raise hex_edit_service.HexEditRefused(
-                "Action must be rename, status, archive or restore."
+                "Action must be rename, status, approval, archive or restore."
             )
     except hex_edit_service.HexEditRefused as exc:
         return _edit_refusal(exc)
@@ -1256,6 +1310,7 @@ def hex_canvas(request, code: str):
         "is_goals_map": session.mode == "goals_map",
         "is_archived": session.is_archived,
         "status_choices": HexSession.STATUS_CHOICES,
+        "chart_approval_choices": HexSession.CHART_APPROVAL_CHOICES,
         "stewards": hex_edit_service.list_stewards(session),
         # The client re-renders the canvas after a claim, so it needs the same cell floor the
         # server draws by — injected rather than re-spelled in the template (D37). Formatted here,

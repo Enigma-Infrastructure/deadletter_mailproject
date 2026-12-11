@@ -19,12 +19,13 @@ from django.test import Client, TestCase
 from django.urls import reverse
 
 from spacemarches.models import (
+    HexSession,
     HexSubmissionRating,
     HexTile,
     HexTileClaim,
     HexTileSubmission,
 )
-from spacemarches.services import hex_service, hex_submission_service
+from spacemarches.services import hex_access, hex_service, hex_submission_service
 from spacemarches.test_hex_bingo import make_category, make_item, make_session
 
 User = get_user_model()
@@ -44,7 +45,6 @@ class SubmissionTestCase(TestCase):
         self.other = User.objects.create_user(username="other", password="pw")
         self.stranger = User.objects.create_user(username="stranger", password="pw")
         self.category = make_category()
-        self.item = make_item(self.category, "chart-item", 3, 3, "Chart item")
         # The seed is pinned because it decides the band of the node every test here charts, and
         # a chart has to claim the node's own tier (D29). Since D34 the seed *is* part of the
         # board's recipe — the palette is a gradient grown from placed anchors, so the centre of a
@@ -55,6 +55,17 @@ class SubmissionTestCase(TestCase):
         self.session = make_session(
             mode="bingo_standard", grid_radius=2, created_by=self.owner, title="Submissions",
             generation_seed="SUBMISSIONS",
+        )
+        # The challenge is added **after** the board, and that ordering is the fixture's meaning:
+        # creation deals the library it finds onto the tiles, so an item that existed first would
+        # be *on* this board — and since D39 a challenge the board already carries may not be
+        # charted (it is a request to move content, not a chart of a node). A board built with an
+        # empty library, with a challenge added to the catalogue afterwards, is also the real
+        # shape of the thing: the rail exists for content the board does not have.
+        self.item = make_item(self.category, "chart-item", 3, 3, "Chart item")
+        self.assertFalse(
+            HexTile.objects.filter(session=self.session).exclude(challenge_item=None).exists(),
+            "the board deals the library it is built with — this fixture's challenge must be new",
         )
         self.tile = HexTile.objects.get(session=self.session, q=0, r=0)
         # The tripwire for the pin above: if the law moves again, this says so once, here, rather
@@ -151,11 +162,20 @@ class ChartSubmissionTests(SubmissionTestCase):
         self.assertIsNone(tile.challenge_item_id)
         self.assertEqual(tile.label, "Unassigned")
 
-    def test_an_anonymous_caller_cannot_submit_and_nothing_is_written(self):
-        status, payload = self.chart(self.anon_client)
-        self.assertEqual(status, 403)
-        self.assertIn("Sign in", payload["error"])
-        self.assertEqual(HexTileSubmission.objects.count(), 0)
+    def test_an_anonymous_caller_charts_as_the_audience_and_joins_the_board(self):
+        """D39: *"Anonymous, named a single seat 'Audience'"* — the door is open to anyone.
+
+        What was here said the opposite (a 403 and "Sign in"), which was D28's answer at the time:
+        anonymous readers could read the rail and not write to it.
+        """
+        status, payload = self.chart(
+            self.anon_client, title="", body_md="", claimed_difficulty=None, item_id=self.item.id
+        )
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["submission"]["state"], "proposed")
+        seat = self.session.participants.get(is_audience=True)
+        self.assertIsNone(seat.user_id)
+        self.assertEqual(HexTileSubmission.objects.get().participant_id, seat.id)
 
     def test_a_chart_is_refused_on_a_node_that_already_says_something(self):
         self.tile.custom_title = "The Storyteller wrote this"
@@ -594,7 +614,9 @@ class RailTests(SubmissionTestCase):
         status, listing = self.rail(self.anon_client)
         self.assertEqual(status, 200)
         self.assertEqual(len(listing["items"]), 1)
-        self.assertFalse(listing["can_submit"])
+        # D39 changed the one flag here: charting is open to an anonymous reader, who charts as
+        # the board's Audience seat — while `signed_in` still answers what it always did.
+        self.assertTrue(listing["can_submit"])
         self.assertFalse(listing["signed_in"])
         self.assertFalse(listing["is_participant"])
 
@@ -725,3 +747,245 @@ class DiscordEvidenceTests(SubmissionTestCase):
         self.assertEqual(
             hex_submission_service.sanitize_capture("<b>bold</b> claim"), "bold claim"
         )
+
+
+# ---------------------------------------------------------------------------
+# D39 — the Audience: an anonymous reader may chart, and as whom
+# ---------------------------------------------------------------------------
+
+
+class AudienceChartingTests(SubmissionTestCase):
+    """D39: the board's one **Audience** seat, and the one thing it may not do.
+
+    The user's answers are the rule these pin: *"Anonymous, named a single seat 'Audience'"*, and
+    *"logged-in users additionally get an option to suggest their own"*. The seat is asked for at the
+    door **and** in the service, because the second is what an anonymous POST actually meets.
+    """
+
+    def seat(self):
+        return self.session.participants.get(is_audience=True)
+
+    def anon_chart(self, client=None, **overrides):
+        payload = {
+            "action": "submit",
+            "kind": "chart",
+            "q": self.tile.q,
+            "r": self.tile.r,
+            "item_id": self.item.id,
+            "reason": "It reads empty from orbit.",
+        }
+        payload.update(overrides)
+        return post_json(client or self.anon_client, self.url("api_hex_submissions"), payload)
+
+    def another_node(self):
+        return (
+            HexTile.objects.filter(session=self.session)
+            .exclude(pk=self.tile.pk)
+            .order_by("q", "r")
+            .first()
+        )
+
+    def test_an_anonymous_reader_may_chart_an_empty_node_and_charts_as_the_audience(self):
+        self.assertFalse(self.session.participants.filter(is_audience=True).exists())
+        status, payload = self.anon_chart()
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["submission"]["kind"], "chart")
+        seat = self.seat()
+        self.assertEqual(seat.display_name, hex_service.AUDIENCE_DISPLAY_NAME)
+        self.assertIsNone(seat.user_id, "the Audience seat has no account to be")
+        self.assertEqual(HexTileSubmission.objects.get().participant_id, seat.id)
+
+    def test_the_audience_is_one_seat_per_board_however_many_readers_chart(self):
+        """A *seat*, not a visitor: two browsers chart as the same row, and the DB keeps it single."""
+        node = self.another_node()
+        self.anon_chart()
+        status, _payload = self.anon_chart(Client(), q=node.q, r=node.r)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.session.participants.filter(is_audience=True).count(), 1)
+        self.assertEqual(HexTileSubmission.objects.count(), 2)
+        self.assertEqual(
+            set(HexTileSubmission.objects.values_list("participant_id", flat=True)),
+            {self.seat().id},
+        )
+
+    def test_an_anonymous_reader_may_not_describe_a_chart_of_their_own(self):
+        """The one difference an account makes (the user's answer) — refused by the service too."""
+        status, payload = self.anon_chart(item_id=None, title="A door of my own", claimed_difficulty=3)
+        self.assertEqual(status, 400)
+        self.assertIn("Audience", payload["error"])
+        self.assertFalse(HexTileSubmission.objects.exists())
+        # The join still happened, exactly as it does for an account whose chart is refused: D28
+        # makes submitting the act of joining, and the refusal is about the chart.
+        self.assertTrue(self.session.participants.filter(is_audience=True).exists())
+
+    def test_the_audience_cannot_document_a_mark_and_nothing_is_written(self):
+        """Evidence is captured against a mark, and only an account may claim one."""
+        status, _payload = self.submit(
+            self.anon_client,
+            {
+                "action": "submit",
+                "kind": "evidence",
+                "q": self.tile.q,
+                "r": self.tile.r,
+                "link": "https://discord.com/channels/111/222/333",
+                "captured_text": "I opened the gate at dawn.",
+            },
+        )
+        self.assertEqual(status, 400)
+        self.assertFalse(HexTileSubmission.objects.exists())
+
+    def test_a_challenge_the_board_already_carries_may_not_be_charted(self):
+        """D39: an item standing on a node is this board's content — charting it is asking to *move*."""
+        node = self.another_node()
+        HexTile.objects.filter(pk=node.pk).update(
+            challenge_item=self.item, target_difficulty=self.item.difficulty
+        )
+        status, payload = self.anon_chart()
+        self.assertEqual(status, 400)
+        self.assertIn("already on this board", payload["error"])
+        self.assertFalse(
+            HexTileSubmission.objects.exists(), "a refused chart is not a record of anything"
+        )
+
+# ---------------------------------------------------------------------------
+# D41 — how a board approves a chart
+# ---------------------------------------------------------------------------
+
+
+class ChartApprovalTests(SubmissionTestCase):
+    """D41: *Custom* waits for the Storyteller; *All* writes the chart as it is submitted."""
+
+    def set_approval(self, mode, client=None):
+        return post_json(
+            client or self.owner_client,
+            self.url("api_hex_board_update"),
+            {"action": "approval", "mode": mode},
+        )
+
+    def test_custom_is_the_default_and_a_chart_waits_for_the_storyteller(self):
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.chart_approval, HexSession.CHART_APPROVAL_CUSTOM)
+        status, payload = self.chart(item_id=self.item.id)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["submission"]["state"], HexTileSubmission.STATE_PROPOSED)
+        self.assertIsNone(self.tile_from_db().challenge_item_id, "nothing is written while awaiting")
+
+    def test_approve_all_writes_a_library_chart_to_the_node_as_it_is_submitted(self):
+        status, _payload = self.set_approval(HexSession.CHART_APPROVAL_ALL)
+        self.assertEqual(status, 200)
+        status, payload = self.chart(item_id=self.item.id)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["submission"]["state"], HexTileSubmission.STATE_ACCEPTED)
+        tile = self.tile_from_db()
+        self.assertEqual(tile.challenge_item_id, self.item.id)
+        self.assertEqual(tile.target_difficulty, self.item.difficulty, "the item's own tier")
+        row = HexTileSubmission.objects.get()
+        self.assertIsNone(row.resolved_by_id, "a board's rule is not a person")
+        self.assertIn("board's rule", row.resolution_reason)
+        self.assertIsNotNone(row.resolved_at)
+
+    def test_approve_all_writes_a_chart_of_your_own_too(self):
+        self.set_approval(HexSession.CHART_APPROVAL_ALL)
+        status, payload = self.chart()
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["submission"]["state"], HexTileSubmission.STATE_ACCEPTED)
+        tile = self.tile_from_db()
+        self.assertEqual(tile.custom_title, "A collapsed gate window")
+        self.assertEqual(tile.target_difficulty, 3)
+        self.assertIsNone(HexTileSubmission.objects.get().resolved_by_id)
+
+    def test_a_pre_approved_chart_is_written_once_and_the_node_then_has_content(self):
+        self.set_approval(HexSession.CHART_APPROVAL_ALL)
+        self.chart(item_id=self.item.id)
+        status, payload = self.chart(client=self.other_client, item_id=self.item.id)
+        self.assertEqual(status, 400)
+        self.assertIn("already has content", payload["error"])
+        self.assertEqual(HexTileSubmission.objects.count(), 1)
+        self.assertEqual(HexTile.objects.filter(session=self.session, challenge_item=self.item).count(), 1)
+
+    def test_only_the_boards_storyteller_may_set_the_approval_mode(self):
+        status, _payload = self.set_approval(HexSession.CHART_APPROVAL_ALL, client=self.charter_client)
+        self.assertEqual(status, 403)
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.chart_approval, HexSession.CHART_APPROVAL_CUSTOM)
+
+    def test_staff_may_set_the_approval_mode_as_a_fourth_way_to_hold_authority(self):
+        """D42: staff holds Storyteller authority on every board, and this is one of its writes."""
+        staff = User.objects.create_user(username="steward-staff", password="pw", is_staff=True)
+        status, _payload = self.set_approval(HexSession.CHART_APPROVAL_ALL, client=self.client_for(staff))
+        self.assertEqual(status, 200)
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.chart_approval, HexSession.CHART_APPROVAL_ALL)
+
+    def test_a_mode_the_field_does_not_offer_is_refused(self):
+        """The reputation mode is named in the ask and deliberately not in the field (D41)."""
+        status, payload = self.set_approval("rep_approval")
+        self.assertEqual(status, 400)
+        self.assertIn("Approval must be one of", payload["error"])
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.chart_approval, HexSession.CHART_APPROVAL_CUSTOM)
+
+    def test_an_anonymous_storyteller_may_rule_and_the_ruling_records_no_account(self):
+        """The session grant is one of the four ways to hold authority — and it has no account.
+
+        Found by reading `resolve_submission` against its own promise while splitting the accept
+        path: `resolved_by = request.user` is `AnonymousUser` for a board built while signed out,
+        which the FK rejects with a `ValueError` — a 500 where a ruling should be.
+        """
+        anonymous_storyteller = Client()
+        granted = anonymous_storyteller.session
+        granted[hex_access.SESSION_KEY] = [self.session.code]
+        granted.save()
+
+        self.chart(item_id=self.item.id)
+        row = HexTileSubmission.objects.get()
+        status, _payload = post_json(
+            anonymous_storyteller,
+            self.url("api_hex_submissions"),
+            {"action": "accept", "id": row.id, "reason": "Took it on the merits."},
+        )
+        self.assertEqual(status, 200)
+        row.refresh_from_db()
+        self.assertEqual(row.state, HexTileSubmission.STATE_ACCEPTED)
+        self.assertIsNone(row.resolved_by_id)
+        self.assertEqual(row.resolution_reason, "Took it on the merits.")
+        self.assertEqual(self.tile_from_db().challenge_item_id, self.item.id)
+
+    def test_the_rail_wording_for_a_ruling_is_decided_by_the_server(self):
+        """Three answers in one field, and the third is why the server decides it (D41).
+
+        A chart a board's rule approved has **no ruler**, exactly as an evidence row has none — and
+        the page cannot tell them apart by looking. Told wrongly, "Confirmed by the player" would
+        say a person confirmed something a rule did.
+        """
+        # (a) the Storyteller rules on a chart.
+        self.chart(item_id=self.item.id)
+        row = HexTileSubmission.objects.get()
+        status, _payload = post_json(
+            self.owner_client, self.url("api_hex_submissions"), {"action": "accept", "id": row.id}
+        )
+        self.assertEqual(status, 200)
+        listing = self.rail(self.charter_client)[1]
+        self.assertEqual(listing["items"][0]["resolution"]["by_label"], "Ruled by owner")
+
+        # (b) evidence is confirmed as it is written, by the player themselves (D31).
+        self.mark()
+        self.evidence()
+        listing = self.rail(self.charter_client)[1]
+        evidence = next(it for it in listing["items"] if it["kind"] == "evidence")
+        self.assertEqual(evidence["resolution"]["by_label"], "Confirmed by the player")
+
+        # (c) the board's rule approves a chart, and no person is named for it.
+        fresh = make_item(self.category, "auto-item", 2, 2, "Auto item")
+        self.set_approval(HexSession.CHART_APPROVAL_ALL)
+        other = HexTile.objects.filter(session=self.session).exclude(pk=self.tile.pk).first()
+        status, payload = self.submit(
+            self.charter_client,
+            {"action": "submit", "kind": "chart", "q": other.q, "r": other.r, "item_id": fresh.id},
+        )
+        self.assertEqual(status, 200, payload)
+        listing = self.rail(self.charter_client)[1]
+        auto = next(it for it in listing["items"] if it["id"] == payload["submission"]["id"])
+        self.assertEqual(auto["resolution"]["by_label"], "Approved by this board's rule")
+        self.assertIsNone(auto["resolution"]["by"], "a rule is not a person")
+
