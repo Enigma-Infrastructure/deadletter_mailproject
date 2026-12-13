@@ -3372,11 +3372,23 @@ would do. This one can: it decides **which catalogue a board may draw from**.
   `description`, `sort_order`. Nothing says which game a category belongs to.
 * **`HexChallengeItem` has no partition either**, and `slug` is **unique** as well. So both tables
   are one global namespace for every game that will ever exist.
-* **A live collision already ships.** `hex_views` lets any visitor name a new category, and creates
-  it with `get_or_create(slug=slugify(new_category)[:64] or "new-category", …)`. A second game's
-  "Combat" therefore **joins Eclipse Phase's Combat and its items, silently**, because the slug is
-  taken and `get_or_create` returns the existing row rather than reporting a clash. This is not a
-  hypothetical: the path is public and the slug space is global.
+* **One defect, three ways it misfires — and two of them are reachable today.** `hex_views` lets any
+  visitor name a new category and creates it with
+  `get_or_create(slug=slugify(new_category)[:64] or "new-category", defaults={"name": …})`. The
+  shared fault is that it treats *"a row with this slug exists"* as *"this is the same thing"* and
+  never checks that the **name** agrees. That produces three outcomes, which are worth separating
+  because only some need a second game to exist:
+  * **Latent — a second game's collision.** A second catalogue's "Combat" silently joins Eclipse
+    Phase's Combat *and its items*, because `get_or_create` returns the existing row instead of
+    reporting a clash. Correct behaviour today (one namespace, one game, so adoption is the wanted
+    result), and wrong the moment a second catalogue exists.
+  * **Live — the 64-character truncation.** Two different long names that truncate to the same slug
+    make the second silently adopt the first's **name**, so the category the visitor sees is not the
+    one they typed.
+  * **Live — the empty-slug fallback.** A name that slugifies to nothing (punctuation, emoji, a
+    non-Latin script) lands in one shared **`"new-category"`** bucket, every time, for everyone.
+    Reachable by typing `!!!` or `⬡⬡⬡` and naming a new category.
+  So the fix is a bug fix with a live trigger, not a feature the second game would have justified.
 * **The tier vocabulary is Eclipse Phase's, in three places.** `hex_layout.TIER_NAMES` =
   Uncharted / Green / Orange / Red / White (the EP Zone Stalkers sector-surveillance colours, and the
   docs call it "the single source"); `hex_layout.TIER_COLORS` the matching paints;
@@ -3484,9 +3496,10 @@ have links to their dossiers"*:
 **The reading this pass will act on, and the reason it is the least speculative one.** Every defect
 this request exposes is real **today**, and none of them needs the axis to be decided:
 
-1. **The silent slug collision is a bug, not a feature gap.** A visitor naming a new category must be
-   told the slug is taken rather than silently handed a foreign game's row and its items. That is a
-   one-place fix in `hex_views` and it needs no schema.
+1. **The silent slug collision is a bug, not a feature gap, and it fires today.** A visitor naming a
+   new category must be told the name is taken rather than silently handed a row whose **name
+differs** from the one they typed (the 64-char truncation, and the shared `"new-category"` bucket).
+   That is a one-place fix in `hex_views` and it needs no schema.
 2. **The tier vocabulary can be opened without choosing an axis.** A resolver —
    `hex_layout.tier_names(source=None)` — with the EP set as the single default reproduces today's
    behaviour exactly (so all 348 pins hold) and is the **seam** the axis plugs into later. Costs a
