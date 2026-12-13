@@ -3258,7 +3258,61 @@ contribution automatically and every clearance gate sees board-earned reputation
 The alternative — a second, hex-owned ledger — would put two append-only sums of the same currency
 side by side and make `reputation_score` the only place they ever meet.
 
-### 29.6 Non-goals, recorded
+### 29.6 D50 resolved — provenance, not a location (2026-12-13)
+
+**The answer:** *"I would prefer to keep it in the character sheet/dossier environment, as all of the
+rep system needs to build & tie together - rather than get stranded on individual locations.
+However, is it better if it carries it's board - and then is linked/described (separate from
+lifepath?)"*
+
+**The two halves are not in tension, and the reason is already in the code.** A ledger grant carrying
+its board is *not* a stranded location, because `clearance_service.reputation_score` is the one reader
+that adds the ledger and the sheet together — a board-earned grant reaches every dossier gate through
+the same call the sheet's own reputation does. "Tied together" is what that function already is.
+
+So the answer to the question back is **yes: carry the board, and treat it as a *source* rather than a
+*place*.** Reputation keeps one home (the sheet/dossier number) and gains several **provenances**: the
+lifepath is one, a board is another, and D46's `kind` is how a reader tells them apart. "Separate from
+lifepath" is exactly right — separate in *attribution*, identical in *place*.
+
+Concretely, on `ReputationGrant` (D51, amended):
+
+* `source_board` — nullable FK to `HexSession`, so board-earned rep says which board.
+* `source_submission` — nullable FK to `HexTileSubmission`, so it says which chart, which closes the
+  link D31 left open (evidence is already tied to its mark; rep was tied to nothing).
+* `reason` already exists and carries the sentence a reader sees; `granted_by` already distinguishes a
+  ruling from a rule (D41's pre-approval writes `resolved_by NULL`, and this should follow it).
+* **The guard that must not be broken:** `reputation_score` keeps summing these. A board grant that
+  nothing sums is a stranded location after all.
+
+### 29.7 What "character/dossier/user" cost — two findings
+
+**1. The three subjects are not a hierarchy in the schema.** `CharacterDossier` has **no foreign key
+to `GeneratedCharacter`** — it carries a `user` and a `character_name`, and the two are joined by a
+*derived* mapping: `character_cross_sync.get_primary_linked_character_for_dossier(dossier)` is the
+only reader, and that module exists precisely because the link is semantic (census id ↔ dossier id)
+rather than relational. So two nullable FKs on a grant would be two **unrelated** subjects, not one
+nested pair — which is an argument for carrying the subject that is *actually known at the moment of
+the deed* and deriving the rest.
+
+**2. The hex engine has no character at all, and this is the finding that changes the play path.**
+`HexParticipant` knows a `user` (or a `discord_user_id`) and never a `GeneratedCharacter`. A claim is
+made by a *player*, and nothing in the claim path asks which of their characters is acting. Your
+answer wants rep *"for any given character/dossier/user"*, so the charter has to **name one** — a new
+input on the play path, not just a new column on the ledger.
+
+The shape that follows: **`HexParticipant.character`** (nullable FK to `GeneratedCharacter`), set once
+per board and defaulted from the user's primary linked character where one exists — a property of
+*who is playing this board*, not of each grant. Every rep event on that board then attributes to it,
+and the dossier is reached through the existing derivation rather than a second FK. The Audience seat
+has no account and therefore no character, which is consistent with it holding no marks.
+
+**D48 (provisional rep) and the subject answer are settled and recorded:** provisional rep is
+**derived from open submissions and stored nowhere**, the settled delta becomes a row, and provisional
+rep does **not** count toward a clearance gate — so an open chart cannot be farmed into access before
+anyone has ruled on it.
+
+### 29.8 Non-goals, recorded
 
 * **S5 rep networks** — a separate mesh app; the roadmap's own row still reads *"no design"*.
 * **Deadletter's `reputation-backlog.md`** — a different product, and S5 already says the two are
