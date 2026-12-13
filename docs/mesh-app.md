@@ -3446,3 +3446,74 @@ surface that already knows what a game is.
 * **A note on the existing data:** every category and challenge that ships today becomes the
   **Eclipse Phase** system's, so the migration is a backfill of one value rather than a split — cheap,
   and the reason to do it before there is a second game's content to disentangle.
+
+### 30.6 Answers, and why D52 got harder rather than easier (2026-12-13)
+
+* **D53 ANSWERED** — both models, denormalised as `HexTileSubmission.session` is from `tile.session`.
+* **D54 ANSWERED** — `tier_names` + `tier_colors` as JSON on the axis, with the EP set left in
+  `hex_layout` as the default every existing pin already holds, and one resolver.
+* **Q46 ANSWERED** — risk-graded zone boards are a **mode within Eclipse Phase**, not a second
+  system. So nothing in this request forces a second *game* to exist.
+* **D52 left open, deliberately** — *"Hmm - this is a hard question. I think this *might* be an axis?
+  However, to note - some fields might end up being tied to real dossiers."* The hesitation is
+  evidence about the question, not just the answer, and the note that follows it is the reason.
+
+**Recon on the note.** *"an 'X-risks Hexcrawl/bingo' will have some real statted x-risks that should
+have links to their dossiers"*:
+
+* **X-Risks is content today, not a concept.** The string occurs only as lifepath data in
+  `ep2e_lifepath_tables.json` — `mot-99-x-risks` (a motivation), `Know: X-Risks` (a skill at 10), and
+  `+X-Risks` / `-X-Risks` motivation lines. There is **no model, no category, and no seeded entity**
+  called an X-risk anywhere in `spacemarches`. So "real statted X-risks" is content that does not
+  exist yet, and the board that would carry them does not either.
+* **A dossier link is a reference, not a partition.** The app's machinery for "a page describing an
+  entity, with clearance" is `CharacterDossier` + `DossierSection` + `DossierTimelineEvent` +
+  `CharacterSecretOverlay`, gated by `clearance_service`. A statted X-risk would be **one of those**,
+  and a challenge pointing at it is a **nullable FK** — it says what the item is *about*, not whose
+  catalogue it belongs to.
+* **So there are two orthogonal things, and D52 conflated them.** A **partition** answers *which
+  catalogue a board may draw from* (its job: scope the pool, name the tiers). A **reference** answers
+  *what one item is about* (a written prompt, or a real entity with a page). Either can exist without
+  the other, and building them as one axis would make every item carry a game even when the thing
+  that actually varies is the reference.
+* **And the original sentence lists its examples at different levels.** *"other games/genre/risks
+  boards/hexcrawl"* names a **game**, a **genre**, a **board type** and a **play mode** in one breath.
+  If that is the real shape, the grouping is a **hierarchy or a tag set**, not one flat FK — which is
+  a different schema from everything D52 proposed, and a good reason not to build it on a guess.
+
+**The reading this pass will act on, and the reason it is the least speculative one.** Every defect
+this request exposes is real **today**, and none of them needs the axis to be decided:
+
+1. **The silent slug collision is a bug, not a feature gap.** A visitor naming a new category must be
+   told the slug is taken rather than silently handed a foreign game's row and its items. That is a
+   one-place fix in `hex_views` and it needs no schema.
+2. **The tier vocabulary can be opened without choosing an axis.** A resolver —
+   `hex_layout.tier_names(source=None)` — with the EP set as the single default reproduces today's
+   behaviour exactly (so all 348 pins hold) and is the **seam** the axis plugs into later. Costs a
+   function, not a table.
+3. **The axis itself is the only speculative piece**, and it is speculative in a way the others are
+   not: it is a guess about content that does not exist yet, on a question its own author called hard.
+   Deciding it now risks a schema shaped by the wrong level of the sentence.
+
+**D55 (proposed) — a challenge may reference one entity.** A nullable FK on `HexChallengeItem`
+(`CharacterDossier`, the app's existing entity-page root), recorded here and **built with the X-risks
+content rather than before it** — the same reason D43b and D44b are recorded and not built: a
+reference with nothing to point at cannot be tested, and an untested FK is a guess with a migration
+attached.
+
+### 30.7 Re-posed: the D52 decision, now that the shape is clearer
+
+* **(a) Defer the axis; ship the collision fix and the resolver seam now.** Least speculative, fixes
+  a live bug, and leaves the axis to be decided against real content (an actual second catalogue)
+  rather than a sentence about one. *Recommended.*
+* **(b) Build the partition now** as a new axis with `DesignPack` joining it — one game assumed, EP
+  backfilled. Correct if a second catalogue lands soon; a guess if it does not.
+* **(c) Reuse `DesignPack` as the partition** — cheapest, and its tiers are EP-shaped.
+* **(d) Build a hierarchy or tag set** — game → genre → mode — because the sentence names four levels.
+  The most faithful reading of the request and the most speculative schema of the four.
+
+**Q47 — what does a board's catalogue subset actually need to be keyed on?** If *"their own
+generations"* means each mode (a risk board, a hexcrawl) wants its own layer, algorithm and catalogue
+subset, then what varies between them is a **board kind** — a named bundle — and not a game at all.
+That reading would make (d) unnecessary and (b) wrong, and it is the one worth checking before any
+schema moves. *Decided by: the user.*
