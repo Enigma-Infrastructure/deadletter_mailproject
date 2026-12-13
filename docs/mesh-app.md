@@ -3218,7 +3218,47 @@ represent.
 * **Q24 rides on D49.** The duplicate precept's proposed closure — *"allow, at 1/2 rep (technically
   accurate, but not unique)"* — is a rep rule, so Q24 cannot close until a chart has a worth.
 
-### 29.5 Non-goals, recorded
+### 29.5 What the answers assumed that is not true — the ledger already exists
+
+**D46 proposed to invent `RepEvent`. The site already has it, under a better name, with a reader that
+will not need changing.** Verified 2026-12-13:
+
+* **`ReputationGrant` is already D46's shape.** `models.py:1393` — `(user, network: CharField(64),
+  points: IntegerField, reason, granted_by, created_at)`, indexed on `(user, network)`, and its own
+  docstring says it *"never stores a running total"*. Append-only, signed (its field help reads
+  *"Signed points; negative values are corrections"*), one row per event. That is D46, shipped, for a
+  different purpose.
+* **And it already has the reader this work would want.** `clearance_service.reputation_score(viewer,
+  network)` **sums the ledger and adds the viewer's best sheet score** — the *maximum* across their
+  characters, not a sum, because *"owning three Firewall-20 sheets is not Firewall-60"*. Computed
+  live; nothing stored.
+* **So an app-wide rep has two books already, not zero.** A **sheet** reputation (printed on a
+  `GeneratedCharacter`, derived from the lifepath, versioned by `SheetRevision`, synced by
+  `character_sync_service`) and the site-side **ledger**. `reputation_score` is the one place they are
+  added together, and it is the number every clearance gate reads.
+* **A sheet is a derived artifact with a lifecycle.** `GeneratedCharacter.summary["reputations"]` is
+  built by the lifepath, revised through `SheetRevision`, and reconciled by `character_sync_service`.
+  **A hex claim writing into it would fight all three.** This is the crux of D50: *"adds that to the
+  user sheets who claim on it"* has a safe reading and an unsafe one, and the safe one already works.
+* **Networks are free text, not rows.** `network` is a `CharField(64)` compared casefolded, so "all
+  standard EP categories" is a **seed list rather than a table** — the seven that occur in
+  `ep2e_lifepath_tables.json` are `@-rep`, `c-rep`, `f-rep`, `g-rep`, `i-rep`, `r-rep`, `x-rep`.
+  "Plus additional" therefore costs nothing to allow, and the standard list has no single owner.
+* **The three subjects are three different models.** A rep change *"for any given character/dossier/
+  user"* names `GeneratedCharacter` (the sheet), `CharacterDossier` (the narrative bucket, per user,
+  with `character_name`) and `User`. `ReputationGrant` knows only the last one.
+
+**What `ReputationGrant` does not have, for what was asked:** no **board** to attribute the rep to, no
+**provisional** state for the "temporary/ethereal" rep a submission registers, and no subject other
+than the account. Those three are the whole of the design work; the ledger itself is not.
+
+**D51 (proposed) — extend the ledger, do not fork it.** A board's rep is written as a
+`ReputationGrant` carrying the board it came from, so `reputation_score` adds it to the sheet's
+contribution automatically and every clearance gate sees board-earned reputation with no new reader.
+The alternative — a second, hex-owned ledger — would put two append-only sums of the same currency
+side by side and make `reputation_score` the only place they ever meet.
+
+### 29.6 Non-goals, recorded
 
 * **S5 rep networks** — a separate mesh app; the roadmap's own row still reads *"no design"*.
 * **Deadletter's `reputation-backlog.md`** — a different product, and S5 already says the two are
