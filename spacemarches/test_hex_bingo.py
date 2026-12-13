@@ -541,6 +541,64 @@ class HexMeshAppTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(HexChallengeItem.objects.filter(title="No Tier").exists())
 
+    def test_a_new_category_is_created_from_its_name(self):
+        # The happy path the clash guard must not break -- named in the D52 pass because nothing
+        # else pinned it: `new_category` had no test at all, which is where the bug lived.
+        resp = self.client.post(self.url("mesh_app"), {
+            "action": "add_challenge", "title": "Named Objective", "difficulty": "2",
+            "new_category": "Deep Space Salvage",
+        })
+        self.assertEqual(resp.status_code, 302)
+        cat = HexCategory.objects.get(name="Deep Space Salvage")
+        self.assertEqual(cat.slug, "deep-space-salvage")
+        self.assertEqual(HexChallengeItem.objects.get(title="Named Objective").category_id, cat.id)
+
+    def test_naming_an_existing_category_adopts_it_rather_than_duplicating(self):
+        # Adoption is the *wanted* result when the names agree -- the reason the guard compares
+        # names rather than refusing whenever the derived slug is taken.
+        resp = self.client.post(self.url("mesh_app"), {
+            "action": "add_challenge", "title": "Retyped Category", "difficulty": "1",
+            "new_category": self.cat.name,
+        })
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(HexCategory.objects.filter(slug=self.cat.slug).count(), 1)
+        self.assertEqual(
+            HexChallengeItem.objects.get(title="Retyped Category").category_id, self.cat.id
+        )
+
+    def test_a_name_with_no_letters_or_digits_is_refused(self):
+        # `slugify("⬡⬡⬡")` is "" -- the old fallback put *every* such attempt into one shared
+        # "new-category" bucket. Reachable from the public form, by anyone, with no second game
+        # and no second catalogue.
+        before = HexCategory.objects.count()
+        resp = self.client.post(self.url("mesh_app"), {
+            "action": "add_challenge", "title": "Glyph Category", "difficulty": "1",
+            "new_category": "⬡⬡⬡",
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(HexCategory.objects.count(), before)
+        self.assertFalse(HexCategory.objects.filter(slug="new-category").exists())
+        self.assertFalse(HexChallengeItem.objects.filter(title="Glyph Category").exists())
+
+    def test_two_names_sharing_a_slug_do_not_silently_merge(self):
+        # The other live edge: the slug is clamped to the column's 64 characters, so two different
+        # long names land on one slug. The second used to file the visitor's challenge under a
+        # category whose name was not the one they typed -- silently. The row itself was never
+        # touched (`get_or_create` ignores `defaults` on the exists path), which is asserted too:
+        # the fix must not start overwriting names in order to report the clash.
+        stem = "x" * 64
+        existing = make_category(slug=stem, name=f"{stem} Alpha", sort_order=1)
+        resp = self.client.post(self.url("mesh_app"), {
+            "action": "add_challenge", "title": "Collision Objective", "difficulty": "1",
+            "new_category": f"{stem} Bravo",
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "already covers that")
+        self.assertFalse(HexChallengeItem.objects.filter(title="Collision Objective").exists())
+        self.assertEqual(HexCategory.objects.filter(slug=stem).count(), 1)
+        existing.refresh_from_db()
+        self.assertEqual(existing.name, f"{stem} Alpha")
+
     def test_anonymous_can_build_a_board_from_a_selection(self):
         chosen = make_item(self.cat, "chosen-one", difficulty=1, rez_value=1, title="Chosen")
         resp = self.client.post(self.url("mesh_app"), {

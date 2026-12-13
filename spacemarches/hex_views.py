@@ -443,10 +443,37 @@ def _add_challenge(request):
 
     category = HexCategory.objects.filter(slug=category_slug).first()
     if category is None and new_category:
-        category, _ = HexCategory.objects.get_or_create(
-            slug=slugify(new_category)[:64] or "new-category",
-            defaults={"name": new_category[:120]},
-        )
+        # A category is a *shared* taxonomy, so naming a new one either names a category that
+        # exists or names one that does not -- it must never silently adopt a *different* one, and
+        # it must never make a twin of the one it did name (D52). The **name is the identity** and
+        # the slug is derived from it, so reading the slug alone gets both cases wrong:
+        #   * the same name must adopt the existing row whatever its stored slug. A category's slug
+        #     is not necessarily what its name slugifies to -- the seeded "Infosec & Mesh
+        #     Intrusion" is stored as `infosec-intrusion` -- and matching on the derived slug alone
+        #     creates a duplicate-name twin. (Found by the test, not by reading: the guard below
+        #     was written for the clash and this was the second defect underneath it.)
+        #   * a taken slug whose name *differs* is a clash, not an adoption. The slug is clamped to
+        #     the column's 64 characters, so two different long names can land on one slug.
+        #   * a name with no letters or digits slugifies to nothing, and the old fallback put every
+        #     such attempt into one shared "new-category" bucket.
+        category_name = new_category[:120]
+        category = HexCategory.objects.filter(name=category_name).first()
+        if category is None:
+            derived_slug = slugify(new_category)[:64]
+            if not derived_slug:
+                return refuse("Give the category a name with at least one letter or number.")
+            category = HexCategory.objects.filter(slug=derived_slug).first()
+            if category is not None and category.name != category_name:
+                return refuse(
+                    f"“{category.name}” already covers that. Choose it, or give this one a "
+                    "different name."
+                )
+            if category is None:
+                # Still `get_or_create`, so two visitors naming the same *new* category at once
+                # get one row rather than an IntegrityError on the unique slug.
+                category, _ = HexCategory.objects.get_or_create(
+                    slug=derived_slug, defaults={"name": category_name}
+                )
     if category is None:
         return refuse("Choose an existing category or name a new one.")
 

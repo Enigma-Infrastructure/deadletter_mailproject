@@ -3383,8 +3383,10 @@ would do. This one can: it decides **which catalogue a board may draw from**.
     reporting a clash. Correct behaviour today (one namespace, one game, so adoption is the wanted
     result), and wrong the moment a second catalogue exists.
   * **Live — the 64-character truncation.** Two different long names that truncate to the same slug
-    make the second silently adopt the first's **name**, so the category the visitor sees is not the
-    one they typed.
+    make the second **file the visitor's challenge under the first category**, whose name is not the
+    one they typed — silently, and with nothing on the page to tell them. (Note what this is *not*:
+    `get_or_create(defaults=…)` ignores `defaults` on the exists path, so the first category's name
+    is **not** overwritten. The row is fine; the visitor is misled.)
   * **Live — the empty-slug fallback.** A name that slugifies to nothing (punctuation, emoji, a
     non-Latin script) lands in one shared **`"new-category"`** bucket, every time, for everyone.
     Reachable by typing `!!!` or `⬡⬡⬡` and naming a new category.
@@ -3575,9 +3577,19 @@ does **not** depend on D52: it references, it does not partition.
 
 Three pieces, none of which changes the confirmed order (refactor → clock → frontier → window → rep):
 
-1. **The slug-clash fix — a bug, standalone, one place.** `hex_views` currently lets a visitor name a
-   new category and hands back a *foreign* category and its items when the slug is taken, silently.
-   It must report the clash. No schema, no engine.
+1. **The slug-clash fix — DONE (2026-12-13, `spacemarches/hex_views.py`).** A visitor naming a new
+   category is told the name is taken rather than silently handed a row whose **name** differs from
+   the one they typed (the 64-char truncation, and the shared `"new-category"` bucket). One place,
+   no schema, no engine. **The name is now the identity and the slug only a derived fallback key**
+   — and writing the tests found a **second defect underneath the first**: matching on the derived
+   slug alone creates a *duplicate-name twin*, because a category's stored slug is not necessarily
+   what its name slugifies to. The seeded category **"Infosec & Mesh Intrusion" is stored as
+   `infosec-intrusion`**, whose own name slugifies to `infosec-mesh-intrusion`, so *retyping that
+   category's name made a second one*. Not found by reading the code; found by the adoption test.
+   Four new tests in `HexMeshAppTests` — the class had **no test for `new_category` at all**, which
+   is exactly where the bug lived: adoption by name, creation from a new name, the empty-slug
+   refusal, and the truncation clash. *Verified:* `manage.py check` clean,
+   `makemigrations --check` no changes, **348 → 352 tests OK** (`--parallel auto`, 69.1s).
 2. **The tier-name resolver — the seam, and it belongs *inside* D45.** D45 is already moving
    `display_bands` and the render surface that names tiers, so opening the vocabulary there means the
    refactor does not have to re-open the same function afterwards. **This is a scope addition to D45
