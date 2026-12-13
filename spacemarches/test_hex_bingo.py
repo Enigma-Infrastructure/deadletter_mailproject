@@ -21,7 +21,7 @@ from spacemarches.models import (
     HexTileClaim,
     PlayerCategoryProgress,
 )
-from spacemarches.services import hex_access, hex_engine, hex_service
+from spacemarches.services import hex_access, hex_catalogue, hex_engine, hex_service
 from spacemarches.services.hex_layout import (
     CHECKER_DASH,
     CONTENT_BANDS,
@@ -2271,3 +2271,90 @@ class ChartDoorOnTheCanvasTests(TestCase):
         self.assertNotIn("You are charting as", html)
         # And the rail still describes the other half of it, which does want an account.
         self.assertIn("documents a node you have marked yourself", html)
+class AllocationSeamTests(TestCase):
+    """D45c: which cells is the engine's answer, which challenge is the catalogue's.
+
+    The two halves are not independent, which is why the boundary carries a **count**: a band with
+    no supply places nothing, and every one of its own cells then steps down (D18), so the position
+    law cannot be written without knowing what the catalogue can offer. These pin both sides of that
+    boundary, and the order the two sides agree over.
+    """
+
+    def _tiles(self):
+        session = make_session(mode="bingo_standard", grid_radius=MIN_GRID_RADIUS)
+        return list(session.tiles.all())
+
+    def _born(self, tiles):
+        """The bands the board was built with, before anything is allocated over them."""
+        return {(tile.q, tile.r): tile.target_difficulty for tile in tiles}
+
+    def test_no_supply_places_nothing_and_leaves_every_cell_unassigned(self):
+        tiles = self._tiles()
+        plan = hex_engine.allocate_positions(tiles, supply_by_tier={})
+        self.assertEqual(plan["slots"], [])
+        self.assertEqual(plan["degraded"], 0)
+        self.assertEqual(plan["unassigned"], len(tiles))
+
+    def test_supply_is_what_sizes_the_placement(self):
+        # The law places at most what it was told it can fill, and only where that band lives.
+        tiles = self._tiles()
+        born = self._born(tiles)
+        top = max(born.values())
+        plan = hex_engine.allocate_positions(tiles, supply_by_tier={top: 10_000})
+        self.assertEqual({band for _coord, band in plan["slots"]}, {top})
+        self.assertEqual(len(plan["slots"]), sum(1 for band in born.values() if band == top))
+
+    def test_a_band_with_no_supply_hands_its_cells_down_exactly_one_step(self):
+        # D18, and the reason the supply crosses the seam at all: band 1 is supplied and the bands
+        # above it are not, so band 2's cells step down into band 1's pass -- and band 3's and 4's
+        # do not, because a cell that has stepped once is finished, which is what makes it one step.
+        tiles = self._tiles()
+        born = self._born(tiles)
+        plan = hex_engine.allocate_positions(tiles, supply_by_tier={1: 10_000})
+        self.assertTrue(plan["slots"])
+        self.assertEqual({band for _coord, band in plan["slots"]}, {1})
+        for coord, _band in plan["slots"]:
+            self.assertIn(born[coord], (1, 2), "a cell may step down only one band")
+        self.assertGreater(plan["degraded"], 0, "the stepped-down cells are counted as degraded")
+        self.assertEqual(
+            plan["degraded"],
+            sum(1 for coord, _band in plan["slots"] if born[coord] != 1),
+        )
+
+    def test_an_assigned_cell_carries_the_band_it_was_given(self):
+        tiles = self._tiles()
+        by_coord = {(tile.q, tile.r): tile for tile in tiles}
+        plan = hex_engine.allocate_positions(tiles, supply_by_tier={3: 1})
+        self.assertEqual(len(plan["slots"]), 1)
+        for coord, band in plan["slots"]:
+            self.assertEqual(by_coord[coord].target_difficulty, band)
+
+    def test_the_slots_arrive_band_by_band_from_the_top(self):
+        # The order `fill_slots` relies on: it consumes the list in sequence, so this is the
+        # boundary the two halves agree over.
+        tiles = self._tiles()
+        plan = hex_engine.allocate_positions(tiles, supply_by_tier={4: 1, 3: 1, 2: 1, 1: 1})
+        bands = [band for _coord, band in plan["slots"]]
+        self.assertEqual(bands, sorted(bands, reverse=True))
+
+    def test_the_catalogue_takes_the_storytellers_picks_first_in_order(self):
+        category = make_category()
+        picks = [make_item(category, f"pick-{i}", difficulty=1, rez_value=1) for i in range(3)]
+        slots = [((0, 0), 1), ((1, 0), 1), ((0, 1), 1)]
+        filled = hex_catalogue.fill_slots(slots, pool_by_tier={}, selection_by_tier={1: picks})
+        self.assertEqual(
+            [filled["items"][coord].slug for coord, _band in slots],
+            ["pick-0", "pick-1", "pick-2"],
+        )
+        self.assertEqual(filled["selection_used"], 3)
+        self.assertEqual(filled["selection_unplaced"], 0)
+
+    def test_supply_counts_the_picks_and_the_pool_without_counting_a_pick_twice(self):
+        # A pick is drawn out of the pool it also sits in, so a naive sum would offer the same item
+        # twice and the position law would size slots the catalogue cannot fill.
+        category = make_category()
+        picked = make_item(category, "picked", difficulty=1, rez_value=1)
+        rest = make_item(category, "rest", difficulty=1, rez_value=1)
+        by_tier = hex_catalogue.group_by_tier([picked, rest])
+        self.assertEqual(hex_catalogue.supply_by_tier(by_tier, {1: [picked]}), {1: 2})
+        self.assertEqual(hex_catalogue.supply_by_tier(by_tier), {1: 2})

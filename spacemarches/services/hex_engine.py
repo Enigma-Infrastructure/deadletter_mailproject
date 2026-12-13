@@ -24,6 +24,7 @@ from spacemarches.models import (
     HexTileClaim,
     PlayerCategoryProgress,
 )
+from spacemarches.services import hex_catalogue
 # Geometry and the tier palette live in one module (`hex_layout`); `hex_ring` and
 # `generate_axial_coords` are re-exported here so callers that imported them from the
 # engine keep working. Do not redefine them — that is how two copies drift.
@@ -802,27 +803,6 @@ def layer_tier(
     )[(q, r)]
 
 
-def _score_candidate(
-    item: HexChallengeItem,
-    focus_category_ids: set[int],
-    completed_item_ids: set[int],
-) -> float:
-    """Weight one candidate against the others **of its own tier**.
-
-    The tier delta that used to be scored here went with `_pick_challenge`: an item is now only
-    ever offered to a tile of its own tier, and a band that cannot be filled hands its leftover
-    positions one tier down (D18) instead of quietly taking a near-miss item. What is left is the
-    choice *within* a tier — the Storyteller's focus tracks, and an achievement nobody has earned
-    yet. `random.choices` then picks, so a board is not the same board every time.
-    """
-    weight = 1.0
-    if item.category_id in focus_category_ids:
-        weight *= 2.2
-    if item.id not in completed_item_ids:
-        weight *= 1.5
-    return weight
-
-
 CORNER_ANGLES = (0.0, 60.0, 120.0, 180.0, 240.0, 300.0)
 
 
@@ -1030,29 +1010,36 @@ def placement_order(coords, *, limit: int | None = None) -> list[tuple[int, int]
     return chosen[:limit] if limit is not None else chosen
 
 
-def allocate_challenges(
+def allocate_positions(
     tiles: list[HexTile],
-    pool: list[HexChallengeItem],
     *,
-    focus_category_ids=frozenset(),
-    completed_item_ids=frozenset(),
-    selection_by_tier: dict[int, list[HexChallengeItem]] | None = None,
-) -> dict[str, int]:
-    """Give every tile an item of its own tier, one tier down, or nothing at all.
+    supply_by_tier: Mapping[int, int],
+) -> dict:
+    """Which positions get content, and at which band — a law over cells, not over challenges.
 
-    Bands are read from each tile's geometric tier (`map_ring_to_difficulty`), and a band that
-    cannot be filled hands its leftover positions to the band below it — **one step, per border**
-    (D18), so the farthest corner of a board never comes out Green. Positions come from
-    `placement_order`: corners first, then the biggest gaps. A tile nothing could fill keeps its
-    own band and carries no item, which the reader sees as `Unassigned` (D16) — a position the
-    Storyteller or a later charting can still write into.
+    The half a second *game* keeps (D45c). Bands are read from each tile's geometric tier
+    (`map_ring_to_difficulty`), and a band that cannot be filled hands its leftover positions to
+    the band below it — **one step, per border** (D18), so the farthest corner of a board never
+    comes out Green. Positions come from `placement_order`: corners first, then the biggest gaps. A
+    tile nothing could fill keeps its own band and carries nothing, which the reader sees as
+    `Unassigned` (D16) — a position the Storyteller or a later charting can still write into.
 
-    Only a board being *built* comes through here. A resize does not: adding a ring leaves every
-    existing tile's item and band exactly as they were and leaves the new positions unassigned,
-    because a board people are already playing against is a record (see `resize_grid`).
+    `supply_by_tier` is the coupling, and it is a parameter rather than a pool because the law
+    genuinely depends on it: a band with no supply places nothing, and *every one* of its own cells
+    then steps down, which is a different board from one where that band was merely unlucky. Being
+    handed a count keeps this half free of any catalogue — it never loads a challenge row.
 
-    Mutates `target_difficulty` and `challenge_item` on the tiles in memory and writes nothing.
-    Returns `{placed, degraded, unassigned, selection_used, selection_unplaced}`.
+    Mutates `target_difficulty` on the tiles in memory, writes nothing, and returns
+    `{slots, degraded, unassigned}`, where `slots` is the `((q, r), band)` positions **in the order
+    they were filled**.
+
+    Order is a contract rather than an implementation detail: `hex_catalogue.fill_slots` consumes
+    the list in sequence, takes the Storyteller's picks first-come-first-served and draws once per
+    remaining slot. Worth being exact about what that buys, because it is easy to overclaim here —
+    the **geometry** is pinned by `generation_seed` (see `layer_tiers`), but allocation draws from
+    the global `random`, so two boards on one seed share their bands and not their items. This order
+    is what keeps the two halves agreeing with each other; it is not, today, a reproducibility
+    guarantee across processes.
     """
     tiles_by = {(t.q, t.r): t for t in tiles}
     geo: dict[tuple[int, int], int] = {}
@@ -1063,25 +1050,15 @@ def allocate_challenges(
             band = 1
         geo[coord] = min(4, max(1, band))
 
-    selection = {tier: list(items) for tier, items in (selection_by_tier or {}).items()}
-    selection_total = sum(len(items) for items in selection.values())
-    pool_by_tier: dict[int, list[HexChallengeItem]] = {}
-    for item in pool:
-        pool_by_tier.setdefault(item.difficulty, []).append(item)
-
-    # Which positions this pass has filled. A tile that gets nothing keeps its own band and is
-    # counted as unassigned by the sweep below (D16).
     assigned: dict[tuple[int, int], int] = {}
+    slots: list[tuple[tuple[int, int], int]] = []
     pending_above: list[tuple[int, int]] = []
-    placed = degraded = unassigned = selection_used = 0
+    degraded = 0
     for tier in (4, 3, 2, 1):
         own = [coord for coord in tiles_by if coord not in assigned and geo[coord] == tier]
         # `pending_above` holds band `tier + 1`'s leftover positions: the one step down D18 allows.
         down = [coord for coord in pending_above if coord not in assigned]
-        selected = selection.get(tier, [])
-        selected_ids = {it.id for it in selected}
-        rest = [it for it in pool_by_tier.get(tier, []) if it.id not in selected_ids]
-        candidates = len(selected) + len(rest)
+        candidates = int(supply_by_tier.get(tier, 0))
         if (own or down) and candidates:
             # The band's **own** positions are filled first: a tier's items belong to the band it
             # names, and only what it cannot place goes to the positions that stepped down. A
@@ -1094,42 +1071,75 @@ def allocate_challenges(
             if len(steps) < candidates:
                 steps += placement_order(down, limit=candidates - len(steps))
             for coord in steps:
-                tile = tiles_by[coord]
-                if selected:
-                    item = selected.pop(0)
-                    selection_used += 1
-                else:
-                    weights = [
-                        _score_candidate(it, focus_category_ids, completed_item_ids)
-                        for it in rest
-                    ]
-                    item = random.choices(rest, weights=weights, k=1)[0]
-                    rest.remove(item)
-                tile.challenge_item = item
-                tile.target_difficulty = tier
+                tiles_by[coord].target_difficulty = tier
                 assigned[coord] = tier
-                placed += 1
+                slots.append((coord, tier))
                 if geo[coord] != tier:
                     degraded += 1
         # Only a tile of band `tier` may step down again; a tile that has already stepped once is
         # finished here and keeps its own band (D18), which is what makes the step one step.
         pending_above = [coord for coord in own if coord not in assigned]
 
+    unassigned = 0
     for coord, tile in tiles_by.items():
         if coord in assigned:
             continue
-        tile.challenge_item = None
         tile.target_difficulty = geo[coord]
         unassigned += 1
+    return {"slots": slots, "degraded": degraded, "unassigned": unassigned}
+
+
+def allocate_challenges(
+    tiles: list[HexTile],
+    pool: list[HexChallengeItem],
+    *,
+    focus_category_ids=frozenset(),
+    completed_item_ids=frozenset(),
+    selection_by_tier: dict[int, list[HexChallengeItem]] | None = None,
+) -> dict[str, int]:
+    """Give every tile an item of its own tier, one tier down, or nothing at all.
+
+    The coordinator, since D45c: `allocate_positions` decides **which cells** and
+    `hex_catalogue.fill_slots` decides **which challenge**. This function only derives the supply
+    the first one needs from the pool the second one draws out of, and then applies the result.
+
+    The two halves are not independent, which is why a count crosses the boundary rather than
+    nothing: a band with no supply places nothing and hands all of its own cells down (D18). So the
+    supply is computed once, here, from the one reading of the pool both halves then share.
+
+    Only a board being *built* comes through here. A resize does not: adding a ring leaves every
+    existing tile's item and band exactly as they were and leaves the new positions unassigned,
+    because a board people are already playing against is a record (see `resize_grid`).
+
+    Mutates `target_difficulty` and `challenge_item` on the tiles in memory and writes nothing.
+    Returns `{placed, degraded, unassigned, selection_used, selection_unplaced}`.
+    """
+    pool_by_tier = hex_catalogue.group_by_tier(pool)
+    plan = allocate_positions(
+        tiles, supply_by_tier=hex_catalogue.supply_by_tier(pool_by_tier, selection_by_tier)
+    )
+    filled = hex_catalogue.fill_slots(
+        plan["slots"],
+        pool_by_tier=pool_by_tier,
+        selection_by_tier=selection_by_tier,
+        focus_category_ids=set(focus_category_ids),
+        completed_item_ids=set(completed_item_ids),
+    )
+    # A slot with nothing in it is an unassigned cell (D16), so the reset belongs here rather than
+    # in the position law: the engine owns the band, this owns the item.
+    tiles_by = {(t.q, t.r): t for t in tiles}
+    for coord, item in filled["items"].items():
+        tiles_by[coord].challenge_item = item
+    for coord, tile in tiles_by.items():
+        if coord not in filled["items"]:
+            tile.challenge_item = None
     return {
-        "placed": placed,
-        "degraded": degraded,
-        "unassigned": unassigned,
-        "selection_used": selection_used,
-        "selection_unplaced": selection_total - selection_used,
+        "placed": len(filled["items"]),
+        "degraded": plan["degraded"],
+        "unassigned": plan["unassigned"],
+        "selection_used": filled["selection_used"],
+        "selection_unplaced": filled["selection_unplaced"],
     }
-
-
 def _initial_tile_state(mode: str, ring: int) -> str:
     """A brand-new tile's state: Fog of War opens only the entry ring(s), everywhere else open."""
     if mode == "goals_map" and ring > 0:
