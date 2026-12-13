@@ -108,7 +108,7 @@ Add a short block to `AGENTS.md` (next to `## Spacemarches, MeshNet & Cross-Agen
 | `spacemarches/management/commands/run_discord_bot.py` | + `bingo` group (start/join/claim/mastery) |
 | `spacemarches/migrations/0025_*.py` | Applied |
 
-**Environment:** `C:\Users\Prism\anaconda3\envs\DeadletterMail\python.exe` (not system python — `No module named 'django'` otherwise). Tests via `manage.py test`. Dev DB is SQLite `db.sqlite3` (smoke data already cleaned).
+**Environment:** `C:\Users\ariwi\Projects\deadletter_mailproject\.venv\Scripts\python.exe` (not system python — `No module named 'django'` otherwise). *Path updated 2026-12-13: this box moved from the old conda env to a repo-local venv; the original text named `C:\Users\Prism\anaconda3\envs\DeadletterMail\python.exe`.* Tests via `manage.py test`. Dev DB is SQLite `db.sqlite3` (smoke data already cleaned).
 
 **Branch:** `production-readiness` (this section's file list was uncommitted when it was written — it landed in `6d31ca9`, `51590b8` and `4099122`). Do NOT commit or push without asking the user first.
 

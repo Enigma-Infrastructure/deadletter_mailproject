@@ -25,12 +25,18 @@ checkable against the code. Spot-check anything you intend to rely on.
    * `docs/meshapp-roadmap.md` — slices S1–S5 and register Q20–Q26.
 3. Then read the code you are about to change. Nothing in `docs/` overrides it.
 
-**Environment.** Windows, git-bash, SQLite. The repo `.env` points at production MySQL, so always:
+**Environment.** Windows, git-bash, SQLite. Always:
 
 ```bash
 export DJANGO_SETTINGS_MODULE=deadletter_mailproject.settings DJANGO_SKIP_DOTENV=1 PYTHONIOENCODING=utf-8
-PY="C:/Users/Prism/anaconda3/envs/DeadletterMail/python.exe"
+PY=".venv/Scripts/python.exe"
 ```
+
+*Updated 2026-12-13: the interpreter moved from
+`C:/Users/Prism/anaconda3/envs/DeadletterMail/python.exe` to the repo-local venv
+`.venv` (`py -3.13 -m venv .venv`). `DJANGO_SKIP_DOTENV=1` is now belt-and-braces:
+`.env` is gitignored, and on this box it holds development values only. The original
+warning described a `.env` that pointed at production MySQL.*
 
 ## 2. Repository state at `68b4a19`
 

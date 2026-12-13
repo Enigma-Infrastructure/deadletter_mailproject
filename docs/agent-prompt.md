@@ -35,10 +35,10 @@ conversation, write it into the topical document before coding.
 
 ```bash
 export DJANGO_SETTINGS_MODULE=deadletter_mailproject.settings
-export DJANGO_SKIP_DOTENV=1            # the checked-in .env points at PRODUCTION
-C:/Users/Prism/anaconda3/envs/DeadletterMail/python.exe manage.py check
-C:/Users/Prism/anaconda3/envs/DeadletterMail/python.exe manage.py makemigrations --check --dry-run
-C:/Users/Prism/anaconda3/envs/DeadletterMail/python.exe manage.py test
+export DJANGO_SKIP_DOTENV=1            # ignore the local .env; use settings.py dev defaults
+.venv/Scripts/python.exe manage.py check
+.venv/Scripts/python.exe manage.py makemigrations --check --dry-run
+.venv/Scripts/python.exe manage.py test
 ```
 
 SQLite locally; Python 3.13; ~22 minutes for the full suite.

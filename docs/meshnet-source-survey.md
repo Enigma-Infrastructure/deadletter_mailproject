@@ -120,6 +120,11 @@ server.
     pnpm install                 # picks up apps/embed automatically
     pnpm --filter embed build    # -> apps/embed/dist/
 
+> **Not checked out locally (2026-12-13).** The `mesh-net` workspace above is the old
+> machine's path and is not present on the current dev box, so this build cannot be run
+> there as written. The vendored bundles under
+> `spacemarches/static/spacemarches/meshnet-embed/` are the only local copy.
+
 The build is configured to emit exactly two files -- `meshnet-embed.js` and `style.css`
 -- with `inlineDynamicImports`, no code splitting and `assetsDir: ""`, so Django serves
 them as plain static files with nothing to resolve at runtime and no chunk graph or

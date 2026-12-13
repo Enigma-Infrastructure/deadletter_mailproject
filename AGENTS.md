@@ -169,7 +169,7 @@ claim in a document turned out to be false, correct it and keep the error on the
 
 ### Harness operations & speedups (learned 2026-12-08)
 - **Agent workspace cwd**: the agent's working directory is NOT the repo — relative `write`/`read` paths resolve against the agent data dir, and `manage.py` will fail to start. Use absolute paths; verify with `ls` after writing.
-- **python3 is not on PATH** (Windows Store stub shadows it) — use the conda env: `C:/Users/Prism/anaconda3/envs/DeadletterMail/python.exe`.
+- **python3 is not on PATH** (Windows Store stub shadows it) — use the repo venv: `.venv\Scripts\python.exe`, i.e. `C:/Users/ariwi/Projects/deadletter_mailproject/.venv/Scripts/python.exe`. `py -3.13` also works; `py -0p` lists interpreters.
 - **Newline translation**: `Path.read_text()` converts newlines on Windows — for CRLF files (urls.py), use `read_bytes().decode("utf-8")` and `write_bytes(...encode("utf-8"))`.
 - **Large heredocs truncate** (~100+ lines) and nested backslashes get mangled by transport-level JSON escaping — write large files in small chunks (write tool, ~40-50 lines), then verify with `wc -l` + `tail`; use Python for precise edits.
 - **Test speed**: full `manage.py test` exceeds 10 minutes serially — use `--parallel auto` (~90s for the 1300-test suite).
@@ -251,14 +251,17 @@ claim in a document turned out to be false, correct it and keep the error on the
 
 ## Environment
 
-### Conda environment
-- **Env name:** `DeadletterMail`
-- **Path:** `C:\Users\Prism\anaconda3\envs\DeadletterMail`
-- **Python:** 3.13.13
+### Virtual environment (venv)
+- **Path:** `C:\Users\ariwi\Projects\deadletter_mailproject\.venv`
+- **Python:** 3.13.17 (64-bit, amd64)
+- **Created with:** `py -3.13 -m venv .venv`
+- **Deps installed from:** `requirements.txt` (not `requirements-prod.txt`)
+- Replaces the old conda env `DeadletterMail` on this machine as of 2026-12-13.
 
 ### Activation
-```powershell
-conda activate DeadletterMail
+No activation is needed — every command and launcher calls the interpreter directly:
+```cmd
+.venv\Scripts\python.exe manage.py <command>
 ```
 
 ### Running the server

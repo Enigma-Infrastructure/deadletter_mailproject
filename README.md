@@ -4,43 +4,52 @@ Multi-domain Django application powering **Deadletter Mail** (`deadletter.info`)
 
 ## Running locally
 
-The project runs on **Python 3.13**. Two ways to set up the environment:
-
-### Option A — conda env (current local dev setup)
-
-```bash
-conda create -n DeadletterMail python=3.13
-conda activate DeadletterMail
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py runserver
-```
-
-Or run the env's Python directly (no activation needed):
+The project runs on **Python 3.13** (64-bit). It uses a repo-local virtual
+environment at `.venv`, created with:
 
 ```cmd
-C:\Users\Prism\anaconda3\envs\DeadletterMail\python.exe manage.py runserver
+py -3.13 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe manage.py migrate
 ```
 
-If you prefer `conda activate`, initialize it once in cmd:
-`C:\Users\Prism\anaconda3\Scripts\conda.exe init cmd.exe`, open a new
-window, then `conda activate DeadletterMail` and `python manage.py runserver`.
+### Running the dev server
+
+```cmd
+run.cmd
+```
+
+`run.cmd` and `run-django-site.cmd` invoke `.venv\Scripts\python.exe manage.py
+runserver` directly — no activation step — and stop with a clear message if
+`.venv` is missing. From a terminal instead:
+
+```cmd
+.venv\Scripts\python.exe manage.py runserver
+```
 
 In Git Bash:
 ```bash
-source /c/Users/Prism/anaconda3/etc/profile.d/conda.sh && conda activate DeadletterMail
+.venv/Scripts/python.exe manage.py runserver
 ```
 
-### Option B — venv (used in production)
+The Discord bot has its own launcher, which additionally loads `.env` and
+verifies the token before starting:
 
-```bash
-python -m venv .venv
-.venv\Scripts\activate        # Windows
-# source .venv/bin/activate   # Unix / AlmaLinux VPS
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py runserver
+```cmd
+start_discord.cmd
 ```
+
+> **Windows note:** `python` and `python3` on `PATH` resolve to the Microsoft
+> Store stub rather than a real interpreter, so a bare `python manage.py ...`
+> fails with `No module named 'django'`. Call `.venv\Scripts\python.exe`
+> explicitly, or use the launchers above. With several versions installed,
+> `py -0p` lists them and `py -3.13` selects this project's version.
+
+`requirements-prod.txt` (gunicorn, mysqlclient, redis) extends
+`requirements.txt` with the production server stack. It is deliberately **not**
+installed here: the dev server runs on SQLite with an in-memory cache, and
+`mysqlclient` needs a MariaDB client library present to build. Install it only
+when testing something that genuinely needs the production stack.
 
 ### Multi-domain routing in local dev
 
@@ -50,12 +59,21 @@ python manage.py runserver
 
 ### Secret key & environment variables
 
-The secret key is read from the environment, never hardcoded. If `DJANGO_SECRET_KEY` is unset locally, a random per-process key is generated so the dev server runs without manual setup. Set it for a stable key (production, or to persist sessions across restarts):
+The secret key is read from the environment, never hardcoded. When
+`DJANGO_SECRET_KEY` is unset, `settings.py` falls back to a stable
+`django-insecure-...-local-dev-key`, so the dev server starts with no setup and
+browser sessions survive restarts. Production (`settings_production.py`) rejects
+that fallback outright — it requires a real key of at least 50 characters.
 
-```cmd
-set DJANGO_SECRET_KEY=<a-long-random-string>       # Windows cmd
-# export DJANGO_SECRET_KEY=<a-long-random-string>  # Unix
-```
+A local `.env` in the repo root is read at startup and fills **only** variables
+that are unset, so real OS environment variables always win. See that file for
+the development values and their comments.
+
+> Do **not** copy `.env.example` into `.env`. It is the *production* template
+> (MariaDB, Redis, `/home/enigma` paths, nginx), and its `DJANGO_DEBUG=false` is
+> read by the dev settings module too — it would silently disable `DEBUG`
+> locally. Most of its other variables are ignored by dev entirely; the dev
+> settings module hardcodes SQLite, `ALLOWED_HOSTS`, and an in-memory cache.
 
 `DEBUG` defaults to `true` for local development; in production `DJANGO_SETTINGS_MODULE=deadletter_mailproject.settings_production` enforces `DEBUG=false`, HTTPS proxy headers, MariaDB, and Redis.
 

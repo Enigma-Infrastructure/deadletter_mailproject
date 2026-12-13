@@ -40,7 +40,15 @@ pnpm --filter embed build                             # scripts/build-embeds.mjs
 # -> apps/embed/dist/sheet/{meshnet-embed.js,style.css}
 # -> apps/embed/dist/stats/{meshnet-stats.js,style.css}
 
-cd "C:/Users/Prism/Documents/Code Bases/deadletter_mailproject"
+cd "C:/Users/ariwi/Projects/deadletter_mailproject"
+# NOTE (2026-12-13): the `cd` above was updated from the old
+# "C:/Users/Prism/Documents/Code Bases/deadletter_mailproject" clone. The
+# `mesh-net` source workspace named on the first line of this block is NOT
+# checked out on the current dev box, so neither that build step nor the
+# `cp ../mesh-net/...` lines below can run here as written -- the vendored
+# bundles in this directory are the only local copy. Their exact bytes are
+# load-bearing (see the fingerprint note below), which is why `.gitattributes`
+# marks them `-text`.
 cp ../mesh-net/apps/embed/dist/sheet/meshnet-embed.js spacemarches/static/spacemarches/meshnet-embed/
 cp ../mesh-net/apps/embed/dist/sheet/style.css        spacemarches/static/spacemarches/meshnet-embed/meshnet-embed.css
 cp ../mesh-net/apps/embed/dist/stats/meshnet-stats.js spacemarches/static/spacemarches/meshnet-embed/

@@ -1,1 +1,11 @@
 *.sh text eol=lf
+
+# Batch launchers must keep CRLF on every platform.
+*.cmd text eol=crlf
+
+# Vendored build artifacts are byte-fingerprinted by
+# spacemarches/test_sheet_embed.py against fixtures/meshnet_document_contract.json.
+# They must be checked out verbatim, with no line-ending conversion -- otherwise
+# core.autocrlf=true (the Git for Windows default) rewrites them to CRLF on
+# checkout and the fingerprint test fails on Windows.
+spacemarches/static/spacemarches/meshnet-embed/** -text

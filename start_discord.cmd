@@ -2,13 +2,14 @@
 setlocal
 cd /d "%~dp0"
 
-set "CONDA_ROOT=C:\Users\Prism\anaconda3"
-set "CONDA_ENV=C:\Users\Prism\anaconda3\envs\DeadletterMail"
+set "VENV_PY=%~dp0.venv\Scripts\python.exe"
 
-if exist "%CONDA_ROOT%\Scripts\activate.bat" (
-    call "%CONDA_ROOT%\Scripts\activate.bat" "%CONDA_ENV%"
-) else (
-    set "PATH=%CONDA_ENV%;%CONDA_ENV%\Library\bin;%CONDA_ENV%\Scripts;%PATH%"
+if not exist "%VENV_PY%" (
+    echo [ERROR] .venv not found in "%~dp0".
+    echo Create it with:    py -3.13 -m venv .venv
+    echo Then install deps: .venv\Scripts\python.exe -m pip install -r requirements.txt
+    pause
+    exit /b 1
 )
 
 if exist ".env" (
@@ -43,7 +44,7 @@ if defined DISCORD_GUILD_ID (
     echo Add DISCORD_GUILD_ID=your_server_id to .env or pass --guild-id ^<id^> for instant sync.
 )
 
-"%CONDA_ENV%\python.exe" manage.py run_discord_bot %GUILD_FLAG% %*
+"%VENV_PY%" manage.py run_discord_bot %GUILD_FLAG% %*
 pause
 goto :eof
 
