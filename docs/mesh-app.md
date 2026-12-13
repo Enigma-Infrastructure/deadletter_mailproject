@@ -3703,3 +3703,99 @@ Four things, and the first is that **Q44 asked the wrong question**.
 decided and needs no consumer to be correct, because its correctness is a property of the derivation
 (naive versus aware instants, `now` injection, a null instant meaning "no deadline"), not of what
 reads it. Its first **consumer** is the frontier's window, and that arrives with D44.
+---
+
+## 32. Brief — the frontier needs two things the model deliberately does not have (2026-12-13, D56–D57)
+
+D44 is decided (§28.4) and its two consequences are named (§28.5, Q41 and Q42). What §28.5 designed
+is the **field**. What it did not do is measure the rest against the code, which is this brief's job —
+and the measurement matters, because two of the three primitives D44 needs are missing *by design*
+rather than by omission, and one of them the model went out of its way not to have.
+
+### 32.1 What exists (verified 2026-12-13, against the code)
+
+* **One flag does two jobs, and it flips on somebody else's mark.** `HexTile.state` is
+  `locked | open | contested | claimed | burned`; `_initial_tile_state(mode, ring)` locks every ring
+  above 0 for `goals_map` and opens everything everywhere else — so fog is board-level, mode-scoped,
+  and **absent from `bingo_standard`**, which is what *"if enabled"* in D44's own words asked for.
+  Then, inside `claim_or_knockout_tile`:
+
+  ```python
+  for nb in get_neighbors(session, tile.q, tile.r):
+      if nb.state == "locked":
+          nb.state = "open"     # written, and for everyone
+  ```
+
+  So **any player's mark opens ground for every reader**, and it *writes* `state` to do it. `locked`
+  therefore cannot be re-read as "unrevealed": it also means "not open yet", and the two are opened
+  by the same write. That is D44's own finding, and it is why a second field is needed.
+* **`seen` has no home of any kind.** No `seen`, `vision` or `visibility` occurs anywhere in
+  `spacemarches/services/` or `hex_views.py` — the only hits in the app are local variables in
+  `census_service` and `character_sync_service`, which are unrelated.
+* **There is no player position, and the model declines to have one on purpose.** `HexParticipant`
+  carries progression — `HexTileClaim`, `HexBingo`, `PlayerCategoryProgress` — and no *place*.
+  `HexTile.owner` exists, but it is `null=True, SET_NULL` and is deliberately unused on shared
+  boards: `SHARED_MODES = {"bingo_standard", "goals_map"}` is exactly the community board D44 is
+  for. So on a shared board "claimed territory" is a **`HexTileClaim` row**, and on a private one it
+  is **`owner`** — and the frontier has to read both, because both are real boards.
+* **`can_submit` already took the side Q43 landed on.** It returns `True` unconditionally, and its
+  docstring says so in as many words: *"a board's frontier is not consulted here because it is a
+  **mode** (D32, Q33) and not the gate"*. D44 must therefore *not* become the gate, and this brief
+  treats that as settled rather than as something to re-open.
+* **The adjacency primitive exists, and one hop is already expressible.** `AXIAL_DIRECTIONS` and
+  `_hex_distance(a, b)` live in the engine alongside `get_neighbors(session, q, r)`, which is the
+  one-hop reading the fog unlock already uses. What does not exist is *"one hop from **my** ground"*,
+  which is a one-hop reading over a filtered set rather than a new geometry.
+
+### 32.2 What is missing precisely
+
+1. **`seen`, distinct from `locked`** — a row per `(tile, participant)` (Q41), carrying a `source`,
+   and **writable by something that is not a mark**. D44 is explicit about the trap: `seen` must not
+   become a synonym for "claimed by a neighbour", or D44b's tower has nothing to write to, because a
+   tower reveals ground without holding it.
+2. **A viewer-relative read where a boolean is today.** `display_bands(include_locked=…)` and
+   `selector_names(…, include_locked=…)` take a *bool* — a caller either sees the fog or does not.
+   Q41 makes that a **viewer**.
+3. **A position** — the set of cells a participant holds, derived from claims on a shared board and
+   from `owner` on a private one. Nothing records it, and D44 is a fact about it.
+4. **Two derivations, not one** (Q42(c)) — the frontier **displayed** is the edge of *anyone's*
+   ground, and the frontier **acted at** is one hop from *your own*.
+
+### 32.3 The cost §28.5 named, measured against the call sites
+
+* **Three viewer-relative call sites, and they are the surface D45 already moved:**
+  `hex_views.py` (the payload), `hex_svg.py:91` and `hex_renderer.py:251` — plus `selector_names`'s
+  own internal use of `display_bands`. So the seam D45 opened is the same seam this needs; D45 did
+  not create the work, it moved it to where a viewer can be passed.
+* **The bot's PNG has no viewer, and cannot have one.** A board posted to a channel is one image for
+  everyone, so the Discord renderer can only ever draw **collective** fog. This is the first place
+  *"parity is player actions only"* pays off: it is a limit rather than a gap, and the honest
+  handling is for the PNG to render the collective frontier and **say so**, not to approximate a
+  per-reader one.
+* **The template's JS mirror draws fog from `tile.state`.** A per-reader fog means the payload must
+  differ per reader, and the canvas must stop reading `state` as the whole answer — the same
+  distinction the model has to make server-side, made twice.
+
+### 32.4 Decisions to settle
+
+* **D56 — what a `seen` row is, and what `source` means.** The shape is settled (per
+  `(tile, participant)`, Q41); the `source` vocabulary is not. It has to name at least a *mark* and
+  reserve room for a *building* and a *faction*, and it must be readable as "did my tower do this"
+  before any tower exists. Getting it wrong makes D44b a migration.
+* **D57 — is a position derived or stored?** Derived is the house habit (`selector_names`,
+  `display_bands`, `documented_nodes` are all derivations) and it cannot drift. Stored is faster and
+  can go stale. Note what makes this one genuinely hard: a *shared* board's ground is a claim table
+  that grows, so a derivation is a join over every claim on the board, read once per viewer per
+  render.
+* **Q48 — does `window_ends_at` belong on the submission or on the tile?** (§31.2.) It is a D44
+  question because the answer depends on what a frontier *position* is, which is D57.
+* **Q49 — what starts the frontier's clock?** A player arriving at the edge, or the edge *becoming*
+  a frontier. Both are answerable only once a position exists.
+
+### 32.5 What is deliberately not built
+
+* **D44b's buildings**, as §28.5 already recorded. What this brief adds is the *reason* it must not be
+  built first: a tower reveals ground without holding it, so if `seen` is implemented as "a neighbour
+  marked it", the tower has no field left to write to.
+* **Any faction or reputation reveal.** Q41 reserves the room and names the cost; nothing more.
+* **Per-participant rendering on Discord.** Named above as a limit, not deferred work.
