@@ -3616,3 +3616,37 @@ Three pieces, none of which changes the confirmed order (refactor → clock → 
    (`test_hex_layout` 46, incl. 5 new), and **the whole `spacemarches` app at 1385 tests OK**.
 3. **D55 — one nullable FK, its form field, its render and its tests.** Independent of D45 and of the
    axis; it can land before or after the refactor without touching either.
+### 30.10 D45 is done, in three commits (2026-12-13)
+
+| | | |
+|---|---|---|
+| **D45a** | `8f3d66b` | `display_bands` takes `CellView`s; `cell_views` is the one adapter. A NamedTuple, not the `(q, r, band, state)` tuple the brief described — `band` and `has_content` are independent, and one field cannot spell "empty ground that was born White". |
+| **D45b** | `e016b4d` | `tier_name` / `tier_color` take injected mappings; `content_tier_names` projects the four bands a challenge can be. **The seam was not real before:** three Python doors read the tables directly. |
+| **D45c** | `fd58aa9` | `allocate_positions` (engine) / `hex_catalogue.fill_slots` (catalogue) / `allocate_challenges` as coordinator. `score_candidate` moved. |
+
+**The coupling that made D45c more than a cut.** The sweep reads `if (own or down) and candidates`,
+and `pending_above` is rebuilt **unconditionally** — so a band with no supply places nothing and
+*every one* of its own cells steps down (D18). "Which cells want content" is therefore a function of
+"how many items this band can supply", so the boundary carries `supply_by_tier`, computed once in
+the coordinator from the one reading of the pool both halves share. A seam that passed a pool would
+have had to re-derive it on the far side.
+
+**Found and not fixed — the seed covers the bands, not the items.** The test that reads like a
+reproducibility pin (`test_the_same_seed_builds_the_same_board_and_another_seed_builds_another`)
+exercises `layer_tiers` only, and allocation draws from the global `random` rather than a
+`random.Random(f"{seed}:…")` the way every geometry pass does. So D34's *"handing someone your seed
+hands them your board"* is **true of the bands and not of what lands in the cells**. Corrected in
+`allocate_positions`' docstring rather than left overclaimed. Deliberately unfixed: seeding
+allocation changes what every board build produces, which is a decision, not a refactor.
+
+**Seven new pins** (`AllocationSeamTests`) sit on both sides of the seam and on the order between
+them: no supply places nothing; supply sizes the placement and only touches the band it names; the
+step-down reaches exactly one band down and is counted as degraded; an assigned cell carries its
+band; slots arrive band by band from the top; picks are consumed in order; and supply counts picks
+plus pool **without double-counting**, because a pick is drawn out of the pool it also sits in.
+
+*Verified:* `check` clean, no migration changes, **1385 → 1392** tests OK (whole `spacemarches` app).
+
+**What D45 now owes the order:** nothing. The refactor is closed and the confirmed order
+(clock → frontier → window → rep) is clear, with **D55** (`linked_dossier`) still outstanding from
+this brief and independent of it.
