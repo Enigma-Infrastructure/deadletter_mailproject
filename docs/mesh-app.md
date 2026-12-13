@@ -3102,12 +3102,29 @@ D43 fixes the clock, so these are durations rather than open questions about mec
   Audience seat is given a reach at the entry ring, so an anonymous reader may chart only where the
   board already opened. *Decided by: the user.* Note that (a) is the only option that requires no
   change to code that already ships, and (c) is the only one that keeps both rules true at once.
+  **ANSWERED 2026-12-13:** *"A mode — gate applies only there"* — option (a). The frontier is a
+  **mode**, its reach rule applies nowhere else, and **D39 survives untouched**: an anonymous reader
+  still charts as the Audience seat on every board that ships today. The docstring in
+  `hex_access.can_submit` ("a board's frontier is not consulted here because it is a *mode* … and not
+  the gate") is therefore **confirmed rather than contradicted**, and needs no change — which is the
+  strongest reason this was the right answer: a decision that leaves shipped code alone and an
+  assumption that had already been written down in the right place.
+  **The cost, recorded:** the frontier mode is now the only mode that behaves differently for a
+  signed-in player than for the Audience, so it is the first place a test has to pin *two* readers on
+  one board and show them different answers.
 * **Q44 — where does a chart's window live?** (a) a **per-board** duration the Storyteller sets once,
   stamped onto each submission as it is charted — works under both D41 approval modes, one setting to
   document; (b) a duration the Storyteller types **when ruling** on that chart — maximum control,
   but a board set to `st_all` never gives them the moment, and an unruliied chart then has no window
   at all; (c) both, with the board's value as the default and the ruling able to override it. *Decided
   by: the user.*
+  **ANSWERED 2026-12-13:** *"Both — board default, ruling can override"* — option (c). The board
+  carries the duration; every submission is stamped from it at chart time; a Storyteller ruling may
+  override that one chart. Two consequences to build against: under D41's pre-approve (`st_all`) there
+  is **no ruling**, so the board's default is the only window that board will ever have — the
+  override is a privilege of the `st_custom` mode, not a general one; and an override **must record
+  itself**, in the resolution's reason, because a window that silently differs from the board's
+  setting is indistinguishable from a bug.
 
 ### 28.9 What these answers cost, in one line each
 
@@ -3117,3 +3134,94 @@ D43 fixes the clock, so these are durations rather than open questions about mec
   is the first rule to ask whose progress a gate reads.
 * **A windowed chart (Q20)** is one nullable instant on `HexTileSubmission` plus one board setting —
   the smallest of the three, and the only one that touches nothing already shipped.
+
+---
+
+## 29. Brief — the second book: rep, and what a chart is worth (2026-12-13, D46–D50)
+
+The last open law on §28's list. The notes want two things that REZ cannot carry: *"if you charted
+something original, and at difficulty of the frontier you're tracking (once the {duration} closes) -
+you chart forward, and get 'Frontier' Rep"*, and *"the community determines it was a lower
+difficulty"* — a loss, discovered after the fact, which a currency that only accumulates cannot
+represent.
+
+### 29.1 What exists (verified 2026-12-13, against the code)
+
+* **REZ is one currency and it only goes up.** `PlayerCategoryProgress.rez_points` is a
+  `PositiveIntegerField` — a **stored total**, and one the field itself cannot hold a loss in.
+  `record_category_progression` adds `base_rez` (the item's `rez_value`, 1–4) plus a `+1` escalation
+  bonus when the tier cleared is the next consecutive one, and returns the breakdown it awarded.
+* **REZ is a matrix, not a scalar.** `PlayerCategoryProgress` is keyed
+  `(user, discord_user_id, category)`, so progression is **per category**. There is no single number
+  that is "your score".
+* **REZ is stored where the rest of this engine derives.** `selector_names` (D14/Q10), `display_bands`
+  (D22a/D25/D33) and `documented_nodes` (D31) are all derived rather than stored. REZ is the
+  exception — and it is the one shape that cannot be recomputed if a write is ever missed.
+* **No rep exists anywhere.** Nothing in the database holds a rep delta. §14.4 P2 proposed
+  `RepEvent(user, kind, delta, tile, submission, reason, created_at)` and none of it was built.
+* **Rep must stay clear of Deadletter's.** `docs/reputation-backlog.md` is Deadletter Mail's own
+  deferred backlog (2026-11-02, *"deferred … capture these ideas only"*), and the roadmap's S5 row
+  says rep networks are *"deliberately separate from … Deadletter's `reputation-backlog.md`"*. Nothing
+  in that document is imported here.
+* **`HexSubmissionRating` decides nothing** (Q31). Ratings are recorded and advisory — which is
+  precisely why D41 declined to ship a "Rep System Approval" mode: it would have offered a behaviour
+  no code implements.
+* **The frontier is now a mode with a two-part derivation** (Q42/Q43): a **collective** edge of
+  anyone's claims for display, and a **personal** reach of one hop from your own marks for action.
+
+### 29.2 What is missing precisely
+
+1. **A rep book.** No row, no reader, no writer.
+2. **A signed accumulator.** REZ's field type cannot express a loss, so rep cannot reuse it.
+3. **A worth for a charted tile.** A charted tile carries no `HexChallengeItem`, so it has no
+   `rez_value` to read — the one thing P2 assumed it could read.
+4. **A scope.** REZ is per category; nothing yet says rep is per category, per board, or one number
+   per account.
+
+### 29.3 The shape this pass proposes (D46), and one thing it settles
+
+* **D46 — rep is an append-only ledger whose total is the sum of its deltas.** `RepEvent(user,
+  kind, delta, tile, submission, reason, created_at)`, per §14.4 P2, with four properties worth
+  stating because each is a deliberate departure from REZ:
+  * **It sums rather than stores.** REZ stores a total; rep would not. The asymmetry is on purpose —
+    a stored total is fine for a currency that only accumulates and is exactly what you cannot use
+    for one that must be reducible, because a sum can always be recomputed from its own history and a
+    drifted total cannot.
+  * **It is signed and unfloored.** `delta` may be negative, as P2 asked: *"you lost rep for that"*
+    has to be able to read negative.
+  * **The penalty is read, never recomputed.** When a chart is judged at a lower tier than it
+    claimed, the rep lost is *the REZ that tile actually paid*, read from the award rather than
+    recomputed from the tier — so the two books cannot disagree about what the mistake was worth.
+  * **`kind` is what makes "Frontier Rep" expressible** without a second table. The notes want rep
+    *for charting forward at the frontier you are tracking*, which is a kind of event, not a second
+    currency.
+* **D47 — Q15 and Q31 are one question wearing two numbers.** "When is rep charged" and "what does an
+  advisory rating *do*" cannot be answered independently: if rep moves at rating time then the rating
+  decides something and **Q31 closes**; if rep moves only at judgement then the rating stays advisory
+  forever and Q31 stays open *by design*. Worth settling as one, so the register does not later read
+  as though two decisions were taken where one was.
+
+### 29.4 Decisions to settle
+
+* **D48 — when is rep charged? (Q15)** (a) at judgement: rep moves the moment a chart is accepted at
+  a lower tier than claimed; (b) at rating time, inside a window, and never again; (c) both — the
+  window sets the rep and a later Storyteller correction is **recorded as a decision rather than a
+  penalty**. Note that (b) and (c) both need the window, which is now D44/Q44 and exists under either
+  approval mode. *Decided by: the user.*
+* **D49 — what is a charted tile worth? (Q16)** (a) the charted tier decides, as a catalogue item
+  would (White = 4); (b) a flat award plus a bonus to the author when the chart is accepted; (c) the
+  author earns **rep** and the tile pays the ordinary tier REZ to whoever claims it. *Decided by: the
+  user.*
+* **D50 — whose rep is it?** (a) one standing per account, which is what P2's `RepEvent(user, …)`
+  proposes; (b) one per board, so each community adjudicates its own members; (c) one per category,
+  mirroring REZ. This one decides the ledger's *key*, so it decides the table. *Decided by: the user.*
+* **Q24 rides on D49.** The duplicate precept's proposed closure — *"allow, at 1/2 rep (technically
+  accurate, but not unique)"* — is a rep rule, so Q24 cannot close until a chart has a worth.
+
+### 29.5 Non-goals, recorded
+
+* **S5 rep networks** — a separate mesh app; the roadmap's own row still reads *"no design"*.
+* **Deadletter's `reputation-backlog.md`** — a different product, and S5 already says the two are
+  deliberately separate.
+* **Any leaderboard or public standing display** — every such idea sits in Deadletter's backlog as
+  *capture, do not implement*, and none of it is imported here.
