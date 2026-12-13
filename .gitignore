@@ -11,7 +11,7 @@ __pycache__/
 .env.*
 !.env.example
 
-# Django runtime files; existing tracked database is not removed
+# Django runtime files
 media/
 staticfiles/
 db.sqlite3*
