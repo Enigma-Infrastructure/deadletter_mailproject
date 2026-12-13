@@ -3027,12 +3027,41 @@ board's approval mode.
   than to all, which decides whether `seen` is a column on `HexTile` or a row per
   `(tile, participant)`. This is the D44b dependency and it can be deferred — but it decides the
   *shape* of D44's field, so deferring it defers D44 too. *Decided by: the user.*
+  **ANSWERED 2026-12-13:** *"per reader - with per faction/reputation expansion planned later down
+  the line"* — so `seen` is a **row per `(tile, participant)`**, not a column, and D44b's tower and a
+  future faction reveal must be able to write the same row. Three consequences, named now because
+  two of them are expensive:
+  * **Every board read becomes viewer-relative.** `display_bands(include_locked=…)` is a *bool* today
+    — a caller either sees the fog or does not. It and `selector_names` and the payload take a
+    **viewer** instead, and the template's JS mirror has to draw a fog that differs per reader.
+  * **The bot's PNG has no viewer.** A board posted to a channel is one image for everyone, so the
+    Discord renderer can only ever show **collective** fog. Per-reader vision is a web-only
+    affordance unless the bot renders per participant, which it must not. This is the first place
+    the user's "parity is player actions only" answer pays off — it is a limit, not a gap.
+  * **The `seen` row needs a `source`.** A mark reveals ground today; a tower and a faction reveal
+    will reveal it later. A row that records only *that* a cell was seen, and not *by what*, cannot
+    answer "did my tower do this" when the tower is unbuilt.
 * **Q42 — whose control defines the frontier on a shared board?** `bingo_standard` and `goals_map`
   tiles are deliberately ownerless: a shared tile carries `HexTileClaim` rows and no `owner`, so
   "claimed territory" is unambiguous on a contested board and ambiguous on exactly the mode the
   community board uses. (a) any player's claim counts, so the frontier is collective; (b) only your
   own claims count, so every player has their own frontier; (c) the frontier is collective but you
   may only chart the ground you personally touch. *Decided by: the user.*
+  **ANSWERED 2026-12-13:** *"Collective, but you may only chart ground you touch"* — option (c), and
+  it is **two derivations, not one**: the frontier *displayed* is the edge of **anyone's** claims (so
+  the community board advances together), while the frontier you may **act** at is one hop from your
+  **own** marks. Both are cell laws over the claim rows, so both belong in the engine rather than in
+  the view.
+  **This collides with D39, and the collision is recorded rather than resolved here.** D39 opened the
+  chart door to everyone by giving each board one user-less **Audience** seat — and that seat holds
+  **no marks** (`can_claim` still wants an account; `get_or_join_audience`'s own docstring says the
+  seat "holds no marks, appears in no bingo, and can document nothing"). A reach rule measured from
+  your own marks therefore gives the Audience a reach of **nothing**, which reverses D39 for every
+  board. The code already took a side: `hex_access.can_submit` returns `True` unconditionally and its
+  docstring says *"a board's frontier is not consulted here because it is a **mode** (D32, Q33) and
+  not the gate"*. So the question is **Q43**. The two surviving readings: the frontier gates only
+  inside a frontier mode, or the Audience gets a seat-reach at the entry ring so an anonymous reader
+  can still chart where they stand.
 
 ### 28.6 Now unblocked, and not yet answered
 
@@ -3043,6 +3072,13 @@ D43 fixes the clock, so these are durations rather than open questions about mec
   Storyteller judges, and "48 hours" is a default rather than a rule; (d) a duration *and* a minimum
   number of voices, whichever comes last. Note that under D43 (c) costs nothing to build and (a)/(b)
   cost one stored instant each.
+  **ANSWERED 2026-12-13:** *"The Storyteller sets it per chart"* — option (b). One follow-up, because
+  the Storyteller is **not present when a player charts** and does not have to be present at all:
+  under D41 a board may pre-approve every chart (`st_all`), so there is no review moment to set a
+  duration in. That is **Q44**. The reading that works for both approval modes is a **window the
+  Storyteller sets on the board, stamped onto each submission at chart time** — one stored
+  `window_ends_at` per submission, one setting driving them, and no dependency on a ruling
+  happening.
 * **Q15/Q16 — rep.** When it is charged, and what a charted tile is worth. Both need the second book
   (§14.4 P2) that still does not exist, and Q15 is specifically *"the loss is discovered after the
   fact"* — which is a deadline reading, now expressible.
@@ -3054,3 +3090,30 @@ D43 fixes the clock, so these are durations rather than open questions about mec
 * **Curation and board management on Discord** — the user's answer put parity at player actions only.
 * **Q22's deletion story** — a surface, not an engine law; the evidence row already carries the
   capture.
+
+### 28.8 Opened by these three answers (2026-12-13, Q43–Q44)
+
+* **Q43 — does the frontier gate every board, or only a frontier mode?** The reach rule and D39
+  cannot both be unconditional: a rule measured from your own marks gives the Audience seat a reach
+  of nothing, and D39 exists to let anonymous readers chart. (a) the frontier is a **mode** (which is
+  what `hex_access.can_submit`'s docstring already assumes, and what D32 proposed) and its gate
+  applies only there, so every board built since D39 keeps its open door; (b) the frontier gates
+  **every board**, and D39 is reversed or amended; (c) the frontier gates every board *and* the
+  Audience seat is given a reach at the entry ring, so an anonymous reader may chart only where the
+  board already opened. *Decided by: the user.* Note that (a) is the only option that requires no
+  change to code that already ships, and (c) is the only one that keeps both rules true at once.
+* **Q44 — where does a chart's window live?** (a) a **per-board** duration the Storyteller sets once,
+  stamped onto each submission as it is charted — works under both D41 approval modes, one setting to
+  document; (b) a duration the Storyteller types **when ruling** on that chart — maximum control,
+  but a board set to `st_all` never gives them the moment, and an unruliied chart then has no window
+  at all; (c) both, with the board's value as the default and the ruling able to override it. *Decided
+  by: the user.*
+
+### 28.9 What these answers cost, in one line each
+
+* **Per-reader vision (Q41)** is the expensive one: a new table, a viewer-relative payload, and a
+  renderer that cannot follow (the bot's PNG stays collective).
+* **A two-part frontier (Q42)** is cheap *as cell laws* and expensive *as a permission*, because it
+  is the first rule to ask whose progress a gate reads.
+* **A windowed chart (Q20)** is one nullable instant on `HexTileSubmission` plus one board setting —
+  the smallest of the three, and the only one that touches nothing already shipped.
