@@ -2900,3 +2900,157 @@ shared dev DB. The server for this check is on **127.0.0.1:8022**.
    contains `from django.urls import reverse`. Not shipped — but it is the same species as mistake 1:
    a check that matches text will pass or fail on text, and the fix is to assert the thing, not its
    spelling.
+
+---
+
+## 28. Brief — the clock, the frontier, and the seam the hexcrawl needs (2026-12-13, D43–D45)
+
+Asked for as a direction rather than a feature: *"Lets finalize the core django engine, before
+getting the discord bot to parity."* Three answers shaped it, and each one moved the work:
+
+* **"Answer the open laws first"** — so this is not a freeze. The six laws the register still holds
+  (the frontier, the window, rep, the tile clock, the deletion story, rep networks) get decided and
+  built before any Discord work starts.
+* **The engine must also serve the Simulspace hexcrawl** — the notes' own line, *"all the work going
+  into Bingo is creating the core 'exploration' engine for Simulspace enviroments"*, is now the bar
+  the public surface is measured against. That makes the split below (D45) in scope rather than an
+  unsolicited refactor.
+* **Parity is player actions only** — unmark, chart, document, rule. Curation and board management
+  stay web-only, for a Storyteller at a keyboard.
+
+### 28.1 The order the register does not already state
+
+Q21 gates three others, so it is answered first. The window (Q20) is *a duration*; "until difficulty
+locks" and "until reputation changes lock" are two more of Q21's four named readings; and
+"increased difficulty due to timer-since-last-solve" is the fourth. Rep (Q15/Q16) is a timer too.
+Only then does the frontier (Q13/Q33) stand on its own, because it needs a different missing
+primitive — a player's *position* — and nothing else here does.
+
+Two of the six are not engine laws, and this pass says so rather than building them:
+**Q22 (what survives deletion)** is a *surface* — the evidence row already stores the capture and its
+`captured_from`, so what is missing is the catalogue page, not behaviour. **Q25 (rep networks)** is
+S5, a different mesh app, whose own row in `docs/meshapp-roadmap.md` still reads *"no design"*.
+**Q14 (who judges)** is effectively closed already: D30 made it the Storyteller, D41 added the
+board's approval mode.
+
+### 28.2 What exists (verified 2026-12-13, against the code)
+
+* **Nothing in production can fire a timer.** `requirements-prod.txt` is `gunicorn`, `mysqlclient`
+  and `redis` — and Redis is a **cache client**, not a broker. There is no Celery, no beat, no cron
+  entry, no systemd timer, no worker; `docs/ec2-deployment-guide.md` §4 stands up exactly one
+  gunicorn service. All ten commands under `spacemarches/management/commands/` are one-shot seeds,
+  imports or `run_discord_bot`.
+* **No deadline exists anywhere.** A grep for `deadline|expires_at|expires|scheduled_for|due_at|
+  countdown` across `spacemarches/*.py` returns nothing at all. Every time field in `models.py` is a
+  fact about the past — `created_at`, `updated_at`, `joined_at`, `claimed_at`, `linked_at`.
+* **Deriving rather than storing is already the house pattern.** `selector_names` is derived whenever
+  it is needed and never stored (D14/Q10); `display_bands` is derived (D22a/D25/D33);
+  `documented_nodes` is a derivation — your marks ∩ accepted evidence rows (D31). A derived clock is
+  the same move, not a new one.
+* **Three of the primitive the frontier needs do not exist.** No `vision`, `seen` or `visibility`
+  occurs anywhere in `spacemarches/services/` or `hex_views.py` (the only `seen` hits in the app are
+  local variables in `census_service` and `character_sync_service`). No player *position*: progress
+  is `HexTileClaim`, `HexBingo` and `PlayerCategoryProgress`, none of which is a place. No rep row:
+  nothing in the database holds a rep delta, which is what §14.4 P2 said would have to be built.
+* **Fog of war today is board-level and mark-driven.** `hex_engine._initial_tile_state` opens ring 0
+  and locks every other ring in `goals_map`; a mark by **anyone** then unlocks the adjacent locked
+  tiles (`claim_or_knockout_tile`'s `unlocked` counter). `display_bands(include_locked=…)` is the fog
+  switch, and it is a *caller's* argument — a Storyteller lifts it, or a payload does for a viewer
+  entitled to see.
+* **The difficulty law is already pure** — cells in, values out: `generate_bands(cells, *, profile,
+  integrity, spec, seed)`, `layer_tiers(cells, *, radius, profile, seed, integrity)`,
+  `layer_tier(q, r, …)`, `bands_from_seeds(cells, seeds)`, `placement_order(coords, …)`,
+  `hotspot_coords(radius, seed)`, `grid_value(q, r, *, spec, seed)`.
+* **Exactly one function is where a *card* enters the terrain**: `allocate_challenges(tiles:
+  list[HexTile], pool: list[HexChallengeItem], *, …)`. A catalogue item is the only bingo concept
+  the geometry takes in.
+* **The bingo rules live in the geometry module**: `claim_or_knockout_tile`, `unclaim_tile`,
+  `check_axial_win`, `check_bingos`, `_bingo_label`, `RANK_TITLES`, `SHARED_MODES` and
+  `record_category_progression` all sit in `hex_engine.py` beside `generate_hex_session`'s geometry.
+
+### 28.3 What is missing precisely
+
+1. **A clock.** No stored deadline, nothing that reads one, and no scheduler to sweep one.
+2. **A `seen` that is not `locked`.** The model has one flag doing two jobs, so "this ground is
+   revealed but uncontrolled" — the frontier's own definition — cannot currently be expressed.
+3. **A player position.** The frontier is a fact about what *you* hold, and nothing records where a
+   player stands or what they have reached.
+4. **A rep book.** A second currency, deliberately separate from REZ: REZ only goes up, and rep must
+   be able to go down.
+
+### 28.4 Decisions settled (2026-12-13)
+
+* **D43 — a deadline is a stored fact and its state is derived at read time.** *The user's answer.*
+  No scheduler, no sweeper, no new deploy surface; it ships on the EC2 box as it stands.
+  **Consequences, stated rather than discovered later:**
+  * The four readings Q21 names stop being four mechanisms and become four *durations* answering one
+    question — "has this instant passed?" — computed from a stored instant and `now`. *Until it
+    locks in place*, *until difficulty locks* and *until reputation changes lock* differ only in
+    which field they read and how long the duration was.
+  * **Store an absolute instant, never a remaining duration.** A column holding "4 hours left" is
+    unrecoverable once nobody is sweeping it; an `expires_at` can be read by anything later.
+  * **Cost, named: nothing can push.** A state that changes at a deadline changes when somebody
+    looks, not when the deadline arrives — so "your tile locked" as a Discord message cannot exist
+    under D43 alone. That is **D43b, a sweep**, and it is deliberately not built here. D43 is what
+    makes it additive: the sweeper would read the same `expires_at` and write the same transition a
+    reader would have derived.
+* **D44 — the frontier is the edge of controlled ground.** *The user's own words:* *"The frontier is
+  the edge of 'controlled' (claimed) territory, and the unclaimed (fog of war seen - if enabled)
+  territory. You can go one hop (unless we eventually make 'buildings' such as radio towers that
+  extend vision into the Fog of War)"* (their word for the fog, spelled as written).
+  * It is a **cell law**, not a player rule — and that is the right answer for the hexcrawl target,
+    because "the edge of what is held" is terrain in both games. One derivation, two games.
+  * **The answer forced a finding: vision and control are two different things, and the model has
+    one.** `locked` today means both "nobody has revealed this ground" and "this is not open yet",
+    and it flips on *another player's* mark. D44 needs a `seen` distinct from `locked`, and the
+    radio-tower extension needs `seen` to be providable by something that is *not a mark* — a
+    building. **D44b (buildings) is designed for and explicitly not built**: what D44 must not do is
+    make `seen` a synonym for "claimed by a neighbour", because a tower that reveals ground without
+    holding it would then have nothing to write to.
+  * Fog of war is optional (*"if enabled"*), so `bingo_standard` and the contested modes are
+    unaffected: with no fog, the frontier is simply the edge of claimed ground.
+* **D45 — the seam the hexcrawl needs, scoped.** Measured against §28.2 rather than assumed:
+  * `display_bands` takes `(q, r, band, state)` triples instead of model rows. Its *answer* is
+    already a pure function of those; only its input shape is coupled.
+  * `allocate_challenges` splits in two: the engine answers **which cells want content**, the bingo
+    layer answers **which challenge**. That is the single place a card enters the terrain.
+  * The bingo rules (`claim_or_knockout_tile`, `unclaim_tile`, `check_axial_win`, `check_bingos`,
+    `_bingo_label`, `RANK_TITLES`, `SHARED_MODES`, `record_category_progression`) move to a bingo
+    module that imports the engine, so the engine module states laws over cells and nothing else.
+  * **What is deliberately not included:** the geometry (`hex_layout`) and the difficulty law stay
+    exactly where they are. They are already the pure core, and moving them would be churn.
+
+### 28.5 Open questions this pass opens (Q41–Q42)
+
+* **Q41 — is vision per-reader or per-board?** Board-level fog is what exists: one `locked` flag, and
+  any player's mark lifts it for everyone. A radio tower implies ground revealed to *someone* rather
+  than to all, which decides whether `seen` is a column on `HexTile` or a row per
+  `(tile, participant)`. This is the D44b dependency and it can be deferred — but it decides the
+  *shape* of D44's field, so deferring it defers D44 too. *Decided by: the user.*
+* **Q42 — whose control defines the frontier on a shared board?** `bingo_standard` and `goals_map`
+  tiles are deliberately ownerless: a shared tile carries `HexTileClaim` rows and no `owner`, so
+  "claimed territory" is unambiguous on a contested board and ambiguous on exactly the mode the
+  community board uses. (a) any player's claim counts, so the frontier is collective; (b) only your
+  own claims count, so every player has their own frontier; (c) the frontier is collective but you
+  may only chart the ground you personally touch. *Decided by: the user.*
+
+### 28.6 Now unblocked, and not yet answered
+
+D43 fixes the clock, so these are durations rather than open questions about mechanism:
+
+* **Q20 — what a submission window is.** (a) a fixed duration per tier; (b) a duration the
+  Storyteller sets when the chart is proposed; (c) no clock at all — the window closes when the
+  Storyteller judges, and "48 hours" is a default rather than a rule; (d) a duration *and* a minimum
+  number of voices, whichever comes last. Note that under D43 (c) costs nothing to build and (a)/(b)
+  cost one stored instant each.
+* **Q15/Q16 — rep.** When it is charged, and what a charted tile is worth. Both need the second book
+  (§14.4 P2) that still does not exist, and Q15 is specifically *"the loss is discovered after the
+  fact"* — which is a deadline reading, now expressible.
+
+### 28.7 Non-goals, recorded
+
+* **S5 rep networks** — a different mesh app with no design (Q25).
+* **D43b the sweep** and **D44b buildings** — designed for above, built later.
+* **Curation and board management on Discord** — the user's answer put parity at player actions only.
+* **Q22's deletion story** — a surface, not an engine law; the evidence row already carries the
+  capture.
