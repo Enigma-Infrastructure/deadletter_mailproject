@@ -1257,7 +1257,7 @@ class DisplayBandTests(TestCase):
         return item
 
     def _bands(self, session):
-        return hex_engine.display_bands(list(session.tiles.all()))
+        return hex_engine.display_bands(hex_engine.cell_views(session.tiles.all()))
 
     def _group(self, svg, q, r):
         match = re.search(rf'<g[^>]*data-q="{q}" data-r="{r}"[^>]*>.*?</g>', svg, re.DOTALL)
@@ -1338,7 +1338,7 @@ class DisplayBandTests(TestCase):
         tiles = list(session.tiles.all())
         before = {tile.id: tile.target_difficulty for tile in tiles}
         with self.assertNumQueries(0):
-            bands = hex_engine.display_bands(tiles)
+            bands = hex_engine.display_bands(hex_engine.cell_views(tiles))
             names = hex_engine.selector_names(session, tiles)
         self.assertTrue(bands and names)
         after = {

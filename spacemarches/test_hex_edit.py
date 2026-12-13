@@ -455,7 +455,7 @@ class HexGridEditTests(BoardEditTestCase):
         )
         hex_engine.resize_grid(session, 3)
 
-        bands = hex_engine.display_bands(list(session.tiles.all()))
+        bands = hex_engine.display_bands(hex_engine.cell_views(session.tiles.all()))
         self.assertEqual(bands[(0, 0)], 4, "the challenge's own cell")
         for coord in ((1, 0), (0, 1), (-1, 1)):
             self.assertEqual(bands[coord], 4, f"the ring touching it, at {coord}")
@@ -474,7 +474,7 @@ class HexGridEditTests(BoardEditTestCase):
         session.tiles.update(challenge_item=None, custom_title="")
         hex_engine.resize_grid(session, 3)
 
-        bands = hex_engine.display_bands(list(session.tiles.all()))
+        bands = hex_engine.display_bands(hex_engine.cell_views(session.tiles.all()))
         self.assertEqual(set(bands.values()), {UNCHARTED_BAND})
 
     def test_growing_then_shrinking_gives_the_board_back_unchanged(self):

@@ -88,7 +88,7 @@ def render_hex_svg(
     # the name and the border both come from the engine's display bands (D22a), so the two cannot
     # drift apart.
     selectors = hex_engine.selector_names(session, tiles, include_locked=include_locked)
-    bands = hex_engine.display_bands(tiles, include_locked=include_locked)
+    bands = hex_engine.display_bands(hex_engine.cell_views(tiles), include_locked=include_locked)
 
     coords = [(t.q, t.r) for t in tiles]
     board_w = SVG_WIDTH - 2 * BOARD_PADDING

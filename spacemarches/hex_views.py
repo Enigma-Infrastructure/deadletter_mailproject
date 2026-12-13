@@ -206,7 +206,9 @@ def _session_payload(session, request, participant):
     selectors = hex_engine.selector_names(
         session, tile_rows, include_locked=viewer_is_storyteller
     )
-    bands = hex_engine.display_bands(tile_rows, include_locked=viewer_is_storyteller)
+    bands = hex_engine.display_bands(
+        hex_engine.cell_views(tile_rows), include_locked=viewer_is_storyteller
+    )
     tiles = [
         _tile_payload(
             tile,

@@ -9,7 +9,7 @@ import math
 import random
 import warnings
 from dataclasses import dataclass, field
-from typing import Mapping
+from typing import Mapping, NamedTuple
 
 from django.db import transaction
 from django.utils import timezone
@@ -826,8 +826,49 @@ def _score_candidate(
 CORNER_ANGLES = (0.0, 60.0, 120.0, 180.0, 240.0, 300.0)
 
 
-def display_bands(tiles, *, include_locked: bool = False) -> dict[tuple[int, int], int]:
+class CellView(NamedTuple):
+    """One cell as the display band needs it: **values, not a row** (D45).
+
+    The gradient law is a law over *positions*, and it needs four facts about one. Two of them are
+    independent, which is the reason this is not a `(q, r, band, state)` triple: `band` is the band
+    the cell was **born** with, and an *empty* cell still has one — it is exactly that born band
+    which survives under fog — while `has_content` says whether the cell is a gradient **source**.
+    Folding the two into one field cannot spell "empty ground that was born White".
+    """
+
+    q: int
+    r: int
+    band: int
+    has_content: bool
+    state: str
+
+
+def cell_views(tiles) -> list[CellView]:
+    """The one place a `HexTile` row becomes a `CellView` (D45).
+
+    `band` is `target_difficulty or 1` — the renderers' own reading of a null/0 data band (D1) —
+    and `has_content` is the negation of `HexTile.is_empty`, so the border a reader sees and the
+    drawer that names it still cannot disagree at the edges (D22). Nothing here loads a challenge
+    row: an empty cell is exactly the case where there is none to load.
+    """
+    return [
+        CellView(
+            q=tile.q,
+            r=tile.r,
+            band=tile.target_difficulty or 1,
+            has_content=not tile.is_empty,
+            state=tile.state,
+        )
+        for tile in tiles
+    ]
+
+
+def display_bands(cells, *, include_locked: bool = False) -> dict[tuple[int, int], int]:
     """`(q, r) -> the band a reader *sees* on that cell (D22a, extended by D25).
+
+    Takes `CellView`s (D45), not rows, so the law is over positions: a caller that holds no
+    `HexTile` — a bingo layer, a test, another game's board — can still ask what a board reads as.
+    `cell_views` is the adapter.
 
     A cell with content shows the band it was born with. A cell without one shows the **difficulty
     gradient** around it: the strongest band it is within reach of, the step down beginning **one
@@ -859,18 +900,23 @@ def display_bands(tiles, *, include_locked: bool = False) -> dict[tuple[int, int
     and never touches `target_difficulty` — placement, tier bingos and the tile editor keep reading
     that, which is what makes command-driven checking off stable (F1). Bounded by construction: one
     pass over the board, and a walk no longer than the band table allows.
+
+    Iterated twice — once to find the sources and the fog, once to write the answer — so `cells` is
+    materialised rather than trusted to be a sequence. A generator would otherwise leave `out`
+    silently empty, which is the kind of wrong answer that looks like a rendering bug.
     """
+    cells = list(cells)
     own: dict[tuple[int, int], int] = {}
     empty: set[tuple[int, int]] = set()
     fogged: set[tuple[int, int]] = set()
-    for tile in tiles:
-        coord = (tile.q, tile.r)
-        if tile.is_empty:
-            empty.add(coord)
-        else:
+    for cell in cells:
+        coord = (cell.q, cell.r)
+        if cell.has_content:
             # The renderers' own reading of a null/0 data band: a cell shows band 1 (D1).
-            own[coord] = tile.target_difficulty or 1
-        if tile.state == "locked" and not include_locked:
+            own[coord] = cell.band
+        else:
+            empty.add(coord)
+        if cell.state == "locked" and not include_locked:
             fogged.add(coord)
 
     # The gradient, out from every content-bearing cell (D25). Each source carries its own reach,
@@ -899,11 +945,11 @@ def display_bands(tiles, *, include_locked: bool = False) -> dict[tuple[int, int
         frontier = reached
 
     out: dict[tuple[int, int], int] = {}
-    for tile in tiles:
-        coord = (tile.q, tile.r)
+    for cell in cells:
+        coord = (cell.q, cell.r)
         if coord in fogged:
             # Fog keeps this cell's own badge and edge (§17.4): no inherited colour, no grey.
-            out[coord] = own.get(coord, tile.target_difficulty or 1)
+            out[coord] = own.get(coord, cell.band)
             continue
         if coord not in empty:
             out[coord] = own[coord]
@@ -928,7 +974,7 @@ def selector_names(session: HexSession, tiles=None, *, include_locked: bool = Fa
     """
     if tiles is None:
         tiles = list(session.tiles.all())
-    bands = display_bands(tiles, include_locked=include_locked)
+    bands = display_bands(cell_views(tiles), include_locked=include_locked)
     return selector_map((q, r, band) for (q, r), band in bands.items())
 
 

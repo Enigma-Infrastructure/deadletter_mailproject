@@ -248,7 +248,7 @@ def render_session_png(
     # Same reading of the selector as the SVG and the JS — one path through the engine, so a
     # Discord board and a web board name the same cell the same way (D14/D22a).
     selectors = hex_engine.selector_names(session, tiles, include_locked=include_locked)
-    bands = hex_engine.display_bands(tiles, include_locked=include_locked)
+    bands = hex_engine.display_bands(hex_engine.cell_views(tiles), include_locked=include_locked)
 
     img = Image.new("RGBA", (pixel_size, pixel_size), BG)
     draw = ImageDraw.Draw(img)
