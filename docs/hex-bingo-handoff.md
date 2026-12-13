@@ -1045,3 +1045,254 @@ cost a false reading before the restart.
 neighbourhood (`test_hex_edit` + `test_hex_bingo` + `test_hex_layout`) — **251 tests OK**; full
 suite `manage.py test --parallel 4` — **1654 tests in 421.453s, OK (skipped=1)** (the count is
 D28–D32's baseline: D33 changed expectations, not test counts).
+
+## 23. Checkpoint — 2026-12-10m: a board is born as a gradient from placed seeds (D34/D35)
+
+**Read this first in the morning.** These are the notes for the pass that replaced creation's law,
+written so the decision can be argued with rather than only read. The full as-built record is
+`docs/mesh-app.md` §24.8; the handoff matrix row and the dated checkpoint in
+`docs/spacemarches-meshnet-handoff.md` are the authority.
+
+### What to look at (five minutes)
+
+- **`/spacemarches/hex/XST4FQ/`** — a radius-4 **inward** board created under the new law, left in the
+  shared dev DB. Stored bands: **6 Green / 22 Orange / 21 Red / 12 White** of 61. Look at whether a
+  player can *read* the ground: the White should be clustered in the core and softer outward, with no
+  cell a two-band step from its neighbour.
+- **Two older boards for the contrast** — `L101DD` (the same radius and profile, built under D27's
+  lattice) and `C3RU7P`. On `C3RU7P` the lattice era measured **44 neighbour pairs jumping three
+  bands** and 26% same-band adjacency; the new law measures **zero jumps** on every one of 405
+  generated boards. That is the whole claim of this pass.
+- **The builder** (`/spacemarches/meshapp/` → build a board, signed in as a Storyteller) now offers
+  **Generation** (`Rim & Core Anchors` / `Coarse Anchor Grid` · default / `Ring Anchors with Jitter`)
+  and a **Seed** field; the board header shows both chips so a seed can be handed to someone else.
+
+### What I decided alone, and what you may want to overrule
+
+1. **All three patterns are ring-first from the profile's hard end.** That is what makes
+   "Inward Core Breach" *guaranteed* rather than likely (the centre reads 4 inward / 1 outward at R4
+   under all three). It does mean `Coarse Anchor Grid` is no longer a lattice-first ordering — it
+   differs from `Rim & Core` in how a *ring* is walked, not in which end is hard. **Overrule if you
+   wanted the patterns to disagree about the shape as well as the texture.**
+2. **The smoothing pass is deleted, not tuned.** It lifted adjacency 0.38 → 0.60 and paid for it with
+   59% Orange and Green down to 2% at R4/integrity 3. Kept on the record (§24.8 cost 3, filed as
+   **Q36**) because "make it smoother" is the obvious next idea and this is its price.
+3. **The integrity dial is coarser than D27's test claimed** — the nine levels make 2/2/2/4/7 distinct
+   boards at R1…R5 instead of nine distinct. Pinned as "the dial really moves", filed as **Q35** with
+   three options.
+4. **R1's adjacency floor is not asserted** (seven cells, twelve edges, four values: 0.17–0.42 by
+   seed). R1 is still held to all four bands and no three-band jumps.
+5. **A set under four cells reads the ring law.** A radius-0 board is Green, which is what it was
+   before D34 — a percentile over one anchor made it Red.
+
+### What moved in other people's files, and why that was right
+
+- **12 expectations in `test_hex_bingo.py`** re-tuned. The D27 *cell* pins had to go: a cell's band is
+  now a gradient's answer, not a lattice value's, so pinning a cell would pin an accident. New helper
+  `board_bands(session)` reads a board's bands from **its own recipe** — since D34 the seed is part of
+  what a board *is*.
+- **`test_hex_submission.py` (D28–D32) failed 16 of 61** under the new law, every one of them because
+  its fixture charted `(0,0)` claiming tier 3 — a tier the lattice put at the centre and a gradient
+  puts wherever the seed says. Fixed by **pinning the seed** and adding an assertion in `setUp` that
+  fails once, loudly, if the law moves again. `test_hex_layout.py`'s label probe got the same pin.
+- **One template bug found by an existing test:** the D34 header comment was a multi-line `{# #}`,
+  which prints to the reader. Now `{% comment %}`.
+
+### Traps this session hit (both cost a wrong reading)
+
+- **A stale server on a shared port.** Two `runserver` processes were bound to `127.0.0.1:8012`
+  (one from a previous session, without the new template), so the first browser check reported a
+  header **without** the D34 chips and looked like a broken template. It was not: on a fresh port
+  (8013) the chips render. Check the *port*, not only the code.
+- **`--parallel` hides the real failure.** It surfaced a `KeyError: 'submission'` as
+  `TypeError: cannot pickle 'traceback' object`; the real traceback is in the log's head. The
+  16-failure count above came from running the file on its own.
+
+### Verification (exact commands and counts)
+
+```
+manage.py check                          System check identified no issues (0 silenced).
+makemigrations --check --dry-run         No changes detected
+manage.py test spacemarches.test_hex_bingo              Ran 137 tests — OK
+manage.py test spacemarches.test_hex_layout              Ran  41 tests — OK
+manage.py test spacemarches.test_hex_submission          Ran  61 tests — OK
+manage.py test --parallel 4              Ran 1662 tests in 427.487s — OK (skipped=1)
+```
+`test_hex_edit` (81) and `test_templates` were covered by the runs above rather than on their own;
+`test_templates` was the one that caught the multi-line `{# #}` — fixed before the green run.
+
+Browser check: `/spacemarches/hex/XST4FQ/` — 61 badges drawn, **no console errors**, chips reading
+`Layer Inward Core Breach · Generation Coarse Anchor Grid · Seed XST4FQ`.
+
+### Still open
+
+D36 (the entry rail; §24.3's answer **(b)** — official packs queue for staff — is recorded and not
+built), **Q35** (the dial's resolution on a small board), **Q36** (is a smoothing pass worth having at
+a price the mix can survive), **Q23** (is the hotspot base the grid), and D25/D27's promise that a
+resize never re-derives the layer — which is what keeps boards built before this pass untouched.
+
+## 24. Checkpoint — 2026-12-10n: the range is 3–7, and the canvas grows with the board (D37/D38)
+
+**The line that started it:** *"can we change the ring radius range from 1–5 to 3–7"*, with three
+things attached — the board should stay readable at the far end, the range should bind where a person
+chooses a radius, and the tile panel had two defects (options running off the panel, and the library
+list being a scroll box rather than a selector).
+
+### 24.1 What was actually wrong (measured, not assumed)
+
+1. **The cap was 5 because the drawing was fixed.** `hex_svg.SVG_WIDTH/HEIGHT = 800/820` with every
+   board squeezed into it: R5 → 36.87-unit cells, **R6 → 31.29, R7 → 27.17**, and a 27-unit cell at
+   800 px is a **7 px label** (`Ego-Ca…`). Not a hang — R7 renders in 0.03 s, 126 KB of SVG, 511
+   `<text>`, 169 groups, and the PNG in 0.67 s — so the failure Q11 was written about ("a hang") was
+   **legibility**, which is why Q11's old answer ("reopen when the cap passes 5") now closes with a
+   *canvas* change rather than the band/viewport renderer the old text assumed.
+2. **The panel clipped instead of scrolling.** `.hex-drawer` scrolls `#hex-drawer-body` and gives its
+   **foot** no overflow at all under `overflow: hidden` — and the foot is where *everything you can do*
+   lives: claim/unclaim, the Storyteller toggles, the node editor, the chart form, the document form,
+   the submission rail and the curator picker. Measured in the browser: **1424 px of content in an
+   865 px panel**. The last ~560 px were painted past the bottom with no way to reach them — exactly
+   what "the text goes off-screen and the side panel doesn't scroll to all the options" describes.
+3. **The library picker was a 15 rem box with its own scrollbar** (`max-height: 15rem; overflow-y:
+   auto`) inside a panel that already scrolled: two scrollbars, and no way to tell which one held the
+   rest of the library.
+
+### 24.2 What was built
+
+* **Range 3–7.** `hex_engine.MIN_GRID_RADIUS = 3`, `MAX_GRID_RADIUS = 7`; the builder (`_parse_builder`),
+  the resize control (`resize_grid`, and `edit_grid`'s shrink floor) and Discord's `/bingo start`
+  (`Range[int, 3, 7] = 3`, **imported** from the engine) all enforce it; migration `0032` moves the
+  column's default from 2 to 3.
+* **A soft rail on programmatic creation** (the user's choice between a clamp and a warning):
+  `create_hex_session` builds an out-of-range board anyway and raises a `RuntimeWarning` naming the
+  radius. The reason for warning rather than refusing is that this is the door *tests, the Discord bot
+  and ad-hoc probes* come through — a hard clamp would have rewritten 57 fixtures at R0–R2 and taken
+  the one-cell solo board out of the product's vocabulary for no reader's benefit.
+* **The canvas is a floor now.** `hex_svg.MIN_CELL_SIZE = fit_hex_size(R5) = 36.868`; a board whose fit
+  would fall below it grows the box instead (R6 → **928×826**, R7 → **1056×936**, both drawn at
+  **36.88**). R1–R5 are pixel-for-pixel what they were. `hex_layout.unit_extents()` is the single
+  measurement both `fit_hex_size` and the grown-canvas arithmetic read, and the template's JS mirrors
+  the same rule with the floor injected as a server-formatted number.
+* **Scrolling and zoom.** `.hex-board-wrap` scrolls, the SVG renders at its own size (`width: auto;
+  min-width: 100%`), and a small bar offers **− / 1:1 / + / Fit** plus a line of text that says the
+  board is wider than the column. Measured on an R7 board in a 614 px column: Fit → 614, 1:1 → 1056,
+  + → 1320, − → 1056, no console errors.
+* **One scroll region in the panel**, with the header fixed; **and the picker is a `<select>`** behind
+  the same search field and tier filter, with Enter searching. After the change, scrolling the panel
+  to the end puts the foot's bottom exactly on the drawer's bottom (936 = 936): nothing is clipped.
+
+### 24.3 For the morning — what to look at
+
+1. `/spacemarches/hex/YGF3WU/` (**radius 7, 169 tiles**, built through the builder by this pass) in a
+   normal window: is 1056×936 with panning the right answer, or does it want the Fit default?
+2. The **same** board's cells against an R5 board: the cell size is identical by construction (36.88);
+   the thing to judge is whether 169 cells at that size is a board you would *play* on (Q30's question).
+3. Open any node and scroll the panel to the very bottom — every option should be reachable now.
+4. The picker: search, tier filter, choose, **Place on this node**. Is that better than the old list?
+5. **Q37** (the Discord bot's PNG is still a fixed 800×800 square, so a bot board's cells are smaller
+   than the page it links to) and **Q38** (in a narrow column a *small* board now pans rather than
+   fitting — Fit is one click, but a tablet reading an R3 board used to get the whole shape).
+
+**Kept because it is instructive:** the pass's first test run failed **16 tests**, and every failure was
+a real consequence of a decision rather than a stale number — seven builder POSTs at R1/R2 now
+refused, the resize floor (a radius-2 fixture could no longer be shrunk, and three tests that marked
+an outer ring to test a refusal were suddenly *below* the floor), and two counters a test had assumed
+were columns (`unplaced_selection_count` is an attribute `create_hex_session` *returns*). The one that
+matters most is the **pin that could not fail**: the old builder-options test scraped every
+`<option value="N">` on the page and kept passing after the range moved, on the *integrity* select's
+numbers. It reads the radius select's own options now (AGENTS.md rule 28).
+
+## 25. Checkpoint — 2026-12-11: anyone may chart a node, and the board decides whether a chart waits (D39/D41/D42)
+
+**The line that started it:** *"Users of all kinds (public, logged in) can see the 'Chart this tile'
+nodes... Public users (anon) can 'chart the tile' with any unplaced tiles from the compendium/
+categories/genre. Logged in users additionally get an option to suggest their own... Storytellers/
+board creator/admins can choose between '{Rep System Approval - TBD}' 'Storyteller Approve All'
+'Storyteller Approve Custom'."* — one message carrying a door, a library filter, an approval setting
+and a role question, and half of a second feature (the lobby trigger, §25.5).
+
+### 25.1 What the recon said before any code
+
+The brief is `docs/mesh-app.md` §26 and it was written first, so the four things it found are the
+reason this pass is shaped the way it is:
+
+1. **`HexSession.status` gated nothing.** The Lobby / Staging menu item is in the message, and the
+   field existed already — but nothing in `spacemarches` read it outside the model. So the *status
+   trigger* could not simply be wired up; it needed a rule of its own (D40, §25.5).
+2. **No "genre" exists** anywhere in the data. The library's axes are tier and category
+   (`HexChallengeItem`), so "unplaced tiles from the compendium/categories/genre" is a catalogue
+   question this pass cannot answer, and it was recorded rather than invented (§27.5 of the topical
+   doc).
+3. **An anonymous caller had no participant.** `hex_service.get_or_join_participant` answers `None`
+   for a caller with no account, and `HexTileSubmission.participant` is a non-null FK — so "anonymous
+   may chart" was not a permission change, it was an object the schema did not have.
+4. **`is_storyteller` had exactly three ways**, and staff was not one of them: an admin could not
+   rename a board they did not own. The user's answer made that a rule change (D42) with two halves,
+   only one of which moved.
+
+### 25.2 What shipped
+
+* **The Audience** (D39): one user-less `HexParticipant` per board, `is_audience=True`, named
+  **"Audience"** from `hex_service.AUDIENCE_DISPLAY_NAME`, made on the first anonymous chart by
+  `get_or_join_audience` — find-or-create, with the **partial unique constraint**
+  (`uniq_hex_audience_per_session`) as the thing that makes it one even under a race. Migration
+  `0033_audience_seat_and_chart_approval`.
+* **The door**: `hex_access.can_submit` is `True` for everyone; `can_claim` (and therefore marks,
+  bingoes and evidence) is unchanged, and `submit_evidence` tells the Audience to mark the field
+  first. A written chart from the seat is refused in the service, not merely absent from the form.
+* **Staff as the fourth way** (D42): `is_staff` is checked before creator/co-ST/administrator, so a
+  board write that asks `is_storyteller` opens for an admin at once. `is_owner` is untouched —
+  pinned both ways (`test_staff_holds_storyteller_authority_on_a_board_they_do_not_own`,
+  `test_staff_may_not_name_co_storytellers`).
+* **The approval mode** (D41): `HexSession.chart_approval` (`st_custom` default / `st_all`),
+  `set_chart_approval` behind the Storyteller's authority, the **CHARTS** select on the manage panel,
+  and an `approval` action on the board endpoint. `CHART_APPROVAL_MODES` is read off the field's own
+  `CHART_APPROVAL_CHOICES`, so the panel and the door cannot drift from the field.
+* **One writer, still**: `place_tile_challenge`/`update_tile` split into a door and a write, and
+  `_accept_submission` is now the **one** ruling — reached by a Storyteller's accept and by a
+  pre-approving board's submit. An auto-accepted row has `resolved_by NULL` and a reason that says a
+  rule did it, and the rail's wording for any ruling is now the server's (`resolution.by_label`).
+* **The library filter**: `api_hex_library` omits the challenges the board carries for a caller who
+  cannot curate. The Storyteller's own list stays the whole catalogue, because placing one challenge
+  on two nodes is theirs to do.
+
+### 25.3 What the browser check found that the tests could not
+
+The first version of the library filter lived in the template and read `board.tiles` — and **`board`
+is not a variable on that page**: the parsed payload is `boardData`, and `board` resolved through the
+browser's named-element globals to the `<script id="board">` element, so the filter compared against
+`undefined` and kept everything. **A Django test pinned that function and passed**, because it pinned
+the function's *source text*. The browser check saw it in one look — five options where there should
+have been one, four of them standing on the board — and the rule moved to the endpoint, where a test
+asserts the list.
+
+That is **rule 28's second lesson** (`AGENTS.md`): *a pin must own the value it pins, not the text of
+the thing that computes it.* The first lesson (2026-12-10n) was a pin that scraped every option on the
+page; this one is a pin that read a string. Both are the same failure — the pin was about the code
+rather than about the answer.
+
+### 25.4 What was left as it was
+
+* `HexSubmissionRating` still decides nothing (Q31), which is why **the reputation mode is not offered
+  at all** — a select that offers a behaviour nothing implements is worse than two that ship.
+* The Audience seat is a real roster row, and that has costs, written down at the function that makes
+  it: what one anonymous reader submits, the next may withdraw. The alternative (a submission with no
+  participant) would have been a schema lie about who wrote it.
+* **Q39** is new and honest: on a board whose library is *entirely* dealt onto its tiles at creation —
+  which is what the dev board `1RK1DT` is — an anonymous picker is empty until the Storyteller adds
+  items. Production's library is hundreds of items and a board places one per node, so the surplus is
+  the door's supply; the question is what a *small* library should do (§27.4).
+
+### 25.5 D40 — the lobby trigger: decided, not built
+
+The user's answer (*"never re-lay, always additive"*, plus a 0–99 deploy dial in the roll's own
+presentation, "one ring" to "all board", defaulting to unassigned when the library has nothing left)
+is recorded in `docs/mesh-app.md` §26.3 and its design in §27.3: a `deploy_staging_content` that fills
+**unassigned** nodes through the one writer per node, offered at Lobby / Staging but not gated on it,
+with the ring control itself ungated. Nothing of it is in this pass, deliberately.
+
+**Verified:** `manage.py check` — no issues; `makemigrations --check --dry-run` — no changes;
+`test_hex_submission` **75 OK**, `test_hex_bingo` **142 OK**, `test_hex_edit` **90 OK**,
+`test_hex_layout` **41 OK**, `test_templates` **4 OK**; the whole suite (`manage.py test --parallel 4`)
+— **`Ran 1690 tests in 441.315s — OK (skipped=1)`** (1665 before this pass). Browser check on `1RK1DT` over a **fresh port (8022)** with
+the anonymous half on `localhost` (a different host, hence a different session) and the Storyteller's
+on `127.0.0.1`; no console errors; the board's approval mode returned to `st_custom` afterwards.

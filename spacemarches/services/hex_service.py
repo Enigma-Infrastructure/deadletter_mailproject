@@ -28,6 +28,10 @@ def get_or_join_participant(session, user):
 
     Returns None only if another writer won a race and then vanished; the unique constraint on
     (session, user) means a racing second caller adopts the row the first one made.
+
+    An **anonymous** caller is answered `None` here on purpose: they have no account to join as.
+    What they chart as is the board's single `Audience` seat, which is `get_or_join_audience`
+    below — a separate question (D39) rather than a branch in this one.
     """
     if user is None or not getattr(user, "is_authenticated", False):
         return None
@@ -53,6 +57,54 @@ def get_or_join_participant(session, user):
     except Exception:
         # Lost the race (or a twin already exists) — the other row wins.
         return session.participants.filter(user_id=user.pk).first()
+
+
+AUDIENCE_DISPLAY_NAME = "Audience"
+
+
+def get_or_join_audience(session):
+    """The board's one **Audience** seat — what an anonymous reader charts as (D39).
+
+    A single `HexParticipant` with no user, named "Audience", created the first time somebody
+    anonymous charts this board and reused by everyone who does afterwards. It is a real roster row
+    because it owns real content: the audience's charts are answered, accepted and withdrawn as
+    that seat, and a seat that owned content while being invisible would be two surfaces
+    disagreeing about who charted a node.
+
+    What a shared seat costs, stated here rather than discovered later:
+
+    * **Whatever one anonymous reader submits, the next anonymous reader may withdraw** — one seat
+      is one author, and `withdraw_submission` compares the seat, not the visitor.
+    * A **second** anonymous chart of one node is refused exactly as a second chart by one account
+      is ("you already have an open chart for this node"), because the rail's rule is per seat.
+    * Nothing may be *claimed* as the Audience — `can_claim` still wants an account — so the seat
+      holds no marks, appears in no bingo, and can document nothing.
+
+    A **partial unique constraint** on `(session)` where `is_audience` is what makes "one seat"
+    true in the database rather than hoped for; two readers charting at once would otherwise mint
+    two audiences, so the create adopts the winner of that race, as `get_or_join_participant` does.
+    """
+    existing = session.participants.filter(is_audience=True).first()
+    if existing is not None:
+        return existing
+    # Imported here for the same reason as in `get_or_join_participant`: the colour picker is the
+    # Discord surface's helper, and a name should not make this service depend on that module.
+    from spacemarches.services.discord_bingo import _faction_color_for
+
+    try:
+        with transaction.atomic():
+            return HexParticipant.objects.create(
+                session=session,
+                user=None,
+                is_audience=True,
+                discord_user_id="",
+                display_name=AUDIENCE_DISPLAY_NAME,
+                faction_color=_faction_color_for(session),
+                mesh_integrity=session.starting_integrity,
+            )
+    except Exception:
+        # Lost the race: the other anonymous reader's row is the board's audience.
+        return session.participants.filter(is_audience=True).first()
 
 
 @transaction.atomic

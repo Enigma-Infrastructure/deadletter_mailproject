@@ -87,6 +87,19 @@
           <label for="ma-integrity">Mesh integrity</label>
           <input id="ma-integrity" type="number" name="starting_integrity" min="1" max="9" value="3">
         </div>
+        <div class="ma-row-3" style="margin-bottom:0.8rem;">
+          <div class="ma-field">
+            <label for="ma-algorithm">Generation algorithm</label>
+            <select id="ma-algorithm" name="generation_algorithm">
+              {% for key, label in algorithms %}<option value="{{ key }}"{% if key == 'coarse' %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="ma-field">
+            <label for="ma-seed">Generation seed <span class="ma-item-meta">(shared by link)</span></label>
+            <input id="ma-seed" type="text" name="generation_seed" maxlength="40"
+                   placeholder="leave blank for a new one" value="{{ values.generation_seed|default:'' }}">
+          </div>
+        </div>
 
         <div class="ma-card-list">
           {% for group in challenge_groups %}

@@ -28,7 +28,7 @@ from spacemarches.questionnaire import (
     get_question,
     get_question_temporal_defaults,
 )
-from spacemarches.services import dice_roller, sheet_stat_service
+from spacemarches.services import dice_roller, hex_engine, sheet_stat_service
 from spacemarches.services.character_cross_sync import get_primary_linked_character_for_dossier
 from spacemarches.services.discord_lifepath import (
     _find_choose_autocomplete_async,
@@ -2756,7 +2756,11 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
     )
     @app_commands.describe(
         mode="Session type: Knockout (first line wins), Standard Bingo, or Goals-Map",
-        grid_radius="Board size: 2 = 19 hexes, 3 = 37 hexes",
+        grid_radius=(
+            f"Board size, {hex_engine.MIN_GRID_RADIUS}-{hex_engine.MAX_GRID_RADIUS} "
+            f"smallest-to-largest: {hex_engine.MIN_GRID_RADIUS} = 37 hexes, "
+            f"{hex_engine.MAX_GRID_RADIUS} = 169 hexes"
+        ),
         ring_profile="Outward (core->edge hard), Inward (edge->core hard) or Hotspot (elite pockets)",
         title="Optional session title",
         focus_category="Optional category to bias tile selection toward",
@@ -2780,7 +2784,11 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
     async def bingo_start_cmd(
         interaction: discord.Interaction,
         mode: app_commands.Choice[str] | None = None,
-        grid_radius: app_commands.Range[int, 2, 3] = 2,
+        # The range is the engine's (D37), imported rather than re-spelled: a radius the slash
+        # command accepts and the web builder cannot is two surfaces disagreeing about a board.
+        grid_radius: app_commands.Range[
+            int, hex_engine.MIN_GRID_RADIUS, hex_engine.MAX_GRID_RADIUS
+        ] = hex_engine.MIN_GRID_RADIUS,
         ring_profile: app_commands.Choice[str] | None = None,
         title: str | None = None,
         focus_category: str | None = None,

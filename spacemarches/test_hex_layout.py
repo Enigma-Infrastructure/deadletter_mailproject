@@ -246,13 +246,17 @@ class SvgLabelTests(TestCase):
 
     def setUp(self):
         category = HexCategory.objects.create(slug="label-cat", name="Label")
-        # Difficulty 1, because a radius-1 board's only tier-1 tile is its centre: an Orange item
-        # has no band to land in at that radius and would leave the probe board empty (D18).
+        # Difficulty 1, because a radius-1 board has exactly one tier-1 tile whatever the seed
+        # does with the rest: an Orange item has no band to land in at that radius and would leave
+        # the probe board empty (D18). The seed is pinned because D34 made a board's bands part of
+        # its recipe — how much ground carries a band decides how many badges are drawn, and the
+        # layout assertions below read the *topmost* badge against the topmost selector.
         item = HexChallengeItem.objects.create(
             category=category, slug="label-item", title=LONG, difficulty=1, rez_value=1, is_active=True
         )
         self.session = hex_engine.create_hex_session(
-            title="Label probe", mode="bingo_standard", grid_radius=1, placed_items=[item]
+            title="Label probe", mode="bingo_standard", grid_radius=1, placed_items=[item],
+            generation_seed="LABEL-PROBE",
         )
 
     @staticmethod

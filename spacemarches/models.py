@@ -1846,10 +1846,30 @@ class HexSession(models.Model):
         ("inward", "Inward Core Breach"),
         ("hotspot", "Hotspot Elites"),
     ]
+    # D34: the seed pattern a board is generated from. The three the user chose as selectable
+    # options (docs/mesh-app.md §24.3) — each places a handful of anchors and grades the ground
+    # between them, rather than rolling a value for every cell.
+    GENERATION_ALGORITHM_CHOICES = [
+        ("rimcore", "Rim & Core Anchors"),
+        ("coarse", "Coarse Anchor Grid"),
+        ("jitter", "Ring Anchors with Jitter"),
+    ]
     STATUS_CHOICES = [
         ("lobby", "Lobby / Staging"),
         ("active", "Active"),
         ("complete", "Complete"),
+    ]
+    # D41: how a chart becomes content. **Custom** is every chart waiting for the Storyteller's
+    # ruling (the behaviour the rail shipped with); **All** is the board pre-approving them, so a
+    # chart lands as it is submitted. A third — a reputation tally deciding — was named in the ask
+    # and is deliberately **not** here: nothing in this app reads a tally to make a ruling (Q31),
+    # and a choice that answered with a mechanism the code does not have would be a label lying
+    # about a behaviour.
+    CHART_APPROVAL_CUSTOM = "st_custom"
+    CHART_APPROVAL_ALL = "st_all"
+    CHART_APPROVAL_CHOICES = [
+        (CHART_APPROVAL_CUSTOM, "Storyteller Approve Custom"),
+        (CHART_APPROVAL_ALL, "Storyteller Approve All"),
     ]
 
     code = models.CharField(
@@ -1872,13 +1892,46 @@ class HexSession(models.Model):
     status = models.CharField(
         max_length=16, choices=STATUS_CHOICES, default="active", db_index=True
     )
+    chart_approval = models.CharField(
+        max_length=16,
+        choices=CHART_APPROVAL_CHOICES,
+        default=CHART_APPROVAL_CUSTOM,
+        help_text=(
+            "Custom: every chart waits for the Storyteller to accept or reject it. "
+            "All: the board pre-approves, so a chart is written to the node as it is submitted "
+            "and the submission records that no person ruled on it."
+        ),
+    )
     # Archiving is a timestamp, not a status: a board that was `complete` (or still in `lobby`)
     # must come back as exactly what it was. Nothing else in the status machine moves for it.
     archived_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    # The default is the smallest radius the product offers (D37, `hex_engine.MIN_GRID_RADIUS`) —
+    # not spelled from the constant because a model field default is a migration, and the engine's
+    # range is a product decision that a test pins (`test_hex_bingo.RadiusRangeTests`).
     grid_radius = models.PositiveSmallIntegerField(
-        default=2, help_text="2 = 19 hexes, 3 = 37 hexes"
+        default=3, help_text="3 = 37 hexes, 7 = 169 hexes (the supported range is 3-7)"
     )
     starting_integrity = models.PositiveSmallIntegerField(default=3)
+    generation_algorithm = models.CharField(
+        max_length=16,
+        choices=GENERATION_ALGORITHM_CHOICES,
+        default="coarse",
+        help_text=(
+            "How the board's difficulty is seeded: Rim & Core Anchors grades from the edge "
+            "inward, the Coarse Anchor Grid plants anchors on a lattice, Ring Anchors with "
+            "Jitter follows the ring law with seeded variation. Every cell is then graded "
+            "from the anchors around it (D34)."
+        ),
+    )
+    generation_seed = models.CharField(
+        max_length=40,
+        blank=True,
+        default="",
+        help_text=(
+            "The shareable seed: the same seed with the same settings builds the same board "
+            "for everyone, and a different seed builds a different one."
+        ),
+    )
 
     # Optional Discord & Campaign anchors
     discord_guild_id = models.CharField(max_length=32, blank=True, db_index=True)
@@ -1942,6 +1995,13 @@ class HexParticipant(models.Model):
     is_winner = models.BooleanField(default=False)
     joined_at = models.DateTimeField(auto_now_add=True)
 
+    # D39: the board's **Audience** — the one seat every anonymous reader charts as. `user` is
+    # NULL (a shape the schema already allowed: a Discord-only member is the same row), the name
+    # is spelled by `hex_service.AUDIENCE_DISPLAY_NAME`, and the constraint below keeps it to one
+    # row per board. Created on the first anonymous chart, never before, so a board nobody has
+    # charted anonymously has no such seat rather than an empty one.
+    is_audience = models.BooleanField(default=False)
+
     class Meta:
         ordering = ["joined_at"]
         # One row per account per session. Unlocked, two simultaneous first-claims could each
@@ -1952,7 +2012,15 @@ class HexParticipant(models.Model):
                 fields=["session", "user"],
                 condition=models.Q(user__isnull=False),
                 name="uniq_hex_participant_session_user",
-            )
+            ),
+            # The Audience seat is single, and the database is where that is true rather than
+            # hoped for: two anonymous readers charting the same board at once would otherwise
+            # mint two "Audience" rows, and the roster would show the audience twice.
+            models.UniqueConstraint(
+                fields=["session"],
+                condition=models.Q(is_audience=True),
+                name="uniq_hex_audience_per_session",
+            ),
         ]
 
     def __str__(self):
