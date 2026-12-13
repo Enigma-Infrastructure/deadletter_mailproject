@@ -3650,3 +3650,56 @@ plus pool **without double-counting**, because a pick is drawn out of the pool i
 **What D45 now owes the order:** nothing. The refactor is closed and the confirmed order
 (clock → frontier → window → rep) is clear, with **D55** (`linked_dossier`) still outstanding from
 this brief and independent of it.
+---
+
+## 31. What a window IS, said plainly (2026-12-13)
+
+Asked while starting D43 — *"what does an expired window actually do?"* — because the brief names the
+loop as *propose → window → lock → rep* and never says what lock is, and a chart holds its node
+(`submit_chart` refuses a node that already says something), so an expiry that does nothing would
+block that node forever.
+
+**The user's answer, verbatim:**
+
+> A window is the *"time it takes someone tracking the frontier, to get updated by people behind the
+> frontier before moving forward"*. IE: Submissions for the frontier get closed at end of window (as
+> to not overly bind the people on the frontier). And even though later updates may come to the
+> hex/items, that user can move on after the first window closes.
+
+### 31.1 What that changes
+
+Four things, and the first is that **Q44 asked the wrong question**.
+
+* **The window is the frontier's, not a chart's.** Q44 reads *"where does a chart's window live?"* and
+  was answered (c) — board default, ruling may override. The purpose stated here puts something else
+  first: the window is the **grace period a frontier player gives to the people behind them**, so
+  that moving forward does not wait on stragglers. The chart is where the period is *felt*, not what
+  it is *about*.
+* **It is not a lock-in, and nothing auto-accepts.** Expiry does not change any submission's fate; it
+  ends the **opportunity** and frees the player to advance. D43's own cost line — *"nothing can
+  push"* — is therefore not a gap here: there is no transition for a sweeper to write.
+* **It validates the confirmed build order rather than the deviation proposed above.** *clock →
+  frontier → window.* *"Submissions for the frontier get closed"* is a sentence about **the frontier**,
+  so the window cannot mean anything before D44 exists, and building it as the clock's first consumer
+  **jumped the order the user had already confirmed**. §30.9's scope addition was therefore wrong for
+  a reason that only the purpose could reveal.
+* **It is not a board-wide submission gate.** *"Later updates may still come to the hex/items"* — so
+  expiry closes the frontier's submissions and not everyone's. Whatever reads the clock is scoped by
+  **where** a cell is, which is D44's primitive and does not exist yet.
+
+### 31.2 Opened, and not answered
+
+* **Q48 — does `window_ends_at` belong on the submission or on the tile?** Q44 assumed the chart
+  (*"one nullable instant on `HexTileSubmission`"*, §28.9). But *"submissions for the frontier get
+  closed"* is a fact about a **set** of submissions for a **place**, which reads more like a timer the
+  frontier carries and submissions are measured against. This matters before the migration, not
+  after: a field on the wrong model is a migration to undo, and §28.9's *"the smallest of the three,
+  and the only one that touches nothing already shipped"* is only true under Q44's reading.
+  *Decided by: the user, with D44 in hand.*
+* **Q49 — what is the frontier's clock started by?** A player arriving at the edge, or the edge
+  becoming a frontier? Both are D44's to answer, which is the second reason the window comes after it.
+
+**What this leaves D43 as.** The clock primitive — *has this stored instant passed?* — which is fully
+decided and needs no consumer to be correct, because its correctness is a property of the derivation
+(naive versus aware instants, `now` injection, a null instant meaning "no deadline"), not of what
+reads it. Its first **consumer** is the frontier's window, and that arrives with D44.
