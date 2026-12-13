@@ -3347,3 +3347,102 @@ afterwards; then D43, D44, the window, and rep last, when it is the only thing l
   deliberately separate.
 * **Any leaderboard or public standing display** — every such idea sits in Deadletter's backlog as
   *capture, do not implement*, and none of it is imported here.
+
+---
+
+## 30. Brief — the catalogue has one game in it, and it is Eclipse Phase (2026-12-13, D52–D54)
+
+Asked for while the engine pass is open: *"while we do a pass here. Lets make sure that we can
+support various 'challenge categories' (IE: all of the existing challenges can go under 'eclipse
+phase' but other games/genre/risks boards/hexcrawl will have their own generations)"*.
+
+This is a **re-raise of a gap already recorded, now with a requirement attached**. §27.5 put it in one
+line — *"A **genre**: the library's axes are tier and category, and nothing in `spacemarches` says
+'genre'"* — and it was filed rather than fixed, because D39's request could not say what a genre
+would do. This one can: it decides **which catalogue a board may draw from**.
+
+### 30.1 What exists (verified 2026-12-13, against the code)
+
+* **Half the axis is already built — on the wrong table.** `DesignPack` (`models.py:811`) is a real
+  content-source model: `slug` unique, `tier` (`crb` / `crb_storyteller` / `copt` / `spacemarches` /
+  `custom`), `is_official`, `is_storyteller_only`, `is_public`, `is_active`, `owner`, and a
+  `metadata` JSON escape hatch — and `Ep2Entry` is already partitioned by it. So the **compendium**
+  knows about packs and the **hex catalogue** knows about nothing.
+* **`HexCategory` has no partition at all.** `slug` (**unique**), `name`, `icon`, `color_hex`,
+  `description`, `sort_order`. Nothing says which game a category belongs to.
+* **`HexChallengeItem` has no partition either**, and `slug` is **unique** as well. So both tables
+  are one global namespace for every game that will ever exist.
+* **A live collision already ships.** `hex_views` lets any visitor name a new category, and creates
+  it with `get_or_create(slug=slugify(new_category)[:64] or "new-category", …)`. A second game's
+  "Combat" therefore **joins Eclipse Phase's Combat and its items, silently**, because the slug is
+  taken and `get_or_create` returns the existing row rather than reporting a clash. This is not a
+  hypothetical: the path is public and the slug space is global.
+* **The tier vocabulary is Eclipse Phase's, in three places.** `hex_layout.TIER_NAMES` =
+  Uncharted / Green / Orange / Red / White (the EP Zone Stalkers sector-surveillance colours, and the
+  docs call it "the single source"); `hex_layout.TIER_COLORS` the matching paints;
+  `hex_engine.RANK_TITLES` = Uninitiated / Mesh Novice / Field Operative / **Firewall** Specialist /
+  **Prime Vector** (`Firewall` is an EP faction). And the model's own `DIFFICULTY_CHOICES` labels are
+  EP prose — *"Green — Routine / Entry"* … *"White — TQZ / Prime"*.
+* **The four bands themselves are generic.** 1–4, `CONTENT_BANDS`, no EP in the arithmetic — which is
+  what makes the vocabulary separable from the ladder.
+
+### 30.2 What is missing precisely
+
+1. **The axis** — a game/system/whatever-it-is-called, on `HexCategory`, `HexChallengeItem`,
+   `HexSession`, and (to unite the two halves) `DesignPack`.
+2. **Per-game uniqueness.** Both slugs are globally unique, so two games cannot both own a "combat".
+3. **A per-game tier vocabulary.** The ladder is generic; every name on it is EP's.
+4. **A scoped pool.** `allocate_challenges(tiles, pool, …)` takes a pool that is not scoped to
+   anything, so a board's library is currently "every challenge in the database".
+
+### 30.3 Why this lands inside D45 rather than after it
+
+`allocate_challenges` is the **one** place a card enters the terrain, and D45 splits it: the engine
+answers *which cells want content*, the bingo layer answers *which challenge*. Scoping a pool by game
+belongs entirely on the bingo side of that split — so **the refactor should take the game as a
+parameter rather than be handed a pool it must later re-scope**. Doing this first means D45 moves a
+surface that already knows what a game is.
+
+### 30.4 Decisions to settle
+
+* **D52 — what is the axis, and what is it called?** The candidates, with what each costs:
+  * **`DesignPack` as the axis** — free, and the compendium is already there. But a pack is a *book*,
+    not a *game*: its tiers are `crb` / `copt` / `custom`, and "Spacemarches Official" is a house
+    **pack** under the **Eclipse Phase system**, not a system of its own. Reusing it means a second
+    game inherits an EP-shaped vocabulary for its provenance.
+  * **A new axis** (working name `GameSystem`), with `DesignPack.system` joining the compendium to it.
+    One home for the concept, referenced from both halves — the D50 lesson applied to content rather
+    than to reputation. Costs a model, a migration, and a nullable FK on five tables.
+  * **A free-text/JSON `system` on the existing rows** — cheapest, no new table. Costs any
+    referential integrity, any admin list of "the games", and any validation that a board and a
+    category mean the same thing by "EP".
+  * *Decided by: the user, including the name.* You named **Audience**, **REZ**, **Layer** and
+    **Frontier** — this one is the same kind of call, and it is hard to rename later.
+* **D53 — where does it attach?** (a) the **category only**, with items inheriting through their FK —
+  one column, and the existing shape holds because every item already has a category; (b) **both**,
+  denormalised exactly as `HexTileSubmission.session` is from `tile.session` ("the service sets both
+  together and never lets them disagree"), which is what makes a per-game `slug` uniqueness possible
+  on `HexChallengeItem` and what lets a pool be scoped without a join through categories.
+  *Recommended: (b)* — the same reasoning the rail already used, and it is the difference between a
+  bounded query and a join on the hottest read in the app.
+* **D54 — where does the tier vocabulary live?** (a) `GameSystem.tier_names` + `tier_colors` as JSON,
+  with the EP set left in `hex_layout` as the **default** every test already pins, and one resolver
+  `tier_names(session_or_game)` in `hex_layout` — one read, since the session already loads its
+  system, and no join inside three renderers; (b) a **`HexTier` table** of `(system, band, name,
+  colour)` — four rows per game, admin-editable row by row, queryable, at the cost of a join in the
+  SVG, the PNG and the payload; (c) keep EP's names for every game. *Recommended: (a)*, with (b)
+  named as the honest alternative the moment a game wants more than names — art per tier, say.
+
+### 30.5 What this opens
+
+* **Q45 — may one board draw from more than one game?** *"their own generations"* reads as one game
+  per board. If a board may mix, the pool is a set of systems and `HexSession.system` becomes a
+  many-to-many — which is a different schema, so it is worth answering before the migration, not
+  after. *Decided by: the user.*
+* **Q46 — what are "risks boards"?** Read as **Risk**-style board games (a second *game*, like
+  Eclipse Phase). Recorded rather than assumed, because if it means risk-assessment boards — TQZ/EQZ
+  zone boards with graded hazard — that is a *mode within* Eclipse Phase and belongs to the hexcrawl,
+  not to a second system. *Corrected by: the user.*
+* **A note on the existing data:** every category and challenge that ships today becomes the
+  **Eclipse Phase** system's, so the migration is a backfill of one value rather than a split — cheap,
+  and the reason to do it before there is a second game's content to disentangle.
