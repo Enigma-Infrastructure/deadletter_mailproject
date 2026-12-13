@@ -6,6 +6,7 @@ both use these helpers so a board looks identical in Discord and on the web.
 from __future__ import annotations
 
 import math
+from typing import Mapping
 
 # Tiers are named and coloured after Eclipse Phase's Zone Stalkers sector-surveillance
 # tab, in the order that table escalates: Green -> Orange -> Red -> White. White is the
@@ -49,13 +50,37 @@ UNCHARTED_BAND = 0
 CHECKER_DASH = (4, 4)
 
 
-def tier_name(tier: int) -> str:
-    """The EP colour name for a difficulty band: 1..4, plus 0 = "Uncharted" (D22a)."""
-    return TIER_NAMES.get(tier, f"T{tier}")
+def tier_name(tier: int, *, names: Mapping[int, str] | None = None) -> str:
+    """The colour name for a difficulty band: 1..4, plus 0 = "Uncharted" (D22a).
+
+    `names` is the seam the deferred game axis will plug into (D52/D54). It is **injected rather
+    than looked up**: there is no axis row to look one up from yet, and most callers genuinely have
+    no board in hand — the "Added …" flash message, the library tally, the selector prefix.
+    Called with no argument this is EP's set, exactly as before, which is why 352 tests did not move
+    when the parameter arrived.
+    """
+    return (names or TIER_NAMES).get(tier, f"T{tier}")
 
 
-def tier_color(tier: int) -> str:
-    return TIER_COLORS.get(tier, DEFAULT_TIER_COLOR)
+def tier_color(tier: int, *, colors: Mapping[int, str] | None = None) -> str:
+    """The paint for a band — the colour half of `tier_name`, and the one door to it (D54).
+
+    The renderers used to call `TIER_COLORS.get(…)` themselves, which made this function a door
+    nobody walked through: a per-game vocabulary could not have reached the SVG or the PNG. They
+    route through here since D45b, and a test asserts no module outside this one names the tables.
+    """
+    return (colors or TIER_COLORS).get(tier, DEFAULT_TIER_COLOR)
+
+
+def content_tier_names(names: Mapping[int, str] | None = None) -> dict[int, str]:
+    """The bands a challenge can *be* (`CONTENT_BANDS`), named — the projection a picker wants.
+
+    Band 0 is a display value and never a data value (D22a), so a form asking "which tier is this
+    challenge" is handed the four, not the five.
+    """
+    if names is None:
+        return CONTENT_TIER_NAMES
+    return {band: names.get(band, f"T{band}") for band in CONTENT_BANDS}
 
 STATE_FILL = {
     "open": "#10161F",

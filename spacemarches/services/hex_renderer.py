@@ -19,13 +19,11 @@ from spacemarches.services.hex_layout import (
     CHECKER_DASH,
     CONTESTED_RING,
     COORD_OFFSET,
-    DEFAULT_TIER_COLOR,
     LABEL_FONT_FLOOR,
     LABEL_FONT_FRACTION,
     LABEL_LINE_RATIO,
     LABEL_SIDE_PAD,
     STATE_FILL,
-    TIER_COLORS,
     TIER_FONT_FLOOR,
     TIER_FONT_FRACTION,
     TIER_OFFSET,
@@ -37,6 +35,7 @@ from spacemarches.services.hex_layout import (
     label_char_budget,
     label_line_ceiling,
     label_top_offset,
+    tier_color,
     tier_name,
 )
 
@@ -322,7 +321,7 @@ def render_session_png(
         # reading it had before any of this: dim, dashed, its own badge (§17.4).
         fogged = state == "locked" and not include_locked
         band = bands.get((tile.q, tile.r), tile.target_difficulty or 1)
-        border = TIER_COLORS.get(band, DEFAULT_TIER_COLOR)
+        border = tier_color(band)
         empty = tile.is_empty and not fogged
 
         if fogged:
@@ -340,7 +339,7 @@ def render_session_png(
             border = CONTESTED_RING
         elif state == "claimed" and tile.owner_id:
             fill = _rgba(_parse_hex(tile.owner.faction_color, 110))  # owner tint (semi-transparent)
-            border = TIER_COLORS.get(tier, DEFAULT_TIER_COLOR)
+            border = tier_color(tier)
         else:
             fill = STATE_FILL.get(state, STATE_FILL["open"])
 

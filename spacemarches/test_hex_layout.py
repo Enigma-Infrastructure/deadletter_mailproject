@@ -12,6 +12,7 @@ strongest check available without a browser, and the browser is where the rest i
 """
 from __future__ import annotations
 
+import ast
 import html
 import re
 from pathlib import Path
@@ -587,3 +588,62 @@ class JavaScriptMirrorTests(SimpleTestCase):
         self.assertIn("fitSelector(selector, size)", self.source)
         self.assertNotIn("hex-coord", self.source)
         self.assertIn("tile.selector", self.source)
+
+
+class TierVocabularySeamTests(SimpleTestCase):
+    """The band vocabulary is injectable, and `hex_layout` is its only door (D45b/D54).
+
+    The axis itself is deferred (D52); what is pinned here is that the *seam* is real. A parameter
+    nothing walks through is a comment, and before D45b two renderers named the tables directly.
+    """
+
+    def test_the_accessors_still_answer_without_an_argument(self):
+        # The reason the parameter could arrive without moving a single pin: no caller changed.
+        self.assertEqual(hex_layout.tier_name(3), "Red")
+        self.assertEqual(hex_layout.tier_name(0), "Uncharted")
+        self.assertEqual(hex_layout.tier_color(2), hex_layout.TIER_COLORS[2])
+        self.assertEqual(
+            hex_layout.content_tier_names(), hex_layout.CONTENT_TIER_NAMES
+        )
+
+    def test_an_injected_vocabulary_is_the_one_used(self):
+        # What a second catalogue does: names its own ladder, and the renderers follow.
+        self.assertEqual(hex_layout.tier_name(3, names={3: "Amber"}), "Amber")
+        self.assertEqual(hex_layout.tier_color(3, colors={3: "#123456"}), "#123456")
+
+    def test_an_injected_vocabulary_still_falls_back(self):
+        # Injection must not be able to *remove* a band: a mapping that omits one leaves the cell
+        # nameable and paintable rather than blank.
+        self.assertEqual(hex_layout.tier_name(9, names={3: "Amber"}), "T9")
+        self.assertEqual(
+            hex_layout.tier_color(9, colors={3: "#123456"}), hex_layout.DEFAULT_TIER_COLOR
+        )
+
+    def test_a_picker_is_offered_the_content_bands_and_not_band_zero(self):
+        # Band 0 is a display value and never a data value (D22a), so the projection excludes it --
+        # and must do so for an injected vocabulary too, not only for EP's.
+        self.assertEqual(set(hex_layout.content_tier_names()), set(hex_layout.CONTENT_BANDS))
+        injected = hex_layout.content_tier_names({0: "Void", 1: "Amber", 2: "Rust"})
+        self.assertEqual(injected, {1: "Amber", 2: "Rust", 3: "T3", 4: "T4"})
+
+    def test_only_hex_layout_names_the_tier_tables(self):
+        # The invariant the seam exists for. A per-game vocabulary can only reach the SVG, the PNG
+        # and the payload through `tier_name`/`tier_color`, so no other module may read the tables
+        # directly -- which is exactly what both renderers did before D45b, making the accessors a
+        # door nobody walked through. Read from the AST, so a mention in a comment or a docstring
+        # (models.py has one) is not a bypass.
+        root = Path(hex_layout.__file__).resolve().parent.parent
+        tables = {"TIER_NAMES", "TIER_COLORS", "DEFAULT_TIER_COLOR"}
+        offenders = []
+        for path in sorted(root.rglob("*.py")):
+            if path.name == "hex_layout.py" or path.name.startswith("test_"):
+                continue
+            used = set()
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Name):
+                    used.add(node.id)
+                elif isinstance(node, ast.Attribute):
+                    used.add(node.attr)
+            for token in sorted(tables & used):
+                offenders.append(f"{path.relative_to(root)} names {token}")
+        self.assertEqual(offenders, [])

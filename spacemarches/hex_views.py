@@ -46,7 +46,7 @@ from .services import hex_access, hex_edit_service, hex_engine, hex_service, hex
 from .services.hex_engine import MAX_GRID_RADIUS, MIN_GRID_RADIUS
 from .services.hex_layout import (
     CONTENT_BANDS,
-    CONTENT_TIER_NAMES,
+    content_tier_names,
     tier_color,
     tier_name,
 )
@@ -384,7 +384,7 @@ def _render_mesh_app(request, *, error=None, values=None, ac_values=None):
         "modes": HexSession.MODE_CHOICES,
         "profiles": HexSession.RING_PROFILE_CHOICES,
         "algorithms": HexSession.GENERATION_ALGORITHM_CHOICES,
-        "tier_names": CONTENT_TIER_NAMES,
+        "tier_names": content_tier_names(),
         "max_radius": MAX_RADIUS,
         # Offered as a list rather than spelled out in the template: the cap has one home, and a
         # builder that offers a radius the engine refuses is a bug nobody would notice until then.

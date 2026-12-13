@@ -17,10 +17,8 @@ from spacemarches.services.hex_layout import (
     CONTESTED_RING,
     BURN_CROSS,
     COORD_OFFSET,
-    DEFAULT_TIER_COLOR,
     LABEL_LINE_RATIO,
     STATE_FILL,
-    TIER_COLORS,
     TIER_FONT_FLOOR,
     TIER_FONT_FRACTION,
     TIER_OFFSET,
@@ -32,6 +30,7 @@ from spacemarches.services.hex_layout import (
     generate_axial_coords,
     label_top_offset,
     hex_vertices,
+    tier_color,
     tier_name,
     unit_extents,
 )
@@ -130,7 +129,7 @@ def render_hex_svg(
         # drawn band — own, inherited, or grey — is what a reader who *can* see the cell gets.
         fogged = state == "locked" and not include_locked
         band = bands.get((tile.q, tile.r), tile.target_difficulty or 1)
-        border = TIER_COLORS.get(band, DEFAULT_TIER_COLOR)
+        border = tier_color(band)
         # A cell with no content marks itself with a checkered edge (D22), except where the state
         # already speaks: a burned or contested ring is a stronger reading than "nothing here".
         empty = tile.is_empty and not fogged
