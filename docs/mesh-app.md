@@ -3799,3 +3799,79 @@ rather than by omission, and one of them the model went out of its way not to ha
   marked it", the tower has no field left to write to.
 * **Any faction or reputation reveal.** Q41 reserves the room and names the cost; nothing more.
 * **Per-participant rendering on Discord.** Named above as a limit, not deferred work.
+---
+
+## 33. Two answers reversed, and what that buys (2026-12-13, D58)
+
+The D44 brief (§32) surfaced two decisions, and answering them **reversed two answers already on the
+record** and deleted a third. Reversals are recorded here rather than edited into the older sections,
+because the older sections are what the code was built against and the difference between "we knew
+this and chose it" and "we thought this and were wrong" is the thing worth keeping.
+
+### 33.1 Q41 falls — fog is a tile property, not a per-reader one
+
+**Q41 was answered (2026-12-13):** *"per reader - with per faction/reputation expansion planned later
+down the line"*, and §28.5 spent a paragraph pricing the consequences. That answer was **right about
+the general problem and wrong about this game.** The user's question in reply to the brief was:
+
+> *"I don't think this is per row? Isn't fog of war a tile-by-tile issue?"*
+
+And the code agrees with him, which the brief had already recorded without connecting: `locked` is a
+**column on `HexTile`**; `_initial_tile_state(mode, ring)` sets it from the mode and the ring
+**alone, with no viewer in scope**; and the unlock inside `claim_or_knockout_tile` opens a
+neighbour **for every reader**. Fog has never been per-reader here. The per-reader answer was a
+correctness instinct applied to a feature that does not exist.
+
+**What this removes:**
+
+* **The `seen` table (D56) — withdrawn.** No rows, so no `source`, so nothing to attribute. D44b's
+  tower will write `state`, and *"did my tower do this?"* was a question about **this** answer's
+  price, not a question the game had to answer.
+* **The viewer-relative payload (§32.2 item 2) — withdrawn.** `include_locked: bool` stays a bool,
+  and the three call sites D45 moved are untouched by D44.
+* **The bot's limitation (§32.3) — withdrawn.** A board PNG has one viewer, and now there is nothing
+  viewer-relative for it to miss.
+* **The template's JS mirror (§32.3) — withdrawn.** The canvas keeps reading `tile.state`, so it
+  draws the same fog for everyone — now **correct** rather than approximate.
+
+**What it does not remove:** per-faction or per-reputation reveal is still a possible future change.
+It is simply no longer *reserved a field*. If it arrives it is its own decision, and it may well be
+per-reader again — on a game that has one.
+
+### 33.2 Q42's personal half falls, and with it the position primitive
+
+**Q42 was answered (2026-12-13):** option (c) — *"Collective, but you may only chart ground you
+touch"*, which §28.5 called **two derivations, not one**. The user now says:
+
+> *"At the moment, we're going to ignore 'player/meeple' placement. The frontier is between
+> 'charted/discovered' and 'undiscovered/uncharted/unclaimed'."*
+
+So there is **one** frontier, it is **collective**, and it is **not anchored to a player**. The
+personal half of Q42 falls with the placement question.
+
+**What this removes:** the **position primitive** (§32.2 item 3) is not a missing field — it is a
+missing *concept*. The game has no player position to derive, so there is nothing for D57 to be
+about, and §32.2 item 4's "two derivations" collapses to one.
+
+### 33.3 D57 — derived, and robust to a board that changes size
+
+**Answered: derived, and robust for board size changes.** Both halves of that are true of a
+derivation and false of a stored copy: it cannot drift from the board it describes, and it is
+correct the moment `resize_grid` adds a ring, because there is no second copy to update. It is also
+the house habit — `selector_names`, `display_bands` and `documented_nodes` are all derivations.
+
+**What this buys:** the frontier needs **no new field at all**. It is a fact about `HexTile.state`,
+read at render time. D44, as it now stands, is a **pure derivation plus a rendering** — no model, no
+migration, no field.
+
+### 33.4 What survives, and it is the whole point of D44
+
+One question, and it is the one D44 was always for: **what is the frontier, precisely?** The user's
+answer was, in full:
+
+> *"There can be charted tiles in the frontier. I think this is a fog property for the most part."*
+
+That is a true property of the concept and **not yet a law** — it does not say which tiles are in
+the frontier, only that the frontier can contain charted tiles and that fog is the main thing
+determining it. So it becomes **D58** below rather than an implementation, and §32's three surviving
+items are re-stated against it.
