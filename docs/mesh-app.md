@@ -3517,3 +3517,57 @@ generations"* means each mode (a risk board, a hexcrawl) wants its own layer, al
 subset, then what varies between them is a **board kind** — a named bundle — and not a game at all.
 That reading would make (d) unnecessary and (b) wrong, and it is the one worth checking before any
 schema moves. *Decided by: the user.*
+
+### 30.8 The decisions (2026-12-13)
+
+* **D52 ANSWERED — the axis is deferred, and two real defects ship instead.** *"Defer the axis; fix
+  the collision and open the seam."* So no new model, no migration, no FK on five tables. What is
+  built is (i) the slug-clash fix and (ii) the tier-name resolver, and **Q47 stays open** to be
+  decided against an actual second catalogue rather than a sentence naming four levels at once. This
+  is the interesting part of the answer: the request's *real* defects were one bug and one hardcoded
+  vocabulary, and the speculative partition was the only piece that could have been got wrong.
+* **D55 ANSWERED — a challenge may carry a `linked_dossier`, submitted normally.** *"We want the
+  hex-challenge item to be submitted normally. And support a 'linked dossier' that can *later* be
+  populated with x-risks content."* So the existing rail (title, tier, category, description) is
+  untouched, the link is **optional and empty by default**, and the X-risks content arrives later.
+  The item is a normal submission that happens to point somewhere; it is not a dossier-shaped thing.
+
+**The precedent that makes D55 cheap — the model already draws exactly this line.**
+`HexChallengeItem` already carries three FKs, and they are not the same kind of thing:
+
+| Field | Kind | Shape |
+|---|---|---|
+| `category` | **partition** — which catalogue the item belongs to | `CASCADE`; every item has one |
+| `ep2_entry` | **reference** — what the item is *about* (a compendium entry) | `SET_NULL`, nullable |
+| `prerequisite_item` | **reference** — a dependency on another item | `SET_NULL`, nullable |
+
+So **the partition/reference distinction §30.6 arrived at by reasoning is already the model's own
+shape**, and `ep2_entry` is the pattern to copy: a nullable FK to a real content object, `SET_NULL` so
+removing the target never removes the item, `related_name` on the target. `linked_dossier` is one more
+row in that second group — which is why it can be built before any X-risk content exists, and why it
+does **not** depend on D52: it references, it does not partition.
+
+* **`CharacterDossier` is the target**, and it costs no schema change at all: its `user` is already
+  `null=True, blank=True` and `discord_owner_id` already exists, so **ownerless, site-owned dossiers
+  are already a supported shape** and an X-risk dossier is a user-null dossier with a threat's name.
+  It also brings the clearance-gated `DossierSection` / `DossierTimelineEvent` /
+  `CharacterSecretOverlay` machinery with it, which is what "real statted" will need.
+* **Its recorded cost:** the model is named for characters, so the first non-character subject reads
+  oddly and every dossier query must mean both for now. A rename is a later, deliberate act —
+  recorded here so it is a decision rather than a drift.
+* **Not built:** any X-risk content, any X-risk category, and any X-risk seeding. D55 is the socket,
+  not the plug.
+
+### 30.9 What this pass now owes the build order
+
+Three pieces, none of which changes the confirmed order (refactor → clock → frontier → window → rep):
+
+1. **The slug-clash fix — a bug, standalone, one place.** `hex_views` currently lets a visitor name a
+   new category and hands back a *foreign* category and its items when the slug is taken, silently.
+   It must report the clash. No schema, no engine.
+2. **The tier-name resolver — the seam, and it belongs *inside* D45.** D45 is already moving
+   `display_bands` and the render surface that names tiers, so opening the vocabulary there means the
+   refactor does not have to re-open the same function afterwards. **This is a scope addition to D45
+   and is flagged rather than assumed.**
+3. **D55 — one nullable FK, its form field, its render and its tests.** Independent of D45 and of the
+   axis; it can land before or after the refactor without touching either.
