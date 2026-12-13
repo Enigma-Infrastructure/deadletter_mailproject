@@ -3312,7 +3312,35 @@ has no account and therefore no character, which is consistent with it holding n
 rep does **not** count toward a clearance gate — so an open chart cannot be farmed into access before
 anyone has ruled on it.
 
-### 29.8 Non-goals, recorded
+### 29.8 The subject, settled — unassigned first, assigned later (2026-12-13)
+
+**The answer:** *"Lets have it be per user account for now - and later when we develop rep, the 'user'
+rep will be (basically) unassigned - and can be 'assigned' to a character/dossier at a later
+action."*
+
+This dissolves the problem §29.7 found rather than working around it. The hex engine has no character,
+so it cannot attribute to one — but it does not have to. It awards **unassigned** rep to an account,
+and *assigning* it is a separate, deliberate act the player takes later. The engine never needs to know
+which character charted a node.
+
+**The consequence, because it decides the shape: assignment cannot be an edit.** `ReputationGrant` is
+append-only, and its own field help already reserves the signed column for this — *"Signed points;
+negative values are corrections"*. So assigning a grant to a character has two honest forms, and
+mutating a `character` column on an existing row is neither:
+
+* an **assignment event** — a later row that names the subject and offsets the unassigned pool, or
+* a **separate assignment record** that points at the grants it covers.
+
+Either way the ledger needs **nothing today** for the subject: no `character` FK, no nullable dossier,
+and the unassigned pool is simply grants with no subject named. What must be true now is only that
+nothing in the design *prevents* the later event — which is why the subject is left out rather than
+stubbed with a column that would then have to be un-mutated.
+
+**The build order is confirmed (2026-12-13): refactor, clock, frontier, window, rep.** D45 first
+because it is behaviour-preserving and pinned by 348 tests, so the laws land in a pure surface
+afterwards; then D43, D44, the window, and rep last, when it is the only thing left moving.
+
+### 29.9 Non-goals, recorded
 
 * **S5 rep networks** — a separate mesh app; the roadmap's own row still reads *"no design"*.
 * **Deadletter's `reputation-backlog.md`** — a different product, and S5 already says the two are
