@@ -3590,9 +3590,29 @@ Three pieces, none of which changes the confirmed order (refactor → clock → 
    is exactly where the bug lived: adoption by name, creation from a new name, the empty-slug
    refusal, and the truncation clash. *Verified:* `manage.py check` clean,
    `makemigrations --check` no changes, **348 → 352 tests OK** (`--parallel auto`, 69.1s).
-2. **The tier-name resolver — the seam, and it belongs *inside* D45.** D45 is already moving
-   `display_bands` and the render surface that names tiers, so opening the vocabulary there means the
-   refactor does not have to re-open the same function afterwards. **This is a scope addition to D45
-   and is flagged rather than assumed.**
+2. **The tier-name resolver — DONE (D45b, `e016b4d`).** `tier_name` / `tier_color` take an injected
+   mapping, `content_tier_names` projects the four bands a challenge can be (dropping band 0, which
+   is a display value and never a data value — D22a). With no argument they are EP's set exactly as
+   before, so **no caller changed and no existing pin moved**. **The seam was not real before this:**
+   three Python doors read the tables directly — `hex_renderer.py` twice, `hex_svg.py` once, and
+   `hex_views.py` shipped `CONTENT_TIER_NAMES` into the template context — so a per-game vocabulary
+   could not have reached the SVG, the PNG or the hub's tier select even once the axis existed. The
+   pin is now the invariant the seam exists for: *no module outside `hex_layout` names the tables*,
+   read from the AST so a mention in a comment (models.py has one) is not a bypass.
+
+   **A second home exists, and it is JavaScript — recorded, not closed.** `simulspace_hex.html`
+   carries `var TIER_COLORS` / `var TIER_NAMES` as literals with a comment to keep in step with
+   `hex_layout.py`, and `test_hex_layout.py:564` pins the mirror against the source. The canvas
+   template does **not** read the `tier_names` context (`mesh_app.html` does, for the hub's tier
+   select), so the canvas draws its own literal. **Consequence for the deferred axis: opening
+   `hex_layout` alone leaves the canvas drawing EP's names on every board** — so the axis, when it
+   is decided, must also decide how the canvas is handed a per-game mapping. Worth noting what that
+   pin does today: it asserts the *text* of the mirror. Rendered from the source instead, it could
+   assert the *answer*. Left alone, because it is that same home and would otherwise diverge from
+   the JS beneath it: the hardcoded legend at `simulspace_hex.html:278–282`, and the `hex_layout`
+   module docstring's "the JS re-render … reads from here" — true of the mirror, not of the door.
+
+   *Verified:* `check` clean, no migration changes, **352 → 357** hex tests OK
+   (`test_hex_layout` 46, incl. 5 new), and **the whole `spacemarches` app at 1385 tests OK**.
 3. **D55 — one nullable FK, its form field, its render and its tests.** Independent of D45 and of the
    axis; it can land before or after the refactor without touching either.
