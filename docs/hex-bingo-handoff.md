@@ -1780,3 +1780,51 @@ survives, and nobody else's is touched.
 
 **Next.** Curation setting `is_repeatable` — the writer, a curate action, and a drawer toggle. That is the
 last item D62 briefed. Rep stays held.
+
+## §35. D66 — curation sets the flag, and a flip changes nothing already recorded (2026-12-13)
+
+`production-readiness` untouched.
+
+**What landed.** The last item D62 briefed and the answer to §42.3's open question, ruled in §44.1 and
+built here. `is_repeatable` joined `hex_edit_service.TILE_FIELDS` and rides the **node editor's existing
+endpoint** (`api_hex_tile_update`) — a node property beside the tier and the state, not a second write path
+and not a new endpoint, which is what §48.4's phrase *"a curate action"* invited. The value is refused
+unless it is a real `True`/`False` (*"Repeatable must be true or false."*), because `isinstance(True, int)`
+is true and a flag that can arrive as `"yes"`, `1` or `true` will be read as a string somewhere. The drawer's
+node editor gained a checkbox and `saveTile` sends it; `_tile_payload` carries it in the **base** dict, not
+behind the fog gate, since it is a rule about taking a node rather than a description of what is on it.
+
+**The ruling's two halves, pinned separately.** A flip leaves every row already written exactly as it was
+(same pk, same state, no retraction) — and it changes what may be attempted *from that moment on*: a node
+that refused a second document while one-shot takes one immediately after the flip, and refuses again once
+the flag goes back, keeping the attempts it already has. The second half is the one that proves the flag is
+read live rather than cached, so two rules are pinned statically the way D63 pinned `.locked` and D65 pinned
+`.standing()`: **one writer** (the door, and the door's field list admits it) and **one receiver** (the flag
+is only ever read off a tile, never off a submission or a claim).
+
+**A correction to my own brief, and it is the useful part.** The obvious mutation control — drop the field
+from `TILE_FIELDS` — left the static writer pin **green**, because that pin asserted a write site existed
+rather than that the door admitted the field; a write site the endpoint refuses is dead code it could not
+see. The pin grew its `TILE_FIELDS` assertion and the same mutation then failed it. Recorded here because
+it is a lesson about static pins in this codebase and not about this field.
+
+**One non-obvious shape worth knowing.** The flag's readers take it off the tile **instance they are
+handed**, not off a fresh query. That cost the first run of the live-read pin (the fixture held a stale
+instance after an HTTP flip) and it is noted in §49.3 rather than fixed: every caller today fetches the node
+for its own request, so there is no defect — but a future caller holding a tile across a flip will read the
+old value.
+
+**Corrected in place, not rewritten:** the model's `is_repeatable` comment (which claimed it is set at
+creation and that `hex_edit_service` cannot set it — neither was true), §44.2's `unclaim_tile` paragraph
+(wrong since D65) and §44.4's *"none of it is written … still one line away"* (wrong since D64a/D64b/D66).
+
+**Counts, measured.** `spacemarches` **1527 → 1542 OK (expected failures=1)**, `--parallel auto`, 54s;
++15 pins in a new `spacemarches/test_hex_curate_repeatable.py`. `makemigrations --check` clean at **0039** —
+no migration, the column is D62's. Four controls, one mutation at a time: `isinstance(value, int)` → 2
+subtests, the field dropped from `TILE_FIELDS` → 12 pins, the payload field fog-gated → 2, `_live_submission`
+no longer asking the flag → 2.
+
+**Next.** Curation and the writer are done; D62 is closed. What remains unbuilt is the *rendering* half —
+nothing draws the flag for a player and repeated attempts render identically to first ones — which is a
+disclosure decision, not a technicality. The frontier/window/rep renderer is still the open work. Rep stays
+held; nothing has been pushed.

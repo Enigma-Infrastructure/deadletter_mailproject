@@ -4744,6 +4744,12 @@ members.
 a repeatable node is every attempt. Narrowing it to the latest would be a decision about scoring rather
 than about the flag, and it did not belong in this pass.
 
+**Corrected in place when D65 landed (§48).** The paragraph above is wrong in both halves and is left
+standing because it is what was believed here. `unclaim_tile` **does not delete** — it retracts the latest
+standing row and dates it (`retracted_at`), and *"narrowing it to the latest"* is exactly the decision D65
+took, at the user's instruction. The prediction that it did not belong in this pass was right only about
+*which* pass.
+
 ### 44.3 What this pass got wrong, recorded
 
 * **§43's monotone pin was falsified by this half, and the test said so.** It asserted that a second mark
@@ -4765,6 +4771,12 @@ vocabulary on approve/deny — and none of it is written, so a repeatable node s
 unpoliced and *"a second attempt needs a different submission"* remains a social rule. Nothing renders
 repeated attempts differently yet either, and **nothing in `hex_edit_service` can set the flag**: the
 ruling allows curation, and the writer is still one line away.
+
+**Corrected in place (2026-12-13).** Nothing above is true any more and the last sentence was wrong about
+the size of the job. The three phases are written (`§45`, `§46`); the flag has a writer — D66 put
+`is_repeatable` in `hex_edit_service.TILE_FIELDS` — and the *"still one line away"* estimate cost a
+curate action and a drawer toggle beside it, which is why §48.4 called it a slice rather than a one-liner.
+`§49` is the record.
 
 ### 45. Duplication, phases 1 and 2 (D64a) — 2026-12-13
 
@@ -4991,3 +5003,91 @@ was really about survived; only its premise moved.
 line, but the flag needs a curate action and a toggle in the drawer to be reachable, so it is a small slice
 of its own. Everything else D62 briefed is built: the flag, the three duplication phases, and the
 interaction that was flagged around them.
+
+### 49. Curation sets the flag, and a flip changes nothing already recorded (D66) — 2026-12-13
+
+The last item of D62, and the answer to the open question §42.3 left. §44.1 had already ruled the shape:
+*"Curation — yes, the flag is read live, so a Storyteller may make an existing node repeatable and nothing
+already recorded changes."* What was missing was a way to **do** it.
+
+**The door was already there; the field was not.** `is_repeatable` is a property of the node in the same
+way its tier and its state are — a rule about what may happen here — so it joined `TILE_FIELDS` in
+`hex_edit_service` and rides the node editor's own endpoint (`api_hex_tile_update`). §48.4 had called the
+missing piece *"a curate action"*, and the temptation was to read that as a new endpoint. It is not: a
+second write path for a node property means a node whose repeatability has two answers depending on which
+endpoint asked, and this app already has exactly one door for its node properties.
+
+**The value must be a real boolean.** `isinstance(True, int)` is true in Python, so the obvious check —
+"it is an integer" — accepts `1`, and a flag that can be written as `"yes"`, `1` or `true` will eventually
+be read as a string somewhere and mean something else. The door refuses anything that is not `True` or
+`False` (`"Repeatable must be true or false."`), and the pin names the int case first because that is the
+one the plausible implementation gets wrong. A mutation to `isinstance(value, int)` fails exactly two
+subtests — `1` and `0` — and passes the strings, which is the signature of the right rule.
+
+**Read live, pinned in both directions.** *"Nothing already recorded changes"* is easy to satisfy by
+accident and hard to *prove*, so the pins take both halves:
+
+* a live submission standing on the node keeps its row, its state and its pk across a flip, and a standing
+  mark is not retracted by one;
+* the door **opens the moment the flag flips** — a node that refused a second document while it was
+  one-shot takes one immediately after, with no rebuild and no re-fetch — and **closes again** when the flag
+  goes back, keeping the two attempts it already has.
+
+The second half is the one that matters: a pin that only checked "the old attempt survives" would also pass
+on an implementation that had cached the flag on the submission row. So two rules are pinned as rules, the
+way D63 pinned `.locked` and D65 pinned `.standing()`: the flag has **one writer** (and it is the door, and
+the door's field list admits it), and it is **only ever read from a tile** — never off a submission or a
+claim, which is how *"read live"* would quietly stop being true.
+
+#### 49.1 The writer had a second reader standing next to it, and it was the payload
+
+`_tile_payload` carries `is_repeatable` in its **base** dict, beside `clearance_required` and the band,
+not behind the `if not locked:` gate. The flag is a rule about *taking* a node, not a description of what
+is on it, and the fog hides the second kind of thing. The pin asserts it on a locked node read by a
+non-Storyteller, so a later tidy-up that moves it inside the gate fails rather than quietly changing what
+a player may know.
+
+#### 49.2 What is deliberately not built
+
+**Nothing draws the flag for a player.** The payload carries it and the node editor's toggle sets it, but
+the drawer's chip row does not name it, and repeated attempts are still rendered identically to first ones.
+That is the rendering half of D62's third ruling (*"disclosure is unchanged"*) and it was not asked for
+here — the drawer's node editor is a Storyteller surface, and a chip is a product decision about telling
+players the board carries a rule. Named so it reads as *not built on purpose* rather than *missed*.
+
+**The one-say rule is not widened**, and that is a decision with a pin rather than an omission. Repeatability
+is about repeating *the same act*; D61's stacking rule is per node and per person, so a chart and a
+suggestion still cannot stand on a repeatable node together (`test_the_one_say_rule_is_not_widened_by_the_flag`,
+written with D62). A node that carries two *different* proposals is a change to D61 and needs its own ruling.
+
+#### 49.3 What the slice cost, and one thing read off the wrong object
+
+`hex_views._tile_payload`, `hex_edit_service.TILE_FIELDS` + `_update_tile`, the node editor's checkbox and
+`saveTile`'s body, and a corrected comment — the model's note said *"nothing in `hex_edit_service` sets it
+yet"* and *"it is set when a node is made"*, and neither was true (nothing has ever written the flag at
+creation; a built node is one-shot by `default=False`). Both are left standing with the correction beside
+them, and §44.2 and §44.4's stale claims are corrected the same way.
+
+**One fixture error worth recording, because it is a real trap and not a test bug.** The first run of the
+live-read pin failed: a flip over HTTP writes the row, but the tile *instance* the test held was stale, and
+the service reads the flag off the instance it is **handed** rather than off a fresh query. The fixture now
+refreshes after the flip — which is what a real caller gets for free — but the underlying shape is worth
+knowing: **the flag's readers do not re-fetch the tile.** A future caller that holds a tile across a flip
+will read the old value. It is not a defect today (every caller fetches the node for its own request), and
+it is recorded here rather than fixed, because changing it is a decision about the readers and not about
+the writer.
+
+**Counts, measured.** `spacemarches` **1527 → 1542 OK (expected failures=1)**; +15 pins in
+`spacemarches/test_hex_curate_repeatable.py`. `makemigrations --check` clean at **0039** — the column already
+existed from D62, so this slice has no migration.
+
+**Four mutations, one at a time.** `isinstance(value, int)` → 2 subtests (`1` and `0`, the strings passing);
+the field dropped from `TILE_FIELDS` → 12 pins; the payload field moved behind the fog gate → 2 (the fog pin,
+and the *static writer pin*, which read a payload write as a second writer); `_live_submission` no longer
+asking the flag → 2.
+
+The second of those exposed a gap in my own pin, and that is the part worth keeping. Dropping the field from
+the door left the **static** writer pin green: it asserted that a write site *existed*, not that the endpoint's
+field list *admitted* the field — so a write site the door refuses is dead code the pin could not see. The pin
+grew an `assertIn("is_repeatable", hex_edit_service.TILE_FIELDS)` and was re-run against the same mutation,
+which then failed 13.
