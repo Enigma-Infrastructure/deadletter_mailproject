@@ -491,6 +491,21 @@ def conversion_of(sheet: Sheet) -> Conversion:
     )
 
 
+def stored_document_of(character) -> dict | None:
+    """The sheet document as ``raw_data`` holds it, rebuilt from the rows.
+
+    ``None`` when the character has no sheet at all, and that is deliberately not the same as an
+    empty document: an empty one is a real answer ("nothing to hydrate"), while no sheet means the
+    question was about a character that still lives in ``raw_data`` and the caller should read it
+    there. This is D72's cutover in one function -- rows for the sheets written since, the document
+    for the rest, until the same sheet is next written.
+    """
+    sheet = sheet_of(character)
+    if sheet is None:
+        return None
+    return rows_to_document(conversion_of(sheet))
+
+
 def sheet_of(character) -> Sheet | None:
     """The character's sheet, read by query rather than through ``character.sheet``.
 
@@ -501,8 +516,15 @@ def sheet_of(character) -> Sheet | None:
     rewritten. Measured, after a second write replaced the row: the cached object still held the
     first write's ``remainder``. A reader that trusts ``character.sheet`` reads a sheet that is no
     longer the character's.
+
+    An object with no primary key has no stored sheet, so an unsaved character and the
+    document-shaped stand-ins the schema tests use both answer honestly instead of being asked for a
+    key they do not have.
     """
-    return Sheet.objects.filter(character_id=character.pk).first()
+    character_pk = getattr(character, "pk", None)
+    if not character_pk:
+        return None
+    return Sheet.objects.filter(character_id=character_pk).first()
 
 
 def document_of(character) -> dict:
