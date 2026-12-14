@@ -249,12 +249,19 @@ class SheetRevision(models.Model):
 
 
 class SheetEntry(models.Model):
-    """One line on a dossier's sheet: a design it names, or something it carries itself.
+    """One line on a character's sheet: a design it names, or something it carries itself.
 
     D72 puts the authority for a sheet on Django rather than on MeshNet's document, which makes a
     sheet rows. A row either **references** a design in the compendium (``entry``) or **carries**
     its own content (``payload``). The reference is the point: a row that holds a name instead of a
     link keeps a stale name the day the design is renamed.
+
+    The rows hang off `Sheet`, and a `Sheet` belongs to a *character* rather than to a dossier. A
+    sheet has always been the character's: `GeneratedCharacter.raw_data` is the document these rows
+    replace, and `SheetRevision` versions that same document. Putting the rows on the dossier would
+    pool two characters' lines into one bucket, and a dossier may hold more than one character --
+    the embed addresses one by pk (``dossier/<slug>/sheet/<sheet_pk>/``), and the review publishes a
+    dossier's *sheets*, plural. The dossier is the bucket above both (BD1).
 
     ``reference`` is the identity as the source document stated it, and it is kept even when
     nothing resolves it. An unmatched reference has to stay *reportable* -- the sheet says it
@@ -313,10 +320,10 @@ class SheetEntry(models.Model):
         (SOURCE_HAND_SUBMITTED, "Hand submitted"),
     ]
 
-    dossier = models.ForeignKey(
-        "CharacterDossier",
+    sheet = models.ForeignKey(
+        "Sheet",
         on_delete=models.CASCADE,
-        related_name="sheet_entries",
+        related_name="entries",
     )
     kind = models.CharField(max_length=32, choices=KIND_CHOICES)
     entry = models.ForeignKey(
@@ -357,11 +364,62 @@ class SheetEntry(models.Model):
         # document held it, so rows have to come back out the way they went in.
         ordering = ["id"]
         indexes = [
-            models.Index(fields=["dossier", "kind"], name="sm_sheet_entry_d_kind_idx"),
+            models.Index(fields=["sheet", "kind"], name="sm_sheet_entry_s_kind_idx"),
         ]
 
     def __str__(self) -> str:
-        return f"{self.kind} on {self.dossier_id}: {self.reference or self.payload}"
+        return f"{self.kind} on sheet {self.sheet_id}: {self.reference or self.payload}"
+
+
+class Sheet(models.Model):
+    """One character's sheet as a record: their lines as rows, and what a row cannot carry.
+
+    D72 makes Django the authority for a sheet, and the lines live in `SheetEntry`. This is the
+    record they hang off, and it holds the three things a row has no place for:
+
+    - ``remainder``, the parts of the source document that are not lines: ``packs``, ``type``, and
+      the ``lifePath`` audit trail a character was built from. It is kept rather than modelled so
+      that a document read into rows and written back out is *exactly* what it was, which is what
+      keeps MeshNet able to read what we hand it (the round-trip pin in `test_sheet_entries`).
+      Modelling it is a later slice; until then nothing may delete `GeneratedCharacter.raw_data`.
+    - ``source``, which of the four population methods produced the sheet (D72 Q1). Rows carry their
+      own as well, because a hand-edited sheet holds lines from more than one of them.
+    - ``revision``, the marker the document carried. `sheet-lifecycle-model.md` requires it to be
+      stored rather than inferred: the timeline, the forks and the throughline are graphs built from
+      markers, not from timestamps.
+
+    One per character, which is where the sheet has always been. `SheetRevision` keeps the *states*
+    this sheet passed through; this is the state it is in now.
+    """
+
+    character = models.OneToOneField(
+        "GeneratedCharacter",
+        on_delete=models.CASCADE,
+        related_name="sheet",
+        help_text="The character whose sheet this is. A dossier may hold more than one.",
+    )
+    remainder = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="The source document's parts that are not lines, kept so a round trip is exact.",
+    )
+    source = models.CharField(
+        max_length=32,
+        choices=SheetEntry.SOURCE_CHOICES,
+        help_text="Which method produced the sheet. The same four the rows use.",
+    )
+    revision = models.PositiveIntegerField(
+        default=0,
+        help_text="The revision marker the document carried, stored rather than inferred.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["character_id"]
+
+    def __str__(self) -> str:
+        return f"sheet of character {self.character_id} (r{self.revision})"
 
 
 class OperationSession(models.Model):

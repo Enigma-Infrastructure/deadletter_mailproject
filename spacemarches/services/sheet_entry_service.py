@@ -27,7 +27,9 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
-from spacemarches.models import Ep2Entry, SheetEntry
+from django.db import transaction
+
+from spacemarches.models import Ep2Entry, Sheet, SheetEntry
 from spacemarches.services.sheet_render_service import (
     READOUT_FIELDS,
     _halves,
@@ -86,6 +88,9 @@ class Conversion:
     remainder: dict
     #: What the reading could not account for, in words. Empty is the good case.
     notes: list[str]
+    #: Which of the four population methods handed the document over. Stamped on every row, and on
+    #: the sheet the rows hang off.
+    source: str = ""
 
 
 def _row(kind: str, *, source: str, reference: str = "", payload: Any = None, points=None, half: str,
@@ -341,7 +346,7 @@ def document_to_rows(document, *, source: str) -> Conversion:
             if sheet.get(field):
                 notes.append(f"the life-path half holds {field}, which nothing reads")
 
-    return Conversion(rows=rows, remainder=_remainder(raw, read), notes=notes)
+    return Conversion(rows=rows, remainder=_remainder(raw, read), notes=notes, source=source)
 
 
 def _holder_at(document: dict, half: str):
@@ -467,27 +472,88 @@ def resolve_entry(reference: str):
     return matches[0] if len(matches) == 1 else None
 
 
-def write_entries(dossier, conversion: Conversion) -> list[str]:
-    """Store a conversion's rows against a dossier, resolving each reference to an entry.
+def row_of(entry: SheetEntry) -> dict:
+    """A stored line as the row dict the converter speaks in."""
+    return {field: getattr(entry, field) for field in ROW_FIELDS}
 
-    Returns one note per reference nothing answers to. A note is not a failure: the row is written
-    either way, with its reference intact, because an unmatched reference stays *reportable* rather
-    than being dropped (Q9).
+
+def conversion_of(sheet: Sheet) -> Conversion:
+    """A stored sheet as the conversion the converter speaks in, so it can be read back out.
+
+    This is what makes the round trip testable *through the database* rather than only in memory:
+    what a sheet holds has to be enough to rebuild the document it came from.
+    """
+    return Conversion(
+        rows=[row_of(entry) for entry in sheet.entries.all()],
+        remainder=sheet.remainder if isinstance(sheet.remainder, dict) else {},
+        notes=[],
+        source=sheet.source,
+    )
+
+
+def sheet_of(character) -> Sheet | None:
+    """The character's sheet, read by query rather than through ``character.sheet``.
+
+    Deliberately a query. Assigning ``Sheet.character`` while writing primes Django's reverse
+    relation cache on the character instance (``_state.fields_cache["sheet"]``), and
+    ``update_or_create``'s *update* path sets only the defaults -- never ``character`` itself -- so
+    the first sheet written on an instance stays cached there however many times the row is
+    rewritten. Measured, after a second write replaced the row: the cached object still held the
+    first write's ``remainder``. A reader that trusts ``character.sheet`` reads a sheet that is no
+    longer the character's.
+    """
+    return Sheet.objects.filter(character_id=character.pk).first()
+
+
+def document_of(character) -> dict:
+    """The document a character's sheet holds, rebuilt from its lines and its remainder."""
+    sheet = sheet_of(character)
+    if sheet is None:
+        return {}
+    return rows_to_document(conversion_of(sheet))
+
+
+def write_sheet(character, conversion: Conversion, *, revision: int = 0) -> list[str]:
+    """Store a conversion as a character's sheet, and return the notes on what could not link.
+
+    Wholesale: the conversion is a whole sheet, so its rows *replace* the sheet's rows rather than
+    merging with them. Merging belongs to a writer that holds only part of a sheet, and none of the
+    feeders does -- the embedded builder, an imported file and a hand-submitted form all arrive with
+    a document. A partial write is a later slice, and it will need to say so explicitly.
+
+    A reference nothing answers to still gets a line, with its reference intact, because an
+    unmatched reference stays reportable (Q9). A note is not a failure.
     """
     notes: list[str] = []
-    made: list[SheetEntry] = []
-    for row in conversion.rows:
-        reference = row.get("reference") or ""
-        entry = resolve_entry(reference)
-        if reference and entry is None:
-            notes.append(f"nothing in the compendium answers to {reference}")
-        made.append(
-            SheetEntry(
-                dossier=dossier,
-                entry=entry,
-                **{field: row.get(field) for field in ROW_FIELDS if field != "reference"},
-                reference=reference,
-            )
+    source = conversion.source or next(
+        (row.get("source") for row in conversion.rows if row.get("source")), ""
+    )
+    with transaction.atomic():
+        sheet, _created = Sheet.objects.update_or_create(
+            character=character,
+            defaults={
+                "remainder": conversion.remainder,
+                "source": source,
+                "revision": revision,
+            },
         )
-    SheetEntry.objects.bulk_create(made)
+        sheet.entries.all().delete()
+        made: list[SheetEntry] = []
+        for row in conversion.rows:
+            reference = row.get("reference") or ""
+            entry = resolve_entry(reference)
+            if reference and entry is None:
+                notes.append(f"nothing in the compendium answers to {reference}")
+            made.append(
+                SheetEntry(
+                    sheet=sheet,
+                    entry=entry,
+                    **{field: row.get(field) for field in ROW_FIELDS if field != "reference"},
+                    reference=reference,
+                )
+            )
+        SheetEntry.objects.bulk_create(made)
+        # See sheet_of(): the write primes Django's reverse cache on the character and the update
+        # path never clears it, so leave nothing there rather than an object that is already stale.
+        character._state.fields_cache.pop("sheet", None)
     return notes

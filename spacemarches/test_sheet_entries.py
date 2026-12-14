@@ -6,14 +6,22 @@ and the renderer change will lean on.
 """
 
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError
 from django.test import SimpleTestCase, TestCase
 
-from spacemarches.models import CharacterDossier, Ep2Entry, SheetEntry
+from spacemarches.models import (
+    CharacterDossier,
+    Ep2Entry,
+    GeneratedCharacter,
+    Sheet,
+    SheetEntry,
+)
 from spacemarches.services.sheet_entry_service import (
+    document_of,
     document_to_rows,
     resolve_entry,
     rows_to_document,
-    write_entries,
+    write_sheet,
 )
 
 #: A document of every shape a point-buy export arrives in: both key families of aptitude, skills
@@ -73,6 +81,18 @@ class SheetEntryModelTests(TestCase):
             character_name="Row Holder",
             slug="row-holder-sheet-entry",
         )
+        self.character = GeneratedCharacter.objects.create(
+            user=self.user,
+            dossier=self.dossier,
+            character_name="Row Holder Sheet",
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+            raw_data={},
+            summary={},
+        )
+        self.sheet = Sheet.objects.create(
+            character=self.character,
+            source=SheetEntry.SOURCE_POINTBUY,
+        )
 
     def test_a_line_may_carry_its_own_content_with_no_entry_behind_it(self):
         """A custom line is a line: its own fields, with nothing in the compendium behind it.
@@ -81,7 +101,7 @@ class SheetEntryModelTests(TestCase):
         a player typed in has no compendium entry to point at and is not therefore second class.
         """
         row = SheetEntry.objects.create(
-            dossier=self.dossier,
+            sheet=self.sheet,
             kind=SheetEntry.KIND_MOTIVATION,
             payload={"cause": "Acceptance", "supportCause": True},
             source=SheetEntry.SOURCE_HAND_SUBMITTED,
@@ -99,7 +119,7 @@ class SheetEntryModelTests(TestCase):
             pack="ep-crb",
         )
         row = SheetEntry.objects.create(
-            dossier=self.dossier,
+            sheet=self.sheet,
             kind=SheetEntry.KIND_SKILL,
             entry=entry,
             reference="activeSkill:ep-crb:test-fray",
@@ -125,7 +145,7 @@ class SheetEntryModelTests(TestCase):
             pack="ep-crb",
         )
         row = SheetEntry.objects.create(
-            dossier=self.dossier,
+            sheet=self.sheet,
             kind=SheetEntry.KIND_GEAR,
             entry=entry,
             reference="gear:ep-crb:test-grip-pads",
@@ -136,15 +156,21 @@ class SheetEntryModelTests(TestCase):
         self.assertIsNone(row.entry)
         self.assertEqual(row.reference, "gear:ep-crb:test-grip-pads")
 
-    def test_deleting_the_dossier_takes_its_lines_with_it(self):
-        """The dossier is the entity a sheet hangs off (BD1), so its lines go with it."""
+    def test_deleting_the_character_takes_its_sheet_and_its_lines_with_it(self):
+        """A sheet is the character's, so it goes when they do, and takes its lines along."""
         SheetEntry.objects.create(
-            dossier=self.dossier,
+            sheet=self.sheet,
             kind=SheetEntry.KIND_GEAR,
             source=SheetEntry.SOURCE_POINTBUY,
         )
-        self.dossier.delete()
+        self.character.delete()
         self.assertEqual(SheetEntry.objects.count(), 0)
+        self.assertEqual(Sheet.objects.count(), 0)
+
+    def test_a_character_has_one_sheet(self):
+        """The record is per character: a second is not a second sheet, it is a mistake."""
+        with self.assertRaises(IntegrityError):
+            Sheet.objects.create(character=self.character, source=SheetEntry.SOURCE_POINTBUY)
 
     def test_lines_come_back_in_the_order_they_went_in(self):
         """A readout list is shown in the document's order, so the rows have to keep it.
@@ -155,7 +181,7 @@ class SheetEntryModelTests(TestCase):
         """
         made = [
             SheetEntry.objects.create(
-                dossier=self.dossier,
+                sheet=self.sheet,
                 kind=SheetEntry.KIND_GEAR,
                 payload={"name": name},
                 source=SheetEntry.SOURCE_POINTBUY,
@@ -163,7 +189,7 @@ class SheetEntryModelTests(TestCase):
             for name in ("Grip Pads", "Smartlink", "Vacsuit")
         ]
         self.assertEqual(
-            [row.pk for row in SheetEntry.objects.filter(dossier=self.dossier)],
+            [row.pk for row in SheetEntry.objects.filter(sheet=self.sheet)],
             [row.pk for row in made],
         )
 
@@ -257,6 +283,18 @@ class SheetEntryLinkTests(TestCase):
             character_name="Link Holder",
             slug="link-holder-sheet-entry",
         )
+        self.character = GeneratedCharacter.objects.create(
+            user=self.user,
+            dossier=self.dossier,
+            character_name="Link Holder Sheet",
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+            raw_data={},
+            summary={},
+        )
+        self.sheet = Sheet.objects.create(
+            character=self.character,
+            source=SheetEntry.SOURCE_IMPORT,
+        )
 
     def test_a_written_row_links_to_the_entry_and_keeps_what_the_document_said(self):
         """Link-additive: the link is added on top, and nothing the document stated is replaced."""
@@ -276,9 +314,9 @@ class SheetEntryLinkTests(TestCase):
                 }
             }
         }
-        notes = write_entries(self.dossier, document_to_rows(document, source=SheetEntry.SOURCE_IMPORT))
+        notes = write_sheet(self.character, document_to_rows(document, source=SheetEntry.SOURCE_IMPORT))
         self.assertEqual(notes, [])
-        row = SheetEntry.objects.get(dossier=self.dossier)
+        row = SheetEntry.objects.get(sheet=self.sheet)
         self.assertEqual(row.entry, entry)
         self.assertEqual(row.points, 90)
         self.assertEqual(row.payload["design"]["uid"], "activeSkill:ep-crb:7O13YYJMcejRbw1T")
@@ -287,8 +325,8 @@ class SheetEntryLinkTests(TestCase):
     def test_a_reference_nothing_answers_to_is_written_anyway_and_reported(self):
         """An unmatched reference stays reportable rather than being dropped (Q9)."""
         document = {"pointBuy": {"skills": {"activeSkill:ep-crb:missing": {"points": 10}}}}
-        notes = write_entries(self.dossier, document_to_rows(document, source=SheetEntry.SOURCE_IMPORT))
-        row = SheetEntry.objects.get(dossier=self.dossier)
+        notes = write_sheet(self.character, document_to_rows(document, source=SheetEntry.SOURCE_IMPORT))
+        row = SheetEntry.objects.get(sheet=self.sheet)
         self.assertIsNone(row.entry)
         self.assertEqual(row.reference, "activeSkill:ep-crb:missing")
         self.assertTrue(any("activeSkill:ep-crb:missing" in note for note in notes))
@@ -319,3 +357,72 @@ class SheetEntryLinkTests(TestCase):
         self.assertEqual(resolve_entry("bareKeyOnly"), entry)
         self.assertEqual(resolve_entry("gear:ep-crb:bareKeyOnly"), entry)
         self.assertIsNone(resolve_entry(""))
+
+
+class SheetStorageTests(TestCase):
+    """The round trip through the database, which is the pin slice 2 rests on.
+
+    In memory the converter round-trips by construction. What also has to be true is that a *stored*
+    sheet holds enough to rebuild the document it came from, and that the parts a row cannot carry
+    are kept somewhere with that document's shape. Without this, re-pointing the renderer at rows
+    would be a rewrite with no way to tell it apart from a loss.
+    """
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="sheet-storage",
+            password="not-a-real-password",
+        )
+        self.dossier = CharacterDossier.objects.create(
+            user=self.user,
+            character_name="Storage Holder",
+            slug="storage-holder-sheet-entry",
+        )
+        self.character = GeneratedCharacter.objects.create(
+            user=self.user,
+            dossier=self.dossier,
+            character_name="Storage Sheet",
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+            raw_data={},
+            summary={},
+        )
+
+    def test_a_document_survives_a_trip_through_the_database_exactly(self):
+        write_sheet(self.character, document_to_rows(RICH, source=SheetEntry.SOURCE_POINTBUY))
+        self.assertEqual(document_of(self.character), RICH)
+
+    def test_the_sheet_keeps_what_the_rows_cannot_carry(self):
+        """`flexPoints`, the document's `type` and its `packs` are not lines, so the sheet holds them.
+
+        They are the reason a sheet is a record of its own rather than only its lines: without them
+        a rebuilt document is a document with the character's build budget and dependency packs
+        missing.
+        """
+        write_sheet(self.character, document_to_rows(RICH, source=SheetEntry.SOURCE_POINTBUY))
+        sheet = Sheet.objects.get(character=self.character)
+        self.assertEqual(sheet.remainder["type"], "point-buy-exported")
+        self.assertEqual(sheet.remainder["pointBuy"]["flexPoints"], 1)
+        self.assertEqual(sheet.remainder["pointBuy"]["description"], "A character")
+
+    def test_a_second_write_replaces_the_lines_rather_than_adding_to_them(self):
+        """The conversion is a whole sheet, so writing it is a replacement and not a merge."""
+        write_sheet(self.character, document_to_rows(RICH, source=SheetEntry.SOURCE_POINTBUY))
+        write_sheet(
+            self.character,
+            document_to_rows(LINES_ONLY, source=SheetEntry.SOURCE_HAND_SUBMITTED),
+        )
+        self.assertEqual(document_of(self.character), LINES_ONLY)
+        self.assertEqual(Sheet.objects.get(character=self.character).source, "hand_submitted")
+
+    def test_the_revision_marker_is_stored_rather_than_inferred(self):
+        """The timeline and the throughline are built from markers, not from timestamps."""
+        write_sheet(
+            self.character,
+            document_to_rows(LINES_ONLY, source=SheetEntry.SOURCE_POINTBUY),
+            revision=7,
+        )
+        self.assertEqual(Sheet.objects.get(character=self.character).revision, 7)
+
+    def test_a_character_with_no_sheet_rebuilds_to_nothing_rather_than_failing(self):
+        """Most characters on the server have no sheet yet, and asking must not be an error."""
+        self.assertEqual(document_of(self.character), {})
