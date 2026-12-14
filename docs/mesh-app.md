@@ -4012,3 +4012,58 @@ it one, and the choice is the user's:
   answerable at stamp time without a new field on the tile.
 * `hex_clock.deadline()` is the single conversion, and `has_passed()` derives the state at read time,
   so no column holds "3 hours left".
+---
+
+## 36. D59 — the window, as built (2026-12-13)
+
+Built. Migration `0034_hexsession_window_hours_and_more`, 16 new tests, 1433 in the app.
+
+### 36.1 What it is made of
+
+| surface | what it holds |
+| --- | --- |
+| `HexSession.window_hours` | the board's policy. **0 means no window** — how every board behaved before this — so the window is opt-in per board, like the fog it belongs to. Read once at creation, `starting_integrity`'s shape (D27). |
+| `HexTileSubmission.window_ends_at` | a **stored instant**, never a remaining duration (D43). Null means *this chart opened no window*, which is a different fact from an expired one. |
+| `submit_chart` → `_open_window` | stamps it, inside the transaction that already exists, only when the node is on the **front line** and the board has a window. |
+| `window_is_open` / `open_windows` | the readers. `open_windows` = who is still holding the edge on this board. |
+
+### 36.2 The bug the tests caught, which is the part worth reading
+
+`hex_clock.has_passed(None)` is **`False`** — *"no deadline, so nothing has passed"* — and that is
+correct for a clock. It is **backwards for a window**: a submission that opened no window has nothing
+to wait on, so it is not holding the edge, and `window_is_open = not has_passed(...)` reports every
+windowless submission as **a player mid-wait**. One null, two questions, and the clock can only
+answer its own.
+
+The test that caught it was the one written to say exactly that ("a submission that opened no window
+is not waiting") — it failed against the delegation, and the reader now tests for `None` explicitly.
+This is the first time in this project a *pin* has failed against an implementation that looked
+right, and it is the argument for pinning the **answer** rather than the shape: a test asserting
+`window_is_open` calls `has_passed` would have passed.
+
+### 36.3 How §35.2 resolved
+
+**Option (a): the arrival is the chart.** "Mark" was loose for *the player's move at the frontier*.
+The writer that owns the field is the writer that stamps it, so `submit_chart` stamps and
+`_mark_shared_tile` does not — and the second reading is one function call away, so marking is pinned
+as opening no window.
+
+Two consequences that follow and are recorded rather than fixed:
+
+* **The frontier moves on marks; windows open on charts.** They are different verbs on different
+  writers. `_mark_shared_tile` is the only thing that opens fog, and `submit_chart` is the only thing
+  that opens a window, so a board can have a moving frontier with no windows or a window with a
+  frontier that never moves. The hexcrawl's *"advance"* will have to pick one, or be both.
+* **The stamp is a fact, not a derivation**, and it has to be: marking the centre opens the ring
+  around it, so the centre stops being front line, and a reader that re-derived *"was this tile on
+  the front line"* would be answering a question about a different board.
+
+### 36.4 Deliberately not built
+
+* **Nothing renders the window.** The field has readers but no consumer: no view, no template, no bot
+  command. `frontier_waiters` is reachable and tested and nothing calls it in production.
+* **"Advance" is still not a verb.** §31's answer was *"expiry frees the frontier player to advance"*,
+  and there is nothing to advance *into* yet — D44b's buildings are not built and the hexcrawl is not
+  built. The window is correct and unused, which is the same position D44 was in before it, and the
+  same position the axis (D53/D54) is in.
+* **No sweep.** D43b is unchanged and unneeded here: expiry is derived, so nothing has to push.
