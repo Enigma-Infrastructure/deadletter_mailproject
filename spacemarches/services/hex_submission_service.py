@@ -425,6 +425,10 @@ def submit_evidence(
 
     link, captured_text, ids = _evidence_parts(link, captured_text)
 
+    # **D65 history reader — deliberately not `.standing()`.** The user's answer: evidence *may* be
+    # filed for a mark that has been taken back, *"but flagged for the Storyteller"*. So this asks
+    # whether the participant has **ever** marked the node, and the flag on the row says the mark is
+    # gone. Every other claim read wants `standing()`; this one has to say so out loud.
     if not HexTileClaim.objects.filter(tile=tile, participant=participant).exists():
         raise HexEditRefused("Mark the field first — evidence documents your own mark.")
 
@@ -866,6 +870,8 @@ def documented_nodes(session, participant) -> set[tuple[int, int]]:
         return set()
     marked = {
         (q, r)
+        # **D65 history reader — deliberately not `.standing()`.** A node someone documented stays
+        # documented however the mark ended; the evidence is the record, and answer 1 keeps it.
         for q, r in HexTileClaim.objects.filter(
             participant=participant, tile__session=session
         ).values_list("tile__q", "tile__r")

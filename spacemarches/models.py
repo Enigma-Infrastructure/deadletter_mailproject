@@ -2194,6 +2194,22 @@ class PlayerCategoryProgress(models.Model):
         return f"{ident} — {self.category.name} (Tier {self.highest_tier_cleared}, {self.rez_points} REZ)"
 
 
+class HexTileClaimQuerySet(models.QuerySet):
+    """The one place the retraction question is answered (D65).
+
+    **Claim rows are never deleted.** Taking a mark back dates the row instead, because the history is
+    what rep and the narrative tools the user has in mind will read: *"keep the record in the history
+    (important to rep tracking later)"*, and *"things like 'user lost a tile due to virus and had to
+    recapture it'"*. The cost of that is a question every reader now has to ask — *does this claim
+    still stand?* — and this method is the answer, spelled once so eleven readers cannot spell it
+    eleven ways. The readers that want every row are history readers, and there are deliberately none
+    of those yet: when one arrives it should say so out loud rather than use `objects` by habit.
+    """
+
+    def standing(self):
+        return self.filter(retracted_at__isnull=True)
+
+
 class HexTileClaim(models.Model):
     """One participant's own completion of one field on a **shared** board.
 
@@ -2208,6 +2224,12 @@ class HexTileClaim(models.Model):
         HexParticipant, on_delete=models.CASCADE, related_name="claims"
     )
     claimed_at = models.DateTimeField(auto_now_add=True)
+    # When the mark was taken back, or NULL while it stands (D65). A timestamp rather than `is_active`,
+    # matching `archived_at` and `resolved_at`: the record should say *when*, and "still standing" is
+    # exactly what NULL already means.
+    retracted_at = models.DateTimeField(null=True, blank=True)
+
+    objects = HexTileClaimQuerySet.as_manager()
 
     class Meta:
         ordering = ["claimed_at"]

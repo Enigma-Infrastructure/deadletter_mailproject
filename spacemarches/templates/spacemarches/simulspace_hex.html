@@ -1276,6 +1276,12 @@
       html += '<p class="hex-rail-reason">' + esc(item.similarity.percent) + "% like " + alike
         + " on this node</p>";
     }
+    if (item.mark_retracted) {
+      // The mark this documents has been taken back (D65). The ruling allowed the evidence to stand and
+      // asked for it to be **flagged for the Storyteller**, so the row says so in words rather than
+      // leaving a reviewer to read evidence for a mark that quietly is not there.
+      html += '<p class="hex-rail-reason">The mark this documents has been taken back.</p>';
+    }
     if (item.reason) html += '<p class="hex-rail-reason">' + esc(item.reason) + '</p>';
     if (item.resolution) {
       // The wording is the server's (`resolution.by_label`): a chart a board's rule approved has no

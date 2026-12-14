@@ -1328,7 +1328,10 @@ def resize_grid(session: HexSession, new_radius: int) -> dict:
     if dropped:
         if any(t.owner_id or t.state in {"contested", "claimed", "burned"} for t in dropped):
             raise ValueError("The outer ring has moves on it — clear those nodes before removing it.")
-        if HexTileClaim.objects.filter(tile__in=dropped).exists():
+        # Standing marks only (D65): a field whose mark was taken back is not being worked. The
+        # retracted row survives as history only as long as its tile does — dropping a ring takes its
+        # claim rows with it (CASCADE), which is the one place this design loses a record.
+        if HexTileClaim.objects.filter(tile__in=dropped).standing().exists():
             raise ValueError("The outer ring has marks on it — clear those fields before removing it.")
 
     # The layer is **not** read here at all (D25): a surviving tile is what the board wrote down,
@@ -1437,8 +1440,12 @@ def _claimed_tile_ids(session: HexSession, tiles: list[HexTile]) -> set[int]:
     asked of the board and neither is per-viewer: the frontier is collective (D44, Q42).
     """
     if is_shared_board(session):
+        # Standing claims only (D65): a mark that was taken back does not hold the ground it was made
+        # on, or the frontier would keep counting places nobody is standing.
         return set(
-            HexTileClaim.objects.filter(tile__session=session).values_list("tile_id", flat=True)
+            HexTileClaim.objects.filter(tile__session=session)
+            .standing()
+            .values_list("tile_id", flat=True)
         )
     return {t.id for t in tiles if t.owner_id is not None}
 
@@ -1585,12 +1592,22 @@ def _mark_shared_tile(session: HexSession, participant: HexParticipant, tile: He
     # tile, so no constraint on this table can see it (`HexTileClaim.Meta` records where the
     # constraint was). The refusal keeps its exact words — a player marking twice on a one-shot node
     # should not be able to tell that the enforcement moved.
-    if not tile.is_repeatable and HexTileClaim.objects.filter(
-        tile=tile, participant=participant
-    ).exists():
+    own = HexTileClaim.objects.filter(tile=tile, participant=participant)
+    if not tile.is_repeatable and own.standing().exists():
         return {"ok": False, "error": "You have already marked this field complete."}
 
-    HexTileClaim.objects.create(tile=tile, participant=participant)
+    # **A mark taken back and put again (D65).** On a *one-shot* node it is **revived** — the same
+    # attempt continued, so the row keeps its original `claimed_at` and the node does not come to read
+    # as two attempts. On a **repeatable** node a second row is written instead, because there each
+    # attempt is its own record; that is the history the ruling was for: *"as I understand, this allows
+    # us to modify the flag later for rez/ludonarrative tools? Things like 'user lost a tile due to
+    # virus and had to recapture it.'"*
+    earlier = None if tile.is_repeatable else own.order_by("-claimed_at", "-id").first()
+    if earlier is not None:
+        earlier.retracted_at = None
+        earlier.save(update_fields=["retracted_at"])
+    else:
+        HexTileClaim.objects.create(tile=tile, participant=participant)
     where = selector_names(session).get((tile.q, tile.r)) or "a node"
     events = [f"{participant.display_name} marked {where}: {tile.label}"]
 
@@ -1639,14 +1656,23 @@ def unclaim_tile(session: HexSession, participant: HexParticipant, q: int, r: in
     tile = HexTile.objects.filter(session=session, q=q, r=r).first()
     if tile is None:
         return {"ok": False, "error": "No such tile on this board."}
-    # **All of the caller's claims on this tile, which on a repeatable node is all of their attempts
-    # (D62).** Left as it was and not narrowed to the latest: taking a mark back is the one act here
-    # that could rewrite what a participant has done, and narrowing it would be a decision about
-    # scoring rather than about the flag. Flagged as an interaction to rule (`docs/mesh-app.md` §44),
-    # not changed in passing.
-    removed, _ = HexTileClaim.objects.filter(tile=tile, participant=participant).delete()
-    if not removed:
+    # **The latest standing mark, and nothing is deleted (D65).** The user's ruling: *"narrow to latest
+    # claim - and to expand. I think we might need to make sure this command does not 'delete' only
+    # 'update'. I think this kind of interaction (approval -> deny) should reverse it. But keep the
+    # record in the history (important to rep tracking later)"*. So this dates the newest standing row
+    # and leaves every earlier attempt exactly where it is — claiming again writes another row on a
+    # repeatable node, which is the history the ruling was about. Newest first, with `-id` breaking the
+    # tie, which is the same sort the rail's own page uses.
+    claim = (
+        HexTileClaim.objects.filter(tile=tile, participant=participant)
+        .standing()
+        .order_by("-claimed_at", "-id")
+        .first()
+    )
+    if claim is None:
         return {"ok": False, "error": "You have not marked this field."}
+    claim.retracted_at = timezone.now()
+    claim.save(update_fields=["retracted_at"])
     where = selector_names(session).get((q, r)) or "a node"
     return {
         "ok": True,
@@ -1661,11 +1687,14 @@ def check_bingos(session: HexSession, participant: HexParticipant) -> list[dict]
     Writes a `HexBingo` row per newly-finished pattern (idempotent per kind + detail) and
     returns the ones created *now*, so a caller can announce them.
     """
+    # Standing claims only (D65). **This is the reader the change was most likely to be shipped
+    # without**: a retracted mark would otherwise still complete an axial line, scoring a bingo off a
+    # mark the player had taken back.
     claimed = {
         (c.tile.q, c.tile.r)
-        for c in HexTileClaim.objects.filter(
-            participant=participant, tile__session=session
-        ).select_related("tile")
+        for c in HexTileClaim.objects.filter(participant=participant, tile__session=session)
+        .standing()
+        .select_related("tile")
     }
     if not claimed:
         return []

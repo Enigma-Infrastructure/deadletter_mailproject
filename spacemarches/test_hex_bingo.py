@@ -862,14 +862,23 @@ class HexSharedBoardTests(TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(self.session.tiles.get(q=0, r=0).claims.count(), 1)
 
-    def test_unmark_removes_only_your_own(self):
+    def test_unmark_retracts_only_your_own(self):
+        """**D65 changed what "removes" means here, and this pin is corrected rather than kept.** The
+        user's ruling: the command must not *delete*, only update — the row is dated so the history
+        survives for the rep work that will read it (*"user lost a tile due to virus and had to
+        recapture it"*). What this pin was really about — that nobody else's mark is touched — is
+        unchanged, and the row it used to assert the absence of is now asserted to still be here."""
         hex_engine.claim_or_knockout_tile(self.session, self.alice_p, 0, 0)
         hex_engine.claim_or_knockout_tile(self.session, self.bob_p, 0, 0)
         result = hex_engine.unclaim_tile(self.session, self.alice_p, 0, 0)
         self.assertTrue(result["ok"])
         tile = self.session.tiles.get(q=0, r=0)
-        self.assertFalse(tile.claims.filter(participant=self.alice_p).exists())
-        self.assertTrue(tile.claims.filter(participant=self.bob_p).exists())
+        self.assertFalse(tile.claims.filter(participant=self.alice_p).standing().exists())
+        self.assertTrue(
+            tile.claims.filter(participant=self.alice_p).exists(),
+            "the mark is dated, not deleted — the history is the point of the ruling",
+        )
+        self.assertTrue(tile.claims.filter(participant=self.bob_p).standing().exists())
 
     def test_unmark_is_refused_on_a_contested_board(self):
         knockout = make_session(mode="bingo_knockout", grid_radius=1)

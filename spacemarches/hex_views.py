@@ -119,7 +119,14 @@ def _tile_payload(
     # A shared board has no owner: the cell carries who has cleared it, and whether that
     # includes the viewer (`docs/mesh-app.md` D7/Q4).
     if shared and not locked:
-        claims = list(tile.claims.all()) if hasattr(tile, "claims") else []
+        # **Standing marks only (D65).** Filtered in Python rather than in the query because these rows
+        # arrive prefetched with the tile (`claims__participant`): one filter costs nothing here, where a
+        # second query would cost a query per tile.
+        claims = (
+            [c for c in tile.claims.all() if c.retracted_at is None]
+            if hasattr(tile, "claims")
+            else []
+        )
         # **Cleared by *members*, not by mark rows (D62).** A repeatable node lets one person mark it
         # more than once, and a count of rows would read "2 members" on a cell one member has cleared
         # twice — the member count inflating with a player's own repeats. Keyed by participant rather
@@ -967,6 +974,10 @@ def _submission_payload(submission, request, selectors=None, viewer_pid=None, si
                 submission.get_resolution_code_display() if submission.resolution_code else ""
             ),
         }
+    own_claims = [
+        c for c in submission.tile.claims.all() if c.participant_id == submission.participant_id
+    ]
+    mark_retracted = bool(own_claims) and all(c.retracted_at is not None for c in own_claims)
     payload = {
         "id": submission.id,
         "kind": submission.kind,
@@ -1030,6 +1041,11 @@ def _submission_payload(submission, request, selectors=None, viewer_pid=None, si
             "mine": mine,
         },
         "resolution": resolution,
+        # **The mark this documents may have been taken back (D65).** The ruling allowed a retracted
+        # mark to be documented and asked for it to be *flagged for the Storyteller* — so the row says
+        # so in words, rather than leaving a reviewer to read evidence for a mark that quietly is not
+        # there. True when **every** claim this author has on the node has been retracted.
+        "mark_retracted": mark_retracted,
         # What this viewer may do with it, decided by `hex_access` (never re-derived in the JS).
         "can_resolve": hex_access.can_resolve_submission(submission.session, request),
         "can_rate": bool(
@@ -1057,7 +1073,7 @@ def _submission_queryset(session):
             "challenge_item__category",
             "resolved_by",
         )
-        .prefetch_related("ratings__participant")
+        .prefetch_related("ratings__participant", "tile__claims")
     )
 
 

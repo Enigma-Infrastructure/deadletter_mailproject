@@ -149,7 +149,10 @@ def _discord_participants(discord_user_id: str):
 
 def _merge_participant(source: HexParticipant, target: HexParticipant) -> None:
     """Move `source`'s claims and bingos onto `target`, then drop `source`."""
-    for claim in source.claims.select_related("tile"):
+    # Standing claims only (D65): a claim that was taken back is not something the merged identity
+    # holds. The retracted rows are left behind with the old participant rather than copied, because
+    # the history belongs to the mark that was made, not to whoever ends up answering for it.
+    for claim in source.claims.standing().select_related("tile"):
         HexTileClaim.objects.get_or_create(tile=claim.tile, participant=target)
     for bingo in source.bingos.all():
         HexBingo.objects.get_or_create(
