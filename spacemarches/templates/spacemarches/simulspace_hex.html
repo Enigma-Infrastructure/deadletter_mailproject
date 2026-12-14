@@ -934,7 +934,11 @@
   // how the pane ends up offering evidence for an Unmark. The branch order is the original's, kept
   // deliberately: on a shared board `burned` is not tested here and never was.
   function claimVerb(tile) {
-    if (IS_ARCHIVED || !CAN_CLAIM || tile.locked) return "";
+    // **The tile's fog, not this viewer's view of it** (D63). `tile.locked` is viewer-relative --
+    // `state == "locked" and not viewer_is_storyteller` in the view -- so a Storyteller sees
+    // `locked: false` on fogged ground and was offered both the evidence block and a live button the
+    // server refuses, because the server refuses on the tile's state and does not care who is asking.
+    if (IS_ARCHIVED || !CAN_CLAIM || tile.state === "locked") return "";
     if (SHARED) return (tile.claims && tile.claims.mine) ? "unclaim" : "claim";
     if (tile.state === "burned") return "";
     if (tile.state === "claimed" && !!(tile.owner && tile.owner.is_me)) return "";
@@ -948,7 +952,7 @@
       // carries `next=<this board>`, and sends an anonymous reader to sign in and back.
       return '<a class="sm-btn hex-claim-btn" href="{{ sign_in_url|escape }}">Sign in to mark</a>';
     }
-    if (tile.locked) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Locked - Fog of War</button>';
+    if (tile.state === "locked") return '<button type="button" class="sm-btn hex-claim-btn" disabled>Locked - Fog of War</button>';
     if (SHARED) {
       // Shared board: you mark the field for yourself, and you may take your own mark back.
       if (claimVerb(tile) === "unclaim") {
@@ -1139,7 +1143,10 @@
         // costs one harmless read here.
         loadLibrary();
       } else {
-        lastError = (res.ok && data.error) || "That change was refused.";
+        // Say what the server said (D63). `postJson` parses the body whatever the status, and a
+        // refusal carries its reason in `error` -- the same three lines below and in `postRail`
+        // already read it this way, and requiring `res.ok` here threw the reason away.
+        lastError = data.error || "That change was refused.";
         setLog(lastError);
         renderDrawer();
       }
@@ -1353,7 +1360,10 @@
         // server has already read the whole rail once to answer this call.
         loadRail();
       } else {
-        lastError = (res.ok && data.error) || "That submission was refused.";
+        // Say what the server said (D63). `postJson` parses the body whatever the status, and every
+        // refusal on this endpoint answers `{"ok": false, "error": "<the reason>"}` at 400 -- so
+        // requiring `res.ok` here threw away the one word that explains the refusal.
+        lastError = data.error || "That submission was refused.";
         setLog(lastError);
         renderDrawer();
       }
@@ -1372,7 +1382,7 @@
   // (`is_empty and not locked`), so a Storyteller sees an empty cell through the fog and would be
   // offered a form the server refuses. Found by the browser check on 2026-12-10j.
   function canChartHere(tile) {
-    return CAN_SUBMIT && tile.empty && !tile.locked
+    return CAN_SUBMIT && tile.empty
       && tile.state !== "locked" && tile.state !== "burned" && tile.state !== "contested";
   }
 
@@ -1393,8 +1403,13 @@
   // audience is excluded for the reason the service refuses them: a suggestion is made *of* evidence,
   // and evidence needs an account to stand behind it.
   function canSuggestHere(tile) {
-    return CAN_SUBMIT && !IS_AUDIENCE && tile.empty && !tile.locked
-      && tile.state !== "burned" && tile.state !== "contested" && isFrontier(tile);
+    // The fog is tested on the TILE (`state`), not this viewer's view of it (`locked`), for the reason
+    // `canChartHere` gives above: the two answer different questions. D61's first cut copied three of
+    // its sibling's four exclusions and missed the one that matters to a Storyteller, who sees through
+    // the fog and was therefore offered a box the server refuses (D63, `docs/mesh-app.md` §40.3).
+    return CAN_SUBMIT && !IS_AUDIENCE && tile.empty
+      && tile.state !== "locked" && tile.state !== "burned" && tile.state !== "contested"
+      && isFrontier(tile);
   }
 
   function suggestionFormHtml(tile) {
@@ -1870,7 +1885,9 @@
         renderDrawer();
         setLog(tileName(tile) + " saved.");
       } else {
-        lastError = (res.ok && data.error) || "Save failed.";
+        // Same as the two above (D63): the server's reason beats a generic line, and it arrives
+        // parsed whatever the status was.
+        lastError = data.error || "Save failed.";
         setLog(lastError);
         renderDrawer();
       }
