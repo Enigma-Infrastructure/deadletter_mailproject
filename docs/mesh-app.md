@@ -4198,6 +4198,10 @@ Commit `9522e46`. Both halves of the user's answer, plus the reversal it forced.
 
 ### 38.2 D61 designed: what a suggestion is, and what acceptance may destroy
 
+> **Withdrawn before any code was written — see §39.** The user's answer to F1 below took the
+> *fogged ground* half back: the fog is lifted by **adjacency**, and a suggestion lands only on a node
+> that is already disclosed. Read this section as what was thought at the time, not as the design.
+
 The user's answer was that a suggestion **reaches fogged ground**, which is the only reading that
 makes it a *variant* — the disclosed half of D58's frontier is exactly where a chart already goes.
 Four things follow from the code, and two of them are forks the code cannot settle.
@@ -4246,3 +4250,97 @@ evidence."* It collides with the one-live-row constraint on `(tile, participant,
 what makes a second evidence row for one node impossible today, and it needs a rule for what makes
 two evidences the same — which is `message_id` for a link and **nothing** for a paste. It is D62, and
 it is not built.
+---
+
+## 39. D61 built — and §38.2 withdrawn before a line of it was written (2026-12-13)
+
+Commit `74dd37b`. The user's answer to F1 took the design back, and it is worth being exact about
+which part: **§38.2 had a suggestion reaching fogged ground**, with `_submittable`'s `locked` refusal
+becoming verb-dependent and the `is_empty` guard having to go. None of that survived.
+
+> *"Should not allow submission in the first place. Removing fog of war should be an **adjacency**
+> discovery. Thus - a seen frontier node, with a challenge is 'do the challenge'. An **empty** node
+> should have the submission box."*
+
+So the fog is lifted by adjacency and never by a submission, and the feature lands where D58's front
+line is already **disclosed**. Three simplifications fall out, and they are the reason this is a
+smaller slice than §38.2 described:
+
+* **`_submittable` is untouched.** No verb-dependent fog, no new refusal path, no second meaning for
+  `locked`.
+* **The `is_empty` guard stays, and stops being a leak.** It was a leak in §38.2 only because a
+  *fogged* node's emptiness is deliberately masked in the payload (`"empty": tile.is_empty and not
+  locked`). A **disclosed** node's emptiness is already there, so gating on it tells the reader
+  nothing they could not see.
+* **What acceptance does to hidden authored content never arises.** A suggestion cannot be made where
+  content stands, so the whole of §38.2's F1 — total replacement, or a second refusal path — is not a
+  question the code ever asks.
+
+### 39.1 What a suggestion is
+
+A chart **that must carry evidence** and **that may only be made on the front line**. The evidence is
+not decoration: take it away and this is a chart, which the chart form already offers. Three gates,
+and the first two are `submit_chart`'s unchanged (empty, and `_submittable`); the third is the one a
+chart does not have.
+
+**The two gates are independent, and both are pinned.** `submit_suggestion` checks `_submittable`
+(fog) and `frontier_tiles` (D58) separately, and the tests pin each half: a node can be **on the front
+line and un-suggestible because it is fogged** — D58 counts both sides of a fog/clear edge, so the
+locked neighbours are in the frontier and `_submittable` refuses them — or **disclosed and
+un-suggestible because it is not on the line**, which is what happens to the centre once the ring
+around it is opened. Collapsing the two into one check would lose exactly the distinction the user
+drew, and each has a test that would catch it.
+
+**No window is opened**, and that is deliberate rather than an omission. `_open_window` stamps the
+grace period a player who moves ahead owes those behind them (§31), and the frontier moves on
+**marks** (Q48/Q49). A suggestion proposes content; whoever plays the node opens the window, because
+playing it is the move. Pinned by `test_a_suggestion_opens_no_window`, which is the one place D59 and
+D61 touch.
+
+### 39.2 Three things the code forced
+
+* **A suggestion is rateable.** The payload's own `can_rate` is `is_open and not is_evidence` (D30),
+  so a suggestion arrives at the rail already carrying a rate control — and a service that refused it
+  would be the D39 mistake in reverse, offering a control whose only possible answer is a refusal. The
+  rule is also right on its merits: a suggestion *is* a claim about a tier, which is all rating is
+  about.
+* **A chart and a suggestion cannot both stand on one node.** `hex_one_live_submission_per_kind` keys
+  on `kind`, which is precisely what makes them independent rows — so the constraint cannot see the
+  stacking its own docstring warns about ("one voice could fill a rail"). Refused from both sides.
+* **Evidence stays outside that rule.** Deliberately: an evidence row documents a *mark*, a layer of
+  its own, so a node may carry a chart and an evidence row without that being two proposals.
+
+### 39.3 Two consumers found the reversal's loose ends
+
+Both are D60's, found only because D61 read the same readers:
+
+* **`archiveHtml` was a two-way test** — `captured_from === "bot" ? "fetched by the bot" : "pasted by
+  the player"` — so the `"link"` a bare link now produces would have read *"pasted by the player"*:
+  saying something happened that did not, on the one row whose whole point is which of the three it
+  was. Now three ways.
+* **The rail's submit handler was `if chart-submit … else submitEvidence`**, so a third button would
+  have silently filed *evidence*. Found by adding the third button, which is the only way that shape
+  ever gets found. Dispatched by name now.
+
+### 39.4 What this pass got wrong, recorded
+
+* **`frontier_tiles` returns `HexTile` objects, not `(q, r)` pairs**, and `_hex_distance` takes two
+  tuples rather than four integers. Both were assumed and both were wrong; the tests said so
+  immediately, and the fix is a conversion at the boundary rather than an assumption anywhere.
+* **A test can pass for the wrong reason.** The first `self.ring` was "any locked tile", which picked
+  `(-3, 0)` — the far corner of the fog, off the line as well as fogged — so the test asserted a
+  refusal that arrived for a different reason than the one it named. The fixture now names the
+  neighbour at distance 1 and asserts its state, so a drift announces itself.
+* **The pane's JavaScript is still executed by nothing.** No node on this box to lint it, and the
+  suite does not run a browser: the drawer's changes rest on reading, as in the original pass of
+  2026-12-10j. The server half is covered; the client half is not.
+
+### 39.5 Still open
+
+* **D62, repeatable nodes** — the user's second thought on D60: *"some hex tiles to be 'repeatable',
+  where it can be rescored with new unique evidence."* It collides with the one-live-row constraint on
+  `(tile, participant, kind)`, which is what makes a second evidence row for one node impossible
+  today, and it needs a rule for what makes two evidences the same — `message_id` for a link,
+  **nothing** for a paste. Recorded, not built.
+* **The project-wide suite was not re-run** in this pass's last state; `spacemarches` alone is green
+  at 1460.

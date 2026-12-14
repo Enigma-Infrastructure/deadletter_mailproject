@@ -1452,10 +1452,12 @@ when they pass or fail as expected"). It was wrong. Three deliberately failing t
 no expected failure crash identically; and a *single* failing test reports perfectly, because one test
 never reaches the pool. The control that settled it was four lines long.
 
-**The fix, and why it is not the code's problem.** `pip install tblib` into `.venv`, or run
-`--parallel 1`. The first is a dev-box change and the second costs about nine minutes for
-`spacemarches` alone. Neither has been done: adding `tblib` is a `requirements.txt` decision (a repo
-change, and this checkout is shared), so it is flagged here rather than taken.
+**The fix, taken the same day.** `tblib>=3.2.2` was added to `requirements.txt` with the reasoning
+above and installed into `.venv`, on the user's answer — it is a test-only helper, and `requirements.txt`
+is the dev set this checkout's venv is built from. **Verified, not assumed:** three deliberately
+failing tests under `--parallel 2` crash the run before the install and report by name and message
+after it, which is the same control that killed the wrong first reading. The alternative —
+`--parallel 1` — remains available and costs about nine minutes for `spacemarches` alone.
 
 **What this does not invalidate.** Every `OK` this session and before it stands — a parallel run with
 failures cannot print one. What it invalidates is the *absence* of failures: any past run that was
