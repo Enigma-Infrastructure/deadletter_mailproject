@@ -1841,3 +1841,62 @@ rendering half, the same frontier/rep renderer work that is still open, and not 
 Also for the next session's sake: the dev database was at `0035`, not the `0039` this file carried, and
 the canvas answered `500 no such column: is_repeatable` until `migrate` ran. `§49.5`. Rep stays held;
 nothing has been pushed.
+
+## §36. Checkpoint — 2026-12-14: the web board's last reach, and two measurement findings (D67–D69)
+
+`main` is at `98b55a6`; `origin/main` is `e4b9980`; `origin/production-readiness` is `de38d16` — the
+promotion the user asked for earlier this session. **Nothing else has been pushed.** Rep stays held.
+
+**D67 — the repeatable node reaches the player** (`e965477`). The four gates of §49.4 now ask the flag, and
+two of them were never renderings: they are the client's half of `_refuse_rival_kind`, which refuses a chart
+while a live suggestion stands and refuses the rival kind *without reading the flag*. So the widening is
+**not** `|| tile.is_repeatable` — the client gates on `my_open_kinds`, a new derivation of what this viewer
+already has standing, shipped on the payload and **not** on the rail (`loadRail()` is a fetch, so a
+rail-based guard is best-effort while the page is slow; §50.4 corrected in `de38d16`). The same predicate
+closed an already-reachable offer-and-refuse: a chart on an empty frontier node leaves the node empty, so the
+suggestion box had been offered since D61 and refused by the server. The visible half is one label — "Mark
+again" — with the take-back as its own control. Nothing names the flag to players, and that is a recorded
+choice enforced by the enumerating pin.
+
+**D68 — the window's grace period is drawn** (`32a33f9`). `window_ends_at`, and nothing beside it: no derived
+`is_open` (§31.2 — expiry decides nothing), static rather than ticking (D43), and the "nothing happens at
+expiry" sentence inside the same string as the number, because an advisory that reads as a lockout is worse
+than none. The consequence is still unbuilt; that is `advance`/D44b.
+
+**D69 — the front line is drawn** (`98b55a6`). The two things worth carrying forward are measurement
+findings, not code.
+
+**The law stated itself wrongly.** `frontier_tiles` paraphrased its rule as "one of its neighbours is fogged
+and another is not" — a mixed neighbourhood. The code tests each edge and adds **both** endpoints, so the
+centre of a fresh `goals_map` board (all six neighbours fogged) is on the line. Nothing noticed while the
+frontier was read-only; drawing it put a ring on a cell the prose excluded, which is exactly the kind of
+thing a new rendering surfaces and a new reader does not. Corrected in place.
+
+**The claim clause does not bite on the ordinary path, so the line is solid.** My own brief *and* my first
+cut of the comments both said the drawn line "has gaps by design". Marking a node unlocks its fogged
+neighbours — "Unlocked 6 adjacent mission node(s)" — so a marked node leaves the **line**, not merely the
+frontier. Measured: fresh board, line = centre + ring 1 (7); mark the centre, line = ring 1 + ring 2 (18)
+with the centre on neither. The gap needs the one path that puts a held tile beside fog again — a Storyteller
+re-locking a node (measured 18 → 17) — and that is the case the clause exists for. The mark is a ring per
+cell rather than a joined stroke partly because of this: the frontier is a set, not a walk, so an unmarked
+cell costs nothing to draw where a hole in a stroke would need explaining.
+
+**Counts, measured.** `spacemarches` **1856 → 1893 OK** (skipped=1, expected failures=1), `--parallel auto`,
+72.2s, exit 0. +16 pins in `test_hex_repeat_render.py`, +7 in `test_hex_window.py`, +14 in
+`test_hex_frontier_render.py` plus the mirror pin in `test_hex_layout.py`. `makemigrations --check` clean at
+**0039** — no slice added a column. Controls one mutation at a time: 3, 3 and 5, all biting.
+
+**A control lesson, since it nearly passed as evidence.** D69's fifth control target was named wrongly, so
+the subprocess "failed" on an import error and the script reported a pin that bit. Every control target was
+re-run green *before* mutating after that. Same shape as D66's `TILE_FIELDS` lesson: a control that fails
+for the wrong reason is not evidence, and a control harness that reads only an exit code cannot tell the
+difference.
+
+**A dev-board note.** ZXEYHV was given `window_hours=48` and a chart on its front line so D68's notice and
+D69's rings had something to draw; the board also now carries that "Window probe" chart. Dev DB, disposable —
+and production's DB is separate and manual, so nothing here reaches prod.
+
+**Next.** §50.5's list, unchanged: rep (D44.1), advance (D44b), the player-facing chip, D52's partitioning,
+Q47, and Discord — where `window_hours` is still not passed and none of these four surfaces has a bot-side
+shape. The user's "leaving Discord for later" still stands. Retire the dev server on `:8811` when the session
+ends.

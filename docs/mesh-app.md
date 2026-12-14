@@ -5265,7 +5265,11 @@ viewer-independent (Q41), and the fog boundary is drawn on the canvas already, w
 The law's shape decides the treatment, and it is the one thing to get right: a tile is *on the line* when
 one neighbour is fogged and another is not, and *in the frontier* when it is also unclaimed — so **a
 claimed tile at the fog line is on the line and not in the frontier**, and the drawn line has gaps by
-design. A continuous stroke would draw something the law does not say.
+design. **Wrong, and measured so in D69 (§51.3):** marking a node unlocks its fogged neighbours, so a
+marked node leaves the *line* and not merely the frontier, and the line is **solid in normal play**. The gap
+needs a held tile put back beside the fog — a Storyteller re-locking a node next to ground somebody holds — which
+is the one path that produces it and the case the clause exists for. A continuous stroke would still draw
+something the law does not say; that is now the reason for a ring per cell rather than for visible gaps.
 
 ### 50.5 Out of scope, and each is a decision rather than a gap
 
@@ -5290,3 +5294,111 @@ design. A continuous stroke would draw something the law does not say.
   is.
 * **The standing static rule**, in the D63/D65/D66 pattern: one writer, one receiver. Extended to the
   client — every read of the flag is `tile.is_repeatable`, never read off a claim or a submission row.
+
+## 51. As-built — the repeatable node, the window and the drawn line (2026-12-14, D67–D69)
+
+§50 was the brief; this is what the three slices actually did. Two of the brief's own statements came back
+false under measurement, and both are corrected in the code in place and recorded here — the second one
+changes what the drawing *is*, not merely how it is described.
+
+### 51.1 D67 — the repeatable node reaches the player (`e965477`)
+
+§49.4's finding was that the flag was settable and inert: four gates decided whether a player was offered an
+attempt and none of them asked. D67 makes them ask, and the honest part is that they were never four
+renderings — two of them are a rule the client has to *agree with the server about*.
+
+`my_open_kinds` (new, `hex_submission_service`, beside `documented_nodes`) derives what this viewer already
+has standing at a node, as `[q, r, kind]` triples on the payload. Derived and not stored, for
+`documented_nodes`' reason: a rejected row stops counting with nothing to clean up. It rides the **payload**,
+not the rail — a correction to §50.4 made in `de38d16`. `loadRail()` is a fetch, so a guard read off
+`railItems` is best-effort while the page is slow: the same defect class one layer down, where D63 lives.
+
+The two gates that are not renderings are `_refuse_rival_kind`'s halves — a chart while a live suggestion
+stands, and a suggestion while a live chart stands. Offering a form the server refuses is D63's defect class
+exactly. The widening is **not** `|| tile.is_repeatable`, because the service refuses the rival kind
+deliberately and does not read the flag; the client gates on its own standing kinds instead. The same
+predicate also closed a refusal that was already reachable: a chart proposed on an empty frontier node leaves
+the node empty, so the suggestion box had been offered-and-refused since D61.
+
+The visible half is one label — `claimButtonHtml` says **"Mark again"** on a repeatable node, "Mark complete"
+elsewhere — with the take-back as its own control rather than beside it as an equal. That is the user's "one
+button" answer carried into a shape, and it is a UI decision rather than a predicate edit: on a shared board
+`claimVerb` answers `"unclaim"` *because* a mark is held, and on a repeatable node "mark again" and "take it
+back" are not the same act.
+
+The disclosure decision is recorded, not left implicit: **nothing names the flag to players**, so the
+enumerating pin is a live guard — a chip or badge that names it must fail the test.
+
+### 51.2 D68 — the window's grace period is drawn (`32a33f9`)
+
+The window was §36.4's inert mechanism: `open_window_submissions` still has no callers outside its own tests.
+D68 gives it a reader without giving it a consequence. `window_ends_at` rides `_submission_payload` as an
+instant and **only** an instant — no derived `is_open`, because a boolean is how a reader gets invited to
+think expiry resolves something, and §31.2 rules that it does not. The pane computes a remaining *time* for
+display and decides nothing on it. The notice is static rather than ticking (D43 — nothing pushes), with the
+absolute local time in `formatWhen`'s parentheses so an open tab cannot make the sentence lie.
+
+The disclaimer ships inside the same string as the number. An advisory countdown that reads as a lockout
+would be worse than no countdown, so "the two are one change or neither" is enforced by a pin rather than
+left as intention. `null` keeps its one meaning — *this chart opened no window* — never *expired*: §36.2's
+bug was one null answering two questions, and the same null is on this path.
+
+### 51.3 D69 — the front line is drawn (`98b55a6`), and two things were wrong
+
+Both renderers, because the page has two and their agreement is the invariant. Neither of them owns the law:
+the view hands `render_hex_svg` the same `frontier_nodes` the payload carries (`frontier_map`, on
+`claim_map`'s pattern) and the client's `buildSvg` reads those same rows, so the two agree **by
+construction** rather than by discipline. The three numbers the drawing depends on — colour, dash pair,
+width — live in `hex_layout.py` and are mirror-pinned the way `CHECKER_DASH` already was.
+
+**Finding 1: the law's statement of itself was wrong.** `frontier_tiles`' docstring said a tile is on the
+line when "one of its neighbours is fogged and another is not" — a *mixed neighbourhood*. The code tests each
+**edge** and adds both endpoints, so the centre of a fresh `goals_map` board, all six of whose neighbours are
+fogged, is on the line. Nothing noticed while the frontier was only read by a gate; drawing it put a ring on
+a cell the paraphrase excluded. When the prose and the code disagreed the code was right: the frontier is
+*the ground nobody has reached*, and both sides of the line are that ground — on a radius-3 board the held
+centre is the one tile every other tile on the line is measured from. Corrected in place in `hex_engine.py`
+and marked as corrected.
+
+**Finding 2, which changes the drawing: the claim clause does not bite on the ordinary path.** §50.4 — and
+my own first cut of the D69 comments — said the drawn line "has gaps by design". Measured instead: marking a
+node unlocks its fogged neighbours (the engine's own words, *"Unlocked 6 adjacent mission node(s)"*), so a
+marked node stops being beside fog and leaves the **line**, not merely the frontier. On a fresh goals_map r3
+board the line is the centre plus ring 1 (7 cells); marking the centre moves it out to ring 1 + ring 2 (18
+cells) with the centre on neither list. **The drawn line is solid in normal play.**
+
+The gap is reachable, and there is one path that produces it: a Storyteller re-locking a node next to ground
+somebody holds (measured: 18 → 17, the held centre back on the line and now unmarked). That is what the
+second clause is for, and it is pinned rather than asserted.
+
+This is why the mark is a **ring per cell** rather than a joined stroke. The frontier is a *set*, not an
+ordered walk, so a stroke would have to invent a boundary the law never computed — and every gap in it would
+be a hole to explain. An unmarked cell is simply unmarked, which is what makes "solid in normal play" and
+"gapped when a held tile is beside fog" cost nothing to draw differently.
+
+The ring surrounds the **cell**, not its fog-facing edge, and that is not a style choice: which edge faces
+the fog is per-viewer (a Storyteller sees through it, D42) while the frontier is not (D58 — no viewer
+parameter). An edge-following line would have to be re-derived per viewer and would come out different for a
+Storyteller. `test_the_view_does_not_move_the_line` is the pin that catches that, and it is controlled.
+
+### 51.4 Counts, controls, and what is actually verified
+
+* Suite **1856 → 1893 OK** (skipped=1, expected failures=1), `--parallel auto`, 72.2s, exit 0 — D67 +16,
+  D68 +7, D69 +14.
+* `makemigrations --check` clean at **0039**: none of the three slices added a column.
+* Controls, one mutation at a time, each failing the intended pin and reverted: **3** for D67, **3** for D68,
+  **5** for D69. Every D69 control target was confirmed to resolve and pass *before* mutating, after one of
+  them was found to be named wrongly and had "failed" on an import error rather than on the pin — a
+  green-looking control that measured nothing.
+* Live on the ZXEYHV dev board: 18 rings == 18 `frontier_nodes` in the server's own markup, and the DOM
+  after the client's boot `renderBoard(boardData)` also reads 18 == 18 — both renderers, observed agreeing.
+* The D68 notice renders as *"Grace period closes in 2 days (Dec 16, 2026, 2:05 AM). Nothing happens at
+  expiry — it ends the opportunity to add to this node, not what the node holds. You are free to move on."*
+  on the one rail row that opened a window, with the other two rows in the same list drawing none.
+
+### 51.5 What is left of "the last web page tasks"
+
+Nothing from §50.4 is open: the four gates are met, the window is drawn, the line is drawn. What remains is
+the list §50.5 named, and each is still a recorded decision rather than a gap — **rep** (D44.1),
+**advance** (D44b), the **player-facing chip** (§50.3), **D52's partitioning**, **Q47**, and **Discord**,
+where `window_hours` is still not passed by the bot and none of these four surfaces has a bot-side shape.
