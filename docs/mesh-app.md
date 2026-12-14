@@ -5758,6 +5758,127 @@ that decodes to nothing - the encoder's `"i_"` sentinel - is left as it is rathe
 reported. Verified against a scratch database at 0040 holding both kinds of row at once: the two
 legacy `i_rain-kannon` dossiers came out `rain-kannon` and `rain-kannon-2`, the legacy `i_curi` came
 out `curi-2` behind the untouched `curi`, and every address in the result is distinct. The reverse
-of 0041 is a no-op: the tags are gone from the data and there is no record of which rows had one.
-
 *Decided by: the user.*
+
+—-
+
+## 54. Brief — Django is authoritative: a sheet is compendium plus custom fields (2026-12-14, D72)
+
+The brief for the slice that makes Django the authority on a sheet, written before code. It arrives
+with the two most useful things a brief can carry: what the request assumed that is not true, and the
+three questions that change the shape of the answer.
+
+**The premise, in the user's words:**
+
+> I think at the core, we need to scope out: Dossiers can render eclipse phase sheets. Eclipse phase
+> sheets are made up of compendium + custom fields. Those sheets also need to be populated via a
+> couple methods (lifepath, pointbuy, import, hand submitted)
+
+and why it is being written down now:
+
+> I think we need to step away from Meshnet-focus — as I took that over from bubz when he abandoned
+> the project. And it had different core assumptions (ie; I'm focusing on django authoritative)
+
+That second quote is the load-bearing one. MeshNet is not being deleted; it is being **demoted to one
+of four feeders**, and the schema it writes is being demoted from *what a sheet is* to *one of the
+formats a sheet can arrive in and be handed back out in*.
+
+### 54.1 What exists today (verified)
+
+| what the premise needs | what is there | where |
+|—-|—-|—-|
+| a sheet Django owns | `GeneratedCharacter.raw_data`, a MeshNet-shaped document; the row is overwritten in place | `models.py:27` |
+| the sheet's past states | `SheetRevision.document`, the whole document per accepted save, plus `changes` as JSON paths with both sides | `models.py:197` |
+| the population method | `GeneratedCharacter.source_system`, values `point_buy_v2` and `life_path` | `models.py:30`-`38` |
+| the compendium | `Ep2Entry`, 18 categories, `system` JSON preserved whole, `design_pack` FK | `models.py:852` |
+| the render | `sheet_view` reads the document and resolves uids against `packs` carried *in that document* | `services/sheet_render_service.py:375` |
+| lifepath | `LifepathTable`, `LifepathEntry`, `LifepathSession`, a service, and a wizard at `lifepath/<session_id>/` | `models.py:943,1010,1074`; `urls.py:145` |
+| hand submitted | nothing | — |
+| import | nothing — and see Q1, the word already means two things here | — |
+
+So two of the four population methods are built, their results already carry a method name, and the
+other two have no view, no URL and no enum value.
+
+### 54.2 What is missing, precisely
+
+1. **Nothing stores "these are the rows on this sheet".** A character's sheet is a document. The rows a
+   reader sees are computed at render time and thrown away; the only durable thing is the blob.
+2. **No link from a sheet entry to `Ep2Entry`.** `ep2-content-model.md` 2.1 already states this for the
+   store — *"No reference layer. The 9 uids are dangling strings inside a JSON blob"* — and a
+   character's document is the same with more uids. Nothing can answer *which entry this is*, only
+   *what string it was called*.
+3. **Custom fields have no home.** The build blocks are `additionalProperties: false` schemas, which is
+   the tension `sheet-lifecycle-model.md` names: a schema that refuses extra keys cannot carry the
+   fields a player adds.
+4. **The renderer takes a blob, not rows.** `sheet_view` derives everything from the document, which is
+   why a compendium entry cannot be renamed without the sheet keeping the old name.
+5. **Two of the four methods have no surface.** Import and hand-submitted are the two, and they are
+   also the two `source_system` does not name.
+
+### 54.3 What the request assumes that is not true
+
+- *"Dossiers can render EP sheets"* — they already do. `test_sheet_render.py` is 49 tests over a
+  renderer that reads a document and prints a sheet, and the QA dispositions in `play-layer.md` were
+  settled against it this week. **The gap is ownership, not rendering.** This slice should re-point the
+  renderer's input, not write a renderer.
+- *"compendium + custom fields"* — the compendium half is present as *shape*, not as *link*. A skill on
+  a sheet is currently a uid string that happens to look like a compendium key.
+- *"populated via a couple methods"* — the method is already a stored field carrying two of the four
+  values. This is an extension of an existing idea, not a new one, and the two missing values are
+  exactly the two missing surfaces.
+- **"import" already means two different things here.** `ep2-content-import.md` is the *corpus* import
+  (1,100 CSV rows into `Ep2Entry`); `api_characters` is a *character file* import. Q1 has to
+  disambiguate before anything is scoped, because they are different lanes with different owners.
+- **MeshNet still holds an authority this premise does not take away.** The block-ownership rule
+  (`sheet_embed_service.stored_document`) lets whichever component *sent* a block be authoritative
+  inside it. Django becoming authoritative about storage does not by itself stop the embedded builder
+  overwriting `pointBuy`. Q3.
+
+### 54.4 The shape this proposes
+
+A sheet entry is a row: **(dossier, kind, compendium entry or custom payload, value, source method,
+provenance)**. A row either *references* an `Ep2Entry` or *carries* its own payload; it never copies an
+entry's name into itself. The compendium side of this is **CM1's reference form** — *"what a part
+reference is, in our store"* — and that question must not be answered twice with two shapes. If CM1
+lands as a typed edge table, a sheet entry points at it rather than beside it.
+
+### 54.5 The questions that change the design
+
+**D72-Q1 — which "import"?** (a) a character file: a Foundry or MeshNet JSON document, or a
+hand-authored one; (b) the corpus: the CSV lane into `Ep2Entry`; (c) both, named apart as two methods.
+The word is doing two jobs today, and only (a) is a population method for a sheet.
+
+**D72-Q2 — is Django the storage of record, or an index over it?** (a) Rows are the record; the
+document becomes a serialization the site produces on demand, to import and to export. (b) The document
+stays the record and the rows are an index rebuilt from it. (a) is what "Django authoritative" means and
+is the recommendation; (b) leaves MeshNet's schema in the critical path permanently, which is the thing
+the premise is trying to end. **This is the load-bearing question** — Q1 and Q3 are shaped by it.
+
+**D72-Q3 — what happens to the embedded builder's authority?** (a) The embed becomes read-only and
+editing moves to a Django form; (b) the embed keeps editing but posts to a Django endpoint that writes
+rows, so Django validates what arrives and the block it *"owns"* is Django's to accept or refuse;
+(c) unchanged, which means two writers and no authority in practice.
+
+### 54.6 Already decidable without an answer
+
+- `source_system` gains `import` and `hand_submitted`, whatever Q1 says about *what* import is.
+- `sheet_view`'s **output** contract is pinned by its tests, so re-pointing its input is a substitution
+  behind a stable shape rather than a rewrite.
+- `SheetRevision` keeps its meaning — a state, not a judgement about one — under either answer to Q2.
+
+### 54.7 Non-goals
+
+- Rebuilding the renderer, or the sheets-in-Discord path.
+- The corpus lane's own CM questions (`ep2-content-model.md` owns those).
+- The reputation lane (D44.1, still deliberately not built).
+
+### 54.8 What will pin it
+
+- A hand-submitted sheet that has **no document at all** renders.
+- A row that references an `Ep2Entry` **follows the entry it points at**: rename the entry, and the
+  sheet shows the new name. This is the pin that separates *linked* from *copied*, and the one that
+  would catch a silent regression back to the blob.
+- An unmatched reference is **reported, not silently blank** — the same rule Q9 already applies to
+  skill names.
+
+*Decided by: the user (the premise). Q1-Q3 are open.*

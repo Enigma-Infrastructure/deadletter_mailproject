@@ -53,6 +53,13 @@ Proposal, needing your call before anything is built on it:
 Today build and play are conflated because the builder is the only editing surface that
 exists. Splitting them afterwards is cheap; entangling them further is not.
 
+**Corrected 2026-12-14 (D72).** The proposal above — that `pointBuy` and its siblings stay the
+document's blocks and that the document stays the sheet — was written while MeshNet's schema was
+treated as the thing a sheet *is*. The authority has since been put on Django: *"I'm focusing on django
+authoritative"*, with a sheet named as *"compendium + custom fields"*, populated from four sources. The
+blocks stay the **wire format** between the two; they stop being the record. The brief is **§54 of
+`mesh-app.md`**. The block-ownership rule below is unaffected: it governs a save, not what is stored.
+
 ## How the timeline fills itself
 
 Answering the earlier question — yes, and in two layers, because only the first layer is
@@ -266,3 +273,13 @@ Read precisely, this says four things about the Django model:
 Consequence for the doors between pages: the roster's per-sheet actions are where a snapshot is
 **taken**, and the hub is where the snapshots of one character are **seen**. Neither is folded into
 the other.
+
+## D72 — Django is authoritative: a sheet is compendium plus custom fields (2026-12-14)
+
+The brief is **§54 of `mesh-app.md`**, registered there because it is a build brief and this document
+is the model it revises. In one line, what it changes here: a sheet stops being *the document* and
+becomes *compendium references plus custom fields*, populated by four methods — lifepath, pointbuy,
+import, hand-submitted — of which `source_system` names two today. Three questions are left open for
+the user: **Q1** which "import" means (a character file, or the corpus), **Q2** whether rows are the
+record or an index over it (**the load-bearing one**), and **Q3** what becomes of the embedded
+builder's authority. Read §54 before building anything further on the block model above.
