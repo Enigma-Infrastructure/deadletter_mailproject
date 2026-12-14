@@ -551,3 +551,36 @@ What the survey settles **without** a user decision, and so is not a question at
 models and duplicates an actor, what the MeshNet bundle can already be handed, the embed's exact boot
 contract, and whether the bundle may be extended in place or only consumed. All four are evidence in
 `sheet-engine-survey.md`.
+
+## The QA pass on a real sheet (2026-12-14)
+
+Three complaints came out of reading one real sheet beside the embedded component's own rendering of
+it: `/dossier/<slug>/sheet/<n>/` against the hub. Each is disposed here because two of them are
+**not** defects, and the reading that made them look like defects was wrong - a handoff note claimed
+the motivation sign was *dropped*, and the sign is added. This section exists so that does not get
+re-chased.
+
+**1. `Active skill (unnamed ...kill)` - ours, and fixed.** `_placeholder_name` took the last four
+characters of the design's uid and showed them as if they were a key. When the uid is nothing *but*
+the type - which is how a skill with no design chosen arrives - the type's own tail was quoted back,
+so `activeSkill` printed as `Active skill (unnamed ...kill)` and `rep` as `Reputation (unnamed
+...rep)`. A placeholder now quotes a tail only when the uid carries a key that is not the type:
+`Active skill (unnamed)`.
+
+The complaint named the right string and the wrong layer. What it also shows is that a skill arrived
+with **no design identity at all** - and that is the same design the bundle renders as `???`, its own
+marker for the same thing. Two renderers declining to name one design means the *document* carried no
+name to resolve, and no amount of rendering work fixes that. Q9's rule - say you cannot name a thing
+rather than invent one - is why the server says so at all, and it stands.
+
+**2. `Support - Acceptance` on the server against `+,+,+` in the bundle - not a defect.** The document
+states three motivations, each with `supportCause: true`. `_readouts` renders the stance as a word on
+the row; the bundle renders it as a `+` glyph. Both say the same thing. The sign is rendered, and it
+is rendered as a word - the note that said otherwise was simply wrong.
+
+**3. "Aptitudes all 15" - unsubstantiated, and it needs the document.** The render reads whichever
+half of the document states the aptitudes and reads both key families, so it cannot produce one value
+for six aptitudes; a document stating six alike yields six alike, which is the correct sheet. The same
+report also carries `COG 10 / check 30`, the opposite of "all 15" in one run, so the complaint has not
+been pinned to a surface. Settling it needs the document that produced it or the `meshnet` frontend,
+neither of which is on this box. It is not a Django-side defect until one of those says otherwise.

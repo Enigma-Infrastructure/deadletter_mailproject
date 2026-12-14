@@ -238,6 +238,73 @@ class FragmentTests(SimpleTestCase):
         self.assertEqual(render_fragment("sheet", KEYED), render_sheet(KEYED))
 
 
+class TheReportedSheetTests(SimpleTestCase):
+    """The three complaints from reading a real sheet, pinned. Dispositions: `docs/play-layer.md`.
+
+    One was ours and is fixed; two are not defects, and the reading that made them look like defects
+    was wrong - a handoff note claimed the motivation sign was *dropped*, and the sign is added. The
+    rows stay here so that re-reading the sheet does not re-open a settled reading.
+    """
+
+    def test_a_skill_with_no_design_identity_does_not_quote_its_type_back(self):
+        """A uid that is only the type is not a key, and its last four characters are not one either.
+
+        `activeSkill` printed as "Active skill (unnamed ...kill)": the type's own tail, shown as if
+        it were an identity.
+        """
+        view = sheet_view(
+            {"pointBuy": {"aptitudes": {"cog": 10}, "skills": {"activeSkill": {"points": 10}}}}
+        )
+        row = view["skills"][0]
+        self.assertFalse(row["named"])
+        self.assertEqual(row["placeholder"], "Active skill (unnamed)")
+        # No ellipsis means no tail was invented. (Note: `assertNotIn("kill", ...)` would fail on
+        # the word "skill" itself, which is why the assertion is about the tail.)
+        self.assertNotIn("\u2026", row["placeholder"])
+
+    def test_a_keyed_skill_still_quotes_the_key_it_has(self):
+        """The tail is only meaningless when there is no key. With one, it is still the clue."""
+        view = sheet_view(KEYED)
+        unnamed = [row["placeholder"] for row in view["skills"] if not row["named"]]
+        self.assertEqual(unnamed, ["Active skill (unnamed \u2026nKey)"])
+
+    def test_a_motivation_stance_is_rendered_as_a_word_and_not_dropped(self):
+        """QA read `Support - X` on the server against `+` in the bundle and called it a mismatch.
+
+        Both say the same thing; the server says it as a word on the row.
+        """
+        view = sheet_view(
+            {
+                "pointBuy": {
+                    "aptitudes": {"cog": 10},
+                    "motivations": {
+                        "a": {"cause": "Acceptance", "supportCause": True},
+                        "b": {"cause": "Stability", "supportCause": False},
+                        "c": {"cause": "Survival"},
+                    },
+                }
+            }
+        )
+        section = next(s for s in view["readouts"] if s["heading"] == "Motivations")
+        self.assertEqual(
+            [row["name"] for row in section["rows"]],
+            ["Support \u2014 Acceptance", "Oppose \u2014 Stability", "Survival"],
+        )
+
+    def test_aptitudes_are_the_document_s_own_numbers(self):
+        """"Aptitudes all 15" cannot be produced by this render: the rows are the document's values.
+
+        If a document states six equal aptitudes, six equal rows are the correct sheet. The same QA
+        pass reports `COG 10 / check 30`, which is the opposite of "all 15" in one run, so the
+        complaint is not pinned to this surface.
+        """
+        view = sheet_view({"pointBuy": {"aptitudes": {"cog": 10, "int": 12, "ref": 15}}})
+        self.assertEqual(
+            {row["key"]: row["points"] for row in view["aptitudes"]},
+            {"cog": 10, "int": 12, "ref": 15},
+        )
+
+
 class SafetyTests(SimpleTestCase):
     """The sheet is drawn from documents a stranger may have typed into."""
 

@@ -172,7 +172,12 @@ def _placeholder_name(uid: str) -> str:
     parts = [part for part in str(uid or "").split(":") if part]
     kind = DESIGN_TYPE_LABELS.get(parts[0] if parts else "")
     kind = kind or _humanize(parts[0] if parts else "") or "Design"
-    tail = parts[-1] if parts else ""
+    # A tail is an identity only when the uid carries a key that is not the type itself. A uid that
+    # is nothing *but* the type -- which is how a skill with no design chosen arrives -- used to have
+    # the type's own last four characters shown as if they were a key, so `activeSkill` printed as
+    # "Active skill (unnamed ...kill)" and `rep` as "Reputation (unnamed ...rep)". That reads like a
+    # word broken in half, not like an identity. Reported on a real sheet; see `docs/play-layer.md`.
+    tail = parts[-1] if len(parts) > 1 and parts[-1] != parts[0] else ""
     short = tail[-4:] if len(tail) > 4 else tail
     return f"{kind} (unnamed \u2026{short})" if short else f"{kind} (unnamed)"
 
