@@ -4163,3 +4163,86 @@ duplicates* — is deferred with the rest of rep. It is recorded here for one re
 "unique piece of evidence" needs is `message_id`, which exists, **and pasted evidence has none**. A
 pasted capture carries no link, so the rep phase must decide what makes two pasted evidences the same
 before it can reward the first and discount the rest.
+---
+
+## 38. D60 built, and D61 designed — the frontier's suggestion (2026-12-13)
+
+### 38.1 D60 shipped: the mark carries its evidence, and a link is evidence
+
+Commit `9522e46`. Both halves of the user's answer, plus the reversal it forced.
+
+* **The claim act takes the evidence with it.** `api_hex_claim` reads an optional link and an
+  optional archive; marking and documenting are one round trip. The whole thing is one
+  `transaction.atomic`, so **a refused link leaves nothing** — not a mark whose evidence was thrown
+  away. The refusal is raised inside the block and caught outside it, because catching it inside
+  would commit the claim, which is the one way to get the half-act this prevents.
+* **An empty evidence block is the same request as no block.** Presence is decided by the link or
+  the words, never by the key (`_claim_evidence_from_body`), so *unsupported* is a state and a pane
+  cannot produce a refusal by rendering two empty inputs. The word appears in the app for the first
+  time, derived from `documented_nodes` like its opposite.
+* **Q22 is reversed.** A bare link was refused because the web process cannot fetch it and a deleted
+  message would leave a row that scored nothing. It is now accepted: a link points at where the
+  thing happened, which is what *"I claimed it because it happened here"* actually is. Archiving the
+  words becomes an **offer the row records having taken or not** — `captured_from` gained `"link"`,
+  and that is the only place a pointer differs from an archive. What survives is the floor, one step
+  weaker: evidence has to be something. Neither a link nor the words is still refused.
+* **Two pins asserted the reversed rule** and were rewritten rather than deleted, because a pin that
+  asserts the new law beats a pin that asserts the text of the thing computing it.
+* **Also fixed:** claiming *with* evidence left the drawer's "Document this mark" form on screen,
+  whose only possible answer was *"You have already documented this node."* Hidden once documented.
+* **A probe, deliberately not fixed.** Evidence's guard and `documented_nodes` both read
+  `HexTileClaim`, and only the shared modes write one — `_contested_move` sets `owner` and `state`
+  and creates nothing. So on `bingo_knockout`, the **default mode**, controlling a node does not let
+  you document it, and the drawer's own form produces the same refusal. Pre-existing and independent
+  of D60; written as `expectedFailure` so it pins the wanted behaviour and announces the fix.
+
+### 38.2 D61 designed: what a suggestion is, and what acceptance may destroy
+
+The user's answer was that a suggestion **reaches fogged ground**, which is the only reading that
+makes it a *variant* — the disclosed half of D58's frontier is exactly where a chart already goes.
+Four things follow from the code, and two of them are forks the code cannot settle.
+
+**What follows, and is not a choice:**
+
+1. **The `is_empty` guard evaporates under fog, and could not have stayed.** `submit_chart` refuses a
+   node that "already has content" — asking the Storyteller to *change* content is the curator's
+   power (D26), not a player's proposal. Under fog the premise fails: the proposer cannot see whether
+   the node carries anything. Worse, **applying the guard would leak the board's authored
+   structure** — the payload already masks emptiness for exactly this reason (`"empty": tile.is_empty
+   and not locked`), so a refusal, or a form that appeared only on fogged *empty* nodes, would tell
+   the reader which cells the allocation filled. A suggestion is therefore allowed on any qualifying
+   fogged node.
+2. **D26 is intact, not reversed.** A suggestion does not take the curator's power; it *asks* for it,
+   which is what a chart does. The change is still made by the Storyteller, through
+   `resolve_submission` → `_accept_submission` → `hex_edit_service`.
+3. **Acceptance does not unlock the tile.** `_write_accepted_chart` writes `custom_title` /
+   `custom_body_md` / `target_difficulty` and never touches `state`. That is the right outcome and
+   not an accident: the frontier moves on **marks** (`_mark_shared_tile` opens the ring on
+   `goals_map`), so one verb per change holds. A suggestion fills ground you cannot see yet; you see
+   it when you advance. And since Q41 fell — fog is a tile property, not per-reader — there is no
+   per-reader view that could show the proposer their own result early.
+4. **One row carries both halves.** `HexTileSubmission` already has the chart fields *and* the
+   evidence fields, so a suggestion needs no new table and no new columns: the same row carries what
+   is out there and what supports saying so.
+
+**The two forks the code cannot settle** — both are about *replacing content that is already there
+and hidden*:
+
+* **F1 — what acceptance does to hidden content.** A fogged node may already carry an authored
+  challenge from `allocate_challenges` (the board is born charted everywhere and the fog hides it).
+  `_write_accepted_chart` would write `custom_title`/`custom_body_md` and **leave `challenge_item`
+  in place**, giving a tile that carries two contents — the half-replacement that `submit_chart`'s own
+  docstring exists to prevent. So either a suggestion's acceptance is a **total replacement** (clear
+  `challenge_item`, then write), or a suggestion may not land where an item stands, which brings the
+  leak in (1) straight back.
+* **F2 — how far a suggestion reaches.** D58's front line is the obvious boundary ("a suggestion for
+  the frontier tile"), and the payload can ship front-line-ness without leaking anything, because the
+  fog boundary is visible on the board. But the far fog — two or more rings out — is a different
+  feature: a rumour about ground nobody has reached, rather than a claim about the next ring.
+
+**Deliberately out of scope, recorded as its own question:** *repeatable* nodes — the user's second
+thought on D60, *"some hex tiles to be 'repeatable', where it can be rescored with new unique
+evidence."* It collides with the one-live-row constraint on `(tile, participant, kind)`, which is
+what makes a second evidence row for one node impossible today, and it needs a rule for what makes
+two evidences the same — which is `message_id` for a link and **nothing** for a paste. It is D62, and
+it is not built.

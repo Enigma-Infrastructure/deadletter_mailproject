@@ -1421,3 +1421,43 @@ the only schema change, and it is committed). Project-wide suite:
 **1435 OK**. New test files: `test_hex_clock` **14**, `test_hex_frontier` **11**, `test_hex_window`
 **18**; `test_hex_layout` **46**. The dev database is migrated to `0034` and holds no hex data.
 **Nothing is pushed** — `main` is 32 commits above `origin/main`.
+
+---
+
+## 27. A green parallel run is trustworthy; a red one says nothing at all (2026-12-13)
+
+Found while chasing a test-runner crash that looked like it was about the test I had just written. It
+was not. It is about the **dev box**, and it is the same class of trap as §26.5's "every verification
+was one app": the method is wrong in the direction that hides the answer.
+
+**The fact.** `manage.py test --parallel N` cannot report a failure on this machine. Django's
+`RemoteTestResult.check_picklable` (`django/test/runner.py`) pickles each failure to send it from the
+worker to the parent, and **`tblib` is not installed in `.venv`** — so the traceback cannot be
+pickled, `check_picklable` re-raises, the worker dies, and the parent ends with
+
+```
+TypeError: cannot pickle 'traceback' object
+```
+
+and **no test counts, no failure names, nothing.** A *passing* parallel run is unaffected: with no
+failures there is nothing to pickle, so `OK` and the test count are honest. That is the asymmetry, and
+it is the whole hazard — `--parallel auto` reports the good news correctly and the bad news not at
+all.
+
+**How it was pinned, since the first reading of it was wrong.** The crash appeared in a run that also
+contained a new `@unittest.expectedFailure` test, so the expected failure looked like the cause — and
+Django's own source seemed to agree, because `addExpectedFailure` has a branch that *drops* the
+traceback exactly when `tblib is None` ("we don't want tblib to be required for running the tests
+when they pass or fail as expected"). It was wrong. Three deliberately failing tests in a module with
+no expected failure crash identically; and a *single* failing test reports perfectly, because one test
+never reaches the pool. The control that settled it was four lines long.
+
+**The fix, and why it is not the code's problem.** `pip install tblib` into `.venv`, or run
+`--parallel 1`. The first is a dev-box change and the second costs about nine minutes for
+`spacemarches` alone. Neither has been done: adding `tblib` is a `requirements.txt` decision (a repo
+change, and this checkout is shared), so it is flagged here rather than taken.
+
+**What this does not invalidate.** Every `OK` this session and before it stands — a parallel run with
+failures cannot print one. What it invalidates is the *absence* of failures: any past run that was
+read as "fine" would have been read from a green count or from nothing at all, and those two look
+different on the terminal and identical in a summary.
