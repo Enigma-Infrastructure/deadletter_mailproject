@@ -1373,6 +1373,74 @@ def get_neighbors(session: HexSession, q: int, r: int) -> list[HexTile]:
     return [t for t in session.tiles.all() if (t.q, t.r) in neighbor_coords]
 
 
+def frontier_tiles(session: HexSession) -> list[HexTile]:
+    """The frontier: the unclaimed ground at the fog line (D44, D58).
+
+    **The law.** A tile is *on the line* when it is an endpoint of a fog/clear adjacency — one of
+    its neighbours is fogged and another is not. A tile is *in the frontier* when it is on the line
+    **and nobody has claimed it**.
+
+    **Both sides of the line count, and they are not interchangeable.** The disclosed side is where
+    play happens — `submit_chart` refuses a locked tile, so a chart can only ever land on ground a
+    player can already see — and the fogged side is where play is going. A frontier player stands on
+    the disclosed side with the unknown on the other half, which is the shape the hexcrawl target
+    needs: *"the edge of what is held"*.
+
+    **Charted tiles are in the frontier, and that is not a metaphor.** The builder gives every tile
+    its challenge *before* the fog is respected: `allocate_challenges` runs on the very objects
+    `_initial_tile_state` has already set to "locked", and it never looks at `state`. So a fogged
+    tile carries content, and the frontier is not "the uncharted ground" — it is the ground nobody
+    has *reached*.
+
+    **The claim clause is load-bearing on the disclosed side.** A claimed tile next to the fog is on
+    the line and is not frontier: somebody already holds it. (A fogged tile can never be claimed —
+    `claim_or_knockout_tile` refuses a locked tile — so the clause can only ever remove tiles from
+    the disclosed side.)
+
+    **No fog means no frontier.** `bingo_standard` and the contested modes have no fogged tiles, so
+    there is no line and the frontier is empty. That is deliberate (D58): the frontier is a fog
+    property, and D44's *"if enabled"* is the switch.
+
+    **No field, no migration.** The frontier is a derivation over `HexTile.state` and the claim rows,
+    so it cannot drift from the board it describes and it is correct the moment `resize_grid` adds a
+    ring (D57). There is no viewer parameter, because there is no per-reader fog to compute (Q41).
+    """
+    tiles = list(session.tiles.all())
+    if not tiles:
+        return []
+    by_coord = {(t.q, t.r): t for t in tiles}
+    coords = set(by_coord)
+    fog = {c for c, t in by_coord.items() if t.state == "locked"}
+    if not fog or len(fog) == len(coords):
+        # No fog, or no clear ground to put a line against: there is no frontier either way.
+        return []
+    on_line: set[tuple[int, int]] = set()
+    for (q, r) in coords:
+        for dq, dr in AXIAL_DIRECTIONS:
+            n = (q + dq, r + dr)
+            if n not in coords:
+                continue
+            if ((q, r) in fog) != (n in fog):
+                on_line.add((q, r))
+                break
+    claimed = _claimed_tile_ids(session, tiles)
+    return [t for (q, r), t in by_coord.items() if (q, r) in on_line and t.id not in claimed]
+
+
+def _claimed_tile_ids(session: HexSession, tiles: list[HexTile]) -> set[int]:
+    """Every tile somebody holds, on either kind of board.
+
+    A shared board's holder is a `HexTileClaim` row — the tile itself carries no owner, because the
+    board is a map everyone reads — and a contested board's holder is the tile's `owner`. Both are
+    asked of the board and neither is per-viewer: the frontier is collective (D44, Q42).
+    """
+    if is_shared_board(session):
+        return set(
+            HexTileClaim.objects.filter(tile__session=session).values_list("tile_id", flat=True)
+        )
+    return {t.id for t in tiles if t.owner_id is not None}
+
+
 def _has_axial_line(coords: set[tuple[int, int]], radius: int) -> bool:
     """True if `coords` contain a full straight axial line across a radius-`radius` grid.
 
