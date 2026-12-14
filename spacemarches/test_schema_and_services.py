@@ -31,6 +31,7 @@ from spacemarches.services.dossier_service import (
     resolve_discord_dossier,
     save_dossier_answer,
 )
+from spacemarches.services.character_sync_service import _unwrap_tagged_text
 from spacemarches.services.game_sync_service import load_agent_save, sync_agent_save
 
 User = get_user_model()
@@ -95,6 +96,20 @@ class DossierAndSyncServiceTests(TestCase):
             character_name="Vesper Nine",
             slug="vesper-nine",
         )
+
+    def test_a_tagged_value_is_decoded_in_every_shape_it_arrives_in(self):
+        """The dict branch used to hand the tag back, and the dict is the schema's shape (D71)."""
+        self.assertEqual(_unwrap_tagged_text("i_Curi"), "Curi")
+        self.assertEqual(_unwrap_tagged_text({"custom": "i_Curi"}), "Curi")
+        self.assertEqual(_unwrap_tagged_text({"name": "i_Curi"}), "Curi")
+        self.assertEqual(_unwrap_tagged_text({"msgId": "i_Curi"}), "Curi")
+        for tag in ("i_", "m_", "h_"):
+            self.assertEqual(_unwrap_tagged_text(tag + "Value"), "Value")
+        # `"i_"` alone is the encoder's sentinel for an empty value, and decodes to nothing.
+        self.assertEqual(_unwrap_tagged_text("i_", default="Unnamed Agent"), "Unnamed Agent")
+        self.assertEqual(_unwrap_tagged_text({"custom": "i_"}, default="Fallback"), "Fallback")
+        # A sentinel in the first key must not hide a real value in a later one.
+        self.assertEqual(_unwrap_tagged_text({"custom": "i_", "name": "Curi"}), "Curi")
 
     def test_save_dossier_answer_progression_date_vx_and_privacy(self):
         with self.assertRaises(ValueError):

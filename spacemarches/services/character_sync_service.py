@@ -226,23 +226,42 @@ def get_sheet_morph_choices() -> list[dict[str, str]]:
 MAX_RAW_CHARACTER_BYTES = 2_000_000
 
 
+def _strip_tag_prefix(text: str, default: str = "") -> str:
+    """Take a MeshNet type tag (`i_` instance string, `m_`, `h_` html) off the front of a string.
+
+    The tags say what kind of value this is, not what it says, so they belong to the document and
+    never to a name. ``"i_"`` with nothing after it is the encoder's sentinel for an empty value
+    (see ``_encode_tagged_input``), which decodes to ``default``.
+    """
+    cleaned = (text or "").strip()
+    if cleaned.startswith(("i_", "m_", "h_")):
+        cleaned = cleaned[2:].strip()
+    return cleaned or default
+
+
 def _unwrap_tagged_text(value: Any, default: str = "") -> str:
-    """Resolve MeshNet TaggedString ({custom, msgId, ...} / string) into readable text."""
+    """Resolve MeshNet TaggedString ({custom, msgId, ...} / string) into readable text.
+
+    Every branch decodes. A TaggedString whose payload is itself tagged - `{"custom": "i_Curi"}` -
+    used to come back with the tag still on, because only the string branch stripped it, and the
+    dict branch is the shape the schema arrives in (D71, `docs/mesh-app.md` 53).
+    """
     if value is None:
         return default
     if isinstance(value, str):
-        cleaned = value.strip()
-        if cleaned.startswith(("i_", "m_", "h_")):
-            cleaned = cleaned[2:].strip()
-        return cleaned or default
+        return _strip_tag_prefix(value, default)
     if isinstance(value, dict):
         for key in ("custom", "text", "value", "name", "en", "en-US"):
             candidate = value.get(key)
             if isinstance(candidate, str) and candidate.strip():
-                return candidate.strip()
+                decoded = _strip_tag_prefix(candidate)
+                if decoded:
+                    return decoded
         msg_id = value.get("msgId")
         if isinstance(msg_id, str) and msg_id.strip():
-            return msg_id.strip()
+            decoded = _strip_tag_prefix(msg_id)
+            if decoded:
+                return decoded
     return default
 
 
@@ -486,7 +505,14 @@ def save_generated_character(
     if norm_source == GeneratedCharacter.SOURCE_POINT_BUY_V2:
         payload = ensure_valid_point_buy_payload(payload, character_name=character_name)
     summary = extract_point_buy_summary(payload)
-    resolved_name = (character_name or "").strip() or summary.get("character_name") or "Unnamed Agent"
+    # A name arriving from a MeshNet client is a tagged string ("i_rain-kannon"), and this is
+    # where it stops being one: the body's own `character_name` is trusted for its text and
+    # nothing else (D71). The stored document keeps its tags - it has to stay importable.
+    resolved_name = (
+        _unwrap_tagged_text(character_name)
+        or _unwrap_tagged_text(summary.get("character_name"))
+        or "Unnamed Agent"
+    )
     resolved_name = resolved_name[:160]
     summary["character_name"] = resolved_name
 
@@ -1291,7 +1317,11 @@ def ensure_valid_point_buy_payload(
     apt_family = _aptitude_key_family(pb.get("aptitudes") if isinstance(pb.get("aptitudes"), dict) else {})
     norm_apts = _write_aptitudes({k: max(0, min(30, v)) for k, v in short_apts.items() if isinstance(v, int)}, apt_family)
 
-    resolved_name = _unwrap_tagged_text(pb.get("name")) or (character_name or "").strip() or "Unnamed Agent"
+    resolved_name = (
+        _unwrap_tagged_text(pb.get("name"))
+        or _unwrap_tagged_text(character_name)
+        or "Unnamed Agent"
+    )
     flex_raw = pb.get("flexPoints", 1)
     try:
         flex_val = max(0, min(3, int(flex_raw)))
@@ -1759,7 +1789,14 @@ def save_unclaimed_character(
     if norm_source == GeneratedCharacter.SOURCE_POINT_BUY_V2:
         payload = ensure_valid_point_buy_payload(payload, character_name=character_name)
     summary = extract_point_buy_summary(payload)
-    resolved_name = (character_name or "").strip() or summary.get("character_name") or "Unnamed Agent"
+    # A name arriving from a MeshNet client is a tagged string ("i_rain-kannon"), and this is
+    # where it stops being one: the body's own `character_name` is trusted for its text and
+    # nothing else (D71). The stored document keeps its tags - it has to stay importable.
+    resolved_name = (
+        _unwrap_tagged_text(character_name)
+        or _unwrap_tagged_text(summary.get("character_name"))
+        or "Unnamed Agent"
+    )
     resolved_name = resolved_name[:160]
     summary["character_name"] = resolved_name
 

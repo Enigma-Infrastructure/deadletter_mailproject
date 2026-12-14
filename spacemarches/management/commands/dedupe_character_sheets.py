@@ -20,6 +20,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
+from spacemarches.services.character_sync_service import _unwrap_tagged_text
 from spacemarches.models import GeneratedCharacter
 
 
@@ -29,7 +30,12 @@ def _content(character: GeneratedCharacter) -> str:
 
     return json.dumps(
         {
-            "character_name": character.character_name,
+            # Decoded, because this is a name and a name never keeps MeshNet's type tag (D71,
+            # `docs/mesh-app.md` 53). Rows written before that fix still carry it in the stored
+            # column, and a row saved since does not, so comparing the raw string would read one
+            # character as two - and reading one character as two is the thing this command exists
+            # to undo.
+            "character_name": _unwrap_tagged_text(character.character_name),
             "source_system": character.source_system,
             "raw_data": character.raw_data if isinstance(character.raw_data, dict) else None,
         },

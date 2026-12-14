@@ -118,6 +118,24 @@ class ProvisioningTests(TestCase):
             "same-name-2",
         )
 
+    def test_the_meshnet_tag_prefix_does_not_reach_the_name_or_the_address(self):
+        """The reported symptom: the MeshNet app posts `character_name` as "i_rain-kannon".
+
+        Nothing decoded it, so the name and the hub address both carried the tag, and the hub was
+        reachable at /dossier/i_rain-kannon/. The tag means "this is an instance string"; it belongs
+        to the MeshNet document, not to a name (D71).
+        """
+        character, _ = save_generated_character(
+            self.owner,
+            external_id="tagged-name",
+            character_name="i_rain-kannon",
+            raw_data=dict(DOC),
+        )
+        self.assertEqual(character.character_name, "rain-kannon")
+        self.assertEqual(character.dossier.slug, "rain-kannon")
+        # The stored document keeps its tag, because the export has to stay importable into MeshNet.
+        self.assertEqual(character.raw_data["pointBuy"]["name"], "i_Curi")
+
     def test_a_lifepath_character_is_provisioned_the_same_way(self):
         # Life Path finalization goes through the same save, so it gets a hub by the same rule.
         character, _ = save_generated_character(

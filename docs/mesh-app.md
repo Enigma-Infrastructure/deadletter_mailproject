@@ -5667,3 +5667,74 @@ of the case already:
   be gamed by the people it is meant to protect against.
 
 *Decided by: the user.*
+
+## 53. Brief - the MeshNet tag prefix reaches the name, and the API is where it gets in (2026-12-14, D71)
+
+**D71 - a name is decoded at the boundary, and never trusted from the body.** DECIDED; the fix is
+in this slice.
+
+The user raised it as possibly related to 7.3 of `spacemarches-dossier-bucket-spec.md`, and that is
+the right instinct: both are an identifier that left the system and came back without its meaning.
+Their words: *"characters being generated from the meshnet existing app (pre-djangoredesign) are
+being prefixed with 'i_'."*
+
+**What the prefix is.** The MeshNet schema tags its free-text fields, and this codebase does the
+encoding on the way out: `_encode_tagged_input` writes `i_` for an instance string
+(`character_sync_service.py:833`), `meshnet_adapter_service._tagged_text` writes the same, and `h_`
+tags html. `_unwrap_tagged_text` (`:228-246`) is the decoder, and the *reading* side applies it:
+`pointBuy.name` at `:329`, and the life-path and point-buy normalizers at `:1044` and `:1294`. So
+the document that goes out keeps its tags - **that is correct and stays correct**, because the
+export has to be importable into MeshNet again. A name is the thing that must not keep them.
+
+**Two places the tag survives.** Measured, not reasoned: each row is a real call to
+`save_generated_character` on a scratch database, showing `character_name` and `dossier.slug`.
+
+| what arrives | name | slug |
+|---|---|---|
+| `pointBuy.name = "i_Curi"` | `Curi` | `curi` |
+| `pointBuy.name = {"custom": "i_Curi"}` | `i_Curi` | `i_curi` |
+| API body `character_name = "i_rain-kannon"` | `i_rain-kannon` | `i_rain-kannon` |
+
+* **The decoder's dict branch never strips the tag.** Only the string branch did (`:233-236`), so a
+  TaggedString wrapping a tagged value came back verbatim. The dict branch is the shape the
+  *schema* arrives in, so the omission was the wrong way round.
+* **The API trusts `character_name` from the body.** `views.py:987` and `:1021` - the single and the
+  batch import - hand `str(payload.get("character_name"))` to the service, and
+  `save_generated_character` resolves `(character_name or "").strip() or summary.get(...)` (`:489`)
+  with no decoder on the path. Row three **is** the reported symptom: `/dossier/i_rain-kannon/` is
+  exactly what that row produces.
+
+**Row three is the one the user hit.** The vendored bundle is not the source - `character_name` does
+not appear in `meshnet-embed.js` at all, and its three `i_` matches are minified identifiers (`i_` as
+a function name, a regex escape), not the tag. The standalone app is not in this checkout, so the
+claim is bounded by what is here: something posts that body, and the body is where the prefix
+survives.
+
+**The fix, and its shape.** Two seams, not the four callers: the decoder strips the tag in every
+branch it has, and the service decodes the name it is handed before it becomes a `character_name` -
+which is what makes the API safe without the API having to know about the tagging. A name is a name
+once it is one. Three sites carry the second change (`:489`, `:1294`, `:1762`), and the normalizer's
+is the one that also stops a tagged input being re-encoded into `i_i_...` when the document has no
+name of its own.
+
+**Not in this slice, and worth saying so.** Other tagged fields can leak the same way - the defect
+is "a tagged value read somewhere that does not decode" - and the name is only the one that was
+seen. A sweep of the remaining tags is not this slice's job.
+
+**The consequence for rows that already exist.** A legacy row keeps its tag in the stored column:
+the live database holds sheets named `i_<something>`, which is why `test_sheet_identity.py` exists
+at all - its own docstring names the tag as what made the duplicate. A row saved *since* D71 does
+not. So the two are no longer equal as *strings*, and anything that compares stored names for
+identity has to decode first, or it reads one character as two. There is one such caller today:
+`dedupe_character_sheets`'s `_content`, whose whole job is deciding whether two rows are the same
+character; it compared `character_name` raw and was fixed with this slice, which is what its
+`DedupeCommandTests` turned red about. The command's *display* still prints the stored value, on
+purpose - a report about stored rows should show what is stored, and the tag is part of why the row
+is in the report.
+
+**The rows themselves are not rewritten.** Decoding at the seam fixes what the system *says* a
+character is called; it does not rewrite `character_name` in rows that already exist, and this
+slice does not either. A backfill would be a separate decision, and the dedupe command is the
+reason to be careful about making it: the stored column is what it compares.
+
+*Decided by: the user.*
