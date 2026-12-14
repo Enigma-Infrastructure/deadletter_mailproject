@@ -4067,3 +4067,99 @@ Two consequences that follow and are recorded rather than fixed:
   built. The window is correct and unused, which is the same position D44 was in before it, and the
   same position the axis (D53/D54) is in.
 * **No sweep.** D43b is unchanged and unneeded here: expiry is derived, so nothing has to push.
+---
+
+## 37. Brief — the claiming evidence, and the frontier's suggestion (2026-12-13, D60–D61)
+
+Two features on the tile sidepanel, asked for together. The brief is first because the request
+assumes three things the code does not do, and one of them is load-bearing.
+
+### 37.1 The request, in the user's words
+
+> *"**Hex sidepanel window.** Needs to have submission for the claiming evidence (IE: Empty=unsupported,
+> link/text/etc is tacitly saying 'Look, I claimed it because it happened here!' [Later - for rep, we
+> will provide max rep for the first submitter of a unique piece of evidence. And reduction in
+> redemption for duplicates.])"*
+>
+> *"**Frontier variant submission (sidepanel).** Instead of submitting *an* evidence, you submit a
+> suggestion for the frontier tile - *with* a piece of evidence that supports the suggestion/claim."*
+
+### 37.2 What exists (verified 2026-12-13, against the code)
+
+1. **The drawer offers a fogged tile NOTHING.** `chartFormHtml` is gated by `canChartHere` — empty,
+   not locked, and `state` not in locked/burned/contested — and `documentFormHtml` by `markedByMe`.
+   On a fogged tile the drawer renders its eyebrow, its chips, and no form at all. **Item 2 is
+   greenfield in the pane**, which is the good news.
+2. **Evidence already exists and requires your own mark.** `submit_evidence` refuses evidence on a
+   node you have not marked, in as many words: *"a confirmation of nothing is a lie the rail would
+   then repeat"*. Evidence is **accepted as written** (confirming your own work needs no ruling), and
+   a Storyteller may reject it once.
+3. **The text is required and a link alone is refused** (Q22): *"a link alone dies with the message —
+   the web process cannot fetch it, so the text has to arrive with the submission."* The service
+   enforces it and the pane **mirrors the refusal in words**, because a round trip to be told is a
+   worse answer than saying it.
+4. **"Documented" is already a derivation, not a field.** `hex_submission_service.documented_nodes`
+   → the payload's `documented_nodes` → the pane's `isDocumented(tile)` → the **"Evidence ·
+   documented" chip**. So *supported* is already spelled, and there is nowhere for a flag to drift.
+   *Unsupported* is simply not in the vocabulary yet — the word appears nowhere in the app.
+5. **The frontier is already decided to be a mode, not a gate** (D32/Q33), and `can_submit`'s
+   docstring states it: *"a board's frontier is not consulted here because it is a **mode** (D32, Q33)
+   and not the gate."* **The frontier mode was designed in the rail brief and never built** — §23
+   records it under *"Not built in this pass: D32 the frontier mode (Q33 — recorded, not faked)"*.
+   So item 2 is not a new idea; it is the unbuilt half of an old one arriving with a concrete shape.
+6. **`HexTileSubmission` is already the right home for both.** One live row per
+   `(tile, participant, kind)` — and a *rejected* row sits deliberately outside the constraint, which
+   is what lets a refusal be retried without erasing the attempt.
+7. **The rep phase's key already exists.** `message_id` is parsed out of the link
+   (`parse_message_link`) and stored indexed. So *"the first submitter of a unique piece of
+   evidence"* has an identity today, and duplicates are detectable without a schema change.
+
+### 37.3 The three things the request assumes that are not true
+
+1. **"Claiming evidence" is two acts today, not one.** Marking a field (`HexTileClaim`) and
+   documenting it (a `HexTileSubmission`) are separate writes on separate paths, and the pane offers
+   them in that order — you mark, and only then does the document form appear. *"Submission for the
+   claiming evidence"* reads as **one** act; the code has two, and the claim path writes no
+   submission at all.
+2. **A frontier suggestion breaks the rule evidence is built on.** Evidence requires a mark *you*
+   made, and nobody can mark fogged ground — `claim_or_knockout_tile` refuses a locked tile before any
+   mode dispatch. So *"a suggestion with evidence, on a frontier tile"* is refused by the condition
+   that makes evidence meaningful, not by a permission. **This is the load-bearing finding**: item 2
+   cannot be built as a variation of `submit_evidence`, because the invariant it rests on is exactly
+   what a frontier tile does not have.
+3. **"Empty = unsupported" moves Q22's rule, or it means something narrower.** Today no text is a
+   refusal; the request makes no evidence a *state*, and *"link/text/etc"* reads as either one being
+   enough. If only the first half is meant, the change is a naming and a pane; if both are meant, Q22
+   is reversed and *"a link alone dies with the message"* stops being true.
+
+### 37.4 The decisions
+
+**D60 — what the claiming evidence is.**
+
+* **(a) A state, not a field.** *Unsupported* is the absence of a `documented_nodes` entry, named in
+  the pane; the mark itself is unchanged. Cheapest, no migration, cannot drift, and the derivation it
+  rests on already ships.
+* **(b) An optional evidence block in the claim act**, so marking and documenting are one round trip.
+  This is the reading the request most likely intends, and it costs two writers in one request — the
+  claim path currently writes no submission.
+* **(c) A column on `HexTileClaim`.** A migration and a stored copy of a derivation that already
+  exists, so the only thing it buys is a query.
+
+**D61 — what a frontier suggestion is, and how far it reaches.**
+
+* **A new `kind`** (`suggestion`) on `HexTileSubmission`, carrying a proposed title/tier *and* the
+  evidence fields. The one-live-row constraint already handles "one suggestion per person per node"
+  with no new machinery.
+* **Or a variant of `chart`** under the frontier mode, which keeps one kind and makes the mode decide
+  the shape.
+* **And the gate:** does a suggestion reach **fogged** ground — a change to `_submittable`'s refusal,
+  and therefore the first thing to make the fog a wall for one verb and not another — or only the
+  disclosed half of the frontier, which D58 already defines as being on the front line?
+
+### 37.5 What this does not settle, on purpose
+
+The rep hook — *max rep for the first submitter of a unique piece of evidence, reduced redemption for
+duplicates* — is deferred with the rest of rep. It is recorded here for one reason: the identity a
+"unique piece of evidence" needs is `message_id`, which exists, **and pasted evidence has none**. A
+pasted capture carries no link, so the rep phase must decide what makes two pasted evidences the same
+before it can reward the first and discount the rest.
