@@ -266,10 +266,41 @@ journalctl -u deadletter-discord -n 25 --no-pager
 
 ### Deploying Updates (`enigma`)
 1. Push changes from local dev to the `production-readiness` branch on GitHub.
-2. SSH into the VPS, switch to `enigma` (`su - enigma`), and run:
+2. SSH into the VPS, switch to `enigma` (`su - enigma`), and update the checkout **and the copy of
+   the script that actually runs**:
    ```bash
+   cd /home/enigma/app/src
+   git pull --ff-only origin production-readiness
+   cp deploy.sh /home/enigma/app/deploy.sh
+   chmod +x /home/enigma/app/deploy.sh
    /home/enigma/app/deploy.sh
    ```
+   `deploy.sh` in this repository is the source; `/home/enigma/app/deploy.sh` is the copy that runs,
+   and a `git pull` does not update it (`docs/README.md`, "the copy that runs lives outside the
+   checkout"). The `cp` is not optional.
+3. Give the script the commit you reviewed, and it stops unless the branch is exactly that commit:
+   ```bash
+   /home/enigma/app/deploy.sh ddd557d
+   ```
+
+The script validates the environment **before it touches the box**, backs the database up through the
+host's own `backup.sh`, applies migrations, loads only content that is missing, collects static
+files, restarts both units, and reports the last log lines plus an HTTP probe of both domains.
+
+It refuses to run when:
+
+* `.env` is missing;
+* `DJANGO_SETTINGS_MODULE` is not `deadletter_mailproject.settings_production` - the *development*
+  settings ignore `DJANGO_DB_*` entirely and open a local `db.sqlite3` inside the checkout, so the
+  server would come up on an empty database while every deploy step reported success;
+* `DJANGO_DEBUG=true`;
+* `DJANGO_DB_ENGINE` is not `django.db.backends.mysql`.
+
+Every seed in the script runs with `--create-only`, which creates missing rows and never rewrites a
+row that already exists. The plain form of a seed is a *publish*: it resets titles, descriptions,
+colours, sort orders, severities, difficulties, rez values, prerequisites and `is_active` flags on
+rows this host has curated by hand. That is a deliberate act, not a deploy step
+(`docs/ec2-deployment-guide.md`, section 3.1).
 
 ### Automated Nightly Backups (`enigma` crontab)
 `/home/enigma/app/backup.sh` runs nightly at `03:15` via `crontab`, dumping `enigma_deadletter` and archiving `/home/enigma/media` + `/home/enigma/app/.env` into `/home/enigma/backups/` with a 14-day retention window:
