@@ -5550,7 +5550,7 @@ permission and nothing else.
 The rep shape already fits: D36c requires the decision row to carry an author and a subject so a
 future rep rule has something to score, and a vote needs the same pair (voter, subject).
 
-#### Q50 - do community votes decide, or inform? (opened 2026-12-14)
+#### Q50 - ANSWERED (2026-12-14): it decides (option b)
 
 Nothing in the codebase answers this, and it is the difference between a signal and a gate. The
 precedent leans one way: `HexSubmissionRating`'s docstring is explicit that *"A rating decides
@@ -5563,5 +5563,62 @@ usually means a threshold does the work, with staff handling what is left.
   only refusals.
 - **(c) It decides above a floor.** Advisory until some participation minimum, then mechanical. The
   honest middle, at the cost of two rules where (a) has one.
+
+**Chosen: (b)**, with a standing caveat in the user's words - *"with the note to come back to this as
+rep will touch it."* Rep arriving is expected to change the arithmetic (rep-weighted votes are the
+d20-site and Stack Exchange shape), so the threshold is recorded as revisitable rather than settled.
+
+**Two consequences the choice carries, and both must be settled before the code:**
+
+1. **A floor is now a required parameter, not a declined option.** A bare ratio with no quorum
+   accepts on one upvote and no downvote - so (b) cannot be built without the thing (c) offered.
+   *The pin that catches it: a pack with a single upvote and no quorum does not auto-accept.*
+2. **What crossing the threshold flips is unresolved.** Three candidates: `is_public` (the pack
+   becomes listable), a new accepted state, or `is_official` (canonical). The third would let a
+   community threshold decide what the core books are, and `is_official` is the flag
+   `can_edit_design_pack` refuses on (`design_pack_service.py:188`) - so homebrew staying
+   `tier=custom` and `is_official=False` while becoming *listed* is the only reading consistent with
+   D36b.
+
+### 52.8 The include verb is in scope (2026-12-14, D70)
+
+*Decided by the user:* the user-to-pack relation is built now, not waited for.
+
+**What exists:** nothing joins a user to a pack. `DesignPack.owner` (`models.py:839-840`,
+`related_name="design_packs"`) is the only edge between the two tables, and it means authorship, not
+membership. There is no M2M and no join table (grep'd).
+
+**What it feeds - which is why it is not a bookmark.** The sheet document already carries
+`dependencyPacks` (`sheet_embed_service.py:261-264`), and name resolution for a saved sheet runs
+through it: `_pack_map(document.get("packs")) or _pack_map(document.get("dependencyPacks"))`
+(`:304`), which `sheet_stat_service.py:8-27` records as the reason a named skill resolves at all.
+**Nothing chooses that set from a user's preferences today** - no caller supplies a dependency list
+(grep'd). So a player's included packs are the missing source of the default a sheet is built with.
+*Include* is what makes a homebrew skill resolve by name in your own dossier, which is the difference
+between "I can read this pack" and "this pack is in my game".
+
+**What is missing:** the join itself (a model and a migration); the permission rule (may a player
+include a pack that is `is_storyteller_only`, or `is_active=False`? nothing records an answer, and in
+both cases the existing read path says no for browsing); and the read that turns a player's included
+packs into a sheet's default `dependencyPacks`.
+
+**Not in this pass:** promotion (52.3's verb, and for homebrew it is what crossing Q50's threshold
+flips) and rep (Q51).
+
+#### Q51 - the participation pass: ranking rules, release phases, and who counts (opened 2026-12-14)
+
+*Deferred, in the user's words:* rep needs "an entire chart flow pass (rules for rankings, rules for
+pre/post release, rules for Testers/commenters vs lurkers)". Recorded so the three questions keep
+their shape, because they are three *different* axes and two of them have been mistaken for states
+of the case already:
+
+- **Rankings** - how rep is earned, weighted and spent, and whether a vote's weight follows it. This
+  is the thing D36c's author-and-subject row exists to make possible.
+- **Pre/post release** - a pack's *lifecycle* (draft, in test, released). A different axis from
+  D36a's case states (`proposed / accepted / rejected`): a pack can be released and still have a case
+  open against it. Collapsing the two reproduces the five-state problem 52.2 records rejecting.
+- **Testers, commenters, lurkers** - a participation *tier*: who may see a pre-release pack, who may
+  vote, and which of those acts score. A third axis, and the one that decides whether a threshold can
+  be gamed by the people it is meant to protect against.
 
 *Decided by: the user.*
