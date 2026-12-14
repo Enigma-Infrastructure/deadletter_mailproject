@@ -1580,7 +1580,14 @@ def _mark_shared_tile(session: HexSession, participant: HexParticipant, tile: He
     No owner is set and the tile's state is left alone -- the board is a map everyone reads,
     and a claim row is one person's progress across it.
     """
-    if HexTileClaim.objects.filter(tile=tile, participant=participant).exists():
+    # **One mark per person per node — unless the node repeats (D62).** The same question the
+    # submission rule asks, and it is asked here for the same reason: the flag is a column on the
+    # tile, so no constraint on this table can see it (`HexTileClaim.Meta` records where the
+    # constraint was). The refusal keeps its exact words — a player marking twice on a one-shot node
+    # should not be able to tell that the enforcement moved.
+    if not tile.is_repeatable and HexTileClaim.objects.filter(
+        tile=tile, participant=participant
+    ).exists():
         return {"ok": False, "error": "You have already marked this field complete."}
 
     HexTileClaim.objects.create(tile=tile, participant=participant)
@@ -1632,6 +1639,11 @@ def unclaim_tile(session: HexSession, participant: HexParticipant, q: int, r: in
     tile = HexTile.objects.filter(session=session, q=q, r=r).first()
     if tile is None:
         return {"ok": False, "error": "No such tile on this board."}
+    # **All of the caller's claims on this tile, which on a repeatable node is all of their attempts
+    # (D62).** Left as it was and not narrowed to the latest: taking a mark back is the one act here
+    # that could rewrite what a participant has done, and narrowing it would be a decision about
+    # scoring rather than about the flag. Flagged as an interaction to rule (`docs/mesh-app.md` §44),
+    # not changed in passing.
     removed, _ = HexTileClaim.objects.filter(tile=tile, participant=participant).delete()
     if not removed:
         return {"ok": False, "error": "You have not marked this field."}

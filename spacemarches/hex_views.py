@@ -113,10 +113,17 @@ def _tile_payload(
     # includes the viewer (`docs/mesh-app.md` D7/Q4).
     if shared and not locked:
         claims = list(tile.claims.all()) if hasattr(tile, "claims") else []
+        # **Cleared by *members*, not by mark rows (D62).** A repeatable node lets one person mark it
+        # more than once, and a count of rows would read "2 members" on a cell one member has cleared
+        # twice — the member count inflating with a player's own repeats. Keyed by participant rather
+        # than by display name, so two participants who happen to share a name are still two members.
+        by_participant = {}
+        for claim in claims:
+            by_participant.setdefault(claim.participant_id, claim.participant.display_name)
         payload["claims"] = {
-            "count": len(claims),
-            "mine": bool(viewer_pid) and any(c.participant_id == viewer_pid for c in claims),
-            "names": [c.participant.display_name for c in claims],
+            "count": len(by_participant),
+            "mine": viewer_pid in by_participant,
+            "names": list(by_participant.values()),
         }
     if not locked:
         me_pk = _viewer_pk(request)

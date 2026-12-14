@@ -17,9 +17,19 @@ like this loses first and notices last.
 from __future__ import annotations
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import RequestFactory, TestCase
 
-from spacemarches.models import HexParticipant, HexTile, HexTileSubmission
+from spacemarches.hex_views import _board_payload
+from spacemarches.models import (
+    HexBingo,
+    HexCategory,
+    HexChallengeItem,
+    HexParticipant,
+    HexTile,
+    HexTileClaim,
+    HexTileSubmission,
+    PlayerCategoryProgress,
+)
 from spacemarches.services import hex_edit_service, hex_engine, hex_submission_service
 
 User = get_user_model()
@@ -182,11 +192,137 @@ class RepeatableNodeTests(TestCase):
             "a repeatable node discloses like any other (D58 stands)",
         )
 
+        # **Corrected in place when D62's second half landed.** This asserted that the second mark was
+        # *refused*, which was true only while a claim was unique. Once claims repeat it is accepted —
+        # so the no-op is the **effect** rather than the act, and that is the stronger statement: the
+        # fog is not re-opened, it was never closed.
         again = self.mark()
-        self.assertFalse(again.get("ok"), "a second mark is refused, not re-applied")
-        self.assertIn("already marked", again.get("error", ""))
+        self.assertTrue(again.get("ok"), "the completion repeats")
+        self.assertNotIn(
+            "Unlocked",
+            " ".join(again.get("events", [])),
+            "nothing was re-opened, because nothing had closed",
+        )
         self.assertEqual(
             HexTile.objects.filter(session=self.session, state="open").count(),
             7,
-            "the disclosure did not move the second time",
+            "and the board did not move: 'reunlocking' has nothing left to do",
         )
+
+    # -------- the claim (D62, second half) --------
+
+    def test_a_repeatable_node_takes_a_second_claim(self):
+        """The completion repeats, which is what makes the interaction the user flagged possible at
+        all: the ledger holds every completion instead of only the first."""
+        self.repeatable()
+        first = self.mark()
+        second = self.mark()
+        self.assertTrue(first.get("ok"), first)
+        self.assertTrue(second.get("ok"), second)
+        self.assertEqual(
+            HexTileClaim.objects.filter(
+                tile=self.centre, participant=self.participant
+            ).count(),
+            2,
+        )
+
+    def test_a_one_shot_node_still_refuses_the_second_mark(self):
+        """**The case the dropped `unique_together` used to refuse**, in the same words — a player who
+        marks twice on a one-shot node must not be able to tell that the enforcement moved."""
+        self.assertTrue(self.mark().get("ok"))
+        again = self.mark()
+        self.assertFalse(again.get("ok"))
+        self.assertIn("already marked this field complete", again.get("error", ""))
+        self.assertEqual(
+            HexTileClaim.objects.filter(
+                tile=self.centre, participant=self.participant
+            ).count(),
+            1,
+        )
+
+    def test_one_member_is_one_member_however_often_they_mark(self):
+        """The reader that *did* have to change. The cell payload counted mark rows, so a repeat
+        would have read as two members on a cell one member cleared twice."""
+        self.repeatable()
+        self.mark()
+        self.mark()
+        request = RequestFactory().get("/spacemarches/hex/")
+        request.session = {}
+        request.user = self.player
+        payload = _board_payload(request, self.session)
+        cell = [row for row in payload["tiles"] if (row["q"], row["r"]) == (0, 0)][0]
+        self.assertEqual(cell["claims"]["count"], 1, "one member, not two")
+        self.assertEqual(cell["claims"]["names"], ["A-Wiz"], "and not named twice")
+        self.assertTrue(cell["claims"]["mine"], "still the viewer's own cell")
+
+    def test_a_second_claim_earns_no_second_bingo(self):
+        """**A repeat is worth nothing by default.** A real line on the class's own board, then a cell
+        of that line marked a second time: the bingo ledger does not move, because `check_bingos`
+        reads a *set of coordinates* and any number of claims on one cell is still one cell.
+
+        The line is a **full** one — `_has_axial_line` wants at least `radius + 1` cells, so radius 3
+        wants four and the constant-q line here is seven — and it is claimed the player's own way,
+        each cell disclosed by the mark before it. A radius-1 board would have made this cheaper and is
+        outside the supported range (D37's own rail says 3-7), so the chain is the honest price of
+        testing it on a real board instead.
+        """
+        line = [(0, 0), (0, -1), (0, -2), (0, -3), (0, 1), (0, 2), (0, 3)]
+        for q, r in line:
+            self.assertTrue(
+                self.mark(q, r).get("ok"),
+                "the chain must disclose each cell before it is marked: (%s, %s)" % (q, r),
+            )
+        self.assertTrue(
+            HexBingo.objects.filter(
+                participant=self.participant, kind=HexBingo.KIND_LINE
+            ).exists(),
+            "the premise: the constant-q line is seven cells on a radius-3 board",
+        )
+        before = HexBingo.objects.filter(participant=self.participant).count()
+
+        self.repeatable(self.centre)
+        self.assertTrue(self.mark(0, 0).get("ok"), "the premise: the centre repeats")
+        self.assertEqual(
+            HexBingo.objects.filter(participant=self.participant).count(),
+            before,
+            "a repeat claim is one cell and must not earn anything new",
+        )
+
+    def test_a_second_claim_pays_no_second_rez(self):
+        """The route D62 opened, and the user's ruling made real: *"we should default behaviour to
+        **not** count repeat claims for points."*
+
+        `test_retract_and_remark_does_not_farm_rez` already pins the law on the **retract** route —
+        take the mark back, mark again, no payment. This is the other one: a second completion with
+        nothing taken back, which only became reachable when the claim stopped being unique. The REZ
+        already awarded stays awarded, and the repeat adds none.
+        """
+        category = HexCategory.objects.create(slug="transit", name="Transit")
+        item = HexChallengeItem.objects.create(
+            category=category,
+            slug="hub",
+            title="Hub",
+            description_md="Test objective.",
+            difficulty=1,
+            rez_value=2,
+            created_by=self.owner,
+        )
+        self.centre.challenge_item = item
+        self.centre.save(update_fields=["challenge_item"])
+        self.repeatable()
+
+        first_mark = self.mark()
+        self.assertTrue(first_mark.get("ok"), first_mark)
+        first = PlayerCategoryProgress.objects.get(
+            user=self.player, category=category
+        ).rez_points
+
+        # **Assert that the repeat actually landed.** The first version did not, and a control found
+        # it: with the claim flag ignored the second mark was refused, so this test read "REZ did not
+        # move" and passed without a repeat ever having happened. A pin that cannot fail is a claim.
+        repeat = self.mark()
+        self.assertTrue(repeat.get("ok"), "the repeat landed — or this test proves nothing")
+        second = PlayerCategoryProgress.objects.get(
+            user=self.player, category=category
+        ).rez_points
+        self.assertEqual(first, second, "a repeat documents the repeat and pays nothing")

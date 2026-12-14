@@ -2103,8 +2103,10 @@ class HexTile(models.Model):
     state = models.CharField(max_length=16, choices=STATE_CHOICES, default="open")
     # **A node that may be attempted more than once** (D62). A repeatable node is the *same* node and
     # not a copy of it: every attempt lands in the same ledger (`HexTileSubmission`), and one attempt
-    # disclosing the fog stands for all of them — disclosure is monotone, which `_mark_shared_tile`
-    # already implements by refusing a second mark rather than re-opening anything.
+    # disclosing the fog stands for all of them — disclosure is monotone, and `_mark_shared_tile`
+    # already implements it: it opens locked neighbours and touches nothing else, so a repeat finds its
+    # neighbours open and changes no state at all. (While claims were unique the second mark was refused
+    # instead, which was the same law by a blunter route; corrected when D62's second half landed.)
     #
     # What the flag actually changes is the **one live submission per person per kind** rule, and that
     # rule now lives in `hex_submission_service._live_submission` rather than in a constraint. The
@@ -2208,8 +2210,24 @@ class HexTileClaim(models.Model):
     claimed_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        unique_together = [["tile", "participant"]]
         ordering = ["claimed_at"]
+        # **`unique_together = [["tile", "participant"]]` used to be here.** D62 removed it for the
+        # same structural reason the submission rule moved: "one claim per person per node" is what a
+        # one-shot node wants, and the flag that says otherwise is a column on `HexTile` — which a
+        # unique index cannot read. The rule is asked in `hex_engine._mark_shared_tile`, the one writer
+        # of this table, and `claim_or_knockout_tile` still refuses in the same words.
+        #
+        # **What a repeat claim is worth was already decided, in code, and the user's ruling then
+        # confirmed it.** `check_bingos` builds a *set of coordinates*, so any number of claims on one
+        # tile is still one cell; `record_category_progression(..., first_only=True)` pays only the
+        # first completion, and `_mark_shared_tile` has always passed that on a shared board — its own
+        # comment says retracting and re-marking must not farm REZ. So a repeat **documents the repeat
+        # and is worth nothing by default**: "documentation/archiving, and 'look I made 10x' cred" in
+        # the user's words, with re-scoring an explicit act rather than a default.
+        #
+        # What *did* have to change is the reader that counted **rows** rather than cells: the cell
+        # payload in `hex_views` counted mark rows as members, and a repeatable node would have made
+        # one person read as two.
 
     def __str__(self):
         return f"{self.participant.display_name} @ {self.tile}"
