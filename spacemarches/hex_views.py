@@ -507,6 +507,15 @@ def _parse_builder(request):
     except (TypeError, ValueError):
         integrity = 3
     integrity = max(1, min(9, integrity))
+    # The frontier's grace period (D59). 0 is "no window" and the default, so a board built without
+    # thinking about it behaves exactly as every board did before. Capped at 30 days because a window
+    # longer than the board's own life is not a grace period, and a bound here beats a bound nobody
+    # wrote in three callers.
+    try:
+        window_hours = int(request.POST.get("window_hours") or "0")
+    except (TypeError, ValueError):
+        window_hours = 0
+    window_hours = max(0, min(24 * 30, window_hours))
 
     algorithm = (request.POST.get("generation_algorithm") or "").strip()
     if algorithm not in ALGORITHM_KEYS:
@@ -538,6 +547,7 @@ def _parse_builder(request):
         "ring_profile": profile,
         "grid_radius": radius,
         "starting_integrity": integrity,
+        "window_hours": window_hours,
         "generation_algorithm": algorithm,
         "generation_seed": seed,
     }, placed, None

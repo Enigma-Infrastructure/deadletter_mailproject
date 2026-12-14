@@ -1912,6 +1912,15 @@ class HexSession(models.Model):
         default=3, help_text="3 = 37 hexes, 7 = 169 hexes (the supported range is 3-7)"
     )
     starting_integrity = models.PositiveSmallIntegerField(default=3)
+    # The frontier's grace period (D59). 0 means no window at all, which is how every board built
+    # before this behaved -- so the window is opt-in per board, like the fog it belongs to.
+    window_hours = models.PositiveSmallIntegerField(
+        default=0,
+        help_text=(
+            "Hours a player who charts a front-line node holds the edge before they are free to "
+            "move on. 0 = no window. Read once, at creation (D27)."
+        ),
+    )
     generation_algorithm = models.CharField(
         max_length=16,
         choices=GENERATION_ALGORITHM_CHOICES,
@@ -2290,6 +2299,19 @@ class HexTileSubmission(models.Model):
         null=True,
         blank=True,
         help_text="The tier the chart claims this node is. 1-4, or null for evidence.",
+    )
+
+    # --- the window (D59): the frontier's grace period, stamped when this chart opened one. A
+    # **stored instant**, never a remaining duration (D43) -- nothing in production can sweep, so
+    # the state is derived at read time. Null means this chart opened no window, which is a
+    # different fact from an expired one and must never read as one.
+    window_ends_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When the frontier grace period this chart opened runs out, or null if it opened none "
+            "(a node off the front line, or a board with no window)."
+        ),
     )
 
     # --- evidence (D31): what the message said when it was captured, so a deletion cannot unscore it.

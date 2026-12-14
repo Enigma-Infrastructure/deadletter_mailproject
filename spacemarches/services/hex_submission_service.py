@@ -30,6 +30,8 @@ way out of a rejection is a new row — which the model's partial unique constra
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.db import transaction
 from django.utils import timezone
 
@@ -41,7 +43,7 @@ from spacemarches.models import (
     HexTileClaim,
     HexTileSubmission,
 )
-from spacemarches.services import hex_access, hex_edit_service, hex_engine
+from spacemarches.services import hex_access, hex_clock, hex_edit_service, hex_engine
 from spacemarches.services.hex_edit_service import AccessRefused, HexEditRefused
 from spacemarches.services.hex_layout import CONTENT_BANDS
 
@@ -87,6 +89,82 @@ def _submittable(tile) -> None:
         raise HexEditRefused("Node is locked behind Fog of War.")
     if tile.state == "contested":
         raise HexEditRefused("That node is contested — settle it before charting it.")
+
+
+# --------------------------------------------------------------------------
+# The window (D59)
+# --------------------------------------------------------------------------
+# A chart of a **front-line** node opens the frontier's grace period: the interval a player who
+# moves forward gives to those behind them so their advance does not wait on stragglers (§31). It is
+# not a lock-in and nothing auto-accepts -- expiry changes no submission's fate, it only frees the
+# player who opened it.
+#
+# The instant is stamped at the act that opens the window and never recomputed. Whether a chart
+# *opened* a window is a fact about the moment it was made, and the frontier moves on afterwards: a
+# reader that re-derived "was this tile on the front line" would be answering a question about a
+# different board.
+#
+# One null, two questions. `window_ends_at is None` means "this chart opened no window", and the
+# clock reads the same null as "no deadline, so nothing has passed" -- both correct, and opposite.
+# That is why the reader below is not a delegation, and why a falsiness check anywhere near this
+# field is a bug in either direction.
+
+
+def _open_window(session: HexSession, tile: HexTile, submission: HexTileSubmission) -> None:
+    """Stamp this chart's deadline if it was made on the front line, on a board that has a window.
+
+    Both conditions are ordinary refusals rather than errors -- a board with no window and a chart of
+    settled ground are the normal case -- and the absence of a deadline is how the row records that.
+    Null means "opened no window", never "expired", and `window_is_open` below is where that
+    distinction is enforced, because it is not one the clock can make on a reader's behalf.
+    """
+    if not session.window_hours:
+        return
+    if (tile.q, tile.r) not in {(t.q, t.r) for t in hex_engine.frontier_tiles(session)}:
+        return
+    if submission.created_at is None:
+        # Belt and braces: an unsaved row has no start to measure from, and inventing one would
+        # make the deadline disagree with the timestamp a reader sees beside it.
+        return
+    # The start is the submission's own `created_at`, not a fresh reading of the clock: the window
+    # begins when the chart was made, and taking it from the row means the stored pair is exactly
+    # `created_at + window_hours` rather than that plus however long the INSERT took.
+    submission.window_ends_at = hex_clock.deadline(
+        submission.created_at, timedelta(hours=session.window_hours)
+    )
+    submission.save(update_fields=["window_ends_at"])
+
+
+def window_is_open(submission: HexTileSubmission, *, at=None) -> bool:
+    """Is this submission's grace period still standing? (D59)
+
+    **The one comparison that has to be made here rather than delegated.** `hex_clock.has_passed`
+    answers a null instant with `False` -- *"no deadline, so nothing has passed"* -- which is right
+    for a clock and backwards for a window: a submission that opened no window has nothing to wait
+    on, so it is not holding the edge, and delegating blindly would call every windowless submission
+    a player mid-wait. Two questions over one null, and the clock can only answer its own.
+
+    This is a test for `None`, not a falsiness check: `None` is a value the field stores and means
+    "no window", whereas a deadline that has passed is a different fact with the same answer.
+    """
+    if submission.window_ends_at is None:
+        return False
+    return not hex_clock.has_passed(submission.window_ends_at, at=at)
+
+
+def open_windows(session: HexSession, *, at=None) -> list[HexTileSubmission]:
+    """The submissions still holding the edge on this board (D59).
+
+    The frontier is a thin band and a window is opened at most once per chart on it, so the candidate
+    set -- every submission on this board that ever opened one -- stays small, and the boundary rule
+    stays in `hex_clock` instead of being spelled a second time in SQL. A queryset filter would be
+    faster and would be a *second* answer to "has this passed", which is the drift the clock exists
+    to prevent.
+    """
+    candidates = session.submissions.filter(window_ends_at__isnull=False).select_related(
+        "tile", "participant"
+    )
+    return [s for s in candidates if window_is_open(s, at=at)]
 
 
 # --------------------------------------------------------------------------
@@ -201,6 +279,7 @@ def submit_chart(
             body_md=body_md,
             claimed_difficulty=claimed_difficulty,
         )
+        _open_window(session, tile, submission)
         if session.chart_approval == HexSession.CHART_APPROVAL_ALL:
             # D41: the board pre-approves, so the ruling happens here — inside the same
             # transaction, through the same writer a Storyteller's acceptance uses, and recorded
