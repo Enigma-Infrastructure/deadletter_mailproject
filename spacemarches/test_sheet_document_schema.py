@@ -19,7 +19,12 @@ from spacemarches.services.character_sync_service import APTITUDE_FULL_KEYS
 
 
 def character(raw_data):
-    """A character-shaped object: the document helpers read raw_data and created_at only."""
+    """A character-shaped object: the document helpers read ``raw_data`` and ``created_at``.
+
+    They also ask whether the character has a *stored sheet*, which is answered by primary key -- and
+    a stand-in has none, so the answer is no and the record serves from ``raw_data``, as it did
+    before rows existed.
+    """
     return SimpleNamespace(
         raw_data=raw_data, created_at=datetime(2026, 1, 1, tzinfo=dt_timezone.utc)
     )

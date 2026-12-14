@@ -6066,3 +6066,57 @@ serving MeshNet a document while the rows are the record. It has to stay importa
 here:* the rows hang off `Sheet`, and `Sheet` is actor-keyed — flagged above for confirmation.
 
 *Decided by: the user.*
+
+## 57. D72 slice 2c as built — the export (`%s`, 2026-12-14)
+
+**What the slice is.** The read half of the cutover: the document the embedded component is handed is
+now produced from the rows. `sheet_entry_service.stored_document_of(character)` rebuilds the stored
+document from a sheet's rows, and answers `None` when the character has no sheet at all — deliberately
+not the same as an empty document, because the embed tells the two apart. The payload resolves the
+record *once* (`sheet_embed_service.sheet_source_document`) and takes both spellings it hands the
+component from that one read: `raw_data` as the stored shape, `document` as the envelope around it.
+One read, so a write cannot land between the two spellings and leave the component hydrating from one
+while saving into the other.
+
+**What the cutover means in practice.** A sheet written since slice 2a reads from its rows; a sheet
+nobody has touched still reads from `raw_data`. Nothing is backfilled and nothing is deleted, so every
+unconverted sheet keeps being served exactly as before — §54.12's policy, now with both halves built.
+
+**The pins are about sameness rather than shape** (`test_sheet_export.py`, 7 tests). The load-bearing
+one: a document's `sheet_document` output *before* conversion equals its output *after* conversion,
+for a document holding every collection the contract names. A conversion that lost the dependency
+packs, dropped a block the component never renders, or forgot a collection it found empty would still
+export a document that mounts — it would just be a different sheet. Three consequences worth naming:
+
+* **A collection the record held empty survives the round trip.** The fixture holds eight empty
+  collections (`gear`, `morphs`, `egoTraits`, … — a part-built sheet's shape) and the export still
+  names every one. That is not a formality: the declaration requires all nine collection keys as maps
+  and the component wraps each in a `MappedCollection` at construction, so an absent one throws and
+  the whole mount is lost (`contract_support.hydratable_violations`).
+* **The export stays importable (D71).** Reading the exported document back into rows gives the same
+  rows and the same document again: the export is not a lossy rendering of the record, it *is* the
+  record.
+* **`createdAt` stays invented rather than stored.** The read makes it from the character and the
+  fixture omits it, so a conversion that copied one into the remainder would surface as a difference
+  instead of passing quietly.
+
+**A stand-in had to be answered, not edited.** `test_sheet_document_schema.py` reads the document
+helpers through a `SimpleNamespace` "character-shaped object" with no primary key. `sheet_of()` now
+returns `None` for an object with no pk rather than reaching for a key it does not have — which is the
+honest answer for an unsaved character too: it has no stored sheet, so the caller falls back to
+`raw_data`. The stand-in's own docstring says what the helpers read, and was corrected in step.
+
+**Deliberately not built:** 2d (the embed's POST becomes a row write), 2b (the renderer prefers rows),
+the two missing `source_system` values, the hand-submitted form, import, inline admin for the rows,
+and modelling the remainder.
+
+**Next: 2d — the embed's POST becomes a row write.** `save_sheet_document` keeps its authorization and
+its revision, and `stored_document` keeps its merges; what changes is what the merged document is
+*stored as*. This is where read and write have to agree about `null`, because `stored_document` treats
+an explicit `null` as "this block changed" and silence as "leave it" — and a row write has to keep
+that meaning, or a save that never meant to touch the life path will delete it.
+
+*Decided by the user:* D72 and its cutover policy. *Decided here:* one read of the record feeds both
+spellings, and an object with no primary key has no sheet.
+
+*Decided by: the user.*
