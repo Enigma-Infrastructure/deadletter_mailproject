@@ -421,6 +421,7 @@
   // The rail's own state (D28–D31). Held outside the DOM because both the rail and the drawer draw
   // from it, and because a write re-reads it rather than patching a row in place.
   var railItems = null;     // null = not loaded yet
+  var railCodes = [];       // the ruling vocabulary, read from the rail (D64b): never carried here
   var railTruncated = false;
   var railFilter = "all";
   var railOpenCount = 0;
@@ -1281,11 +1282,28 @@
       // ruler, and this page cannot tell that from an evidence row that has none either (D41).
       html += '<p class="hex-rail-reason">' + esc(item.resolution.by_label)
         + (item.resolution.at ? " · " + esc(formatWhen(item.resolution.at)) : "")
-        + (item.resolution.reason ? " — " + esc(item.resolution.reason) : "") + '</p>';
+        // The **type** of response before the note (D64b). The label is the server's, so a vocabulary
+        // added to the model reaches this card without the card knowing it exists.
+        + (item.resolution.code_label ? " — " + esc(item.resolution.code_label) : "")
+        + (item.resolution.reason
+          ? (item.resolution.code_label ? ": " : " — ") + esc(item.resolution.reason)
+          : "") + '</p>';
     }
 
     var actions = [];
     if (item.can_resolve) {
+      // The picker is built from the payload's list, so the page never holds a copy of the vocabulary
+      // (D64b). The note stays free text beside it: the code says *what kind* of ruling this is, the
+      // note says why it is this one.
+      if (railCodes.length) {
+        var options = '<option value="">No particular reason</option>';
+        for (var rc = 0; rc < railCodes.length; rc++) {
+          options += '<option value="' + esc(railCodes[rc].value) + '">'
+            + esc(railCodes[rc].label) + '</option>';
+        }
+        actions.push('<select data-rail-code="' + item.id
+          + '" aria-label="Reason for this ruling">' + options + '</select>');
+      }
       actions.push('<input type="text" data-rail-reason="' + item.id
         + '" placeholder="Why (optional)" aria-label="Reason for this ruling">');
       if (carries_content && item.is_open) {
@@ -1340,6 +1358,9 @@
       return resp.json();
     }).then(function (data) {
       railItems = (data && data.items) || [];
+      // The vocabulary is the **server's** (D64b). Kept rather than re-read per card, and only ever
+      // replaced when the answer carries one, so a failed response cannot empty the picker.
+      railCodes = (data && data.resolution_codes) || railCodes;
       railTruncated = !!(data && data.truncated);
       railOpenCount = (data && data.open_count) || 0;
       if (data && typeof data.can_submit === "boolean") CAN_SUBMIT = data.can_submit && !IS_ARCHIVED;
@@ -2042,12 +2063,15 @@
       // The reason box is the one beside *this* button: a card can be drawn twice, so a lookup by
       // id would read the copy the reader was not typing into.
       var box = resolveBtn.parentNode ? resolveBtn.parentNode.querySelector("[data-rail-reason]") : null;
+      var codeBox = resolveBtn.parentNode
+        ? resolveBtn.parentNode.querySelector("[data-rail-code]") : null;
       if (!accept && !window.confirm("Refuse this submission? The node keeps exactly what it has, "
         + "and the person may submit again.")) return;
       postRail({
         action: accept ? "accept" : "reject",
         id: parseInt(resolveBtn.getAttribute("data-rail-resolve"), 10),
-        reason: box ? box.value : ""
+        reason: box ? box.value : "",
+        reason_code: codeBox ? codeBox.value : ""
       }, accept ? "Accepted — the node now says what it proposed."
         : "Refused — nothing was written to the node.");
       return;

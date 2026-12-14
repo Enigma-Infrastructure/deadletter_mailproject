@@ -672,7 +672,25 @@ def rate_submission(session, participant, submission, *, tier, note="") -> HexSu
 # --------------------------------------------------------------------------
 
 
-def resolve_submission(request, submission, *, accept: bool, reason="") -> HexTileSubmission:
+def _clean_code(value) -> str:
+    """A ruling's **reason code**, or a refusal (D64b).
+
+    Blank is allowed and means what it says: a Storyteller may rule without fitting the ruling into a
+    category, and a board's own pre-approval (D41) has no category to fit into. An *unknown* code is
+    refused rather than stored — a typo that reaches the database is a ruling nobody can count, and
+    counting is the whole reason codes exist.
+    """
+    code = (value or "").strip()
+    if not code:
+        return ""
+    if code not in dict(HexTileSubmission.RESOLUTION_CODE_CHOICES):
+        raise HexEditRefused(
+            "That is not a reason this board offers. Rule again with one of the ones it does."
+        )
+    return code
+
+
+def resolve_submission(request, submission, *, accept: bool, reason="", code="") -> HexTileSubmission:
     """The board's Storyteller accepts or rejects one submission (D30).
 
     **Acceptance writes the node**, and it writes it through the writer that already exists for what
@@ -691,6 +709,9 @@ def resolve_submission(request, submission, *, accept: bool, reason="") -> HexTi
     if not hex_access.can_resolve_submission(session, request):
         raise AccessRefused("Only the board's Storyteller may rule on a submission.")
     reason = _clean(reason, MAX_REASON, "A reason")
+    # **The type of response, beside the note (D64b).** Validated here rather than at the door, so
+    # every caller — the rail today, Discord later — gets the same refusal for the same typo.
+    code = _clean_code(code)
 
     # Evidence is *already accepted* when it is written (D31), so "is it open?" is the wrong
     # question for it: the only ruling left is a rejection. Asked before the general gate, or the
@@ -710,15 +731,22 @@ def resolve_submission(request, submission, *, accept: bool, reason="") -> HexTi
         )
 
     if accept:
-        return _accept_submission(session, submission, request=request, reason=reason)
+        return _accept_submission(session, submission, request=request, reason=reason, code=code)
 
     with transaction.atomic():
         submission.state = HexTileSubmission.STATE_REJECTED
         submission.resolved_by = _ruling_account(request)
         submission.resolved_at = timezone.now()
         submission.resolution_reason = reason
+        submission.resolution_code = code
         submission.save(
-            update_fields=["state", "resolved_by", "resolved_at", "resolution_reason"]
+            update_fields=[
+                "state",
+                "resolved_by",
+                "resolved_at",
+                "resolution_reason",
+                "resolution_code",
+            ]
         )
     return submission
 
@@ -740,7 +768,7 @@ def _ruling_account(request):
     return None
 
 
-def _accept_submission(session, submission, *, request, reason) -> HexTileSubmission:
+def _accept_submission(session, submission, *, request, reason, code="") -> HexTileSubmission:
     """Write an accepted chart and record the ruling — one ruling, whichever door it came through.
 
     Two callers reach this, and that is why it exists: `resolve_submission`, where a Storyteller
@@ -759,8 +787,18 @@ def _accept_submission(session, submission, *, request, reason) -> HexTileSubmis
             if request is not None
             else "Approved by this board's rule: it writes a chart as it is submitted."
         )
+        # A rule's pre-approval carries **no code**, for the reason it carries no `resolved_by`: no
+        # person decided anything, so there is no type of response to record (D41). Written out rather
+        # than left to default, so the two are visibly the same statement.
+        submission.resolution_code = code if request is not None else ""
         submission.save(
-            update_fields=["state", "resolved_by", "resolved_at", "resolution_reason"]
+            update_fields=[
+                "state",
+                "resolved_by",
+                "resolved_at",
+                "resolution_reason",
+                "resolution_code",
+            ]
         )
     return submission
 

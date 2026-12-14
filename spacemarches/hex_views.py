@@ -960,6 +960,12 @@ def _submission_payload(submission, request, selectors=None, viewer_pid=None, si
             "by_label": by_label,
             "at": submission.resolved_at.isoformat(),
             "reason": submission.resolution_reason,
+            # The **type** of response beside the note (D64b), labelled here for the same reason
+            # `by_label` is decided here: the page must not be the place that knows a vocabulary.
+            "code": submission.resolution_code,
+            "code_label": (
+                submission.get_resolution_code_display() if submission.resolution_code else ""
+            ),
         }
     payload = {
         "id": submission.id,
@@ -1181,6 +1187,13 @@ def _read_submissions(request, session) -> JsonResponse:
                 session=session, state=HexTileSubmission.STATE_PROPOSED
             ).count(),
             "can_submit": hex_access.can_submit(session, request),
+            # **The vocabulary travels with the answer** (D64b): the pane builds its picker from this
+            # list rather than carrying a copy, which is `can_resolve`'s rule one step further out —
+            # nothing about what a ruling may say is decided in the JS.
+            "resolution_codes": [
+                {"value": value, "label": label}
+                for value, label in HexTileSubmission.RESOLUTION_CODE_CHOICES
+            ],
             "signed_in": bool(getattr(request.user, "is_authenticated", False)),
             "is_participant": viewer_participant is not None,
         }
@@ -1297,7 +1310,11 @@ def _act_on_submission(request, session, body, action: str):
         )
         return submission, None
     hex_submission_service.resolve_submission(
-        request, submission, accept=(action == "accept"), reason=body.get("reason")
+        request,
+        submission,
+        accept=(action == "accept"),
+        reason=body.get("reason"),
+        code=body.get("reason_code"),
     )
     return submission, None
 

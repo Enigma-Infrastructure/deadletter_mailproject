@@ -2304,6 +2304,27 @@ class HexTileSubmission(models.Model):
         (STATE_REJECTED, "Rejected"),
     ]
 
+    # **The reason vocabulary (D64b).** The user's shape for a ruling was Reddit-mod behaviour —
+    # *"duplicate is a type of response for a approval/rejection response? Like how Reddit mod
+    # behaviour approve/deny (with reason)"* — so a ruling is a **type** plus an optional note. Kept
+    # small and fixed on purpose: a list long enough to search is a note with extra steps, and the
+    # point of codes is that a later reader can *count* rulings rather than parse prose. Not a
+    # duplicate of `CONTENT_BANDS`, which rate how good something is; these say what was wrong with
+    # it. Blank is meaningful — a board's own pre-approval (D41) fits into no category because no
+    # person decided anything.
+    RESOLUTION_DUPLICATE = "duplicate"
+    RESOLUTION_NOT_EVIDENCE = "not-evidence"
+    RESOLUTION_WRONG_NODE = "wrong-node"
+    RESOLUTION_INSUFFICIENT = "insufficient"
+    RESOLUTION_OTHER = "other"
+    RESOLUTION_CODE_CHOICES = [
+        (RESOLUTION_DUPLICATE, "Duplicate of evidence already here"),
+        (RESOLUTION_NOT_EVIDENCE, "This is not evidence of the mark"),
+        (RESOLUTION_WRONG_NODE, "This is the wrong node"),
+        (RESOLUTION_INSUFFICIENT, "Not enough to go on"),
+        (RESOLUTION_OTHER, "Something else"),
+    ]
+
     session = models.ForeignKey(
         HexSession, on_delete=models.CASCADE, related_name="submissions"
     )
@@ -2380,6 +2401,7 @@ class HexTileSubmission(models.Model):
     )
     resolved_at = models.DateTimeField(null=True, blank=True)
     resolution_reason = models.TextField(blank=True)
+    resolution_code = models.CharField(max_length=24, choices=RESOLUTION_CODE_CHOICES, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
 
