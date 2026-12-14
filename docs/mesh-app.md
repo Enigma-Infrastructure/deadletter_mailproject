@@ -4673,13 +4673,15 @@ An index condition can only see **its own row**, so *"unless the node is repeata
 | the flag is the node's and not the board's | a repeatable centre allows while the ring node beside it refuses — on one board |
 | a rejected row is still not a live one | the case the index used to **allow**, which a move like this loses first |
 | the one-say rule is not widened | D61 stands: one node, one say, repeatable or not |
-| disclosure is monotone | D58 stands: seven open hexes, then seven again after the refused second mark |
+| disclosure is monotone | D58 stands: seven open hexes, then seven again after a second mark that re-opens nothing |
 
 The last two are **limits recorded as deliberate**, not accidents: if repeats are meant to let one node
 carry two *different* proposals, that changes D61 and needs its own ruling. The monotone pin is the third
-ruling written down — the second mark is *refused* rather than re-applied, which is what makes the user's
-*"reunlocking"* a no-op instead of a hazard, and what makes the metagame interaction they flagged a
-question about **scoring** rather than about the fog.
+ruling written down — the second mark was *refused* rather than re-applied, which is what made the user's
+*"reunlocking"* a no-op instead of a hazard, and what made the metagame interaction they flagged a
+question about **scoring** rather than about the fog. **(Corrected the same day: §44 let claims repeat,
+so the mark is now accepted and the no-op is the *effect* rather than the act — the same law, stated
+better. Left standing above so the correction is visible rather than tidied away.)**
 
 The two halves of the replacement were controlled by breaking them — ignoring the flag, and dropping the
 rejected-row exclusion — producing **exactly four failures**, with the three pins that must not move
@@ -4697,4 +4699,69 @@ checked one**, which is worth saying out loud rather than leaving to be discover
 Also open from §42.3: **is `duplicate` a state or an annotation**, and **does a repeatable node create a
 second claim** — the flag lives on submissions, and `HexTileClaim`'s `unique_together` still makes a
 second completion a silent no-op. That second one is the scoring question, and it is the one to answer
-first.
+first. **(Both answered the same day; see §44.)**
+
+## 44. D62 built, second half — the claim repeats, and a repeat is worth nothing (2026-12-13)
+
+Commit `380ad4e`, migration `0037_repeatable_claims`, five more pins in the same file. §42.3 asked four
+questions and three answers came back, the first of which changed the *shape* of phase 3 rather than
+filling it in.
+
+### 44.1 The rulings, and where the first one landed
+
+| | ruling |
+|---|---|
+| **The duplicate verdict** | **Neither a state nor an annotation — a *reason on the existing verdict***, moderation style: approve or deny, with a reason. *"I think duplicate is a type of response for a approval/rejection response? Like how Reddit mod behaviour approve/deny (with reason)."* |
+| **Repeat counts** | **Yes, claims repeat — but a repeat is worth nothing by default.** *"we should default behaviour to **not** count repeat claims for points … explicit behaviour for duplicate scoring/rep, can rescore, but not for any 'value' other than the documentation/archiving/'look I made 10x!' cred."* |
+| **Curation** | **Yes, the flag is read live**, so a Storyteller may make an existing node repeatable and nothing already recorded changes. |
+
+The first ruling is **smaller than either option §42.2.3 offered, and it collapses work rather than
+adding it.** `HexTileSubmission` already carries `resolved_by` / `resolved_at` / `resolution_reason`;
+`_act_on_submission` already routes `accept` and `reject`; and a rejected row is already not a live one.
+So a denial whose reason is *duplicate* frees the retry with **no new state, no new field, and no new
+branch in the live check**. What phase 3 needs is a **vocabulary of reasons**, a rail that shows them,
+and the Discord side — not a data model.
+
+### 44.2 What shipped, and what needed no rule at all
+
+`HexTileClaim.unique_together` is gone (`0037_repeatable_claims`), for the same structural reason the
+submission rule moved in §43: the flag is a column on `HexTile`, and a unique index cannot read it. The
+rule is asked in `hex_engine._mark_shared_tile`, the one writer of that table, and the refusal keeps its
+exact words — *"You have already marked this field complete."* — so a player marking twice on a one-shot
+node cannot tell that the enforcement moved.
+
+**"A repeat is worth nothing" needed no new scoring rule, because the code already was that.**
+`check_bingos` reads `{(c.tile.q, c.tile.r) for c in ...}` — a *set of coordinates*, so any number of
+claims on one cell is one cell — and `_mark_shared_tile` has always passed
+`record_category_progression(..., first_only=True)`, whose own comment already says retracting and
+re-marking must not farm REZ. The ruling therefore **confirmed an existing law rather than adding one**,
+and the only thing that had to change was the reader that counted **rows**: the cell payload in
+`hex_views` counted mark rows as members, so a repeat would have read *"2 members"* on a cell one member
+cleared twice. It is now keyed by `participant_id`, so two members who share a display name are still two
+members.
+
+`unclaim_tile` is left as it was and **flagged**: it deletes *all* the caller's claims on a tile, which on
+a repeatable node is every attempt. Narrowing it to the latest would be a decision about scoring rather
+than about the flag, and it did not belong in this pass.
+
+### 44.3 What this pass got wrong, recorded
+
+* **§43's monotone pin was falsified by this half, and the test said so.** It asserted that a second mark
+  was *refused*, which was true only while a claim was unique. With claims repeating, the second mark is
+  accepted and the pin failed. **Monotonicity survives as the stronger statement** — the fog is not
+  re-opened, it was never closed, because `_mark_shared_tile` opens locked neighbours and touches
+  nothing else. Corrected in the pin, in the model comment that made the same claim, and in §43 above.
+* **The first control run proved too much.** Two mutations went in at once — ignoring the claim flag and
+  reverting the member count — and the first stopped the second mark from happening *at all*, so the REZ
+  pin and the member-count pin **passed vacuously**, observing nothing. That is the same defect as a pin
+  that cannot fail, one layer up: **a pin whose premise is another pin's subject is not a pin.** The REZ
+  pin now asserts that the repeat landed, and the member-count pin was then controlled on its own.
+  One mutation at a time is the rule, and this is the cost of learning it twice.
+
+### 44.4 What is not built
+
+**The three phases.** Their shape is now settled — identity match, a reported percentage, and a reason
+vocabulary on approve/deny — and none of it is written, so a repeatable node still takes a second attempt
+unpoliced and *"a second attempt needs a different submission"* remains a social rule. Nothing renders
+repeated attempts differently yet either, and **nothing in `hex_edit_service` can set the flag**: the
+ruling allows curation, and the writer is still one line away.

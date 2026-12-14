@@ -1651,3 +1651,36 @@ completion a silent no-op, which is §42.2.2's scoring question.
 
 **Next.** §42.3's two blocking rulings — is `duplicate` a state or an annotation, and does a repeatable
 node create a second claim — then the three phases, then curation setting the flag.
+
+## 31. Checkpoint — 2026-12-13: D62 complete, and two pins that lied (D62)
+
+**Where the tree is.** Last code commit `380ad4e`, then this record. **47 commits above `origin/main`**
+(`e4b9980`) at `380ad4e`, 48 once this record lands — measured. Nothing is pushed;
+`production-readiness` untouched.
+
+**What landed.** The claim half: `HexTileClaim.unique_together` removed (`0037_repeatable_claims`), the
+rule asked in `_mark_shared_tile` in the same words, and the cell payload counting *members* rather than
+mark rows. The three rulings are recorded in `docs/mesh-app.md` §44. The one that matters for planning:
+**the duplicate verdict is a reason on the existing approve/deny, not a state** — so a denial whose reason
+is *duplicate* already frees the retry (a rejected row is not a live one), and phase 3 needs a **reason
+vocabulary**, a rail that shows it and the Discord side, rather than a data model.
+
+**And "a repeat is worth nothing" was already true in code.** `check_bingos` reads a set of coordinates,
+and `record_category_progression` is called with `first_only=True` — the ruling confirmed an existing law,
+and the only reader that had to change was the cell payload, which counted mark rows as members.
+
+**Counts, measured.** `spacemarches` alone **1483 OK (expected failures=1)** under `--parallel auto` at
+`380ad4e`, up from 1478 by exactly the five new claim pins. **Project-wide 1797 OK (skipped=1, expected
+failures=1)** — both green after a models change, so neither is a stale number. `makemigrations --check`
+clean (0037).
+
+**Two pins lied in this pass, and both are repaired in the open rather than quietly.** §43's monotone pin
+asserted that a second mark was *refused*; once claims repeat it is accepted, so the pin failed and §43 is
+corrected in place — the law is now stated as the **effect**, the fog is not re-opened because it was
+never closed. And the first control run applied two mutations at once, so the REZ pin and the member-count
+pin **passed vacuously**, observing no repeat at all: **a pin whose premise is another pin's subject is not
+a pin.** One mutation at a time.
+
+**Next, in order.** The three phases, whose shape is now settled; curation setting the flag (one line in
+`hex_edit_service`); and `unclaim_tile`, which still deletes *every* attempt on a repeatable node and is
+flagged rather than narrowed.
