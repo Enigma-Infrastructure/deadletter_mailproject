@@ -6,9 +6,59 @@ and the renderer change will lean on.
 """
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from spacemarches.models import CharacterDossier, Ep2Entry, SheetEntry
+from spacemarches.services.sheet_entry_service import (
+    document_to_rows,
+    resolve_entry,
+    rows_to_document,
+    write_entries,
+)
+
+#: A document of every shape a point-buy export arrives in: both key families of aptitude, skills
+#: keyed by identity and by name and one nothing can read, a gear list holding a string and a design,
+#: and the collections the renderer reads through its fallback chain.
+RICH = {
+    "type": "point-buy-exported",
+    "pointBuy": {
+        "aptitudes": {"cog": 15, "int": 10, "ref": 15},
+        "flexPoints": 1,
+        "description": "A character",
+        "skills": {
+            "activeSkill:ep-crb:7O13YYJMcejRbw1T": {
+                "design": {"uid": "activeSkill:ep-crb:7O13YYJMcejRbw1T"},
+                "points": 90,
+                "type": "activeSkill",
+            },
+            "Athletics": 40,
+            "Fray": {"points": 0},
+            "knowSkill:ep-crb:notARealDesignKey": {"points": 10},
+        },
+        "morphs": {
+            "morph:ep-crb:7O13YYJMcejRbw1T": {
+                "design": {"uid": "morph:ep-crb:7O13YYJMcejRbw1T"},
+                "points": 2,
+            }
+        },
+        "egoTraits": {"Ambidextrous": {"name": "Ambidextrous"}},
+        "sleights": {"sleight:ep-crb:y": {"customName": "Quick Draw"}},
+        "gear": ["Grip Pads", {"gear:ep-crb:z": {"points": 1}}],
+        "languages": ["Japanese", "Cantonese"],
+        "motivations": {"m1": {"cause": "Acceptance", "supportCause": True}},
+        "skillPacks": {"background": {"design": {"uid": "skillPack:ep-crb:bg"}}},
+        "reputations": {"r-rep": {"score": 40, "isTracked": True}},
+    },
+}
+
+#: A document that is nothing but lines: neither wrapped in `pointBuy` nor carrying a `lifePath`.
+#: The renderer reads one as a point-buy document made of the document itself, and its lines are at
+#: the root because of it.
+LINES_ONLY = {
+    "aptitudes": {"cog": 10},
+    "skills": {"Athletics": 40},
+    "gear": ["Grip Pads"],
+}
 
 
 class SheetEntryModelTests(TestCase):
@@ -116,3 +166,156 @@ class SheetEntryModelTests(TestCase):
             [row.pk for row in SheetEntry.objects.filter(dossier=self.dossier)],
             [row.pk for row in made],
         )
+
+
+class SheetConversionTests(SimpleTestCase):
+    """The converter's round trip, which is the pin the rest of D72 leans on.
+
+    It asserts *equality with the document*, not that the two render alike: a reading that is only
+    render-equivalent leaves no way to tell a lossless conversion from one that lost something the
+    sheet happened not to show.
+    """
+
+    def test_a_document_round_trips_through_its_rows_exactly(self):
+        conversion = document_to_rows(RICH, source=SheetEntry.SOURCE_POINTBUY)
+        self.assertEqual(rows_to_document(conversion), RICH)
+
+    def test_a_document_that_is_only_lines_round_trips_from_the_rows_alone(self):
+        """With no remainder to lean on, every line still has to come back on its own."""
+        conversion = document_to_rows(LINES_ONLY, source=SheetEntry.SOURCE_POINTBUY)
+        self.assertEqual(conversion.remainder, {})
+        self.assertEqual(rows_to_document(conversion), LINES_ONLY)
+
+    def test_the_life_path_half_round_trips_and_keeps_its_audit_trail(self):
+        """A morph the point-buy half does not hold is read from the sheet half, and goes back there.
+
+        The life path's own history is not a line and is not read as one, so it rides in the
+        remainder rather than being mistaken for a collection of designs.
+        """
+        document = {
+            "pointBuy": {"aptitudes": {"cog": 10}},
+            "lifePath": {
+                "sheet": {"morphs": {"morph:ep-crb:shell": {"name": "A shell"}}},
+                "history": [{"step": 4, "table": "background", "roll": 7}],
+            },
+        }
+        conversion = document_to_rows(document, source=SheetEntry.SOURCE_LIFEPATH)
+        self.assertEqual([row["kind"] for row in conversion.rows], ["aptitude", "morph"])
+        self.assertEqual(conversion.rows[1]["provenance"]["half"], "sheet")
+        self.assertEqual(rows_to_document(conversion), document)
+
+    def test_the_rows_link_by_reference_rather_than_repeating_a_name(self):
+        """The reference is the identity as stated, which is what the compendium is asked about."""
+        conversion = document_to_rows(RICH, source=SheetEntry.SOURCE_POINTBUY)
+        skills = {row["reference"]: row for row in conversion.rows if row["kind"] == "skill"}
+        self.assertIn("activeSkill:ep-crb:7O13YYJMcejRbw1T", skills)
+        self.assertEqual(skills["activeSkill:ep-crb:7O13YYJMcejRbw1T"]["points"], 90)
+        # A skill the document keyed by name names no design, so it has no reference to resolve.
+        named = [row for row in conversion.rows if row["kind"] == "skill" and row["reference"] == ""]
+        self.assertEqual(named[0]["payload"]["name"], "Athletics")
+
+    def test_a_line_nothing_can_read_is_kept_and_reported(self):
+        """An unreadable shape is not the same as a missing line, and neither is dropped in silence."""
+        document = {"pointBuy": {"skills": {"Athletics": ["not", "a", "shape"]}}}
+        conversion = document_to_rows(document, source=SheetEntry.SOURCE_POINTBUY)
+        self.assertEqual(len(conversion.rows), 1)
+        self.assertTrue(any("nothing can read" in note for note in conversion.notes))
+        self.assertEqual(rows_to_document(conversion), document)
+
+    def test_a_collection_in_a_place_nothing_reads_is_reported_and_kept(self):
+        """The renderer's fallback chain means a collection can sit where no sheet would show it.
+
+        The rows keep it -- it stays in the remainder, so the round trip is exact -- and the
+        conversion says so, because the renderer skips these in silence.
+        """
+        document = {
+            "pointBuy": {"morphs": {"morph:ep-crb:a": {"name": "Read"}}},
+            "lifePath": {"sheet": {"morphs": {"morph:ep-crb:b": {"name": "Never read"}}}},
+            "skills": {"Athletics": 40},
+        }
+        conversion = document_to_rows(document, source=SheetEntry.SOURCE_POINTBUY)
+        self.assertTrue(any("at its root" in note for note in conversion.notes))
+        self.assertEqual(rows_to_document(conversion), document)
+        # The life-path morphs are *not* read, because the point-buy half answered first, so they
+        # are held whole rather than converted into rows nothing would show.
+        self.assertEqual(
+            [row["provenance"]["half"] for row in conversion.rows if row["kind"] == "morph"],
+            ["pointBuy"],
+        )
+
+
+class SheetEntryLinkTests(TestCase):
+    """Resolving a reference against the compendium: exact or nothing, and never silent."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="sheet-entry-linker",
+            password="not-a-real-password",
+        )
+        self.dossier = CharacterDossier.objects.create(
+            user=self.user,
+            character_name="Link Holder",
+            slug="link-holder-sheet-entry",
+        )
+
+    def test_a_written_row_links_to_the_entry_and_keeps_what_the_document_said(self):
+        """Link-additive: the link is added on top, and nothing the document stated is replaced."""
+        entry = Ep2Entry.objects.create(
+            entry_id="7O13YYJMcejRbw1T",
+            name="Fray",
+            category=Ep2Entry.CATEGORY_SKILL,
+            pack="ep-crb",
+        )
+        document = {
+            "pointBuy": {
+                "skills": {
+                    "activeSkill:ep-crb:7O13YYJMcejRbw1T": {
+                        "design": {"uid": "activeSkill:ep-crb:7O13YYJMcejRbw1T"},
+                        "points": 90,
+                    }
+                }
+            }
+        }
+        notes = write_entries(self.dossier, document_to_rows(document, source=SheetEntry.SOURCE_IMPORT))
+        self.assertEqual(notes, [])
+        row = SheetEntry.objects.get(dossier=self.dossier)
+        self.assertEqual(row.entry, entry)
+        self.assertEqual(row.points, 90)
+        self.assertEqual(row.payload["design"]["uid"], "activeSkill:ep-crb:7O13YYJMcejRbw1T")
+        self.assertEqual(row.source, "import")
+
+    def test_a_reference_nothing_answers_to_is_written_anyway_and_reported(self):
+        """An unmatched reference stays reportable rather than being dropped (Q9)."""
+        document = {"pointBuy": {"skills": {"activeSkill:ep-crb:missing": {"points": 10}}}}
+        notes = write_entries(self.dossier, document_to_rows(document, source=SheetEntry.SOURCE_IMPORT))
+        row = SheetEntry.objects.get(dossier=self.dossier)
+        self.assertIsNone(row.entry)
+        self.assertEqual(row.reference, "activeSkill:ep-crb:missing")
+        self.assertTrue(any("activeSkill:ep-crb:missing" in note for note in notes))
+
+    def test_a_reference_two_entries_answer_to_is_left_unresolved(self):
+        """Exact or nothing. Two answers to one key is not a name to take.
+
+        This is the rule `sheet_render_service` removed a fallback over: a uid reads `type:pack:key`
+        while `entry_id` is usually the bare key and sometimes `pack:key`, so both are tried -- and
+        when both answer, the honest answer is that nothing resolves it.
+        """
+        for entry_id, name in (("k1", "Bare"), ("ep-crb:k1", "Prefixed")):
+            Ep2Entry.objects.create(
+                entry_id=entry_id,
+                name=name,
+                category=Ep2Entry.CATEGORY_SKILL,
+                pack="ep-crb",
+            )
+        self.assertIsNone(resolve_entry("activeSkill:ep-crb:k1"))
+
+    def test_a_reference_is_resolved_from_the_key_alone_when_the_type_is_all_it_has(self):
+        entry = Ep2Entry.objects.create(
+            entry_id="bareKeyOnly",
+            name="Something",
+            category=Ep2Entry.CATEGORY_GEAR,
+            pack="ep-crb",
+        )
+        self.assertEqual(resolve_entry("bareKeyOnly"), entry)
+        self.assertEqual(resolve_entry("gear:ep-crb:bareKeyOnly"), entry)
+        self.assertIsNone(resolve_entry(""))

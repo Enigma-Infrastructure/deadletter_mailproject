@@ -1,0 +1,493 @@
+"""Reading a sheet document into rows, and writing those rows back out.
+
+D72 puts the authority for a sheet on Django, which makes the MeshNet document a *format* rather
+than the record. Three callers arrive as documents -- the embedded builder posting an edit, an
+imported character file, and the one-time conversion of what is already stored -- and all three need
+the same reading, which is why it lives here rather than at each of them.
+
+**The reading is lossless, and the compendium link is additive.** Every line the document holds
+becomes a row that keeps the document's own fields for that line -- including a name the document
+stated -- and the link to `Ep2Entry` is *added* on top of that rather than replacing anything. This
+ordering is deliberate rather than finished: the rule that a row never restates a design's name only
+becomes true once the renderer reads rows instead of the document (slice 2), and enforcing it here
+would take names off real sheets in the meantime. `docs/mesh-app.md` 54 carries the argument.
+
+What the rows do **not** carry -- the document's `packs`, its `type`, its `lifePath` audit trail --
+comes back as ``remainder`` and is handed in again on the way out, so a round trip is *exact* rather
+than approximately so. Modelling the remainder is a later slice's work, and it is reported rather
+than dropped. The document itself is not deleted by anything here: it still lives in
+`GeneratedCharacter.raw_data` while the rows are built up beside it.
+
+The document's shapes are read using `sheet_render_service`'s own helpers instead of being derived
+again here. The converter and the renderer must not disagree about what a document is, and the
+round-trip pin is what proves they do not.
+"""
+
+from copy import deepcopy
+from dataclasses import dataclass
+from typing import Any
+
+from spacemarches.models import Ep2Entry, SheetEntry
+from spacemarches.services.sheet_render_service import (
+    READOUT_FIELDS,
+    _halves,
+    _number,
+    _uid_of,
+    raw_document,
+)
+
+#: kind -> the document field a line of that kind lives in, in whichever half holds it.
+LINE_FIELDS = {
+    SheetEntry.KIND_APTITUDE: "aptitudes",
+    SheetEntry.KIND_SKILL: "skills",
+    SheetEntry.KIND_MORPH: "morphs",
+    SheetEntry.KIND_TRAIT: "egoTraits",
+    SheetEntry.KIND_SLEIGHT: "sleights",
+    SheetEntry.KIND_GEAR: "gear",
+    SheetEntry.KIND_LANGUAGE: "languages",
+    SheetEntry.KIND_MOTIVATION: "motivations",
+    SheetEntry.KIND_REP: "reputations",
+    SheetEntry.KIND_SKILL_PACK: "skillPacks",
+}
+
+#: The kinds the renderer reads from the point-buy half and from nowhere else. Mirrors
+#: `sheet_render_service` exactly; a line of one of these kinds sitting in the life-path half is a
+#: line no sheet would ever show.
+POINT_BUY_ONLY = frozenset(
+    {SheetEntry.KIND_SKILL, SheetEntry.KIND_MOTIVATION, SheetEntry.KIND_REP, SheetEntry.KIND_SKILL_PACK}
+)
+
+#: Where a row's fields sat in the document. `root` is a bare document -- one that is neither
+#: wrapped in `pointBuy` nor carrying a `lifePath` -- which the renderer reads as a point-buy
+#: document made of the document itself, so its lines really are at the root.
+HALF_ROOT = "root"
+HALF_POINT_BUY = "pointBuy"
+HALF_SHEET = "sheet"
+
+#: What a row's payload is. `entry` is the document's own entry for the line, kept verbatim.
+#: `scalar` is a line the document held as a bare number, with the payload describing it.
+#: `text` is a line the document held as a bare string. `raw` is a line nothing can read, kept so
+#: that nothing is lost rather than silently skipped.
+SHAPE_ENTRY = "entry"
+SHAPE_SCALAR = "scalar"
+SHAPE_TEXT = "text"
+SHAPE_RAW = "raw"
+
+#: The keys of a row dict, which are the model's own field names.
+ROW_FIELDS = ("kind", "reference", "payload", "points", "source", "provenance")
+
+
+@dataclass
+class Conversion:
+    """A document read into rows, with whatever the rows do not carry kept beside them."""
+
+    rows: list[dict]
+    #: The document with every line collection removed, so the lines can go back where they were.
+    remainder: dict
+    #: What the reading could not account for, in words. Empty is the good case.
+    notes: list[str]
+
+
+def _row(kind: str, *, source: str, reference: str = "", payload: Any = None, points=None, half: str,
+         container: str = "dict", key: str = "", shape: str = SHAPE_ENTRY) -> dict:
+    """One row, in the shape the model stores it."""
+    provenance = {"half": half, "container": container, "shape": shape}
+    if key:
+        provenance["key"] = key
+    return {
+        "kind": kind,
+        "reference": reference,
+        "payload": payload if isinstance(payload, dict) else {},
+        "points": points,
+        "source": source,
+        "provenance": provenance,
+    }
+
+
+def _collection(container) -> tuple[list, str]:
+    """A document collection as ``(items, shape)``, where items are ``(key, value)`` pairs.
+
+    A list has no keys, so its index is carried in the item's own key slot as a string -- enough to
+    report which line a note is about, and never used as an identity.
+    """
+    if isinstance(container, dict):
+        return list(container.items()), "dict"
+    if isinstance(container, (list, tuple)):
+        return [(str(index), value) for index, value in enumerate(container)], "list"
+    return [], "dict"
+
+
+def _design_rows(kind: str, container, *, source: str, half: str) -> tuple[list[dict], list[str]]:
+    """Rows for a collection of designs, or of bare strings, as the renderer reads one.
+
+    A dict entry is kept verbatim as the row's payload; a bare number and a bare string are lines in
+    their own right; anything else is kept whole and *reported*, because a shape nothing can read is
+    not the same as a line that was not there.
+    """
+    items, container_shape = _collection(container)
+    rows: list[dict] = []
+    notes: list[str] = []
+    for key, entry in items:
+        if isinstance(entry, bool) or entry is None:
+            continue
+        if isinstance(entry, dict):
+            fallback = key if isinstance(key, str) and ":" in key else ""
+            rows.append(
+                _row(
+                    kind,
+                    source=source,
+                    reference=_uid_of(entry, fallback=fallback),
+                    payload=entry,
+                    points=_number(entry.get("points", entry.get("score"))),
+                    half=half,
+                    container=container_shape,
+                    key=key if container_shape == "dict" else "",
+                    shape=SHAPE_ENTRY,
+                )
+            )
+        elif isinstance(entry, (int, float)):
+            rows.append(
+                _row(
+                    kind,
+                    source=source,
+                    payload={"name": str(key)},
+                    points=int(entry),
+                    half=half,
+                    container=container_shape,
+                    key=key if container_shape == "dict" else "",
+                    shape=SHAPE_SCALAR,
+                )
+            )
+        elif isinstance(entry, str) and entry.strip():
+            rows.append(
+                _row(
+                    kind,
+                    source=source,
+                    payload={"text": entry},
+                    half=half,
+                    container=container_shape,
+                    key=key if container_shape == "dict" else "",
+                    shape=SHAPE_TEXT,
+                )
+            )
+        else:
+            rows.append(
+                _row(
+                    kind,
+                    source=source,
+                    payload={"raw": entry},
+                    half=half,
+                    container=container_shape,
+                    key=key if container_shape == "dict" else "",
+                    shape=SHAPE_RAW,
+                )
+            )
+            notes.append(f"a {kind.replace('_', ' ')} line nothing can read ({entry!r})")
+    return rows, notes
+
+
+def _readouts(
+    point_buy: dict, sheet: dict, *, source: str, point_buy_half: str = HALF_POINT_BUY
+) -> tuple[list[dict], list[str], list]:
+    """The four readout collections, read through the same fallback chain the renderer uses."""
+    kind_for_field = {
+        "morphs": SheetEntry.KIND_MORPH,
+        "egoTraits": SheetEntry.KIND_TRAIT,
+        "sleights": SheetEntry.KIND_SLEIGHT,
+        "gear": SheetEntry.KIND_GEAR,
+    }
+    rows: list[dict] = []
+    notes: list[str] = []
+    read: list[tuple[str, str]] = []
+    for field, _heading in READOUT_FIELDS:
+        half, container = _chain(point_buy, sheet, field, point_buy_half=point_buy_half)
+        if half is None:
+            continue
+        made, said = _design_rows(kind_for_field[field], container, source=source, half=half)
+        rows.extend(made)
+        notes.extend(said)
+        read.append((half, field))
+    return rows, notes, read
+
+
+def _chain(point_buy: dict, sheet: dict, field: str, *, point_buy_half: str = HALF_POINT_BUY) -> tuple[str | None, Any]:
+    """Where a field is read from: the point-buy half first, then the life-path sheet.
+
+    Mirrors the renderer, including the part that matters most -- an entry in the *second* half is
+    only read when the first half has nothing to say, so a document holding both is read as holding
+    the first.
+
+    ``point_buy_half`` is what the first half is *called* for this document: a bare document is read
+    by the renderer as a point-buy half made of the document itself, so its collections are at the
+    root, and a row that said ``pointBuy`` about one would point at a half that is not there.
+    """
+    for half, holder in ((point_buy_half, point_buy), (HALF_SHEET, sheet)):
+        container = holder.get(field)
+        if isinstance(container, (dict, list, tuple)) and container:
+            return half, container
+    return None, None
+
+
+def document_to_rows(document, *, source: str) -> Conversion:
+    """Read a sheet document into rows. Writes nothing, and needs no database.
+
+    ``source`` is which of the four population methods handed the document over, and it is stamped
+    on every row rather than on the sheet (D72 Q1).
+    """
+    raw = raw_document(document)
+    point_buy, sheet = _halves(document)
+    bare = not sheet and "pointBuy" not in raw and "lifePath" not in raw
+    half_of_point_buy = HALF_ROOT if bare else HALF_POINT_BUY
+
+    rows: list[dict] = []
+    notes: list[str] = []
+    #: Which (half, field) collections the rows actually took, so the remainder keeps every one they
+    #: did not. A collection the rows did not read has to stay in the remainder: the renderer's
+    #: fallback chain means a document can hold one that nothing would ever show, and losing it in a
+    #: round trip would be losing data rather than tidying it.
+    read: list[tuple[str, str]] = []
+
+    # Aptitudes: a bare number per aptitude, read through the fallback chain.
+    half, container = _chain(point_buy, sheet, "aptitudes", point_buy_half=half_of_point_buy)
+    if half is not None:
+        read.append((half, "aptitudes"))
+        for key, value in container.items():
+            if isinstance(value, dict):
+                rows.append(
+                    _row(
+                        SheetEntry.KIND_APTITUDE,
+                        source=source,
+                        reference=str(key),
+                        payload=value,
+                        half=half,
+                        key=str(key),
+                        shape=SHAPE_ENTRY,
+                    )
+                )
+                continue
+            points = _number(value)
+            if points is None:
+                rows.append(
+                    _row(
+                        SheetEntry.KIND_APTITUDE,
+                        source=source,
+                        reference=str(key),
+                        payload={"raw": value},
+                        half=half,
+                        key=str(key),
+                        shape=SHAPE_RAW,
+                    )
+                )
+                notes.append(f"an aptitude nothing can read ({key!r} -> {value!r})")
+                continue
+            rows.append(
+                _row(
+                    SheetEntry.KIND_APTITUDE,
+                    source=source,
+                    reference=str(key),
+                    payload={"name": str(key)},
+                    points=points,
+                    half=half,
+                    key=str(key),
+                    shape=SHAPE_SCALAR,
+                )
+            )
+
+    # The four readouts.
+    made, said, used = _readouts(point_buy, sheet, source=source, point_buy_half=half_of_point_buy)
+    rows.extend(made)
+    notes.extend(said)
+    read.extend(used)
+
+    # Languages: a list of strings the document states outright.
+    half, container = _chain(point_buy, sheet, "languages", point_buy_half=half_of_point_buy)
+    if half is not None:
+        read.append((half, "languages"))
+        made, said = _design_rows(SheetEntry.KIND_LANGUAGE, container, source=source, half=half)
+        rows.extend(made)
+        notes.extend(said)
+
+    # Motivations, skill packs and reputations live in the point-buy half and nowhere else.
+    for field, kind in (
+        ("motivations", SheetEntry.KIND_MOTIVATION),
+        ("skillPacks", SheetEntry.KIND_SKILL_PACK),
+        ("reputations", SheetEntry.KIND_REP),
+    ):
+        container = point_buy.get(field)
+        if not isinstance(container, (dict, list, tuple)) or not container:
+            continue
+        read.append((half_of_point_buy, field))
+        made, said = _design_rows(kind, container, source=source, half=half_of_point_buy)
+        rows.extend(made)
+        notes.extend(said)
+
+    # Skills are the one collection with a shape of their own: keyed by identity or by name, and
+    # always read from the point-buy half.
+    skills = point_buy.get("skills")
+    if isinstance(skills, dict) and skills:
+        read.append((half_of_point_buy, "skills"))
+        made, said = _design_rows(SheetEntry.KIND_SKILL, skills, source=source, half=half_of_point_buy)
+        rows.extend(made)
+        notes.extend(said)
+
+    # A line collection sitting where nothing reads it is a line no sheet would ever show. The rows
+    # keep it either way -- it stays in the remainder -- but a reader is told rather than left to
+    # notice. The renderer skips these in silence; this is the one place that says so.
+    if not bare:
+        for field in sorted(field for field in LINE_FIELDS.values() if field in raw):
+            notes.append(f"the document holds {field} at its root, where nothing reads them")
+        for kind in sorted(POINT_BUY_ONLY):
+            field = LINE_FIELDS[kind]
+            if sheet.get(field):
+                notes.append(f"the life-path half holds {field}, which nothing reads")
+
+    return Conversion(rows=rows, remainder=_remainder(raw, read), notes=notes)
+
+
+def _holder_at(document: dict, half: str):
+    """The dict a half's collections live in, or ``None`` when that half is not there at all.
+
+    Deliberately does not create anything: a remainder is built by *removing* what the rows took,
+    and inventing a half to remove from would put an empty `pointBuy` into a document that never
+    had one.
+    """
+    if half == HALF_SHEET:
+        life_path = document.get("lifePath")
+        sheet = life_path.get("sheet") if isinstance(life_path, dict) else None
+        return sheet if isinstance(sheet, dict) else None
+    if half == HALF_POINT_BUY:
+        point_buy = document.get("pointBuy")
+        return point_buy if isinstance(point_buy, dict) else None
+    return document
+
+
+def _remainder(raw: dict, read: list) -> dict:
+    """The document with the collections the rows took out of it taken out.
+
+    Only what was read is removed, and only from the half it was read from. Everything else stays,
+    including a collection sitting where the renderer's fallback chain would never reach it -- that
+    one is kept rather than tidied away, because a round trip that quietly drops a collection is not
+    a round trip.
+    """
+    remainder = deepcopy(raw) if isinstance(raw, dict) else {}
+    for half, field in read:
+        holder = _holder_at(remainder, half)
+        if holder is not None:
+            holder.pop(field, None)
+    return remainder
+
+
+def _value_for(row: dict):
+    """What a row puts back into the document, from the shape its payload is in."""
+    shape = (row.get("provenance") or {}).get("shape")
+    payload = row.get("payload") or {}
+    if shape == SHAPE_SCALAR:
+        return row.get("points")
+    if shape == SHAPE_TEXT:
+        return payload.get("text", "")
+    if shape == SHAPE_RAW:
+        return payload.get("raw")
+    return payload
+
+
+def _holder(document: dict, half: str) -> dict:
+    """The dict a half's collections live in, made if it is not there yet."""
+    if half == HALF_ROOT:
+        return document
+    if half == HALF_SHEET:
+        life_path = document.setdefault("lifePath", {})
+        if not isinstance(life_path, dict):
+            life_path = document["lifePath"] = {}
+        sheet = life_path.setdefault("sheet", {})
+        if not isinstance(sheet, dict):
+            sheet = life_path["sheet"] = {}
+        return sheet
+    point_buy = document.setdefault("pointBuy", {})
+    if not isinstance(point_buy, dict):
+        point_buy = document["pointBuy"] = {}
+    return point_buy
+
+
+def rows_to_document(conversion: Conversion) -> dict:
+    """Put the rows back into the document they were read from.
+
+    The remainder comes back with them, so this is a *round trip* rather than an export: what comes
+    out is what went in, down to the collections' own keys. Serialising a sheet for MeshNet without
+    its remainder is a different job, and a later one.
+    """
+    document = deepcopy(conversion.remainder)
+    if not isinstance(document, dict):
+        document = {}
+    appended: dict[tuple, list] = {}
+    for row in conversion.rows:
+        provenance = row.get("provenance") or {}
+        half = provenance.get("half") or HALF_POINT_BUY
+        field = LINE_FIELDS[row["kind"]]
+        holder = _holder(document, half)
+        container_kind = provenance.get("container") or "dict"
+        if container_kind == "list":
+            # A list is rebuilt in the order the rows come back in, which is the order they went in.
+            column = appended.setdefault((id(holder), field), [])
+            if field not in holder:
+                holder[field] = column
+            column.append(_value_for(row))
+            continue
+        column = holder.get(field)
+        if not isinstance(column, dict):
+            column = {}
+            holder[field] = column
+        key = provenance.get("key")
+        if not key:
+            key = (row.get("payload") or {}).get("name") or row.get("reference") or str(len(column))
+        column[key] = _value_for(row)
+    return document
+
+
+def resolve_entry(reference: str):
+    """The compendium entry a reference names, or ``None`` when nothing -- or more than one -- does.
+
+    Exact or nothing, and that is the point rather than caution for its own sake: a fallback that
+    matched *almost* a key was removed from `sheet_render_service` on purpose, because a name taken
+    from a lookup that nearly matched is worse than an honest "cannot name this". A reference is
+    seen on a sheet only because a document stated it, and the document's uid reads
+    ``type:pack:key`` while `Ep2Entry.entry_id` is usually the bare key and sometimes ``pack:key``
+    -- so both are tried, and both have to be unambiguous.
+
+    Where a design is *named* is Q19, and the user answered it: the compendium wins and the designs
+    the server ships are the fallback, because the shipped data is known to be out of date.
+    """
+    text = str(reference or "").strip()
+    if not text:
+        return None
+    parts = [part for part in text.split(":") if part]
+    candidates = {parts[-1]}
+    if len(parts) >= 2:
+        candidates.add(f"{parts[-2]}:{parts[-1]}")
+    matches = list(Ep2Entry.objects.filter(entry_id__in=sorted(candidates))[:2])
+    return matches[0] if len(matches) == 1 else None
+
+
+def write_entries(dossier, conversion: Conversion) -> list[str]:
+    """Store a conversion's rows against a dossier, resolving each reference to an entry.
+
+    Returns one note per reference nothing answers to. A note is not a failure: the row is written
+    either way, with its reference intact, because an unmatched reference stays *reportable* rather
+    than being dropped (Q9).
+    """
+    notes: list[str] = []
+    made: list[SheetEntry] = []
+    for row in conversion.rows:
+        reference = row.get("reference") or ""
+        entry = resolve_entry(reference)
+        if reference and entry is None:
+            notes.append(f"nothing in the compendium answers to {reference}")
+        made.append(
+            SheetEntry(
+                dossier=dossier,
+                entry=entry,
+                **{field: row.get(field) for field in ROW_FIELDS if field != "reference"},
+                reference=reference,
+            )
+        )
+    SheetEntry.objects.bulk_create(made)
+    return notes
