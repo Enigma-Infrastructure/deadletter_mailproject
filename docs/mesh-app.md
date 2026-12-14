@@ -5947,3 +5947,57 @@ change, nothing re-pointed yet.
 4. **Not in this slice:** re-pointing the renderer's input, the embed's post endpoint, the two new
    `source_system` values, the hand-submitted form. Each is its own slice; the renderer follows
    immediately because the equivalence pin is written to make it safe.
+
+—-
+
+## 55. As-built — the sheet becomes rows, and what the converter could not keep (2026-12-14, D72 slice 1)
+
+Written after the code, against what it actually does. Two commits: `6fa8f50` (the model) and
+`ba45198` (the converter).
+
+**What the model settled.** `SheetEntry` is (dossier, kind, entry, reference, payload, points,
+source, provenance). Three of those are the point of it: `entry` is the compendium link; `reference`
+is the identity as the document stated it, kept whether or not anything resolves it, because an
+unmatched reference has to stay *reportable*; and `source` is per row rather than per sheet, since a
+hand-edited sheet holds lines from more than one method. The link is `SET_NULL` — `PROTECT` would
+put a player's sheet in the way of reseeding the corpus, and `CASCADE` would take the line off the
+sheet without a word.
+
+**What the converter had to be told twice.** The reading is lossless and the link additive, and the
+round trip is asserted as *equality with the document* rather than as render-equivalence. That pin
+earned its place immediately by finding two bugs that reading did not:
+
+1. Stripping the remainder removed *every* line collection from all three places a line can sit. A
+   `morphs` in the life-path half — which the converter never reads, because the point-buy half
+   answers first — would have vanished from the document on the way back. Harmless on this week's
+   sheets, and not harmless on a sheet that has one.
+2. `_chain` called the first half `pointBuy`. The renderer reads a *bare* document as a point-buy
+   half made of the document itself, so a bare document keeps its collections at the root, and
+   nothing was stripped at all.
+
+Both are one mistake in two places: assuming the document's shape instead of taking it from the one
+reader that already knows it.
+
+**Q19, answered.** The compendium names a design, and the designs the server ships are the fallback.
+The user's reason: *"as we know the bubz system is out of date/missing data entries. And as
+discussed, we need to add more data to the system."* That makes the link the thing a sheet displays,
+which is what slice 2 spends. Resolution is exact or nothing in the meantime: a uid reads
+`type:pack:key` while `Ep2Entry.entry_id` is usually the bare key and sometimes `pack:key`, so both
+are tried and both have to be unambiguous — two answers leave the row unlinked and reported, which
+is the rule `sheet_render_service` removed a fallback over.
+
+**What the pin does not cover.** The exact round trip leans on the `remainder`, so it proves the
+*rows* carry every line and does not prove the rows carry the whole document. `packs`, `type` and the
+`lifePath` audit trail are held aside rather than modelled. That is honest while the document is
+still in `raw_data`, and it becomes a gap the moment anything deletes it: **nothing may delete
+`raw_data` before the remainder is modelled.**
+
+**Deliberately not built:** the renderer's input change, the embed's post endpoint, the two missing
+`source_system` values, the hand-submitted form, and inline admin for the rows.
+
+**Next, and what it needs:** re-point `sheet_view` from the document to the rows. Its output contract
+is already pinned by 49 tests, so this is a substitution behind a stable shape — and the round-trip
+pin is what makes it safe, because a re-point that renders differently is then a failing test rather
+than a report from a player.
+
+*Decided by: the user.*
