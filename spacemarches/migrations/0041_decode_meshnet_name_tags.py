@@ -21,6 +21,12 @@ What this does, and what it deliberately does not:
 * leaves ``raw_data`` alone. The stored document keeps its tags on purpose - it has to stay
   importable back into MeshNet.
 
+Slug comparison is case-insensitive, for the reason 0040 records: production is MariaDB with a
+case-insensitive ``utf8mb4`` collation and development is case-sensitive SQLite, so a comparison that
+is case-insensitive is correct under both. Here it matters at the save, not at an ALTER: assigning
+``curi`` beside an existing ``Curi`` would be accepted by SQLite and refused by the unique index on
+production.
+
 The decode is inlined rather than imported from ``character_sync_service`` so that a later change to
 that service cannot change what this migration did. A name that decodes to nothing (the encoder's
 ``"i_"`` sentinel) is left as it is rather than blanked, and is reported.
@@ -73,9 +79,12 @@ def backfill(apps, schema_editor):
         renaming.append(row)
 
     # Everything not being decoded keeps its address, and those addresses are reserved first.
-    taken = set(
-        Dossier.objects.exclude(pk__in=[row.pk for row in renaming]).values_list("slug", flat=True)
-    )
+    taken = {
+        slug.casefold()
+        for slug in Dossier.objects.exclude(
+            pk__in=[row.pk for row in renaming]
+        ).values_list("slug", flat=True)
+    }
 
     planned = {}
     for row in renaming:
@@ -86,10 +95,10 @@ def backfill(apps, schema_editor):
             or "character-%s" % row.pk
         )
         candidate, counter = base, 1
-        while candidate in taken:
+        while candidate.casefold() in taken:
             counter += 1
             candidate = "%s-%d" % (base[:140], counter)
-        taken.add(candidate)
+        taken.add(candidate.casefold())
         planned[row.pk] = (decoded, candidate, row.slug)
 
     # Clear before assigning. `slug` is unique on its own, so a row cannot take an address that

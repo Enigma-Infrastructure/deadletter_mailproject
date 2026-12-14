@@ -5,6 +5,14 @@ a public address and the second one shadowed the first. The data pass keeps the 
 slug and renames the rest, and it reports what it renamed - because a slug is a URL, and a rename
 is a broken link.
 
+The comparison is case-insensitive on purpose. Production runs MariaDB with ``utf8mb4`` and no
+collation set (``settings_production.py``), so its default collation is case-*insensitive*, and the
+unique index this migration adds will reject two rows differing only in case. Development runs
+SQLite, which is case-*sensitive*. Comparing case-insensitively is the stricter of the two and
+therefore correct under both: it cannot let through a pair the database would refuse. Without it, a
+database holding ``Curi`` and ``curi`` would pass the data pass on SQLite and fail the ALTER on
+MariaDB - after the data pass had already committed, since MariaDB DDL is not transactional.
+
 The historical model has no custom ``save``, so the per-row update below writes the slug and
 nothing else; the ordering is by pk so the result is deterministic and re-runnable.
 
@@ -25,10 +33,10 @@ def uniquify_slugs(apps, schema_editor):
     for dossier in Dossier.objects.order_by("pk").iterator():
         base = (dossier.slug or "").strip() or ("character-%s" % dossier.pk)
         candidate, counter = base, 1
-        while candidate in taken:
+        while candidate.casefold() in taken:
             counter += 1
             candidate = "%s-%d" % (base[:140], counter)
-        taken.add(candidate)
+        taken.add(candidate.casefold())
         if candidate != dossier.slug:
             renames.append((dossier.pk, dossier.character_name, dossier.slug, candidate))
             dossier.slug = candidate
