@@ -335,6 +335,13 @@ reference.
   `ReputationGrant` being user-scoped. Nothing is built (BD3): the pass writes no rep, so what
   changes now is the recorded intent and where the hook already sits
   (`ClearanceGated.required_rep_network` / `required_rep_value`, `models.py:1172-1180`).
+* **BD7 - the sheet belongs to the dossier, and the character is the actor wearing it. DECIDED (the
+  user) 2026-12-14; CODED (`spacemarches/migrations/0044_the_dossier_owns_the_sheet.py`,
+  `mesh-app.md` section 58).** D72's sheet - compendium references plus custom fields - is owned by
+  the dossier, so a dossier of any kind can have one, a dossier may hold several (one per actor: the
+  snapshot model), and the actor is optional, because a location's or a polity's sheet has none. This
+  is the first decision here that is *coded* rather than recorded, and it is what makes BD2's
+  capability claim true of a **sheet** and not only of the clearance ladder and the instrument menu.
 
 ### 7.3 What is missing precisely
 

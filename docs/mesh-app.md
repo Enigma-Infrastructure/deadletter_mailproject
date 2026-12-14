@@ -6054,6 +6054,9 @@ is now **one FK**: the rows hang off `Sheet`, so re-pointing `Sheet` is a migrat
 no row moves. That is the reason `Sheet` is a record of its own rather than fields on the character.
 **Open:** can a dossier whose `kind` is not a character — a location, a polity — have a sheet?
 `GeneratedCharacter` is the only thing a `Sheet` can hang off today, so today the answer is no.
+***Wrong in place, answered the same day (§58): the user chose the other reading. `Sheet` belongs to
+the dossier, and the character is the actor wearing it. Everything above about the rows hanging off
+`Sheet` stands, and so does the sentence about the cost — it was one FK, and 0044 is that FK.***
 
 **Deliberately not built:** the renderer's input change (2b), the embed's post endpoint (2d), export
 (2c), the two missing `source_system` values, the hand-submitted form, import, inline admin for the
@@ -6063,7 +6066,68 @@ rows, and modelling the remainder.
 serving MeshNet a document while the rows are the record. It has to stay importable (D71).
 
 *Decided by the user:* D72, its four sources, rows-as-the-record, the compendium answering. *Decided
-here:* the rows hang off `Sheet`, and `Sheet` is actor-keyed — flagged above for confirmation.
+here:* the rows hang off `Sheet` — re-keyed to the dossier the same day, §58.
+
+*Decided by: the user.*
+
+## 58. D72 slice 2a re-keyed — the dossier owns the sheet (`f1112b5`, 2026-12-14)
+
+**The four answers this slice was given.** *The anchor:* re-key to the dossier now, built here.
+*`raw_data` on save:* freeze it as the insurance copy — slice 2d writes rows and leaves `raw_data`
+exactly as it was when the sheet was converted, which is what §55 keeps it for. *Revisions:* keep
+storing the document on every accepted save, so nothing about history changes under the cutover. *The
+lane after 2d:* the corpus measurement first, plus reviewing the pending EP import files to see whether
+that import covers the designs a sheet can name.
+
+**The decision.** Asked the question §56 flagged, the user answered the other reading. So `Sheet`
+belongs to the **dossier** — the tracked entity (BD1) — and the character becomes the actor *wearing*
+it: `Sheet.character` is nullable (`SET_NULL`), because a location's or a polity's sheet has no actor
+to name and removing the actor should not remove the sheet; `Sheet.dossier` is the owner (`CASCADE`),
+because deleting the tracked entity is what should take its sheets and their rows.
+
+**Why this was cheap, and why it was worth doing before 2d.** The rows hang off `Sheet`, so nothing
+moved — 0044 is one added FK, one altered nullability and one ordering, on a table created two
+migrations earlier in the same unpushed batch. Doing it *before* the embed's POST writes rows (2d)
+means the write path is built once against the anchor that will still be there later. It also settles
+what a non-character sheet *is*: `Sheet.character` null on a dossier that is a location — the case the
+actor-keyed model could not express at all.
+
+**A dossier may hold several sheets**, which is the snapshot model in the user's own words: *"the
+'hub' of a character needs to hold many different timeline 'snapshots' … each sheet is an 'actor' of
+the larger bucket"*. One per actor still holds — `character` is a one-to-one when it is set — so a
+second sheet for the same actor is a mistake rather than a snapshot.
+
+**The migration is three steps, and it earned that on its first run.** `dossier` cannot be added
+`NOT NULL` in one go: the autodetector cannot infer it (no default would mean anything), and on a
+database that already holds sheets the column arrives null and the constraint refuses the rebuild —
+which is what happened here, on the dev database's two probe sheets from this session's own
+measurements. So the column is added nullable, `adopt_the_owners` gives each standing sheet the owner
+it always had (read through its character), and the constraint lands once every row has one. A sheet
+whose character has no hub has no owner and no way to be given one, and is removed. On the server
+there is nothing to adopt, because `spacemarches_sheet` is created by 0043 in the same unpushed batch
+— but a developer's database is not the server's, and under MariaDB a failed migration does not roll
+back.
+
+**What the write path refuses.** `write_sheet` derives the owner from the character's hub and raises
+rather than writing an unowned, unreachable sheet. A sheet with *no* actor — a location's — has no
+writer yet: that is a new argument on the function rather than a new table, and it is flagged here
+rather than guessed at.
+
+**Pins** (`test_sheet_entries.py`, 25 tests in the file): the dossier's removal takes the sheets and
+their rows; the character's removal leaves the sheet standing, unnamed; a sheet can have no actor at
+all; a dossier may hold several; a second sheet for the same actor is an integrity error; a hubless
+character is refused.
+
+**Deliberately not built:** a writer for a sheet that has no actor; everything named in §57 and §56.
+
+**Next: 2d — the embed's POST becomes a row write**, with the anchor now settled. The merge base
+becomes the sheet's live document rather than `raw_data`, `raw_data` is left frozen, and
+`SheetRevision` keeps storing the document per accepted save. `save_sheet_document`'s authorization,
+size cap, validation, `summary` and name derivation all stay exactly as they are.
+
+*Decided by the user:* the dossier owns the sheet; `raw_data` is frozen as the insurance copy;
+revisions keep their documents. *Decided here:* the three-step migration, and that a hubless character
+is refused rather than given an owner.
 
 *Decided by: the user.*
 

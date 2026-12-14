@@ -284,16 +284,20 @@ the user: **Q1** which "import" means (a character file, or the corpus), **Q2** 
 record or an index over it (**the load-bearing one**), and **Q3** what becomes of the embedded
 builder's authority. Read §54 before building anything further on the block model above.
 
-### Where D72's rows hang (slice 2a, `fb34fc5`)
+### Where D72's rows hang (slice 2a, `fb34fc5`; re-keyed `f1112b5`)
 
 Slice 2a (`mesh-app.md` §56) makes the rows the record and gives them a record of their own: `Sheet`,
-one per **character**, holding the document's `remainder`, the sheet's source and its revision
-marker. It is actor-keyed because the actor is what holds the document (`raw_data`, and
-`SheetRevision` beside it), and because the snapshot model above says *a sheet is an actor of the
-larger bucket*. The tracked entity is still the dossier (BD1, bucket spec §7), which is where the
-timeline, the anchors and the throughlines land — those are already dossier-keyed.
+holding the document's `remainder`, the sheet's source and its revision marker. The rows hang off
+`Sheet` rather than off the dossier or the character, so neither anchor had to be settled twice.
 
-The two readings are **one FK apart**, which is what made this cheap to choose: the rows hang off
-`Sheet`, so re-pointing `Sheet` is a migration on one table and no row moves. **Open:** can a
-dossier whose `kind` is not a character — a location, a polity — have a sheet? `GeneratedCharacter`
-is the only anchor a `Sheet` can hang off today, so today the answer is no.
+**`Sheet` belongs to the dossier**, which is the model above: the tracked entity owns it, and the
+timeline, the anchors and the throughlines already land there (BD1, bucket spec §7). The character is
+the *actor wearing* the sheet — what `Sheet.character` names, and what every code fact pointed at
+(`raw_data` is the document the rows replace, `SheetRevision` beside it) — and it is nullable, because
+a location's or a polity's sheet has no actor. A dossier may hold several sheets, one per actor, which
+is the snapshot sentence above read literally.
+
+***Corrected in place 2026-12-14.*** This section first recorded the actor as the owner and left the
+dossier's case **open** — the two readings were one FK apart. The user answered the other way the same
+day (migration 0044, `mesh-app.md` §58), and because the rows hang off `Sheet` nothing here about the
+rows changed.
