@@ -42,7 +42,14 @@ from .models import (
     HexTileSubmission,
     PlayerCategoryProgress,
 )
-from .services import hex_access, hex_edit_service, hex_engine, hex_service, hex_submission_service
+from .services import (
+    hex_access,
+    hex_duplicate_service,
+    hex_edit_service,
+    hex_engine,
+    hex_service,
+    hex_submission_service,
+)
 from .services.hex_engine import MAX_GRID_RADIUS, MIN_GRID_RADIUS
 from .services.hex_layout import (
     CONTENT_BANDS,
@@ -909,12 +916,16 @@ def api_hex_curate(request, code: str):
 SUBMISSION_PAGE = 40
 
 
-def _submission_payload(submission, request, selectors=None, viewer_pid=None) -> dict:
+def _submission_payload(submission, request, selectors=None, viewer_pid=None, siblings=None) -> dict:
     """One row of the rail, in the shape the rail draws (D28–D31).
 
     `selectors` is the board's own naming pass, computed **once** for the whole page — a rail that
     named each row itself would be one whole-board walk per row, and the names could disagree with
     the canvas beside them.
+
+    `siblings` is the same idea for D64's percentage: this node's evidence-bearing rows, fetched once
+    for the page by the caller. Passed nothing, the row reads its own — which is what the single-row
+    answer wants and why this stays one function rather than two shapes.
 
     Ratings are read from the prefetched manager; a tally is counted here rather than stored, for the
     same reason rep is a sum (nothing to drift).
@@ -991,6 +1002,19 @@ def _submission_payload(submission, request, selectors=None, viewer_pid=None) ->
             "captured_from": submission.captured_from,
             "attachments": submission.captured_attachments or [],
         },
+        # **Advisory, and computed rather than stored (D64, phase 2).** The comparison reads captured
+        # text, which is immutable by design, so a second reading cannot disagree with the first — the
+        # test that separates this from D59's stored `window_ends_at`, which is about a moving frontier.
+        # Nothing refuses on this number; the ruling is a Storyteller's (phase 3).
+        "similarity": (
+            hex_duplicate_service.nearest(
+                submission.tile,
+                submission,
+                rows=(siblings or {}).get(submission.tile_id),
+            )
+            if submission.kind in hex_duplicate_service.EVIDENCE_KINDS
+            else None
+        ),
         "ratings": {
             "count": len(ratings),
             "tally": [
@@ -1120,6 +1144,21 @@ def _read_submissions(request, session) -> JsonResponse:
     # whatever order SQLite chose, and "newest first" that is sometimes wrong is not a sort.
     page = list(rows.order_by("-created_at", "-id")[: SUBMISSION_PAGE + 1])
     truncated = len(page) > SUBMISSION_PAGE
+    # The evidence on the page's own nodes, in one more query (D64, phase 2). Bounded by the **tiles
+    # this page shows** rather than by the whole board, so a row's percentage is measured against every
+    # row a reader can see beside it — no false "nothing like it" for a match that fell off the page —
+    # and a board of a thousand submissions costs nothing extra to read.
+    siblings: dict[int, list] = {}
+    for sibling in (
+        HexTileSubmission.objects.filter(
+            session=session,
+            tile_id__in={r.tile_id for r in page},
+            kind__in=hex_duplicate_service.EVIDENCE_KINDS,
+        )
+        .select_related("participant")
+        .order_by("id")
+    ):
+        siblings.setdefault(sibling.tile_id, []).append(sibling)
     selectors = hex_engine.selector_names(session, include_locked=viewer_is_storyteller)
     viewer_pid = viewer_participant.id if viewer_participant else None
     return JsonResponse(
@@ -1127,7 +1166,13 @@ def _read_submissions(request, session) -> JsonResponse:
             "ok": True,
             "code": session.code,
             "items": [
-                _submission_payload(row, request, selectors=selectors, viewer_pid=viewer_pid)
+                _submission_payload(
+                    row,
+                    request,
+                    selectors=selectors,
+                    viewer_pid=viewer_pid,
+                    siblings=siblings,
+                )
                 for row in page[:SUBMISSION_PAGE]
             ],
             "truncated": truncated,

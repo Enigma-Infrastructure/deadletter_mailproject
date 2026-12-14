@@ -1265,6 +1265,16 @@
     } else {
       html += archiveHtml(item);
     }
+    if (item.similarity) {
+      // **Reported, never enforced** (D64, phase 2): the server compares captured text, which cannot
+      // change, and a percentage is something for a person to weigh. A quote that contains another
+      // quote scores well below 100 — which is exactly why no rule reads this number.
+      var alike = item.similarity.of.same_author
+        ? "your own earlier evidence"
+        : esc(item.similarity.of.by) + "'s evidence";
+      html += '<p class="hex-rail-reason">' + esc(item.similarity.percent) + "% like " + alike
+        + " on this node</p>";
+    }
     if (item.reason) html += '<p class="hex-rail-reason">' + esc(item.reason) + '</p>';
     if (item.resolution) {
       // The wording is the server's (`resolution.by_label`): a chart a board's rule approved has no

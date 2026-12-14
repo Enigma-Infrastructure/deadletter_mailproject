@@ -43,7 +43,13 @@ from spacemarches.models import (
     HexTileClaim,
     HexTileSubmission,
 )
-from spacemarches.services import hex_access, hex_clock, hex_edit_service, hex_engine
+from spacemarches.services import (
+    hex_access,
+    hex_clock,
+    hex_duplicate_service,
+    hex_edit_service,
+    hex_engine,
+)
 from spacemarches.services.hex_edit_service import AccessRefused, HexEditRefused
 from spacemarches.services.hex_layout import CONTENT_BANDS
 
@@ -428,6 +434,24 @@ def submit_evidence(
     with transaction.atomic():
         if _live_submission(tile, participant, HexTileSubmission.KIND_EVIDENCE) is not None:
             raise HexEditRefused("You have already documented this node.")
+
+        # **The same message is not a second submission (D64, phase 1).** An identity that can be
+        # *proved* — the same parsed message, or the same link with no readable id — is refused
+        # outright: re-filing it cannot turn one message into two pieces of evidence. Asked *after* the
+        # live-slot rule, and it excludes refused rows the same way — a rejection asks for the evidence
+        # again, done properly, and that retry is usually the *same* message with the words archived
+        # (`hex_duplicate_service.same_act`; two pre-existing pins settled it).
+        #
+        # A bare paste is untouched by this and cannot be: it has no identity at all (the rule the user
+        # gave when D62 was described), which is what phases 2 and 3 are for.
+        earlier = hex_duplicate_service.same_act(
+            tile, participant, message_id=ids.get("message_id", ""), link=link
+        )
+        if earlier is not None:
+            raise HexEditRefused(
+                "That is the same message you already filed here. Two attempts need two pieces of "
+                "evidence — a different message, or the words themselves."
+            )
         submission = HexTileSubmission.objects.create(
             session=session,
             tile=tile,
@@ -560,6 +584,19 @@ def submit_suggestion(
             HexTileSubmission.KIND_CHART,
             "You have already charted this node. Withdraw that first, or wait for a ruling.",
         )
+        # The same phase-1 identity rule as `submit_evidence`, in the same words — a suggestion is a
+        # chart that *must* carry evidence (D61), so it can be a duplicated act in exactly the same way,
+        # and one spelling of the refusal is the point (D64). Refused rows are excluded here too:
+        # `test_a_rejected_suggestion_may_be_made_again` is the pin that says a refusal does not take
+        # the message with it.
+        earlier = hex_duplicate_service.same_act(
+            tile, participant, message_id=ids.get("message_id", ""), link=link
+        )
+        if earlier is not None:
+            raise HexEditRefused(
+                "That is the same message you already filed here. Two attempts need two pieces of "
+                "evidence — a different message, or the words themselves."
+            )
         submission = HexTileSubmission.objects.create(
             session=session,
             tile=tile,
