@@ -5881,4 +5881,69 @@ rows, so Django validates what arrives and the block it *"owns"* is Django's to 
 - An unmatched reference is **reported, not silently blank** — the same rule Q9 already applies to
   skill names.
 
-*Decided by: the user (the premise). Q1-Q3 are open.*
+*Decided by: the user. Q1-Q3 answered the same day (54.9).*
+
+### 54.9 The decisions (2026-12-14)
+
+All three, by the user:
+
+- **Q1 — a character file.** Import is a Foundry or MeshNet JSON document, or a hand-authored one,
+  loaded onto a dossier. The corpus lane keeps its own name and its own document.
+- **Q2 — rows are the record.** The reasoning, in the user's words: *"What is best long-term? I feel
+  like rows are better, especially when we implement the 'timeline tracking' features."* That is the
+  right frame, and it is worth saying why: a timeline, a fork and a throughline are all relationships
+  *between states*, and a relationship between states is a row. A blob can hold a state but cannot be
+  joined to the state before it, which is exactly why `SheetRevision.changes` has to store JSON paths
+  with both sides of each change today. Rows make the diff a query instead of a stored artefact.
+  The cost, stated rather than hidden: every stored document is converted once, and the read path
+  gains joins where it currently reads a dict.
+- **Q3 — the embed posts to Django.** The embedded builder keeps editing; it posts to a Django
+  endpoint that validates what arrived and writes rows. Django rules on the block rather than the
+  block ruling itself.
+
+### 54.10 The consequence all three answers share: one converter, four callers
+
+Q1, Q2 and Q3 all need the same thing in the same direction — **a MeshNet document turned into
+rows**:
+
+    document -> rows      the embed's post endpoint (Q3), the import method (Q1), and the
+                          one-time conversion of every stored document (Q2)
+    rows -> document      export, which has to stay importable (the D71 rule)
+
+The two hand-written generators — `lifepath` and `pointbuy` — skip it and write rows directly, and
+hand-submitted does too. That is the whole seam: **one converter, four callers**, with the export
+direction being the only thing MeshNet must still be able to read.
+
+### 54.11 Correction to 54.4, made the same day
+
+54.4 said the sheet's compendium reference *is* CM1's reference form and that the question must not be
+answered twice. That is over-constrained, and it made CM1 look like a blocker for the first slice when
+it is not one. Two relations were being conflated:
+
+- **A sheet row references a design.** One row, one target, one value. A nullable FK to `Ep2Entry`
+  beside a custom payload, and it needs no decision at all.
+- **A thing is composed of parts.** An entry referencing entries, with bounds and cycles. That is
+  CM1's typed edge table, and it belongs to the store.
+
+They meet only where a sheet **expands**: a row naming a morph that arrives with its own ware pulls in
+parts, and the traversal is CM1's. Expansion is a later slice, so the first slice depends on no CM
+decision.
+
+### 54.12 The first slice
+
+**The row model, the converter, and the equivalence pin.** No CM dependency, no embed change, no enum
+change, nothing re-pointed yet.
+
+1. `SheetEntry` — (dossier, kind, `Ep2Entry` FK nullable, custom payload, value, source method,
+   provenance). A row *references* or *carries*; it never copies an entry's name into itself.
+2. `document -> rows` and `rows -> document`, the two directions 54.10 needs.
+3. The pins:
+   - **the equivalence pin** — convert a stored document to rows and `sheet_view` produces the *same*
+     output from the rows as it does from the document. This is what makes re-pointing the renderer a
+     substitution rather than a rewrite, and it is the pin to write first.
+   - **the link pin** — rename an `Ep2Entry`, and the sheet shows the new name. Separates *linked*
+     from *copied*.
+   - **the unmatched pin** — a reference that resolves to nothing is reported, not silently blank.
+4. **Not in this slice:** re-pointing the renderer's input, the embed's post endpoint, the two new
+   `source_system` values, the hand-submitted form. Each is its own slice; the renderer follows
+   immediately because the equivalence pin is written to make it safe.
