@@ -4513,3 +4513,33 @@ Unchanged by this pass, and listed so that nothing above reads as progress on th
 nodes** (the user's chosen next slice — recorded, not built), the renderer for frontier/window/rep,
 `discord_bingo.py` not passing `window_hours`, *advance* still not a verb, the challenge-category
 partitioning (D52), Q47 — and **rep held**.
+
+### 41.5 Verified in the browser, and the trap that made it look unverified
+
+Run again after the change: same board, same Storyteller (`ari_check`), the **same tile** as §40.3 —
+`Uncharted-P`, `q = -2, r = 0`, `state: "locked"`, and `locked: false` in that viewer's payload, read
+out of the embedded `#board` JSON on the live page. Then the drawer, `#hex-drawer`:
+
+* **Before the reload:** still the claim block — `MARK IT, AND SAY WHAT SUPPORTS IT`, `Message link`,
+  `Archive the text`, `Mark complete` — and the suggestion box, `SUGGEST WHAT IS BEYOND THE FOG`.
+* **After the reload:** neither. The drawer reads `State | locked`, the disabled *"Locked - Fog of
+  War"* button, `STORYTELLER OVERRIDE`, `EDIT NODE` and `CURATE THIS NODE` — no claim form, no
+  `Mark complete`, no suggestion box.
+
+Same tile, same viewer, same session, one reload apart. The offer that produced §40.3's `400` is gone,
+and the pane now says why in the **tile's** word rather than in this viewer's.
+
+**The trap, which is worth its own line.** The first attempt looked like the fix had simply not worked,
+because the tab was still running the script it had loaded *before* the edits. Django's dev server
+reloads **Python**; it does not reload **the page**, and the pane is one inline `<script>` served with
+the template. The stale page is a perfectly good *before* capture — it is the pre-D63 code, running —
+but a check that reads it and stops concludes the opposite of the truth. **Reload before believing a
+pane result.** It is the same family as §40.2's *"the live state is not the embedded payload"*: in
+both, what is on screen is older than what was just changed.
+
+**What remains on fogged ground, and should.** The **Storyteller override** (`Lock`, `Open`, `Claim`)
+and the **node editor** are not fog-gated, and must not be — that override is the Storyteller's own
+instrument for opening fogged ground, which is the discovery the user's answer named. **`CURATE THIS
+NODE` is on the same footing and is not covered here**: it places a challenge from the library onto a
+node, fogged or not, and whether *that* should also ask the tile's question first belongs to the
+challenge-category partitioning (D52), not this slice. Recorded rather than changed.

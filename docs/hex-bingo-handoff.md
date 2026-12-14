@@ -1597,6 +1597,15 @@ three mutations, exactly three failures, one per pin, each naming its own drift.
 been seen to fail is a claim rather than a check, and the two-sided shape is only worth having if both
 sides can fail.
 
+**D63 was then run in the browser, and holds** (`docs/mesh-app.md` §41.5). Same board, same tile
+`Uncharted-P` (`state: "locked"`, `locked: false` for the Storyteller). Before the reload the drawer
+still offered the claim block and the suggestion box; after it, neither — the drawer reads the tile's
+`State | locked`, the disabled *"Locked - Fog of War"* button, the Storyteller's override, the node
+editor and the curate panel, with no submission form at all. **The first attempt looked like the fix
+had failed**: the tab was running the script it had loaded *before* the edits, because the dev server
+reloads Python and not the page. Reload before believing a pane result — the same family as §40's
+*"the live state is not the embedded payload"*.
+
 **Next, and it is the user's choice.** **D62 repeatable nodes**, per §28's recording. It collides with
 `hex_one_live_submission_per_kind` and needs rulings the user has to give: what makes two evidences the
 same, whether *repeatable* belongs to a node or a mode, and what marking a repeatable node discloses.
