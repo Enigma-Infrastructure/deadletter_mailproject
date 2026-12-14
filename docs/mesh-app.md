@@ -4344,3 +4344,93 @@ Both are D60's, found only because D61 read the same readers:
   **nothing** for a paste. Recorded, not built.
 * **The project-wide suite was not re-run** in this pass's last state; `spacemarches` alone is green
   at 1460.
+
+## 40. The pane, run in a browser — and the half of D61's rule the pane does not implement (2026-12-13, D61)
+
+Commit `dcbb3b6` carries the wiring; this section carries what running the pane said. §39.4 left the
+hazard standing: *"the pane's JavaScript is still executed by nothing."* It is executed now, on a real
+board, in a real session, and the check paid for itself twice — once by confirming the three paths
+that were only argued for, and once by finding a rule the pane states and does not enforce.
+
+### 40.1 What was run
+
+Dev server on `127.0.0.1:8811`, board **`ZXEYHV`** (`goals_map`, radius 3, 37 nodes, empty challenge
+library), signed in as **`ari_check`**, who is the Storyteller. The board is built by `manage.py
+migrate` plus one `create_hex_session` call, so the whole run is reproducible from a clean dev DB.
+Driven through the browser pane, reading the accessibility tree and the DOM rather than screenshots.
+
+### 40.2 What the browser proves
+
+Only the paths a click reached, which is the honest boundary:
+
+* **One box per situation.** The drawer on the centre node — the only open hex on a fresh board —
+offered the claim block and the suggestion box, and the chart form stood down. Marked, the same node
+offered the chart form and the documented-marks list, and the suggestion box stood down.
+* **A suggestion submitted through the real form** → `POST 200` → the rail card read `Suggest a
+frontier node · Open`, tier `Orange`, the author, the title, **`linked, not archived`**, `Open in
+Discord`, `Accept`/`Reject`/`Withdraw`, `Ratings none yet`; log *"Suggestion submitted — the
+Storyteller decides."* That card is D61's kind label and D60's third `captured_from` value rendering in
+the pane for the first time.
+* **A mark with evidence** → `POST 200` → the drawer read **`Evidence: documented`**, and there was no
+*"Document this mark"* form under it, which is D60's fix. The log said `Unlocked 6 adjacent mission
+node(s).` and the board went from one open hex to **seven** — the centre and its six neighbours. That
+is D58's law and §39.2's withdrawal confirmed by observation rather than by argument.
+* **The rail lists the evidence row too**, under its own kind label: `Document a mark · Accepted`, with
+`linked, not archived` on it as well. So the third `captured_from` value is not a suggestion-only
+wording — it is the row's, whichever kind the row is, which is what the three-way `archiveHtml` fix was
+for. (A first read of this during the run said one card rather than two: `postRail` ends by calling
+`loadRail()`, and the read happened before that returned. The count was the check's timing, not the
+pane's behaviour — worth writing down because "the rail has not caught up yet" is indistinguishable
+from "the write did not land" for as long as the request is in flight.)
+* **The dispatch table.** Renaming a `data-rail-action` to a typo in the live DOM made the button say
+*"That button is not wired up. Tell the Storyteller."* The no-fallthrough branch, proven by experiment
+the way `archiveHtml`'s two-way test was found — by feeding it the case it had never seen.
+* **The live state is not the embedded payload.** `postJson`'s success branch does `boardState =
+data.board`, so every successful write replaces the state the page loaded with. The JSON in the page
+is the *load snapshot*; the pane works from the newer thing. This is not a defect and it is not
+subtle once seen, but it cost a wrong reading in this pass (see 40.3), and a reader who compares the
+embedded payload against the pane's behaviour will find them disagreeing and believe the pane.
+
+### 40.3 What it found
+
+* **The pane asks the viewer's question where the rule asks the tile's.** `canSuggestHere` and
+`claimButtonHtml` both test `tile.locked`, and `locked` in this payload is **viewer-relative**:
+`tile.state == "locked" and not viewer_is_storyteller` (`hex_views.py:87`). A **player** is therefore
+gated correctly — the box does not render, and the button reads the disabled *"Locked - Fog of War"* —
+while a **Storyteller**, who sees through the fog, gets `locked: false` on fogged ground and is offered
+both forms. The POST is refused, because `_submittable` refuses on the **tile's** state and does not
+care who is asking: **`400`** on `/api/hex/ZXEYHV/submissions/` for a suggestion on `Uncharted-P`
+(`q = -2, r = 0`, ring 2, `state: "locked"`, on the front line because marking the centre disclosed
+its neighbours). The rule holds; the offer is a lie to the one viewer who can see the ground the rule
+is about. Both of D61's gates are *present* in the pane — this is a wrong question, not a missing gate.
+* **That first reading is recorded, because it is the same mistake in miniature.** This section first
+said `locked` was the Storyteller's *override*, with the fog a second concept behind the same word, and
+that every gate written against `tile.locked` was fog-blind. All of it is wrong. The override **is**
+`state == "locked"`; there is **one** concept, and `locked` is that concept seen from one viewer's
+chair. The payload's key list was read — it carries the raw `state`, unconditionally — without reading
+the line that computes `locked`. A viewer's flag taken for the tile's state: the pane's bug in one
+sentence, made here by a reader who had the file open.
+* **The pane throws the server's refusal away.** `lastError = (res.ok && data.error) || "That
+submission was refused."` — while `postJson` has already parsed `data.error` out of the `400`, and
+every refusal on that endpoint answers `{"ok": false, "error": "<the reason>"}`. So the log showed
+the generic line for a refusal whose reason was *fog*, which is the one word the reader needed.
+* **Not fixed here, and the user has since ruled.** Each of the three is a behaviour change and this
+pass was a check. The fork was real — make the pane ask the tile's question, or keep the offer and let
+the server's refusal be the door with the pane reduced to *explaining* it — and §41 records the answer,
+taken on the first of those.
+
+### 40.4 What is still not covered
+
+* **The suite still runs no browser.** `test_hex_pane_wiring.py` is static — it reads the template —
+so it pins the *wiring*, not the *behaviour*. It would not have caught any of 40.3's findings, because
+all three are correct by reading and wrong at runtime. That is the gap, stated plainly: a test that
+asserts the text of the thing computing it is not the same test as one that asserts the answer.
+* **The grid's hit-testing is still hand-only.** The hexes are SVG groups carrying `role="button"`;
+the harness resolved neither a click point nor a selector for them, so this run dispatched
+`MouseEvent`s at the elements it had located. Every path above is a real delegated event through the
+real handler, but arrow-key focus order, pointer targets and the canvas's own geometry are exactly
+what a browser could check and this pass did not.
+* **One mode, one board.** Everything here is `goals_map`. `bingo_knockout` is the default mode and
+its drawer differs (the `_contested_move` probe of D60 is still an `expectedFailure`), so nothing in
+this section is evidence about it.
+* **Nothing about Discord.** The rail card's *"Open in Discord"* was read, not followed.

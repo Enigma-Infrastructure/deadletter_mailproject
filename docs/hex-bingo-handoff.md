@@ -1463,3 +1463,108 @@ after it, which is the same control that killed the wrong first reading. The alt
 failures cannot print one. What it invalidates is the *absence* of failures: any past run that was
 read as "fine" would have been read from a green count or from nothing at all, and those two look
 different on the terminal and identical in a summary.
+
+## 28. Checkpoint — 2026-12-13: evidence, a suggestion for the frontier, and the pane run in a browser (D60–D61)
+
+**Where the tree is.** Last code commit `dcbb3b6`. `main` is **40 commits above `origin/main`** —
+measured, and `origin/main` is **`e4b9980`** (*"Hand over D34 mid-flight: wiring landed, engine law
+not"*, 2026-12-10), which is a clean ancestor, so this is 40 ahead and **0 behind** rather than a
+divergence. **Nothing is pushed**, and `production-readiness` has not been touched; everything below
+is on `main` and local to this box.
+
+Take the hash from a command rather than from a note. An earlier reading — in this file's own §26.6
+region and in a session summary — named **`cbe91f0`** as `origin/main`; it is not. `cbe91f0` (*"A
+sync, before the engine's open laws are written down"*, 2026-12-13) is a **later** local commit, the
+base §26.6 names for the three rep commits, **34** above `origin/main` and 6 below this head. Two
+refs, both ancestors of `main`, and the wrong one survived a handoff, which is the failure mode this
+document exists to create — so the count and the ahead/behind are the facts worth carrying, and the
+hash is worth ten seconds.
+
+**§27's hazard is closed, not merely noted.** `tblib>=3.2.2` is in `requirements.txt` and installed in
+`.venv`, so `--parallel auto` reports a failure by name again. The section stands as the reason that
+line is there and as the reason not to remove it: without it a *red* parallel run prints nothing, while
+a green one prints honestly — the asymmetry that made it worth pinning.
+
+**What landed since §26.** Two features and their record, in this order:
+
+* **§37 brief** (`7dee759`) — the request assumed three things the code contradicted: "claiming
+evidence" was already *two* acts (mark, then document), a frontier suggestion breaks the rule the
+evidence rests on (nobody can mark fogged ground), and "empty means unsupported" moves Q22's
+required-text rule unless it is drawn narrower.
+* **D60** (`9522e46`) — claiming evidence, and **Q22 reversed**. A bare link now *is* evidence;
+archiving the words is an offer the row records, so `captured_from` gained a third value, `"link"` —
+the one place a pointer differs from an archive. Marking and documenting are **one round trip**, the
+whole act inside `transaction.atomic`, so a refused link leaves nothing. An empty block means *no*
+block, which makes "unsupported" a state rather than a validation failure.
+* **§38** (`3b7ca5a`) and **D61** (`74dd37b`) — a suggestion is a chart that **must** carry evidence and
+**may only** be made on the front line; those two gates are independent and each half is pinned. It
+opens no window, because the frontier moves on marks and the player who *plays* the node owns the
+period. `KIND_SUGGESTION` + migration `0035`; the payload ships `frontier_nodes`.
+* **§39** (`4f49b36`) — the as-built, and **§38.2 withdrawn in place** rather than rewritten, because
+the house pattern is to record what was thought at the time and mark it mine to be wrong.
+* **The pane's wiring** (`dcbb3b6`) — `RAIL_ACTIONS`, a dispatch table with **no fallthrough**: a
+button that is not wired says so instead of filing whatever the last branch handled. Pinned by
+`test_hex_pane_wiring.py`, which reads the template.
+* **§40** (this commit) — the browser check, and the half of D61's rule the pane does not implement.
+
+**The user's answers, which are the design.** *"I would like to make it so a link is valid. However,
+if a link is provided - perhaps a field/line for 'Archive the text'?"* (Q22 reversed.) *"Should not
+allow submission in the first place. Removing fog of war should be an adjacency discovery. Thus - a
+seen frontier node, with a challenge is 'do the challenge'. An empty node should have the submission
+box."* (F1 — and §38.2 died of it.) The suggestion belongs on a **specific empty tile** (F2). And
+`tblib` goes in `requirements.txt`.
+
+**The pane has now been run.** Board `ZXEYHV`, `goals_map`, radius 3, signed in as `ari_check`. A
+suggestion submitted through the real form reached the rail as `Suggest a frontier node · Open` with
+**`linked, not archived`** — D60's third value rendering. A mark with evidence landed and read
+`Evidence: documented`, with the *"Document this mark"* form gone, which is D60's fix. Marking the
+centre unlocked **six** neighbours (one open hex became seven), which is D58's law and §39.2's
+withdrawal confirmed by observation. Renaming a `data-rail-action` to a typo made the button announce
+it was unwired. The dev DB agrees: one claim, and exactly two rows — `evidence/accepted/link` and
+`suggestion/proposed/link`.
+
+**What the browser found, and it is not fixed** (detailed in `docs/mesh-app.md` §40.3):
+
+* **The pane asks the viewer's question where the rule asks the tile's.** `canSuggestHere` and
+`claimButtonHtml` test `tile.locked`, and that flag is **viewer-relative**: `tile.state == "locked" and
+not viewer_is_storyteller` (`hex_views.py:87`). A **player** is gated correctly — no box, and a disabled
+*"Locked - Fog of War"* button — while a **Storyteller**, who sees through the fog, gets `locked: false`
+on fogged ground, is offered both forms, and the POST comes back **`400`** because the server refuses on
+the **tile's** state and does not care who is asking. **The rule holds; the offer is a lie to the one
+viewer who can see the ground the rule is about.** Both of D61's gates are present in the pane, so the
+fault is a wrong question rather than a missing gate — and this bullet's first version said otherwise,
+which `docs/mesh-app.md` §40.3 now records as the same mistake in miniature.
+* **The pane discards the server's refusal reason** — `(res.ok && data.error) || "That submission was
+refused."` — although `postJson` has already parsed that 400's `error`, and the server always sends
+one.
+
+**The fork it left, and the answer.** Each of those is a behaviour change. The fork was real: make the
+pane ask the tile's question so the offer disappears where the server refuses, **or** keep the offer
+and let the server's refusal be the door, in which case the pane's whole job is to *explain* that
+refusal — which is why the discarded reason is not a nicety. **The user took the first: gate the pane,
+and say why.** It lands as **D63** (§41), which is also where the viewer-relative flag is dealt with as
+a thing the next gate-writer can trip on, rather than only as this bug.
+
+**Test counts, measured and not.** `spacemarches` alone: **1463 OK (expected failures=1)** under
+`--parallel auto`, measured at `dcbb3b6`, up from 1444 two features ago. The **project-wide** suite was
+last measured at **1774 OK (skipped=1, expected failures=1)** at `4f49b36` and has **not** been re-run
+since `dcbb3b6`, which added three `spacemarches` tests. `makemigrations --check` is clean (0035 is
+the kind choices).
+
+**Dev-DB residue, and it is disposable.** `db.sqlite3` is a runtime artifact — untracked and
+gitignored — so board `ZXEYHV`, the `ari_check` account, the centre's mark and the proposed suggestion
+are all local scratch, reproducible with `migrate` plus one `create_hex_session`. Nothing in the
+record depends on them.
+
+**Still open.** **D62, repeatable nodes** — recorded, not built: repeatable nodes may be duplicated and
+all submit into one ledger; unlocking one does **not** unlock another; and a second attempt needs a
+*different* evidence, which collides with `hex_one_live_submission_per_kind` and needs a rule for what
+makes two evidences the same (`message_id` for a link, **nothing** for a paste). Also open: nothing
+renders the frontier, the window or rep; `services/discord_bingo.py` still does not pass
+`window_hours`; "advance" is not a verb; the challenge-category partitioning (D52); Q47. And **rep
+stays held**.
+
+**Two habits that still matter here.** Stage explicit paths — **never `git add -A`**, because several
+sessions share this checkout. And the vendored bundles under `spacemarches/static/spacemarches/meshnet-embed/`
+are byte-fingerprinted, so `.gitattributes` (`-text`) is the line-ending lever for them and
+`core.autocrlf=false` is still the wrong one.
