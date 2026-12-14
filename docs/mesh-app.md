@@ -5149,3 +5149,136 @@ the dev database was at `0035`, not the `0039` the handoff carried. `db.sqlite3`
 (gitignored, rebuilt by `manage.py migrate`), so this is a *note* being stale rather than a worktree
 problem — but the 500 read like a broken build and was nothing of the sort. `migrate` applied
 `0036`–`0039` and the canvas returned 200 with the board intact (37 tiles).
+
+## 50. Brief — the web board's last reach, and the piece of it that is not a rendering job (2026-12-14, D67–D69)
+
+Asked for as a direction: *"Lets complete the web board, and then we will push to production-readiness.
+Leaving discord for later."* So this pass finishes the web surface and stops there. The promotion is a
+separate, explicit step and nothing here touches `production-readiness`; Discord is deferred by the same
+sentence and is not quietly pulled in.
+
+Three answers came back before any code, and the third one changed the scope of the pass.
+
+### 50.1 What the request assumed that was not true
+
+* **"Four gates never ask the flag" is right, and the fact is already on the page.** D66 put
+  `"is_repeatable": bool(tile.is_repeatable)` in `_tile_payload`'s **base** dict (`hex_views.py:117`), so
+  the client holds it and never reads it. The server already frees the second attempt too:
+  `_live_submission` returns `None` for a repeatable node (`hex_submission_service.py:367`) and all three
+  doors ask it. So the visible half is four predicates in one file — not plumbing, and not a service
+  change.
+* **`claimVerb` is not a gate that can be opened.** It answers *"what does pressing the button do"* with
+  one value, and on a shared board that value is `"unclaim"` **because** you hold a mark (`:945`). On a
+  repeatable node "mark again" and "take the mark back" are the same button. That is a decision, not a
+  predicate edit — and it is why this pass does not start with `saveTile`.
+* **§34's "the frontier is not rendered and not read" is half stale.** *Not read* stopped being true at
+  D61: `isFrontier` (`:1439`) gates the suggestion box. The frontier is **undrawn**, not unread — and
+  drawing it is a real slice, because the front line is exactly where the one verb a frontier node offers
+  lives.
+
+One correction to §49's own account, for the reader who takes it at face value: the four gates were right,
+the reasoning that all of it is "the same frontier/rep renderer work" was too quick. Two of the four are
+rendering. The other two are a rule the client does not yet agree with the server about (§50.4).
+
+### 50.2 The window is not a rendering job, and that was already decided
+
+§36.4 recorded it: *"Nothing renders the window. The field has readers but no consumer: no view, no
+template, no bot command."* The stronger form, measured rather than quoted: **`open_window_submissions`
+has no callers anywhere outside its own tests.** §36.4 also says why — *"'Advance' is still not a verb…
+there is nothing to advance into yet — D44b's buildings are not built"* — and §31.2 rules out a
+consequence that could be rendered: *"Expiry does not change any submission's fate; it ends the
+opportunity."*
+
+So windowing the board is one of three things and never a paint job: leave it where §36.4 left it, ship an
+advisory that says out loud nothing happens at expiry, or build `advance` and pull `D44b` in. **The user's
+answer is the advisory.** Recorded as a status change, because it moves a line this project had already
+drawn: the window goes from *deliberately unbuilt* to *rendered advisory only*. What stays unbuilt is the
+consequence, and that is now the only part of it that is.
+
+### 50.3 The three answers this pass is built on
+
+| | ruling |
+| --- | --- |
+| **Repeat + unmark** | **One button.** The drawer's slot reads *Mark again*; taking the mark back moves to its own control rather than standing as a second button beside it. |
+| **Disclosure** | **The offer is the telling.** Nothing new is shown to a player about the flag; the Storyteller's checkbox stays the only place the rule is named. |
+| **The window** | **An advisory countdown**, with the line that nothing happens at expiry shipped beside it — the countdown and the disclaimer are one change or neither. |
+
+### 50.4 What is in scope, and the gate that is not a one-liner
+
+**D67 — the flag reaches the player.** Four predicates. The last two rows are where the scope actually is.
+
+| gate | line | today | after |
+| --- | --- | --- | --- |
+| `claimVerb` | 945 | a held claim ⇒ `"unclaim"` | a repeatable node ⇒ `"claim"`, and the take-back becomes its own control |
+| `documentFormHtml` | 1570 | hides once documented | `isDocumented(tile) && !tile.is_repeatable` |
+| `canChartHere` | 1432 | `tile.empty` | `(tile.empty ‖ tile.is_repeatable)`, minus a live rival kind |
+| `canSuggestHere` | 1452 | `tile.empty && isFrontier` | the same terms, on the same node |
+
+**The gate that is not a one-liner.** Widening the two `tile.empty`-keyed gates is not
+`‖ tile.is_repeatable`. On a repeatable node a second attempt of *the same kind* is free, but
+`_refuse_rival_kind` (`:376`) deliberately does not read the flag (§49) — so a player holding an accepted
+**suggestion** on a repeatable node would be offered a chart form the server refuses (`:288`), and the
+mirror holds at `:585`. That is D63's bug class exactly: a form whose only outcome is a refusal, offered
+by a client that could have known better. It is a defect whether or not this pass introduces it.
+
+The fix needs no payload field. The rail already carries `kind`, `state` and `by_me` per row, so the
+client can see its own live rival on the node without the server saying anything new.
+
+**Consequence, flagged rather than fixed quietly.** The same predicate closes one *existing* reachable
+refusal: a chart proposed on an empty frontier node leaves the node empty (`is_empty` is about content, and
+a proposal writes none), so the suggestion box is offered today and refused at `:585`. Once the client
+knows its own live rival, that box stops appearing. It is the same defect, found by reading instead of by a
+browser this time — the browser found the D63 instance, and this one has been reachable since D61.
+
+Also corrected in passing, because a stale reason is read as a justification: `documentFormHtml`'s comment
+justifies the gate with *"the one-live-row constraint refuses a second evidence row"*, a constraint D62
+removed (§49.4). The gate's outcome was merely conservative; its stated reason is false.
+
+**D68 — the window's advisory countdown.** `window_ends_at` into `_submission_payload` (`hex_views.py:932`)
+and one line on the proposal's rail card (`railCardHtml`, `:1240`), which already has the slot
+`formatWhen` fills (`:1253`). Three choices, each with a reason:
+
+* **The instant only, and no second classification.** A derived `window_open` boolean would be a second
+  answer to the question the line is already answering, and nothing decides on either — §31.2 again.
+* **Static, not ticking.** Nothing in this app pushes (D43); a countdown that ticked would be the only
+  live thing on a page whose whole model is *derived when someone looks*. The absolute local time rides in
+  the parentheses `formatWhen` already produces, so a tab left open cannot make the line lie.
+* **The disclaimer is part of the change.** An advisory number that reads as a lockout would be worse than
+  no number, so the "nothing happens at expiry" sentence ships with it or the slice does not ship.
+
+**D69 — the front line is drawn.** Both renderers, because the page has two and their agreement is the
+invariant: the server SVG on load (`render_hex_svg`, `hex_svg.py:62`, called at `hex_views.py:1498`) and
+the client's redraw (`renderBoard`, `:757`). The client already has the data — `isFrontier` reads
+`boardState.frontier_nodes` (`hex_views.py:291`) — so the server needs the frontier passed in, on the
+`claims` pattern, and the client needs to paint it. Nothing is leaked by either: `frontier_nodes` is
+viewer-independent (Q41), and the fog boundary is drawn on the canvas already, which is the argument
+`_session_payload`'s own comment makes for shipping the list in the first place.
+
+The law's shape decides the treatment, and it is the one thing to get right: a tile is *on the line* when
+one neighbour is fogged and another is not, and *in the frontier* when it is also unclaimed — so **a
+claimed tile at the fog line is on the line and not in the frontier**, and the drawn line has gaps by
+design. A continuous stroke would draw something the law does not say.
+
+### 50.5 Out of scope, and each is a decision rather than a gap
+
+* **rep** — held. D44.1 ruled a repeat worth nothing by default, so nothing here waits on it.
+* **"Advance"** — §36.4's position stands unchanged. The advisory ships the information without the
+  consequence; the consequence is still `D44b`'s.
+* **The chip** — decided against at §50.3. The flag stays unnamed to players, and that is now a recorded
+  choice rather than an omission.
+* **Discord** — deferred by the same instruction. `window_hours` is still not passed by the bot, and the
+  four gates have no bot-side shape.
+
+### 50.6 What will pin it
+
+* **The four gates, by the offered form and not the predicate.** A repeatable node carrying an accepted row
+  of my own offers the second attempt, and the same node without the flag does not. A pin asserting
+  `canChartHere` returns true would pass against a client that never drew the form.
+* **The rival-kind half by the refusal it prevents**, which is the only thing that separates it from a
+  cosmetic change — the class D63 opened.
+* **The window line by the instant reaching the payload, and by the null case.** §36.2's bug was one null
+  answering two questions, and the same null is on this path.
+* **The frontier marker in both renderers**, because their agreement is the invariant and neither drawing
+  is.
+* **The standing static rule**, in the D63/D65/D66 pattern: one writer, one receiver. Extended to the
+  client — every read of the flag is `tile.is_repeatable`, never read off a claim or a submission row.
