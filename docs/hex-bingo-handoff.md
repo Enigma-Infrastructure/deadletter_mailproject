@@ -1724,3 +1724,28 @@ or field changed this pass. Three controls, one mutation at a time, each naming 
 **Next, in order.** Phase 3 — a reason vocabulary beside the existing free text, the rail's picker, the
 Discord side, none of which needs a new state; curation setting `is_repeatable` (one line in
 `hex_edit_service`); `unclaim_tile`, still flagged.
+
+## §33. D64b — phase 3, and the last open question answered (2026-12-13)
+
+`production-readiness` untouched.
+
+**What landed.** `HexTileSubmission.resolution_code` (`0038_hextilesubmission_resolution_code`), a fixed
+five — duplicate / not-evidence / wrong-node / insufficient / other — validated in the service by
+`_clean_code` so every door gets the same refusal for a typo. `resolve_submission(..., code=)` stores it on
+both approve and deny; `_accept_submission` writes **blank** for a board's own pre-approval, for the reason
+it writes `resolved_by = None`: no person decided anything. The rail's answer carries the vocabulary, the
+card builds its picker from it, and the label it shows is the server's. §46 has the reasoning, including
+why a code is not a rating.
+
+**Counts, measured.** `spacemarches` **1483 → 1503** (D64a) **→ 1513 OK (expected failures=1)** under
+`--parallel auto`; +10 pins in `spacemarches/test_hex_ruling_reason.py`. `makemigrations --check` clean at
+**0038**. Three controls, one mutation at a time: a permissive `_clean_code` → 1 failure, the rejection
+dropping the code → 2, the page spelling a code out → 1 (the absence pin, shown failable).
+
+**The user's answers to the two open questions.** Phase 3's shape = the mod-style preset list (built).
+`unclaim_tile` = *"narrow to latest claim - and to expand. I think we might need to make sure this command
+does not 'delete' only 'update'. I think this kind of interaction (approval -> deny) should reverse it. But
+keep the record in the history (important to rep tracking later)"* — which is a **model change with a
+fan-out**, not the one-liner it was flagged as, so it is briefed in §47 rather than built here.
+
+**Next.** §47's brief (unclaim), then curation setting `is_repeatable` — the last piece of D62.

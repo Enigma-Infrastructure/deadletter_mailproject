@@ -4844,3 +4844,84 @@ a finding.
   ruling allows it.
 * **`unclaim_tile`** still deletes *every* attempt on a repeatable node, flagged in §44.2 and still not
   narrowed, because narrowing it is a scoring decision rather than a flag decision.
+
+### 46. Duplication, phase 3: a ruling is a type of response (D64b) — 2026-12-13
+
+The ruling asked for a **reason vocabulary** and the user's answer was the mod-shaped list: a `select`
+of preset reasons beside the existing free-text note. `HexTileSubmission.resolution_code` holds it, drawn
+from a fixed five — **duplicate, not-evidence, wrong-node, insufficient, other** — and the label shown on
+the card is the server's (`get_resolution_code_display()`), so a sixth reason reaches the rail without the
+template knowing it exists.
+
+**It needed no new state**, which is why it is a small slice: `resolved_by`, `resolved_at` and
+`resolution_reason` were already there, `_act_on_submission` already routed `reason` into
+`resolve_submission`, and the card already drew `resolution.reason`. The vocabulary validates in the
+service (`_clean_code`), not at the door, so the rail today and Discord later get the same refusal for the
+same typo.
+
+**It is not a rating.** `CONTENT_BANDS` rates how good a submission is — a scale, applied by anyone, which
+advises. A resolution code says what was *wrong with it*, is applied by the one person with the authority
+to rule, and is final. The two must not be merged into one field however similar they look in a form.
+
+**Blank is a real answer, and the only honest one for a pre-approval.** A board whose rule approves charts
+as they arrive (D41) writes `resolved_by = None` because no person decided anything, and it writes no code
+for exactly that reason — written out in `_accept_submission` rather than left to the default, so the two
+read as one statement instead of two settings that happen to agree. A pin asserts both at once.
+
+**The vocabulary travels with the answer.** The rail's response carries `resolution_codes`, and the card
+builds its picker from that list. The page holds no copy — the same rule that keeps `can_resolve` on the
+payload rather than re-derived in the JS, one step further out. A pin asserts the absence as well as the
+presence (`test_no_code_is_spelled_out_in_the_page`), because "the page must not own this" is the kind of
+rule that erodes silently.
+
+**What remains of D62** is now one item: curation setting `is_repeatable` (one line in `hex_edit_service`)
+— and `unclaim_tile`, which the user has now ruled on and which is briefed as §47.
+
+### 47. Unclaim becomes an update, not a delete (D65) — brief, 2026-12-13
+
+The user's ruling: *"narrow to latest claim - and to expand. I think we might need to make sure this
+command does not 'delete' only 'update'. I think this kind of interaction (approval -> deny) should reverse
+it. But keep the record in the history (important to rep tracking later)"*.
+
+**What the request assumes that is not true: that this is a small change.** `unclaim_tile` is one function,
+but claims are currently a *live-rows* table — every reader assumes a row that exists is a row that stands.
+Making a claim retractable therefore turns `HexTileClaim` into a small state machine, and **every reader has
+to be taught the difference**. There are **eleven** non-test sites, and the two that matter are not the
+obvious ones:
+
+* **`hex_engine.check_bingos` (~1665) reads claims directly.** A retracted mark would still complete an
+  axial line — a bingo scored off a mark the player took back. This is the failure the change is most
+  likely to ship with, because nothing about `unclaim_tile` points at it.
+* **`record_category_progression` pays per claim on knockout.** Its own comment says repeat claims still
+  pay there (unlike the shared mode's `first_only=True`). Retract-then-re-claim is therefore a **REZ farm**
+  on knockout boards, and closing it is a scoring decision rather than a flag decision — which is exactly
+  why `unclaim_tile` was flagged rather than fixed in D62's pass.
+
+The other nine: the holder map (~1441), the drop guard (~1331), `_mark_shared_tile`'s repeat guard (~1588,
+where a retracted claim must not block a re-mark or the "expand" direction is dead), `unclaim_tile` itself
+(~1647), the ~1666 frontier filter, the cell payload's members (`hex_views` ~122), evidence's mark check
+(`hex_submission_service` ~428), `documented_nodes` (~869), and the Discord identity merge
+(`hex_service` 152–153).
+
+**Shape proposed.** `HexTileClaim.retracted_at` — a nullable timestamp, not `is_active`, matching
+`archived_at`/`resolved_at`: the record should say *when*, and "not retracted" should be expressible as
+NULL. `unclaim_tile` retracts the participant's **latest** standing claim on that tile (newest `claimed_at`,
+`id` as the tiebreak the rail's own page already uses) and refuses when there is none — refusing is the
+honest answer, because a verb that silently does nothing is worse than one that says no. Nothing is ever
+deleted, so the history a player built stays available for the rep work the user has in mind.
+
+**Three questions the ruling did not settle**, each with the default I would take:
+
+1. **May you document a mark you have retracted?** Default **no** — a retracted claim is not yours to
+   document, and the evidence for it should go with the mark, since a document for a mark nobody holds is a
+   confirmation of nothing (`submit_evidence`'s refusal, D31).
+2. **On knockout, does retract-and-re-claim pay REZ again?** Default **no** — *a repeat is worth nothing*
+   is already the recorded ruling (§44), and a retraction is not a way around it. That means the knockout
+   pay path learns the same distinction the shared path got from `first_only=True`.
+3. **Does claiming again after a retraction add a row, or revive the old one?** Default **both, by the
+   flag**: revive on a one-shot node (one mark, taken back and put back — the same attempt continued) and
+   add a row on a **repeatable** node (each attempt is its own record, which is the archiving cred D62's
+   ruling was for). Reviving on a repeatable node would erase the history that makes repeats worth anything.
+
+**Not in scope.** Rep itself stays held; nothing here renders attempts differently; who may unclaim is
+unchanged.
