@@ -1024,8 +1024,18 @@
       + '<label>Body (markdown)<textarea id="hex-edit-body" rows="5">' + esc(tile.custom_body_md || "") + '</textarea></label>'
       + '<label>Tier<select id="hex-edit-tier">' + optionsHtml(tiers, tile.target_difficulty) + '</select></label>'
       + '<label>State<select id="hex-edit-state">' + optionsHtml(states, tile.state) + '</select></label>'
+      // **Repeatable (D66).** A flag, so it is a checkbox rather than a select with two options, and
+      // its inline style overrides the `display: grid` this block puts on every label — a grid would
+      // stack the box above its own words. The value is read straight off `.checked` in `saveTile`,
+      // where it becomes a real JSON boolean: the server refuses anything that is not one (a flag
+      // that can arrive as "yes", 1 or true would eventually be read as a string and mean something
+      // else), which is why no hidden companion field is sent the way the census forms do it.
+      + '<label style="display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 600; cursor: pointer;">'
+      + '<input type="checkbox" id="hex-edit-repeatable"' + (tile.is_repeatable ? ' checked' : '') + ' style="width: auto;">'
+      + 'Repeatable</label>'
       + '<button type="button" class="sm-btn" data-action="st-save">Save node</button>'
       + '<p class="hex-manage-note">The title is what this node is called on the board; leave it empty to use the catalogue challenge.</p>'
+      + '<p class="hex-manage-note">A repeatable node may be attempted more than once — marked, charted or documented again by the same person. Turning it on or off changes nothing already recorded.</p>'
       + '</div>';
   }
 
@@ -1900,14 +1910,19 @@
     var body = document.getElementById("hex-edit-body");
     var tier = document.getElementById("hex-edit-tier");
     var state = document.getElementById("hex-edit-state");
-    if (!title || !body || !tier || !state || busy) return;
+    var repeatable = document.getElementById("hex-edit-repeatable");
+    if (!title || !body || !tier || !state || !repeatable || busy) return;
     busy = true;
     setLog("Saving node…");
     var payload = {
       q: tile.q, r: tile.r,
       custom_title: title.value,
       custom_body_md: body.value,
-      state: state.value
+      state: state.value,
+      // Unlike the tier below this is always sent: a checkbox has no undefined state, and the
+      // payload carries the flag so the box shows the truth — sending it back is a no-op unless the
+      // Storyteller moved it.
+      is_repeatable: repeatable.checked
     };
     // Leaving a node undefined is a choice, not a silent default: an empty selection sends no tier
     // at all, where sending the first option would band the cell with something nobody picked.

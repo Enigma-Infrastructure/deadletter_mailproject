@@ -2115,6 +2115,15 @@ class HexTile(models.Model):
     # It is set when a node is made, and **nothing in `hex_edit_service` sets it yet**: whether curation
     # may flip it after the fact, and what that does to the attempts already standing on the node, is an
     # open ruling (`docs/mesh-app.md` §42.3) and not an oversight.
+    #
+    # **Corrected in place when D66 landed (2026-12-13).** Two things above were wrong as written and
+    # are left standing rather than quietly rewritten. *"It is set when a node is made"* was never true:
+    # neither `HexTile(...)` in `hex_engine` sets it, so a created node is one-shot by `default=False`
+    # and nothing has ever written the flag at creation. And the ruling is no longer open — §44.1
+    # answered it: curation **may** flip it after the fact, because the flag is **read live**, and the
+    # writer is now in `hex_edit_service.TILE_FIELDS` (`_update_tile`), beside the tier and the state.
+    # Nothing that was already recorded is touched by a flip: the attempts standing on the node are
+    # read at their own moment, and `docs/mesh-app.md` §49 records that.
     is_repeatable = models.BooleanField(default=False)
     owner = models.ForeignKey(
         HexParticipant,

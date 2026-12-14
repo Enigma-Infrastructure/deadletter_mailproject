@@ -109,6 +109,12 @@ def _tile_payload(
         "display_tier": display_tier,
         "empty": tile.is_empty and not locked,
         "clearance_required": tile.clearance_required,
+        # **A rule of the node, not a secret of it (D66).** Whether a node may be attempted more than
+        # once is in the same class as the band above and `clearance_required` beside it — a rule about
+        # *taking* this cell, not a description of what is on it — so it rides the base payload with
+        # them and is not fogged. The drawer's node editor prefills its toggle from here; nothing draws
+        # it for a player yet, which is a rendering decision and not a fact this field is hiding.
+        "is_repeatable": bool(tile.is_repeatable),
         "locked": locked,
         # What the reader sees in the cell: the name of the position (D14) and what sits on it.
         # `q`/`r` stay in the payload because the edit and claim endpoints address a tile by them;

@@ -43,7 +43,17 @@ MAX_TITLE = 160
 MAX_CUSTOM_TITLE = 140
 MAX_CUSTOM_BODY = 20_000  # a body is prose, not a dump: the drawer is a 430px panel
 MAX_STEWARDS = 20  # bounded lists are the house rule; a board is not a mailing list
-TILE_FIELDS = ("custom_title", "custom_body_md", "state", "target_difficulty")
+TILE_FIELDS = (
+    "custom_title",
+    "custom_body_md",
+    "state",
+    "target_difficulty",
+    # **The repeatability flag (D66).** It is a property of the node in the same way the tier and the
+    # state are — a rule about what may happen here — so it belongs in the node editor's door rather
+    # than in a second one. The ruling (§44) is that the flag is **read live**: flipping it changes
+    # what may be attempted from that moment on and leaves everything already recorded alone.
+    "is_repeatable",
+)
 TILE_STATES = {key for key, _label in HexTile.STATE_CHOICES}
 
 # A **library** challenge's editable face (D26c/D26d). Deliberately does not include `slug`: a
@@ -238,6 +248,15 @@ def _update_tile(session, tile, *, fields) -> HexTile:
         if isinstance(value, bool) or not isinstance(value, int) or value not in CONTENT_BANDS:
             raise HexEditRefused("Tier must be 1, 2, 3 or 4.")
         to_save["target_difficulty"] = value
+
+    if "is_repeatable" in fields:
+        value = fields["is_repeatable"]
+        # **A real boolean or nothing.** `isinstance(True, int)` is true in Python, so a check that
+        # only asked for an integer would accept `1` — and a flag that can be written as "yes", 1 or
+        # true would eventually be read as a string somewhere and mean something else.
+        if not isinstance(value, bool):
+            raise HexEditRefused("Repeatable must be true or false.")
+        to_save["is_repeatable"] = value
 
     # Locking a node clears any move recorded on it — the same rule the old view spelled, now
     # in the one place that writes a tile's state (it was previously only reached for
