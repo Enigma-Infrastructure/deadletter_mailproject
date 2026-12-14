@@ -12,6 +12,11 @@
 # Usage: deploy.sh [expected-commit]
 #   Given a commit, the deploy stops unless the pulled branch is exactly that commit, so a
 #   promotion can be pinned to the sha that was reviewed rather than to "whatever is latest".
+#
+# The script rolls out code, schema and assets and restarts the units. It loads **no content**: every
+# `seed_*` command writes authored rows, and this script runs after *every* pull, so seeding belongs
+# to a deliberate act run by hand rather than to the side effect of shipping code
+# (PRODUCTION_DEPLOYMENT.md, section 6).
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/home/enigma/app}"
@@ -111,7 +116,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 3. Schema, content, assets
+# 3. Schema, repair, assets
 # ---------------------------------------------------------------------------
 echo "==> Running Django deployment checks..."
 "$VENV/bin/python" manage.py check --deploy
@@ -119,22 +124,19 @@ echo "==> Running Django deployment checks..."
 echo "==> Applying database migrations..."
 "$VENV/bin/python" manage.py migrate --noinput
 
-echo "==> Loading the content that is missing..."
-# **Additive forms only.** `--create-only` creates rows that are absent and never rewrites a row
-# that is present, so a row edited in the admin - or by hand, on a server whose data is curated -
-# survives every deploy. The plain form of each command is a *publish*: it `update_or_create`s the
-# fields it owns and resets hand-edited titles, descriptions, colours, sort orders, severities,
-# difficulties, rez values, prerequisites and is_active flags. That is a deliberate act, not a
-# deploy step (docs/ec2-deployment-guide.md, section 3.1). This script used to run
-# `seed_narrative_conditions` in the plain form, which would reset exactly those fields here.
-"$VENV/bin/python" manage.py seed_hex_bingo --create-only
-"$VENV/bin/python" manage.py seed_ep2_data --create-only
-"$VENV/bin/python" manage.py seed_lifepath_data --create-only
-"$VENV/bin/python" manage.py seed_meshnet_data --create-only
-"$VENV/bin/python" manage.py seed_narrative_conditions --create-only
+# **No content is loaded here.** Every `seed_*` command writes authored rows, and this script runs
+# after every pull, so a seed in the deploy would load content on each deploy - an editorial decision
+# made once, silently, as a side effect of shipping code. The seeds run by hand, listed in
+# PRODUCTION_DEPLOYMENT.md section 6. Two reasons not to reintroduce them: all five use
+# `update_or_create` in their plain form, so the plain form is a *publish* that resets hand-edited
+# titles, descriptions, colours, sort orders, severities, difficulties, rez values, prerequisites and
+# is_active flags (docs/ec2-deployment-guide.md, section 3.1); and this script used to carry
+# `seed_narrative_conditions`, which would have reset exactly those fields on this host.
 
-# Characters that predate provisioning have no hub page; this gives each the one it should have
-# had. Idempotent, and it never touches a character that already has one.
+# The hub repair stays, because it loads nothing: it derives a hub from a character that already
+# exists, and `provision_dossier_hubs` has no overwrite path at all - it queries
+# `GeneratedCharacter.objects.filter(dossier__isnull=True)` and creates. So a gap this deploy opens,
+# a character with no hub page that 404s, is closed by the same deploy that opens it.
 "$VENV/bin/python" manage.py provision_dossier_hubs
 
 echo "==> Collecting static files..."

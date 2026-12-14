@@ -14,10 +14,14 @@ having at all:
   entirely. A deploy that ran with the wrong settings would open a fresh, empty database inside the
   checkout and serve it, while every step below reported success. The systemd units load the same
   `.env`, so a `.env` missing the line would start the running application the same way.
-* `seed_narrative_conditions` in its **plain** form is a publish, not a bootstrap: it
-  `update_or_create`s the fields it owns and resets hand-edited titles, descriptions, colours, sort
-  orders, severities, difficulties, rez values, prerequisites and `is_active` flags. On a host whose
-  rows are curated by hand that is data loss wearing a deploy's clothes.
+* Nothing that writes **authored content** runs from a deploy. This script runs after every pull,
+  so a seed in it would load content on each deploy -- an editorial decision made once, silently, as
+  a side effect of shipping code. It matters because all five `seed_*` commands use
+  `update_or_create` in their plain form: the risk is not a duplicate row, it is a reset of
+  hand-edited titles, descriptions, colours, sort orders, severities, difficulties, rez values,
+  prerequisites and `is_active` flags. The seeds are a deliberate act (PRODUCTION_DEPLOYMENT.md,
+  section 6). The one command that writes rows and stays is `provision_dossier_hubs`, which has no
+  overwrite path at all -- it queries for characters with no hub and creates.
 """
 from __future__ import annotations
 
@@ -51,15 +55,25 @@ class TheScriptItselfTests(SimpleTestCase):
     def setUp(self):
         self.source = SCRIPT.read_text(encoding="utf-8")
 
-    def test_every_seed_runs_additively(self):
-        # The plain form of a seed is a publish. A deploy must only fill gaps.
+    def test_the_deploy_script_loads_no_content(self):
+        # This replaces an earlier pin that required every seed line to carry `--create-only`. The
+        # decision moved: a deploy that runs after every pull should load no content at all, not
+        # load it more carefully. This pin would have caught the seeding either way.
         for line in self.source.splitlines():
-            if "manage.py seed_" in line and not line.strip().startswith("#"):
-                self.assertIn(
-                    "--create-only",
-                    line,
-                    "a deploy runs a publishing seed: %s" % line.strip(),
-                )
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                continue
+            self.assertNotIn(
+                "manage.py seed_",
+                stripped,
+                "the deploy loads content; the seeds are a manual trigger: %s" % stripped,
+            )
+
+    def test_the_hub_repair_stays_in_the_deploy(self):
+        # A decision, not an oversight. `provision_dossier_hubs` writes rows, but it derives them
+        # from a character that already exists and has no overwrite path, so the gap a deploy could
+        # open -- a character with no hub page, which 404s -- is closed by the deploy that opens it.
+        self.assertIn("manage.py provision_dossier_hubs", self.source)
 
     def test_the_settings_are_pinned_to_production(self):
         self.assertIn(

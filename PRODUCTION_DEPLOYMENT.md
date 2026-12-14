@@ -284,8 +284,8 @@ journalctl -u deadletter-discord -n 25 --no-pager
    ```
 
 The script validates the environment **before it touches the box**, backs the database up through the
-host's own `backup.sh`, applies migrations, loads only content that is missing, collects static
-files, restarts both units, and reports the last log lines plus an HTTP probe of both domains.
+host's own `backup.sh`, applies migrations, loads no content, collects static files, restarts both units, and reports the
+last log lines plus an HTTP probe of both domains. See *Loading Content By Hand* below for the seeds.
 
 It refuses to run when:
 
@@ -296,11 +296,41 @@ It refuses to run when:
 * `DJANGO_DEBUG=true`;
 * `DJANGO_DB_ENGINE` is not `django.db.backends.mysql`.
 
-Every seed in the script runs with `--create-only`, which creates missing rows and never rewrites a
-row that already exists. The plain form of a seed is a *publish*: it resets titles, descriptions,
-colours, sort orders, severities, difficulties, rez values, prerequisites and `is_active` flags on
-rows this host has curated by hand. That is a deliberate act, not a deploy step
+
+
+### Loading Content By Hand (`enigma`)
+
+`deploy.sh` loads no content. Every `seed_*` command writes authored rows, and the deploy runs after
+*every* pull, so seeding from the script would load content on each deploy - an editorial decision
+made once, silently, as a side effect of shipping code. Run them when you mean to:
+
+```bash
+cd /home/enigma/app/src
+set -a; source /home/enigma/app/.env; set +a
+export DJANGO_SETTINGS_MODULE=deadletter_mailproject.settings_production
+
+/home/enigma/app/.venv/bin/python manage.py seed_hex_bingo --create-only
+/home/enigma/app/.venv/bin/python manage.py seed_ep2_data --create-only
+/home/enigma/app/.venv/bin/python manage.py seed_lifepath_data --create-only
+/home/enigma/app/.venv/bin/python manage.py seed_meshnet_data --create-only
+/home/enigma/app/.venv/bin/python manage.py seed_narrative_conditions --create-only
+```
+
+The three lines above the seeds are not optional. `manage.py` reads `DJANGO_SETTINGS_MODULE` from the
+environment and falls back to the *development* settings, which open a local `db.sqlite3` - so a
+seed run without them would write to an empty file inside the checkout and report success. If a
+command finishes suspiciously fast on an empty-looking database, that is what happened.
+
+`--create-only` creates rows that are absent and never modifies one that already exists, so it is safe
+to re-run against this host. The **plain form of each seed is a publish**: all five use
+`update_or_create`, which resets titles, descriptions, colours, sort orders, severities, difficulties,
+rez values, prerequisites and `is_active` flags. Omitting `--create-only` is how you deliberately
+republish a seed's canonical copy over the live one - a decision, not a step to take by accident
 (`docs/ec2-deployment-guide.md`, section 3.1).
+
+One writing command does stay in the deploy: `provision_dossier_hubs`. It loads nothing, derives a hub
+from a character that already exists, and has no overwrite path at all - so a character with no hub
+page, which 404s, is closed by the deploy that could open it.
 
 ### Automated Nightly Backups (`enigma` crontab)
 `/home/enigma/app/backup.sh` runs nightly at `03:15` via `crontab`, dumping `enigma_deadletter` and archiving `/home/enigma/media` + `/home/enigma/app/.env` into `/home/enigma/backups/` with a 14-day retention window:
