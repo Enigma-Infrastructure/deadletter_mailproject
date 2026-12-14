@@ -252,3 +252,112 @@ python manage.py test spacemarches accounts
 Verified 2026-12-01 on `production-readiness`: `check` clean, `makemigrations --check` clean,
 `test spacemarches accounts` **353 tests OK** (307 prior + 24 hub + 22 sheet-embed); of those 290 are
 `spacemarches` and 63 `accounts`. Earlier in the same build: 218 OK after Phase 1.
+
+
+---
+
+## 7. The dossier as a tracked entity (2026-12-14) - brief
+
+Written from the user's model, in their own words: *"A {Dossier} over time. A dossier can be a
+location, a threat, a character, a polity, a *thing*. Scenario's are a *place, time, event,
+occurence, etc* where many things/incidents/motivations/crisis are in play, and have an impact."*
+A dossier is the tracked entity and a character is one kind of it; a scenario is where several of
+them are in play and where what happens to them is committed.
+
+This is the foundation the scenario work depends on, which is why it comes before it: it decides
+what a scenario's participant *is*, and therefore what the play layer's cast, anchors and impacts
+reference.
+
+### 7.1 What exists (verified 2026-12-14, against the code)
+
+* **The "over time" half is already keyed to a dossier, not to a character.**
+  `DossierTimelineEvent` (`models.py:1287`) extends `ClearanceGated` and hangs off `dossier`
+  (`:1317`), so anchors, forks, throughlines, notes, mission logs, debriefs and census chapters all
+  already land on a dossier. `DossierSection` (`:1206`) is the same shape (`dossier` FK, `:1225`),
+  and `ProtectionAccessLog`'s `target_kind` (`:742`) already names `character`, `dossier` and
+  `dossier_section`. **A location's history therefore has somewhere to go today, with no model
+  change** - which is what makes BD1 cheap.
+* **The clearance ladder is kind-agnostic and already carries the reputation hook.**
+  `ClearanceGated` (`:1158-1171`) offers `none / rep / secret / rep_or_secret / st_only` with
+  `required_rep_network`, `required_rep_value`, `secret_puzzle_prompt` and `secret_answer_hash`
+  beside it (`:1172-1185`). Nothing consumes the rep fields, because nothing earns rep - but **the
+  hook the user asked to leave is already built and already read by the ladder** (`:1202`).
+* **The hub's instrument menu is already a generic contract.** `dossier_hub.html:154-207` renders
+  any instrument given `kind`, `label`, `summary`, `state`, `tone`, `primary_url`, `actions`,
+  `chips`, `entries` and `empty_note`. A mesh app or a minigame is one more instrument; the shape
+  does not change.
+* **Minigames are already scoped rather than invented here.** Section 4's **Phase 5 - the "play the
+  database" layer** already names *"cross-dossier cipher trails (a cipher hidden in one character's
+  public BIO opens a redacted event in another), reputation-earning hooks (mission logs, debriefs),
+  and a Firewall-threshold view that reveals a whole tier at once."* That is the capability meant,
+  and it is a phase, not a gap.
+* **The dossier-level cipher is built.** `protection`, `secret_puzzle_prompt` and
+  `secret_answer_hash` sit on `CharacterDossier` itself (`:471-481`).
+
+### 7.2 Decisions (2026-12-14)
+
+* **BD1 - one table plus a `kind`. DECIDED (the user).** `CharacterDossier` gains a `kind`, and a
+  character becomes one value of it rather than the table's whole subject. The alternative - a base
+  `Dossier` with per-kind one-to-one extensions - was rejected on cost: the expensive layer is
+  *already* dossier-keyed (7.1), so a split would re-key `ClearanceGated`, `DossierTimelineEvent`,
+  `DossierSection`, the bucket console and 21 dossier tests to buy what a field does today. Moving to
+  a split later stays possible, because the anchors already point at the dossier.
+* **BD2 - capabilities belong to the dossier, not to its kind. DECIDED (the user).** Secret ciphers,
+  reputation locks, minigames and mesh apps are available to **every** kind: *"all dossier should
+  have the ability for secret ciphers, reputation locks, minigames, meshapps, etc"*. So no capability
+  is gated on `kind`, and the ladder and the instrument menu apply unchanged to a location or a
+  polity. This is deliberately narrower than a per-kind capability table, and 7.6 pins it.
+* **BD3 - the reputation-gated capability ships as a hook only. DECIDED (the user).** The pass
+  writes no reputation. `CLEARANCE_REP` and its two fields already exist and are already read, so
+  what is left out is *earning* - which belongs to `meshapp-roadmap.md` section 3 S5.
+  (`reputation-backlog.md` is the **letters** app's rep and is explicitly not this.)
+* **BD4 - a scenario's participant is a dossier, not a character.** Implied by the model above:
+  *"many things/incidents/motivations/crisis are in play"* cannot be expressed while
+  `SituationParticipant.character` (`:1543`) is the only reference. Recorded here because it is the
+  first consumer of BD1, and because it decides what the play layer's cast means.
+
+### 7.3 What is missing precisely
+
+1. **The `kind` field, and what happens to the names.** `character_name` (`:461`) is the label field
+   and `CharacterDossier` is the model name. A rename is a migration plus every reference; adding
+   `kind` beside the current names is a smaller change that leaves a lie in the names. **Not decided
+   here** - settle it when the migration is written, and record which was chosen.
+2. **A slug collision that the generalization exposes, and it is a routing defect.**
+   `Meta.unique_together` is `(("user", "slug"))` and `user` is nullable, so two *unowned* dossiers
+   may share a slug (SQL does not compare NULLs), while `dossier_hub` resolves by slug alone
+   (`views.py:1682`). Authored dossiers - a location, a polity, the kinds nobody claims - are exactly
+   the unowned case. A partial unique constraint on `slug` where `user IS NULL`, or a namespace for
+   authored slugs, closes it.
+3. **The cast's reference** (BD4) - the model change in `SituationParticipant`.
+4. **What instruments a non-character kind offers.** The menu's shape is settled; its contents for a
+   location are not.
+5. **`is_claimed` / `owner_display` / `invited_by`** (`:451-459`, `:494-503`) are claim machinery.
+   They must either become meaningful only for characters or acquire a meaning for the rest.
+
+### 7.4 What the data does not support
+
+* **A location has no sheet, and two cipher mechanisms exist where only one generalizes.**
+  `CharacterSecretOverlay` (`:1249`) is *"a hidden sub-sheet merged onto the base character sheet"*
+  and carries both a `character` and a `dossier` FK, so it reaches only the sheet-bearing kinds. The
+  dossier-level cipher (`protection` + `secret_puzzle_*`) reaches all of them. Do not read the
+  overlay's existence as "ciphers are a character feature".
+* **`ReputationGrant` is *user*-scoped** (`:1402`), not dossier-scoped: clearance sums a user's
+  grants. So "a dossier with its own reputation" is not expressible, and a rep lock gates on the
+  *reader's* standing rather than on the dossier's.
+* **A location has no content source.** The corpus (`Ep2Entry.CATEGORY_CHOICES`, 18 values) holds
+  designs - gear, morphs, characters, sleights - and nothing that answers "what is this place".
+
+### 7.5 Non-goals for this pass
+
+No reputation earning (BD3); no sheet's living record; no Phase 5 work (minigames, cross-dossier
+trails, the Firewall view); no change to the clearance ladder's arithmetic; and no per-kind
+capability table, which BD2 forbids.
+
+### 7.6 What will pin it
+
+* **A location and a character pass the same four clearance gates.** The pin that makes BD2 a
+  decision rather than a habit.
+* **Two unowned dossiers cannot share a slug** (7.3 item 2), asserted directly, because the routing
+  path queries by slug alone.
+* A scenario's cast accepts a dossier of a non-character kind, and an anchor lands on it.
+* A dossier of any `kind` is read through the instrument menu unchanged.

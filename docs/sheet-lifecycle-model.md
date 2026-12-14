@@ -247,6 +247,11 @@ Read precisely, this says four things about the Django model:
 
 1. **The bucket is the character.** A `CharacterDossier` is not a folder of unrelated sheets; it is
    the character, and the hub is its face.
+   ***Corrected 2026-12-14 (BD1 - `spacemarches-dossier-bucket-spec.md` section 7): the bucket is
+   the *dossier*, and a character is one kind of dossier. A location, a threat, a polity or a thing
+   is tracked the same way, and the timeline, sections and clearance in this document were already
+   keyed to the dossier rather than to a character. The four points below stand; only their subject
+   widens.***
 2. **A snapshot is a whole document plus a revision marker** — the rule this document already holds.
    Duplicating a sheet is how Foundry takes a backup, and it is how we take one too: copy the
    document, don't diff it.
