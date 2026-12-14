@@ -5507,3 +5507,61 @@ writes corpus rows into a **canonical** pack: nothing here promotes anything.
 - The reconciliation pass writes nothing, ever: the same pin shape `--dry-run` carries today.
 - An imported row keeps its own `source`, asserted per row rather than per file.
 - The ST ruling is the only thing that resolves a disagreement, asserted by a non-ST being unable to.
+
+### 52.7 The two lanes, and where a community vote belongs (2026-12-14, the user)
+
+The user's separation, in their own words: community review and "(rep)vote" is *"unrelated to the
+'importing entire books worth' - that's more homebrew/'I'm suggesting something into the dossiers'
+than 'initializing all the gear and items in the core game'."* So these are not two stages of one
+flow, and the difference is not size:
+
+- **Homebrew is a taste judgement.** One participant offers content, the community browses it,
+  reviews it and votes, and rep accrues. A pack enters a game because a player chooses it; it becomes
+  canonical because staff say so. This is the d20-site shape.
+- **The corpus is a factual matter.** 1,100 rows transcribed from four books. There is one right
+  answer per cell and no community position to take on it, so it is **arbitrated** (D36b), not voted.
+  Its candidate pack is `is_public=False` and stays there until it is promoted.
+
+The line is **taste vs fact**, not bulk vs single. A single homebrew entry is the first lane; a book's
+gear list is the second. The same submission table holds both subjects, which is why D36a's three
+states serve them both unchanged.
+
+**What the first lane already has** (verified 2026-12-14): the browse surface is built.
+`compendium_list` (`views.py:2390`), `design_pack_list` (`:2548`), `design_pack_detail` (`:2605`),
+`design_pack_export`, and the API pair `/api/packs/` and `/api/packs/<slug>/` (`urls.py:16-49`).
+`design_pack_list.html:64-65` already renders the author ("by {{ dp.owner }}"). Visibility is already
+the lever: `available_design_packs` (`design_pack_service.py:140-147`) is what makes `is_public` mean
+"players see it" and `owner` mean "and so does its author".
+
+**What is missing, precisely:**
+
+1. **Any vote or review row.** `HexSubmissionRating` (`models.py:2494`) is the only such model in the
+   codebase and it is hex-scoped - its FK is a `HexTileSubmission`. Nothing votes on a pack or entry.
+2. **Any user-to-pack relation.** `DesignPack.owner` is the only link between a user and a pack
+   (grep'd: no M2M, no join table). So a player cannot say *this homebrew is in my game*, which is
+   the act a d20-style lane is mostly *for*, and which is separable from promotion.
+3. **The promotion verb** (52.3). Community pressure needs something to push on.
+
+**The two accepts are different acts.** Conflating them makes a homebrew lane either useless (nothing
+is available until staff curate) or unusable (everything is canon). *Include* is per-user and
+self-service; *promote* is staff. Only the second needs D36b's arbitration - the first needs
+permission and nothing else.
+
+The rep shape already fits: D36c requires the decision row to carry an author and a subject so a
+future rep rule has something to score, and a vote needs the same pair (voter, subject).
+
+#### Q50 - do community votes decide, or inform? (opened 2026-12-14)
+
+Nothing in the codebase answers this, and it is the difference between a signal and a gate. The
+precedent leans one way: `HexSubmissionRating`'s docstring is explicit that *"A rating decides
+nothing yet"* (D30, Q31 open), and D36b keeps the ruling with a Storyteller. But a d20-style lane
+usually means a threshold does the work, with staff handling what is left.
+
+- **(a) It informs.** Votes are signal; a Storyteller, or the pack's own editor (D36's gate), still
+  accepts. Matches the existing rating shape and D36b exactly. *Recommended.*
+- **(b) It decides.** A pack or entry crossing a threshold is accepted mechanically and staff handle
+  only refusals.
+- **(c) It decides above a floor.** Advisory until some participation minimum, then mechanical. The
+  honest middle, at the cost of two rules where (a) has one.
+
+*Decided by: the user.*
