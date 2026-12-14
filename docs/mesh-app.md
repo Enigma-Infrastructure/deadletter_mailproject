@@ -4434,3 +4434,82 @@ what a browser could check and this pass did not.
 its drawer differs (the `_contested_move` probe of D60 is still an `expectedFailure`), so nothing in
 this section is evidence about it.
 * **Nothing about Discord.** The rail card's *"Open in Discord"* was read, not followed.
+
+## 41. D63 built — the pane asks the tile's question, and the rule becomes a pin (2026-12-13)
+
+Commit `5bde2b2`. §40.3 left a fork standing and the user took the first branch: **gate the pane, and
+say why.** Nothing in the engine changes — no migration, no law closed. The pane stops offering a
+control the server will refuse, and when it refuses anyway the reason reaches the log instead of a
+generic line.
+
+### 41.1 The four gates, and the three reads that are right to stay viewer-relative
+
+Every function that decides what the pane offers now asks the **tile's** question:
+
+| function | before | after |
+|---|---|---|
+| `claimVerb` | `tile.locked` | `tile.state === "locked"` |
+| `claimButtonHtml` | `tile.locked` | `tile.state === "locked"` |
+| `canChartHere` | `!tile.locked` *and* `state !== "locked"` | `state !== "locked"` |
+| `canSuggestHere` | `!tile.locked`, and **no** fog test at all | `state !== "locked"` |
+
+The last two rows are a **simplification**, not a fourth rule: `locked` is `state == "locked" and not
+viewer_is_storyteller`, so `locked or state == "locked"` is just `state == "locked"`. `canChartHere`
+was carrying one viewer-relative reason and one tile reason; only the tile reason survives.
+
+Three `.locked` reads remain — `buildSvg`, and `renderDrawer`'s eyebrow — and they should. They decide
+what colour a hex is painted and what the drawer calls it, which *is* a question about this viewer and
+is answered correctly by a viewer-relative flag. **Policy asks the tile; drawing asks the viewer.**
+That distinction is the whole rule, and it is what makes 41.3 expressible as a whitelist.
+
+### 41.2 The thrown-away reason was three sites, not one
+
+`(res.ok && data.error) || "<generic>"` was written at **three** call sites — the submission rail, the
+tile-action handler (*"That change was refused."*), and the node save (*"Save failed."*) — while
+**three other sites in the same file already read `data.error` first**. So it was never a missing idea;
+it was three lines that had not caught up with the three beside them. That is the same shape as the fog
+bug itself, and it is the reason §40.4's *"a test that asserts the text of the thing computing it"* is
+the cheap half of the job: **the correct pattern was in the file, in a sibling.**
+
+What it cost, concretely: the log said *"That submission was refused."* for a `400` whose `error` was
+*fog*. `postJson` had already parsed that out of the body — it parses whatever the status — and the
+line checked `res.ok` before reading it, so the one word that explained the refusal was discarded.
+
+### 41.3 The rule as a pin — and why the static pair is two-sided
+
+`test_hex_pane_fog.py`, eight tests. Four are **behavioural**, against the payload: the divergence
+itself (the same fogged tile, `locked` to a player and not to a Storyteller, with the tile's own `state`
+identical for both), the fresh-board premise asserted so a fixture drift says so out loud rather than
+three assertions later saying something confusing, and the frontier.
+
+Three are **static**, and the pair is deliberately two-sided — a whitelist of the two functions that
+may read the viewer-relative flag, *plus* a positive requirement that every policy function tests the
+tile's `state`. Either half alone passes when the bug returns: the whitelist is satisfied by *deleting*
+the fog test (which is `canSuggestHere`'s D61 state exactly), and the positive half is satisfied by a
+new function reaching for the flag beside it. Each of the three was controlled by breaking it on
+purpose — reintroducing the flag into `canChartHere`, deleting the fog test from `canSuggestHere`,
+restoring the `res.ok &&` gate — and produced **exactly three failures, one per pin**, each naming its
+own drift.
+
+They are written as **rules, not expected strings**: no assertion here would pass on a condition sitting
+in a dead branch, which is the failure a text-shaped pin invites.
+
+Three things this section wants on the record, because each cost a pass:
+
+* **A fresh board's front line stops at ring 1.** The first draft of the frontier test asserted that
+  `(-2, 0)` was on it, and was wrong: `frontier_tiles` on a fresh board is the centre and its six
+  neighbours. `(-2, 0)` joins the line only once a mark discloses the ring — which is exactly how the
+  browser reached it, and is why the test now builds that state before asserting. The engine was right;
+  the note was not.
+* **The tests read the template.** They pin the shape and not the behaviour, so §39.4's hazard stands
+  untouched: *"the pane's JavaScript is executed by nothing."* These three would not have caught §40.3's
+  findings either — they would catch the **return** of them, which is a different and cheaper job.
+* **`auth.User` is swapped for `accounts.User` in this project**, so a test that builds a Storyteller
+  takes `get_user_model()` and not `django.contrib.auth.models.User`. It cost one run.
+
+### 41.4 Still open
+
+Unchanged by this pass, and listed so that nothing above reads as progress on them: **D62 repeatable
+nodes** (the user's chosen next slice — recorded, not built), the renderer for frontier/window/rep,
+`discord_bingo.py` not passing `window_hours`, *advance* still not a verb, the challenge-category
+partitioning (D52), Q47 — and **rep held**.

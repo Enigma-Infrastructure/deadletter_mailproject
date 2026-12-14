@@ -1568,3 +1568,36 @@ stays held**.
 sessions share this checkout. And the vendored bundles under `spacemarches/static/spacemarches/meshnet-embed/`
 are byte-fingerprinted, so `.gitattributes` (`-text`) is the line-ending lever for them and
 `core.autocrlf=false` is still the wrong one.
+
+## 29. D63 — the pane's fog gate, and the reason it was throwing away (2026-12-13, same session as §28)
+
+**Where the tree is.** Last code commit `5bde2b2` (D63), then this record. **41 commits above
+`origin/main`** (`e4b9980`) at `5bde2b2`, 42 once this record lands — measured, and it reconciles with
+§28's 40 if you note that §28's number **included the record commit it lives in** (`a0bdc09`, 40) while
+it named `dcbb3b6` (39) as the last *code* commit. Nothing is pushed; `production-readiness` untouched.
+
+**§28's prediction held.** The branch it recorded as taken — *"gate the pane, and say why"* — is D63,
+and this is the whole cost: three policy functions in the template, three message sites, no engine
+change, no migration, no new law. `docs/mesh-app.md` §41.1–§41.3 is the detail.
+
+**What was wrong, in one line each.** The pane gated on `locked`, which is `state == "locked" and not
+viewer_is_storyteller` — so it asked *"is this hidden from me?"* where the server answers *"is this
+ground fogged?"*, and the two only disagree for the one viewer who can see through the fog. And three
+call sites required `res.ok` before reading `data.error`, so a `400`'s reason was replaced by a generic
+line — while three *other* sites in the same file already read it correctly.
+
+**Counts, measured.** `spacemarches` alone **1471 OK (expected failures=1)** under `--parallel auto` at
+`5bde2b2`, up from 1463 at `dcbb3b6` — the delta is exactly `test_hex_pane_fog.py`'s eight.
+`makemigrations --check` clean. **The project-wide suite has still not been re-run** since `4f49b36`
+(§28 said the same), so **1774 OK (skipped=1, expected failures=1)** remains the last measurement and not
+the current one; the head is now four commits past it.
+
+**The habit this section adds.** The three static pins were controlled by breaking them on purpose —
+three mutations, exactly three failures, one per pin, each naming its own drift. A pin that has never
+been seen to fail is a claim rather than a check, and the two-sided shape is only worth having if both
+sides can fail.
+
+**Next, and it is the user's choice.** **D62 repeatable nodes**, per §28's recording. It collides with
+`hex_one_live_submission_per_kind` and needs rulings the user has to give: what makes two evidences the
+same, whether *repeatable* belongs to a node or a mode, and what marking a repeatable node discloses.
+Those are asked before any code is written.
