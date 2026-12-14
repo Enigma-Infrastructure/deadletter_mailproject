@@ -256,12 +256,14 @@ class SheetEntry(models.Model):
     its own content (``payload``). The reference is the point: a row that holds a name instead of a
     link keeps a stale name the day the design is renamed.
 
-    The rows hang off `Sheet`, and a `Sheet` belongs to a *character* rather than to a dossier. A
-    sheet has always been the character's: `GeneratedCharacter.raw_data` is the document these rows
-    replace, and `SheetRevision` versions that same document. Putting the rows on the dossier would
-    pool two characters' lines into one bucket, and a dossier may hold more than one character --
-    the embed addresses one by pk (``dossier/<slug>/sheet/<sheet_pk>/``), and the review publishes a
-    dossier's *sheets*, plural. The dossier is the bucket above both (BD1).
+    The rows hang off `Sheet` rather than off the dossier or the character, so that neither anchor
+    has to be settled twice. `Sheet` itself belongs to the **dossier** -- the tracked entity, which
+    is where the timeline, the anchors and the throughlines already land (BD1,
+    `spacemarches-dossier-bucket-spec.md` section 7) -- and it names the character wearing it when
+    it is a character's (`Sheet.character`), because not every sheet is one: a location's has no
+    actor. `GeneratedCharacter.raw_data` is still the document these rows replace, and
+    `SheetRevision` still versions it, which is why the character is named here even though the
+    dossier owns the sheet.
 
     ``reference`` is the identity as the source document stated it, and it is kept even when
     nothing resolves it. An unmatched reference has to stay *reportable* -- the sheet says it
@@ -372,7 +374,7 @@ class SheetEntry(models.Model):
 
 
 class Sheet(models.Model):
-    """One character's sheet as a record: their lines as rows, and what a row cannot carry.
+    """One tracked entity's sheet as a record: its lines as rows, and what a row cannot carry.
 
     D72 makes Django the authority for a sheet, and the lines live in `SheetEntry`. This is the
     record they hang off, and it holds the three things a row has no place for:
@@ -388,15 +390,29 @@ class Sheet(models.Model):
       stored rather than inferred: the timeline, the forks and the throughline are graphs built from
       markers, not from timestamps.
 
-    One per character, which is where the sheet has always been. `SheetRevision` keeps the *states*
-    this sheet passed through; this is the state it is in now.
+    The sheet belongs to the **dossier** (BD1: a dossier is the tracked entity and a character is
+    one kind of it), so a dossier of any kind can have one and a dossier may have several -- one per
+    actor, which is the snapshot model `sheet-lifecycle-model.md` records in the user's own words:
+    *"each sheet is an 'actor' of the larger bucket"*. `character` names that actor when there is
+    one, and stays null for a sheet that has none (a location's, a polity's). Deleting the dossier
+    takes its sheets and their lines; deleting a character leaves the dossier's sheet standing,
+    unnamed. `SheetRevision` keeps the *states* one sheet passed through; this is the state it is in
+    now.
     """
 
+    dossier = models.ForeignKey(
+        "CharacterDossier",
+        on_delete=models.CASCADE,
+        related_name="sheets",
+        help_text="The tracked entity this sheet belongs to (BD1). One dossier may have several.",
+    )
     character = models.OneToOneField(
         "GeneratedCharacter",
-        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
         related_name="sheet",
-        help_text="The character whose sheet this is. A dossier may hold more than one.",
+        help_text="The character wearing this sheet, when it is a character's. A location has none.",
     )
     remainder = models.JSONField(
         default=dict,
@@ -416,10 +432,11 @@ class Sheet(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["character_id"]
+        ordering = ["dossier_id", "id"]
 
     def __str__(self) -> str:
-        return f"sheet of character {self.character_id} (r{self.revision})"
+        actor = f"character {self.character_id}" if self.character_id else "no actor"
+        return f"sheet of dossier {self.dossier_id}, {actor} (r{self.revision})"
 
 
 class OperationSession(models.Model):

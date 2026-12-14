@@ -90,6 +90,7 @@ class SheetEntryModelTests(TestCase):
             summary={},
         )
         self.sheet = Sheet.objects.create(
+            dossier=self.dossier,
             character=self.character,
             source=SheetEntry.SOURCE_POINTBUY,
         )
@@ -156,21 +157,71 @@ class SheetEntryModelTests(TestCase):
         self.assertIsNone(row.entry)
         self.assertEqual(row.reference, "gear:ep-crb:test-grip-pads")
 
-    def test_deleting_the_character_takes_its_sheet_and_its_lines_with_it(self):
-        """A sheet is the character's, so it goes when they do, and takes its lines along."""
+    def test_deleting_the_dossier_takes_its_sheets_and_their_lines_with_it(self):
+        """The dossier owns the sheet (BD1), so its removal is what takes the lines along."""
         SheetEntry.objects.create(
             sheet=self.sheet,
             kind=SheetEntry.KIND_GEAR,
             source=SheetEntry.SOURCE_POINTBUY,
         )
-        self.character.delete()
+        self.dossier.delete()
         self.assertEqual(SheetEntry.objects.count(), 0)
         self.assertEqual(Sheet.objects.count(), 0)
 
+    def test_deleting_the_character_leaves_the_sheet_standing_unnamed(self):
+        """Removing the actor does not remove the tracked entity's sheet."""
+        self.character.delete()
+        sheet = Sheet.objects.get(pk=self.sheet.pk)
+        self.assertIsNone(sheet.character_id)
+        self.assertEqual(sheet.dossier_id, self.dossier.pk)
+
+    def test_a_sheet_can_have_no_actor_at_all(self):
+        """A location's or a polity's sheet -- the reason the owner is the dossier."""
+        sheet = Sheet.objects.create(
+            dossier=self.dossier,
+            source=SheetEntry.SOURCE_HAND_SUBMITTED,
+        )
+        self.assertIsNone(sheet.character_id)
+        self.assertEqual(list(self.dossier.sheets.order_by("id")), [self.sheet, sheet])
+
+    def test_a_dossier_may_hold_several_sheets(self):
+        """One per actor: the snapshot model's *each sheet is an actor of the larger bucket*."""
+        other = GeneratedCharacter.objects.create(
+            user=self.user,
+            dossier=self.dossier,
+            character_name="Second Actor",
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+            raw_data={},
+            summary={},
+        )
+        Sheet.objects.create(
+            dossier=self.dossier,
+            character=other,
+            source=SheetEntry.SOURCE_POINTBUY,
+        )
+        self.assertEqual(self.dossier.sheets.count(), 2)
+
     def test_a_character_has_one_sheet(self):
-        """The record is per character: a second is not a second sheet, it is a mistake."""
+        """One per actor still holds: a second for the same actor is a mistake, not a snapshot."""
         with self.assertRaises(IntegrityError):
-            Sheet.objects.create(character=self.character, source=SheetEntry.SOURCE_POINTBUY)
+            Sheet.objects.create(
+                dossier=self.dossier,
+                character=self.character,
+                source=SheetEntry.SOURCE_POINTBUY,
+            )
+
+    def test_writing_a_sheet_for_a_character_with_no_hub_is_refused(self):
+        """No hub means no owner, and an unowned sheet would be unreachable."""
+        rootless = GeneratedCharacter.objects.create(
+            user=self.user,
+            dossier=None,
+            character_name="Hubless",
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+            raw_data={},
+            summary={},
+        )
+        with self.assertRaises(ValueError):
+            write_sheet(rootless, document_to_rows(LINES_ONLY, source=SheetEntry.SOURCE_IMPORT))
 
     def test_lines_come_back_in_the_order_they_went_in(self):
         """A readout list is shown in the document's order, so the rows have to keep it.
@@ -292,6 +343,7 @@ class SheetEntryLinkTests(TestCase):
             summary={},
         )
         self.sheet = Sheet.objects.create(
+            dossier=self.dossier,
             character=self.character,
             source=SheetEntry.SOURCE_IMPORT,
         )

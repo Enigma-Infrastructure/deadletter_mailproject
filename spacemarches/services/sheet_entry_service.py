@@ -545,13 +545,26 @@ def write_sheet(character, conversion: Conversion, *, revision: int = 0) -> list
 
     A reference nothing answers to still gets a line, with its reference intact, because an
     unmatched reference stays reportable (Q9). A note is not a failure.
+
+    The sheet belongs to the character's dossier, which is what owns it (BD1); the character is the
+    actor it is written for. A character with no hub has no owner for its sheet and is refused rather
+    than given one, because the row would be unowned and unreachable. Writing a sheet that has no
+    actor at all -- a location's -- is a new argument on this function and not a new table: it needs
+    no rows of its own, only a `dossier` instead of a `character`.
     """
     notes: list[str] = []
+    dossier = character.dossier
+    if dossier is None:
+        raise ValueError(
+            "a sheet belongs to a dossier (BD1) and this character has none: "
+            "link the character to a hub before writing its sheet"
+        )
     source = conversion.source or next(
         (row.get("source") for row in conversion.rows if row.get("source")), ""
     )
     with transaction.atomic():
         sheet, _created = Sheet.objects.update_or_create(
+            dossier=dossier,
             character=character,
             defaults={
                 "remainder": conversion.remainder,
@@ -578,4 +591,5 @@ def write_sheet(character, conversion: Conversion, *, revision: int = 0) -> list
         # See sheet_of(): the write primes Django's reverse cache on the character and the update
         # path never clears it, so leave nothing there rather than an object that is already stale.
         character._state.fields_cache.pop("sheet", None)
+        dossier._state.fields_cache.pop("sheets", None)
     return notes
