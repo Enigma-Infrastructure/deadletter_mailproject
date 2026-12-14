@@ -16,11 +16,18 @@ from __future__ import annotations
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, SimpleTestCase, TestCase
 
 from spacemarches import hex_views
 from spacemarches.models import HexParticipant, HexTile, HexTileSubmission
 from spacemarches.services import hex_engine, hex_submission_service
+
+from spacemarches.test_hex_pane_fog import (
+    TEMPLATE,
+    _function_spans,
+    _script_regions,
+    _without_comments,
+)
 
 User = get_user_model()
 
@@ -249,3 +256,99 @@ class BuilderWindowTests(TestCase):
         config, _placed, _error = self.builder(window_hours="24")
         session = hex_engine.create_hex_session(created_by=None, **config)
         self.assertEqual(session.window_hours, 24)
+
+
+class WindowNoticeTests(TestCase):
+    """The instant reaches the pane, and the pane says nothing it cannot support (D68, §36.4).
+
+    D59 stored the window and nothing read it — `open_window_submissions` still has no callers
+    outside its own tests. This is the first reader, so the pins are about the two ways an advisory
+    reader goes wrong: it renders a countdown to a deadline that was never set, or it renders a
+    deadline as though something hangs on it.
+    """
+
+    def setUp(self):
+        self.session = hex_engine.create_hex_session(
+            mode="goals_map", grid_radius=3, window_hours=48
+        )
+        self.participant = make_participant(self.session)
+        self.submission = chart(self.session, self.participant, tile_at(self.session, 0, 0))
+
+    def _payload(self, submission=None):
+        request = RequestFactory().get("/")
+        request.user = None
+        request.session = {}  # a factory request has no session; the payload reads it
+        return hex_views._submission_payload(submission or self.submission, request, {})
+
+    def test_the_instant_reaches_the_payload(self):
+        self.assertEqual(
+            self._payload()["window_ends_at"], self.submission.window_ends_at.isoformat()
+        )
+
+    def test_a_submission_that_opened_no_window_sends_null_and_not_a_time(self):
+        """**One null, two questions** (§36.2). Here the null is *this chart opened no window* —
+        never *expired* — and a pane that read it as a deadline would render a countdown to nothing.
+        """
+        session = hex_engine.create_hex_session(mode="goals_map", grid_radius=3)
+        participant = make_participant(session, name="No Window")
+        submission = chart(session, participant, tile_at(session, 0, 0))
+        self.assertIsNone(submission.window_ends_at, "a board with no window must stamp nothing")
+        self.assertIsNone(self._payload(submission)["window_ends_at"])
+
+    def test_the_expiry_answer_is_not_carried_beside_the_instant(self):
+        """§31.2 again, now as a shape: there is deliberately **no** derived `is_open` in the payload.
+
+        A boolean is how a reader is invited to think expiry decides something. The pane computes a
+        remaining *time* for display and decides nothing on it, which is the whole of advisory.
+        """
+        self.assertNotIn("window_is_open", self._payload())
+
+
+class ThePaneDrawsTheWindowAndDecidesNothingOnItTests(SimpleTestCase):
+    """**The static half.** Nothing here executes the pane's JavaScript, so these are shapes — and
+    the last one is a rule, which is the only kind that fails on the next person who reaches for it.
+    """
+
+    def setUp(self):
+        self.source = TEMPLATE.read_text(encoding="utf-8")
+        self.spans = _function_spans(_script_regions(self.source))
+
+    def test_the_countdown_is_computed_from_the_instant_and_the_clock(self):
+        self.assertIn("formatRemaining", self.spans, "the countdown is gone — the fixture moved")
+        body = _without_comments(self.spans["formatRemaining"])
+        self.assertIn("Date.now()", body, "a countdown that never reads the clock is not a countdown")
+
+    def test_the_rail_card_draws_the_notice(self):
+        self.assertIn(
+            "windowNoticeHtml",
+            _without_comments(self.spans["railCardHtml"]),
+            "the notice is built but the card never draws it, so a player still cannot see the window",
+        )
+
+    def test_the_disclaimer_ships_with_the_countdown(self):
+        """The user's answer was the advisory **with** the line that nothing happens at expiry. A
+        countdown that reads as a lockout is worse than no countdown, so the two are one change —
+        and this pin is what makes that true rather than intended.
+        """
+        self.assertRegex(
+            self.source,
+            r"hex-window[\s\S]{0,700}?[Nn]othing happens at expiry",
+            "the countdown can now ship without the sentence that says it does not bind",
+        )
+
+    def test_no_decision_anywhere_consults_the_window(self):
+        """**Advisory only, as a rule.** The window is drawn by exactly one function and read by no
+        gate — the same one-receiver shape the repeatable flag takes (D67). A gate that consulted it
+        would turn §31's grace period into the lock-in it explicitly is not.
+        """
+        readers = sorted(
+            name
+            for name, body in self.spans.items()
+            if "window_ends_at" in _without_comments(body)
+        )
+        self.assertEqual(
+            readers,
+            ["windowNoticeHtml"],
+            "the window is read outside the one function that draws it; §31.2 says expiry decides "
+            "nothing, so nothing but the notice may look at it",
+        )

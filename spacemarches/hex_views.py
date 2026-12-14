@@ -1015,6 +1015,18 @@ def _submission_payload(submission, request, selectors=None, viewer_pid=None, si
         ),
         "reason": submission.reason,
         "created_at": submission.created_at.isoformat(),
+        # **The frontier's grace period, as an instant and only an instant** (D68). D59 stored it and
+        # nothing read it — `open_window_submissions` had no callers outside its own tests (§36.4) — so
+        # this is the first thing in the app to look at it. No derived `is_open` rides beside it, and
+        # that is deliberate: §31.2 rules that expiry changes no submission's fate, so a boolean would
+        # invite a reader to think one does. The pane renders "closes in X" from this and decides
+        # nothing on it.
+        #
+        # **Null means this chart opened no window** — never "expired" (§36.2). One null, two
+        # questions, and the pane has to keep them apart exactly as `window_is_open` does.
+        "window_ends_at": (
+            submission.window_ends_at.isoformat() if submission.window_ends_at else None
+        ),
         "claimed_difficulty": submission.claimed_difficulty,
         "claimed_tier_name": (
             tier_name(submission.claimed_difficulty)

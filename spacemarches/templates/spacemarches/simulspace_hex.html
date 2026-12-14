@@ -42,6 +42,9 @@
     background: none; border: 0; padding: 0; margin: 0;
     color: inherit; font: inherit; text-decoration: underline; cursor: pointer;
   }
+  /* The frontier's grace period on a proposal (D68). Advisory: it says how long is left and that
+     nothing hangs on it, so it is quieter than the card it sits in. */
+  .hex-window { border-left: 2px solid #1C2534; padding-left: 8px; }
   .hex-legend { display: flex; flex-wrap: wrap; gap: 0.45rem 1.1rem; justify-content: center; padding: 0.55rem 0.75rem 0.8rem; background: #0B0F17; border-top: 1px solid #1C2534; font-size: 0.68rem; color: #7C8B9E; font-weight: 600; }
   .hex-legend-item { display: inline-flex; align-items: center; gap: 0.35rem; }
   .hex-legend-swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.25); }
@@ -1229,6 +1232,38 @@
     } catch (e) { return d.toLocaleString(); }
   }
 
+  // **How long is left, or that it is gone** (D68). Computed once at render, and deliberately not
+  // ticking: nothing in this app pushes (D43), and a countdown that ticked would be the only live
+  // thing on a page whose whole model is "derived when someone looks". The absolute time is drawn
+  // beside it, so a tab left open cannot make the sentence lie.
+  function formatRemaining(iso) {
+    if (!iso) return "";
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    var minutes = Math.round((d.getTime() - Date.now()) / 60000);
+    if (minutes <= 0) return "closed";
+    if (minutes < 60) return "in " + minutes + (minutes === 1 ? " minute" : " minutes");
+    var hours = Math.round(minutes / 60);
+    if (hours < 48) return "in about " + hours + (hours === 1 ? " hour" : " hours");
+    return "in " + Math.round(hours / 24) + " days";
+  }
+
+  // **The one place the window is read, and it decides nothing** (D68). D59 stored the instant and
+  // nothing in the app looked at it, so this is the first reader — and the sentence that says what
+  // the window is *not* ships with the number, because §31.2's ruling is that expiry "does not
+  // change any submission's fate; it ends the opportunity". An advisory countdown that reads as a
+  // lockout would be worse than no countdown, so the two are one change and not two.
+  function windowNoticeHtml(item) {
+    if (!item || !item.window_ends_at) return "";
+    var left = formatRemaining(item.window_ends_at);
+    var sentence = left === "closed"
+      ? "The grace period closed " + esc(formatWhen(item.window_ends_at)) + "."
+      : "Grace period closes " + esc(left) + " (" + esc(formatWhen(item.window_ends_at)) + ").";
+    return '<p class="hex-manage-note hex-window">' + sentence
+      + ' Nothing happens at expiry - it ends the opportunity to add to this node, not what the '
+      + 'node holds. You are free to move on.</p>';
+  }
+
   // A captured message, drawn as one: the author, when it was written, and the words. Everything
   // here is escaped on the way in — the text was sanitised on the server, and it is still untrusted.
   function archiveHtml(item) {
@@ -1292,6 +1327,7 @@
       + '<span>by ' + esc(item.by) + (item.by_me ? " (you)" : "") + '</span>'
       + '<span>' + esc(formatWhen(item.created_at)) + '</span>'
       + '</div>';
+    html += windowNoticeHtml(item);
 
     // **A suggestion is the one row that carries both halves** (D61), so it renders both: what it
     // says is there, and what supports saying it. It is ruled on like a chart — Accept included —
