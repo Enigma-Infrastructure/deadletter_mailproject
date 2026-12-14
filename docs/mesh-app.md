@@ -5221,8 +5221,16 @@ consequence, and that is now the only part of it that is.
 mirror holds at `:585`. That is D63's bug class exactly: a form whose only outcome is a refusal, offered
 by a client that could have known better. It is a defect whether or not this pass introduces it.
 
-The fix needs no payload field. The rail already carries `kind`, `state` and `by_me` per row, so the
-client can see its own live rival on the node without the server saying anything new.
+**Where the client's half of that comes from was got wrong on the first writing of this section, and the
+correction is kept:** the first draft said the fix needs no payload field, because the rail already
+carries `kind`, `state` and `by_me` per row. It does — but `loadRail()` (`:1371`, first called at
+`:2162`) is a fetch, so `railItems` is `null` until it lands, and a guard read off it is best-effort
+exactly while the page is slow. A guard that fails when the page is slow is the same defect one layer
+down: it offers the form, and the player meets a refusal they could have been spared.
+
+So the viewer's live kinds ride the **payload**, on `documented_nodes`'s precedent (`:283`: *"the
+viewer's own marks, derived from the evidence rows rather than stored"*). One more derivation for the
+viewer, computed in the same read, and the client stops approximating a server rule.
 
 **Consequence, flagged rather than fixed quietly.** The same predicate closes one *existing* reachable
 refusal: a chart proposed on an empty frontier node leaves the node empty (`is_empty` is about content, and
