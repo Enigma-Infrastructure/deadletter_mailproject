@@ -3875,3 +3875,73 @@ That is a true property of the concept and **not yet a law** — it does not say
 the frontier, only that the frontier can contain charted tiles and that fog is the main thing
 determining it. So it becomes **D58** below rather than an implementation, and §32's three surviving
 items are re-stated against it.
+---
+
+## 34. D58 — the frontier is the unclaimed ground at the fog line (2026-12-13)
+
+Built. §33 established that D44 needs no field, no migration and no viewer; this is the law it does
+need, and the measurements that chose it.
+
+### 34.1 The law
+
+`hex_engine.frontier_tiles(session)`. A tile is **on the line** when it is an endpoint of a fog/clear
+adjacency — one neighbour fogged, another not. It is **in the frontier** when it is on the line
+**and nobody has claimed it**.
+
+* **Both sides count, and they are not interchangeable.** The disclosed side is where play happens —
+  `submit_chart` refuses a locked tile, so a chart can only land where a player can already see — and
+  the fogged side is where play is going. A frontier player stands on the disclosed side with the
+  unknown on the other half.
+* **"An endpoint of a transition", not "touches both".** A strict reading (a tile with a fogged *and*
+  a clear neighbour) **excludes the entry tile on a fresh board**, whose neighbours are all fogged.
+  The line is the union of the two halves, so the endpoint reading is the correct one — and it is the
+  kind of off-by-one that a test asserting the code's shape would have missed.
+* **No fog means no frontier**, the user's answer: `bingo_standard` and the contested modes have no
+  fogged tiles, so there is no line. D44's own *"if enabled"* is the switch.
+
+### 34.2 Two facts the code forced, neither visible from one function alone
+
+1. **A fogged tile carries content.** `create_hex_session` builds every tile with
+   `state=_initial_tile_state(mode, ring)` and then calls `allocate_challenges(tiles_to_create, pool,
+   …)` on **the same objects**, and `allocate_challenges` never reads `state`. So the board is born
+   **charted everywhere and the fog hides it**. This is what makes *"there can be charted tiles in the
+   frontier"* true rather than a figure of speech, and it is why the frontier is ground nobody has
+   **reached** rather than ground nobody has written on.
+2. **Fogged implies unclaimed, always.** `claim_or_knockout_tile` refuses a locked tile before any
+   mode dispatch, and `unclaim_tile` deletes the claim row while leaving `state` alone — so
+   un-claiming does not re-fog. The claim clause can therefore only ever remove **disclosed** tiles,
+   which is precisely where it does its work.
+
+### 34.3 The readings measured and rejected
+
+Counts on a radius-5 board (91 tiles), as *fresh / after 1 mark / after 5 marks*:
+
+| candidate set | fresh | 1 mark | 5 marks | why not |
+| --- | --- | --- | --- | --- |
+| fogged, adjacent to disclosed — *"the next ring out"* | 6 | 12 | 18 | a clean advancing edge, but **a charted tile can never be in it**: charting requires a disclosed tile, so it contradicts the user's own statement |
+| every non-claimed tile — *"the board minus marks"* | ~85 | ~85 | ~84 | *"(IE: the overlap)"* would then do no work at all, and §31's *"submissions for the frontier get closed"* would mean **every** submission closes, which is not a window |
+| **the band straddling the line, unclaimed** | **7** | **18** | **30** | **chosen** — both sides, and the clause removes exactly the held tiles |
+
+The first measurement was also wrong in a different way and is recorded because it looked plausible:
+a predicate of *"touches fog"* matches **every fogged tile whose neighbours are fogged**, which is
+almost the whole board — 86 of 91. A set that large is not an edge, and the bug was invisible until
+the numbers were printed.
+
+### 34.4 A resize does not widen the frontier
+
+Counter-intuitive, and I asserted the opposite first. Adding a fogged ring behind fog adds **no
+line**: the frontier is the edge of what is *disclosed*, and `resize_grid` discloses nothing. The line
+moves only when a mark opens fog — the single write in `_mark_shared_tile`. That is what D57's
+*"robust for board size changes"* actually means here, and it is now a pin rather than a claim.
+
+### 34.5 Still open
+
+* **Q48 — does `window_ends_at` belong on the submission or on the tile?** D44 is now in hand, which
+  is what Q48 was waiting for. §31's reading — *"submissions for the frontier get closed"* — is a
+  timer a **place** carries, and the frontier now gives *"for the frontier"* a referent for the first
+  time: a submission made **on a frontier tile**.
+* **Q49 — what starts the frontier's clock?** The law narrows this rather than answering it: the edge
+  becomes a frontier when the fog opens, the fog opens when somebody marks, so *"a player arriving"*
+  and *"the edge becoming a frontier"* share a trigger and differ only in whose timer it is.
+* **The frontier is not rendered and not read.** Nothing draws it and no caller asks for it yet.
+  D44's first consumer is §31's window, which is why the law could be built and pinned without one.
