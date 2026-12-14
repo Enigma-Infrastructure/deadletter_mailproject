@@ -2253,9 +2253,15 @@ class HexTileSubmission(models.Model):
 
     KIND_CHART = "chart"
     KIND_EVIDENCE = "evidence"
+    # **The frontier's own submission** (D61): a proposal about an **empty** node on the edge of the
+    # fog, which must carry the evidence for saying so. It lives in this table and not a third one
+    # because the row already has both halves — the content fields a chart uses *and* the capture
+    # fields evidence uses — so a suggestion is the one row that fills both.
+    KIND_SUGGESTION = "suggestion"
     KIND_CHOICES = [
         (KIND_CHART, "Chart a node"),
         (KIND_EVIDENCE, "Document a mark"),
+        (KIND_SUGGESTION, "Suggest a frontier node"),
     ]
 
     STATE_PROPOSED = "proposed"
@@ -2378,6 +2384,10 @@ class HexTileSubmission(models.Model):
     @property
     def is_evidence(self) -> bool:
         return self.kind == self.KIND_EVIDENCE
+
+    @property
+    def is_suggestion(self) -> bool:
+        return self.kind == self.KIND_SUGGESTION
 
     @property
     def is_selection(self) -> bool:

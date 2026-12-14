@@ -58,7 +58,11 @@ MAX_CHART_BODY = 20_000
 MAX_CAPTURE = 4_000
 MAX_LINK = 500
 
-KINDS = (HexTileSubmission.KIND_CHART, HexTileSubmission.KIND_EVIDENCE)
+KINDS = (
+    HexTileSubmission.KIND_CHART,
+    HexTileSubmission.KIND_EVIDENCE,
+    HexTileSubmission.KIND_SUGGESTION,
+)
 
 
 def _clean(text, limit: int, field: str) -> str:
@@ -276,6 +280,18 @@ def submit_chart(
                 if existing.state == HexTileSubmission.STATE_ACCEPTED
                 else "You already have an open chart for this node."
             )
+        # **A suggestion is the same say in its other form** (D61), so one voice cannot stack two
+        # proposals for one node. The per-kind constraint cannot see this — keying on `kind` is what
+        # makes a chart and a suggestion independent rows — and its own docstring is why it matters:
+        # "stacking them would let one voice fill a rail". Evidence stays outside this rule for the
+        # reason it is a different kind at all: it documents a *mark*, which is a layer of its own,
+        # so a node may carry a chart and an evidence row without that being two proposals.
+        _refuse_rival_kind(
+            tile,
+            participant,
+            HexTileSubmission.KIND_SUGGESTION,
+            "You have already suggested what this node is. Withdraw that first, or wait for a ruling.",
+        )
         submission = HexTileSubmission.objects.create(
             session=session,
             tile=tile,
@@ -295,6 +311,53 @@ def submit_chart(
             # accept a chart it could not write.
             return _accept_submission(session, submission, request=None, reason="")
     return submission
+
+
+def _evidence_parts(link: str, captured_text: str) -> tuple[str, str, dict]:
+    """The link's shape and the floor under evidence — one spelling, two callers (D60, D61).
+
+    Extracted when the **suggestion** became the second caller. `submit_evidence` and
+    `submit_suggestion` say the same two things about a capture — a link has to be a Discord message
+    link, and evidence has to be *something* — and two copies would drift apart one refusal at a
+    time, which is the failure mode this file's other extractions were made for.
+    """
+    ids = parse_message_link(link) if link else {}
+    if link and ids is None:
+        raise HexEditRefused(
+            "That link is not a Discord message. A message link looks like "
+            "https://discord.com/channels/<server>/<channel>/<message>."
+        )
+    # **Q22 reversed 2026-12-13 (D60).** The rule was *"the text is the evidence; the link is where
+    # it came from"*, and a bare link was refused because the web process cannot fetch it — so a
+    # deleted message would leave a row that scores nothing and says nothing. The user's answer:
+    # *"I would like to make it so a link is valid. However, if a link is provided - perhaps a
+    # field/line for 'Archive the text'?"* So a link alone **is** evidence: it points at where the
+    # thing happened, which is what *"I claimed it because it happened here"* actually is. Archiving
+    # the words becomes an **offer the row records having taken or not** (`captured_from`).
+    #
+    # What survives of Q22 is the floor, and it is the old refusal one step weaker: evidence has to be
+    # *something*. Neither a link nor the words is still a row with nothing behind it.
+    if not link and not captured_text:
+        raise HexEditRefused(
+            "Evidence is a link to where it happened, or what the message said. One of the two has "
+            "to be here — a claim with neither has nothing behind it."
+        )
+    return link, captured_text, (ids or {})
+
+
+def _refuse_rival_kind(tile, participant, kind: str, words: str) -> None:
+    """Refuse a **live** submission of another kind by the same person on the same node (D61).
+
+    The same condition as `hex_one_live_submission_per_kind` — a rejected row is not a live one —
+    because a rule that forgot it would refuse the retry the constraint deliberately allows.
+    """
+    existing = (
+        HexTileSubmission.objects.filter(tile=tile, participant=participant, kind=kind)
+        .exclude(state=HexTileSubmission.STATE_REJECTED)
+        .first()
+    )
+    if existing is not None:
+        raise HexEditRefused(words)
 
 
 def submit_evidence(
@@ -332,27 +395,7 @@ def submit_evidence(
     captured_text = _clean(captured_text, MAX_CAPTURE, "Captured text")
     reason = _clean(reason, MAX_REASON, "A reason")
 
-    ids = parse_message_link(link) if link else {}
-    if link and ids is None:
-        raise HexEditRefused(
-            "That link is not a Discord message. A message link looks like "
-            "https://discord.com/channels/<server>/<channel>/<message>."
-        )
-    # **Q22 reversed 2026-12-13 (D60).** The rule was *"the text is the evidence; the link is where
-    # it came from"*, and a bare link was refused because the web process cannot fetch it — so a
-    # deleted message would leave a row that scores nothing and says nothing. The user's answer:
-    # *"I would like to make it so a link is valid. However, if a link is provided - perhaps a
-    # field/line for 'Archive the text'?"* So a link alone **is** evidence: it points at where the
-    # thing happened, which is what *"I claimed it because it happened here"* actually is. Archiving
-    # the words becomes an **offer the row records having taken or not** (`captured_from`).
-    #
-    # What survives of Q22 is the floor, and it is the old refusal one step weaker: evidence has to be
-    # *something*. Neither a link nor the words is still a row with nothing behind it.
-    if not link and not captured_text:
-        raise HexEditRefused(
-            "Evidence is a link to where it happened, or what the message said. One of the two has "
-            "to be here — a claim with neither has nothing behind it."
-        )
+    link, captured_text, ids = _evidence_parts(link, captured_text)
 
     if not HexTileClaim.objects.filter(tile=tile, participant=participant).exists():
         raise HexEditRefused("Mark the field first — evidence documents your own mark.")
@@ -394,6 +437,143 @@ def submit_evidence(
 
 
 # --------------------------------------------------------------------------
+# The frontier's suggestion (D61)
+# --------------------------------------------------------------------------
+# The user's shape for it: *"Instead of submitting an evidence, you submit a suggestion for the
+# frontier tile - with a piece of evidence that supports the suggestion/claim."* So a suggestion is a
+# chart **that must be evidenced** and **that may only be made on the front line** — the evidence is
+# what makes it a suggestion, because a proposal with nothing behind it is already expressible and
+# that is what the chart form is for.
+#
+# **The fog is not a gate here, and §38.2's first design was wrong about that.** It had a suggestion
+# reaching fogged ground, with `_submittable`'s `locked` refusal becoming verb-dependent. The user's
+# answer took it back: *"Should not allow submission in the first place. Removing fog of war should be
+# an adjacency discovery. Thus - a seen frontier node, with a challenge is 'do the challenge'. An
+# empty node should have the submission box."* Fog is lifted by **adjacency** (`_mark_shared_tile`
+# opens the ring on `goals_map`), so a suggestion lands on ground the reader has already been shown,
+# and three simplifications fall out: `_submittable` is untouched, the `is_empty` guard stays — and it
+# no longer leaks, because a *disclosed* node's emptiness is already in the payload and only locked
+# nodes are masked — and what acceptance would do to hidden authored content never arises, because a
+# suggestion cannot be made where content stands.
+
+
+def submit_suggestion(
+    session,
+    participant,
+    tile,
+    *,
+    title="",
+    body_md="",
+    claimed_difficulty=None,
+    link="",
+    captured_text="",
+    captured_author="",
+    reason="",
+) -> HexTileSubmission:
+    """Propose what an **empty frontier node** is, with the evidence for saying so (D61).
+
+    Three gates, each with a reason, and the first two are `submit_chart`'s unchanged:
+
+    * the node is **empty** — a node that already says something is asking for a *change*, which is
+      the curator's power (D26). Where it is not empty the move is to play it, not to propose over
+      it, and the user said so: *"a seen frontier node, with a challenge is 'do the challenge'."*
+    * it is on the **front line** — D58's law, read rather than re-derived. The suggestion is a claim
+      about the ring next to what the party has reached, and because the fog boundary is visible on
+      the board, gating here tells the reader nothing they could not already see.
+    * the evidence is **not optional**. This is the one gate a chart does not have, and it is the
+      whole difference between the two: take the evidence away and a suggestion is a chart.
+
+    No window is opened, and that is deliberate rather than an omission. `_open_window` stamps the
+    grace period a player who **moves forward** gives to those behind them (§31), and the frontier
+    moves on **marks** — a suggestion proposes content, it does not advance anybody. Whoever plays the
+    node opens the window, because playing it is the move.
+    """
+    _playable(session)
+    if tile.session_id != session.id:
+        raise HexEditRefused("That node is not on this board.")
+    _submittable(tile)
+    if not tile.is_empty:
+        raise HexEditRefused(
+            "That node already has content. A suggestion is for an empty frontier node — where one "
+            "carries a challenge, the move is to do the challenge."
+        )
+    # `frontier_tiles` returns **tiles**, not coordinates, and it already excludes what somebody
+    # holds — so this single membership test is the whole of D58's law as it applies here.
+    if (tile.q, tile.r) not in {(t.q, t.r) for t in hex_engine.frontier_tiles(session)}:
+        raise HexEditRefused(
+            "A suggestion is for a node on the edge of the fog. Chart this one instead — it is "
+            "already open ground."
+        )
+
+    title = _clean(title, MAX_CHART_TITLE, "A suggested title")
+    body_md = _clean(body_md, MAX_CHART_BODY, "A suggested body")
+    reason = _clean(reason, MAX_REASON, "A reason")
+    link = _clean(link, MAX_LINK, "A link")
+    captured_text = _clean(captured_text, MAX_CAPTURE, "Captured text")
+    if participant.is_audience:
+        raise HexEditRefused(
+            "A suggestion carries evidence, and evidence needs an account to stand behind it. Sign "
+            "in, or chart a challenge from the library."
+        )
+    if not title:
+        raise HexEditRefused("Say what you think is there — a suggestion needs a title.")
+    if isinstance(claimed_difficulty, bool) or not isinstance(claimed_difficulty, int):
+        raise HexEditRefused("Say which tier you think this node is: 1, 2, 3 or 4.")
+    if claimed_difficulty not in CONTENT_BANDS:
+        raise HexEditRefused("A claimed tier must be 1, 2, 3 or 4.")
+
+    # The link's shape and the floor, in `submit_evidence`'s own words — one spelling, because the
+    # rail should not explain a bad link two ways depending on which door it came through.
+    link, captured_text, ids = _evidence_parts(link, captured_text)
+    captured_text = sanitize_capture(captured_text) if captured_text else ""
+
+    with transaction.atomic():
+        existing = (
+            HexTileSubmission.objects.filter(
+                tile=tile, participant=participant, kind=HexTileSubmission.KIND_SUGGESTION
+            )
+            .exclude(state=HexTileSubmission.STATE_REJECTED)
+            .first()
+        )
+        if existing is not None:
+            raise HexEditRefused(
+                "Your suggestion for this node is already accepted."
+                if existing.state == HexTileSubmission.STATE_ACCEPTED
+                else "You already have an open suggestion for this node."
+            )
+        _refuse_rival_kind(
+            tile,
+            participant,
+            HexTileSubmission.KIND_CHART,
+            "You have already charted this node. Withdraw that first, or wait for a ruling.",
+        )
+        submission = HexTileSubmission.objects.create(
+            session=session,
+            tile=tile,
+            participant=participant,
+            kind=HexTileSubmission.KIND_SUGGESTION,
+            reason=reason,
+            title=title,
+            body_md=body_md,
+            claimed_difficulty=claimed_difficulty,
+            link=link,
+            message_id=ids.get("message_id", ""),
+            channel_id=ids.get("channel_id", ""),
+            guild_id=ids.get("guild_id", ""),
+            captured_text=captured_text,
+            captured_author=_clean(captured_author, 120, "A captured author"),
+            # Same three values as evidence, same meaning: `bot` fetched it, `pasted` archived the
+            # words, `link` is a pointer with no archive (D60).
+            captured_from=("pasted" if captured_text else "") or ("link" if link else ""),
+        )
+        if session.chart_approval == HexSession.CHART_APPROVAL_ALL:
+            # D41's one rule, applied to the second kind: a board that pre-approves charts writes
+            # a suggestion the same way, through the same writer a Storyteller's acceptance uses.
+            return _accept_submission(session, submission, request=None, reason="")
+    return submission
+
+
+# --------------------------------------------------------------------------
 # Rating (advisory — D30)
 # --------------------------------------------------------------------------
 
@@ -409,8 +589,15 @@ def rate_submission(session, participant, submission, *, tier, note="") -> HexSu
 
     One rating per person, edited in place if they change their mind.
     """
-    if not submission.is_chart:
-        raise HexEditRefused("Only a charted node can be rated — evidence is not a claim about a tier.")
+    # **A suggestion is rateable, and that is forced by the pane rather than chosen.** The payload's
+    # own `can_rate` is `is_open and not is_evidence` (D30), so a suggestion arrives at the rail
+    # already carrying a rate control — and a service that refused it would be the D39 mistake in
+    # reverse, offering a control whose only possible answer is a refusal. The rule is also right on
+    # its merits: a suggestion *is* a claim about a tier, which is the only thing rating is about.
+    if not (submission.is_chart or submission.is_suggestion):
+        raise HexEditRefused(
+            "Only a charted or suggested node can be rated — evidence is not a claim about a tier."
+        )
     if submission.participant_id == participant.id:
         raise HexEditRefused("A chart is not rated by the person who wrote it.")
     if not submission.is_open:

@@ -1166,8 +1166,13 @@
     html += '<div class="hex-archive-head"><span class="hex-archive-author">'
       + esc(ev.captured_author || item.by) + '</span>';
     if (ev.captured_at) html += '<span class="hex-archive-time">' + esc(formatWhen(ev.captured_at)) + '</span>';
+    // **Three values, three words** (D60). This was a two-way test, so the `"link"` a bare link now
+    // produces would have read *"pasted by the player"* — saying something happened that did not,
+    // on the one row whose whole point is which of the three it was.
     html += '<span class="hex-archive-source">'
-      + esc(ev.captured_from === "bot" ? "fetched by the bot" : "pasted by the player") + '</span></div>';
+      + esc(ev.captured_from === "bot" ? "fetched by the bot"
+        : (ev.captured_from === "link" ? "linked, not archived" : "pasted by the player"))
+      + '</span></div>';
     if (ev.captured_text) html += '<p class="hex-archive-text">' + esc(ev.captured_text) + '</p>';
     if (ev.attachments && ev.attachments.length) {
       html += '<div class="hex-archive-att">' + ev.attachments.map(function (a) {
@@ -1217,7 +1222,11 @@
       + '<span>' + esc(formatWhen(item.created_at)) + '</span>'
       + '</div>';
 
-    if (item.kind === "chart") {
+    // **A suggestion is the one row that carries both halves** (D61), so it renders both: what it
+    // says is there, and what supports saying it. It is ruled on like a chart — Accept included —
+    // because its acceptance goes through the same writer a chart's does.
+    var carries_content = item.kind === "chart" || item.kind === "suggestion";
+    if (carries_content) {
       if (item.challenge) {
         html += '<div class="hex-rail-body"><p><strong>' + esc(item.challenge.title) + '</strong>'
           + ' <span class="hex-curate-meta">' + esc(item.challenge.tier_name) + ' · '
@@ -1232,6 +1241,7 @@
           + (item.body_md ? '<p>' + esc(item.body_md) + '</p>' : "") + '</div>';
       }
       html += ratingsHtml(item);
+      if (item.kind === "suggestion") html += archiveHtml(item);
     } else {
       html += archiveHtml(item);
     }
@@ -1248,7 +1258,7 @@
     if (item.can_resolve) {
       actions.push('<input type="text" data-rail-reason="' + item.id
         + '" placeholder="Why (optional)" aria-label="Reason for this ruling">');
-      if (item.kind === "chart" && item.is_open) {
+      if (carries_content && item.is_open) {
         actions.push('<button type="button" class="sm-btn" data-rail-resolve="' + item.id
           + '" data-accept="1">Accept</button>');
       }
@@ -1353,8 +1363,82 @@
       && tile.state !== "locked" && tile.state !== "burned" && tile.state !== "contested";
   }
 
+  // **The front line** (D58), read from the payload where the server derived it rather than
+  // re-derived here — `frontier_tiles` walks the fog/clear adjacencies of the whole board, which this
+  // page cannot do: the payload does not carry the fog in that shape.
+  function isFrontier(tile) {
+    var rows = (boardState && boardState.frontier_nodes) || [];
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i][0] === tile.q && rows[i][1] === tile.r) return true;
+    }
+    return false;
+  }
+
+  // **One box per situation.** A node at the edge of the fog gets the *suggestion* box instead of the
+  // chart box, because the user's shape was singular — *"an empty node should have the submission
+  // box"* — and two forms for one node would make the player guess which verb was meant. The
+  // audience is excluded for the reason the service refuses them: a suggestion is made *of* evidence,
+  // and evidence needs an account to stand behind it.
+  function canSuggestHere(tile) {
+    return CAN_SUBMIT && !IS_AUDIENCE && tile.empty && !tile.locked
+      && tile.state !== "burned" && tile.state !== "contested" && isFrontier(tile);
+  }
+
+  function suggestionFormHtml(tile) {
+    if (!canSuggestHere(tile)) return "";
+    return '<div class="hex-submit" id="hex-suggest-form"><h4>Suggest what is beyond the fog</h4>'
+      + '<p class="hex-manage-note">Nothing stands here yet, and this is the edge. Say what you think '
+      + 'is out there and why — <strong>with the evidence for saying so</strong>, because a suggestion '
+      + 'without evidence is a chart, and a chart goes on open ground. '
+      + (CHART_APPROVED_ON_SUBMIT
+        ? 'This board approves as it is submitted, so it is written to the node at once.'
+        : 'The Storyteller decides.') + '</p>'
+      + '<label>What is there<input type="text" id="hex-suggest-title" maxlength="140" placeholder="What is here"></label>'
+      + '<label>Detail (markdown)<textarea id="hex-suggest-body" rows="3"></textarea></label>'
+      + '<label>Suggested tier<select id="hex-suggest-tier">'
+      + optionsHtml([1, 2, 3, 4].map(function (t) { return { value: t, label: TIER_NAMES[t] }; }),
+          tile.display_tier || tile.target_difficulty || 1)
+      + '</select></label>'
+      + '<label>Message link<input type="text" id="hex-suggest-link" maxlength="500" placeholder="https://discord.com/channels/…"></label>'
+      + '<label>Archive the text <span class="hex-manage-note">(optional)</span><textarea id="hex-suggest-text" rows="3" placeholder="Paste the message"></textarea></label>'
+      + '<button type="button" class="sm-btn" data-rail-action="suggest-submit">Submit suggestion</button>'
+      + '</div>';
+  }
+
+  function submitSuggestion(tile) {
+    var title = valueOf("hex-suggest-title").trim();
+    if (!title) {
+      lastError = "Say what you think is there — a suggestion needs a title.";
+      setLog(lastError);
+      renderDrawer();
+      return;
+    }
+    var link = valueOf("hex-suggest-link").trim();
+    var text = valueOf("hex-suggest-text").trim();
+    // The evidence the whole verb is named for, refused in words here for the reason the server
+    // refuses it: without it this is a chart, and the chart form is for open ground.
+    if (!link && !text) {
+      lastError = "A suggestion needs evidence — a link to where it happened, or what was said.";
+      setLog(lastError);
+      renderDrawer();
+      return;
+    }
+    var tier = parseInt(valueOf("hex-suggest-tier"), 10);
+    postRail({
+      action: "submit", kind: "suggestion", q: tile.q, r: tile.r,
+      title: title,
+      body_md: valueOf("hex-suggest-body"),
+      claimed_difficulty: isNaN(tier) ? null : tier,
+      link: link,
+      captured_text: text
+    }, CHART_APPROVED_ON_SUBMIT
+      ? "Suggestion submitted — this board writes it to the node."
+      : "Suggestion submitted — the Storyteller decides.");
+  }
+
   function chartFormHtml(tile) {
-    if (!canChartHere(tile)) return "";
+    // **Stands down where a suggestion is the box** — see `canSuggestHere`. One verb per situation.
+    if (!canChartHere(tile) || canSuggestHere(tile)) return "";
     // Someone else's open chart shows on the node below; yours is replaced by its card.
     var html = '<div class="hex-submit" id="hex-chart-form"><h4>Chart this node</h4>'
       + '<p class="hex-manage-note">Propose what belongs here and why it is that tier. '
@@ -1559,7 +1643,8 @@
     // after it. Found by trying to submit a chart through a form that was below the fold.
     drawerFoot.innerHTML = claimEvidenceHtml(tile) + claimButtonHtml(tile) + storytellerTogglesHtml()
       + tileEditorHtml(tile)
-      + chartFormHtml(tile) + documentFormHtml(tile) + nodeSubmissionsHtml(tile) + curateHtml(tile);
+      + suggestionFormHtml(tile) + chartFormHtml(tile) + documentFormHtml(tile)
+      + nodeSubmissionsHtml(tile) + curateHtml(tile);
   }
 
   function postJson(url, body) {
@@ -1889,7 +1974,12 @@
     if (submitBtn) {
       var submitTile = findTile(boardState, selectedQ, selectedR);
       if (!submitTile) return;
-      if (submitBtn.getAttribute("data-rail-action") === "chart-submit") submitChart(submitTile);
+      // **Three actions, dispatched by name** (D61). This was `if chart-submit … else
+      // submitEvidence`, which meant a third button would have silently filed *evidence* — found by
+      // adding the third button, which is the only way that shape ever gets found.
+      var railAction = submitBtn.getAttribute("data-rail-action");
+      if (railAction === "chart-submit") submitChart(submitTile);
+      else if (railAction === "suggest-submit") submitSuggestion(submitTile);
       else submitEvidence(submitTile);
       return;
     }

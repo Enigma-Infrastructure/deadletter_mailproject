@@ -20,3 +20,14 @@ discord.py>=2.3
 d20>=1.1.2
 django-oauth-toolkit>=3.4
 django-allauth[socialaccount]>=65.0
+
+# **Test-only, and it is here because a failing parallel run could not report itself.** `manage.py
+# test --parallel N` pickles each failure to send it from the worker to the parent, and a traceback
+# is not picklable without tblib, so Django's `check_picklable` re-raises and the whole run dies in
+# `TypeError: cannot pickle 'traceback' object` — no counts, no names. Django's own hint ("python -m
+# pip install tblib") is printed inside the worker and never reaches the terminal. A *passing*
+# parallel run is unaffected, which is the hazard: --parallel auto reports good news correctly and
+# bad news not at all. Found 2026-12-13, recorded in docs/hex-bingo-handoff.md §27, and verified by
+# three deliberately failing tests — before the install they killed the run, after it they reported
+# by name. Licence: BSD-2-Clause (Ionel Cristian Mărieş), test-only, never imported by app code.
+tblib>=3.2.2

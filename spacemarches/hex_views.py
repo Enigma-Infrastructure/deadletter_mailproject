@@ -256,6 +256,12 @@ def _session_payload(session, request, participant):
         "documented_nodes": [
             [q, r] for q, r in hex_submission_service.documented_nodes(session, participant)
         ],
+        # **The front line** (D58), shipped for the same reason and by the same rule: a derivation the
+        # page reads rather than re-derives. A suggestion may only be made here (D61), and the client
+        # has no way to work it out — `frontier_tiles` walks the fog/clear adjacencies of the whole
+        # board, and the payload does not carry the fog in that shape. Nothing is leaked by sending
+        # it: the fog boundary is drawn on the canvas, so this is a fact the reader can already see.
+        "frontier_nodes": [[t.q, t.r] for t in hex_engine.frontier_tiles(session)],
         "open_submissions": HexTileSubmission.objects.filter(
             session=session, state=HexTileSubmission.STATE_PROPOSED
         ).count(),
@@ -1180,7 +1186,24 @@ def _submit_from_body(request, session, body):
             reason=body.get("reason"),
             attachments=body.get("attachments"),
         )
-    raise hex_edit_service.HexEditRefused("A submission is either a chart or evidence.")
+    if kind == HexTileSubmission.KIND_SUGGESTION:
+        # A suggestion is the frontier's own submission and carries both halves (D61): what the node
+        # is, and the evidence for saying so.
+        return hex_submission_service.submit_suggestion(
+            session,
+            participant,
+            tile,
+            title=body.get("title"),
+            body_md=body.get("body_md"),
+            claimed_difficulty=_int_or_none(body.get("claimed_difficulty")),
+            link=body.get("link"),
+            captured_text=body.get("captured_text"),
+            captured_author=body.get("captured_author"),
+            reason=body.get("reason"),
+        )
+    raise hex_edit_service.HexEditRefused(
+        "A submission is a chart, a suggestion or evidence."
+    )
 
 
 def _act_on_submission(request, session, body, action: str):
