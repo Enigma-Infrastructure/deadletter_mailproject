@@ -35,6 +35,13 @@
   .hex-svg .hex-tile:hover, .hex-svg .hex-tile:focus-visible { transform: translateY(-2px); }
   .hex-svg .hex-tile:focus-visible { filter: drop-shadow(0 0 6px rgba(0,229,255,0.55)); }
   .hex-svg text { user-select: none; pointer-events: none; font-family: inherit; }
+  /* The take-back on a repeatable node (D67): a control, not a second button. It undoes the primary
+     act rather than standing beside it as an equal, so it reads as a link inside the note that says
+     why it is there. */
+  .hex-takeback {
+    background: none; border: 0; padding: 0; margin: 0;
+    color: inherit; font: inherit; text-decoration: underline; cursor: pointer;
+  }
   .hex-legend { display: flex; flex-wrap: wrap; gap: 0.45rem 1.1rem; justify-content: center; padding: 0.55rem 0.75rem 0.8rem; background: #0B0F17; border-top: 1px solid #1C2534; font-size: 0.68rem; color: #7C8B9E; font-weight: 600; }
   .hex-legend-item { display: inline-flex; align-items: center; gap: 0.35rem; }
   .hex-legend-swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.25); }
@@ -875,6 +882,18 @@
     return false;
   }
 
+  // **Which kinds this viewer already has standing here** (D67). The client's half of the server's
+  // `_refuse_rival_kind`, read from the payload for the reason the two lists above are: it is a rule,
+  // and a pane that approximated it from the rail would offer the form while the rail's own fetch is
+  // still in flight — D63's defect class one layer down (docs/mesh-app.md §50.4).
+  function holdsKind(tile, kind) {
+    var rows = (boardState && boardState.my_open_kinds) || [];
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i][0] === tile.q && rows[i][1] === tile.r && rows[i][2] === kind) return true;
+    }
+    return false;
+  }
+
   function ownerLabel(tile) {
     if (tile.owner && tile.owner.display_name) return tile.owner.display_name;
     return "Unclaimed";
@@ -940,7 +959,12 @@
     // `locked: false` on fogged ground and was offered both the evidence block and a live button the
     // server refuses, because the server refuses on the tile's state and does not care who is asking.
     if (IS_ARCHIVED || !CAN_CLAIM || tile.state === "locked") return "";
-    if (SHARED) return (tile.claims && tile.claims.mine) ? "unclaim" : "claim";
+    // **A repeatable node's mark repeats, so the button does** (D67). The verb stays `claim` even
+    // when this viewer already holds one, because on a repeatable node both acts are live and the
+    // button is the act; taking the mark back moves to its own control (`markTakebackHtml`). A
+    // one-shot node is unchanged: holding a mark still leaves unmarking the only thing to do.
+    if (tile.claims && tile.claims.mine) return tile.is_repeatable ? "claim" : "unclaim";
+    return "claim";
     if (tile.state === "burned") return "";
     if (tile.state === "claimed" && !!(tile.owner && tile.owner.is_me)) return "";
     return "claim";
@@ -959,12 +983,28 @@
       if (claimVerb(tile) === "unclaim") {
         return '<button type="button" class="sm-btn hex-claim-btn" data-action="unclaim">Unmark</button>';
       }
-      return '<button type="button" class="sm-btn hex-claim-btn" data-action="claim">Mark complete</button>';
+      // **"Mark again", and only where the node repeats** (D67). The label is the whole of this
+      // pass's disclosure: the user's answer was "the offer is the telling", so nothing on the board
+      // names the flag — the button says what it does and the second attempt is simply available.
+      var again = tile.is_repeatable && !!(tile.claims && tile.claims.mine);
+      return '<button type="button" class="sm-btn hex-claim-btn" data-action="claim">'
+        + (again ? "Mark again" : "Mark complete") + '</button>';
     }
     if (tile.state === "burned") return '<button type="button" class="sm-btn hex-claim-btn" disabled>Burned</button>';
     if (!claimVerb(tile)) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Controlled</button>';
     var label = tile.state === "contested" ? "Intrude" : (tile.state === "claimed" ? "Knock Out" : "Claim");
     return '<button type="button" class="sm-btn hex-claim-btn" data-action="claim">' + label + '</button>';
+  }
+
+  // **Taking the mark back is its own control once the button reads "Mark again"** (D67). The user's
+  // shape was one button, so this is a note with a link in it rather than a second button beside the
+  // first: the two acts are not equals, and one of them undoes the other.
+  function markTakebackHtml(tile) {
+    if (IS_ARCHIVED || !CAN_CLAIM || !SHARED) return "";
+    if (!tile.is_repeatable || !(tile.claims && tile.claims.mine)) return "";
+    return '<p class="hex-manage-note">This node repeats, so your mark stands while you take it '
+      + 'again. <button type="button" class="hex-takeback" data-action="unclaim">Take the mark '
+      + 'back</button></p>';
   }
 
   // **The mark's evidence, offered in the same act** (D60). Above the button rather than below it,
@@ -1429,8 +1469,16 @@
   // (`is_empty and not locked`), so a Storyteller sees an empty cell through the fog and would be
   // offered a form the server refuses. Found by the browser check on 2026-12-10j.
   function canChartHere(tile) {
-    return CAN_SUBMIT && tile.empty
-      && tile.state !== "locked" && tile.state !== "burned" && tile.state !== "contested";
+    // **A repeatable node takes a second chart** (D67) — which is what the server's `_live_submission`
+    // already answers `None` for. `tile.empty` on its own would hide the box forever on a node that
+    // holds content, so the flag is asked beside it.
+    //
+    // The rival clause is not decoration. `_refuse_rival_kind` refuses a chart while a live suggestion
+    // stands and deliberately does not read the flag (§49), so without it a player holding a
+    // suggestion is offered a form the server refuses — the defect D63 opened, reachable since D61.
+    return CAN_SUBMIT && (tile.empty || tile.is_repeatable)
+      && tile.state !== "locked" && tile.state !== "burned" && tile.state !== "contested"
+      && !holdsKind(tile, "suggestion");
   }
 
   // **The front line** (D58), read from the payload where the server derived it rather than
@@ -1454,9 +1502,13 @@
     // `canChartHere` gives above: the two answer different questions. D61's first cut copied three of
     // its sibling's four exclusions and missed the one that matters to a Storyteller, who sees through
     // the fog and was therefore offered a box the server refuses (D63, `docs/mesh-app.md` §40.3).
-    return CAN_SUBMIT && !IS_AUDIENCE && tile.empty
+    // The same two clauses the chart box carries, for the same two reasons (D67): a repeatable node
+    // takes a second say, and a live chart of this viewer's own is the one thing the server still
+    // refuses on top of that.
+    return CAN_SUBMIT && !IS_AUDIENCE && (tile.empty || tile.is_repeatable)
       && tile.state !== "locked" && tile.state !== "burned" && tile.state !== "contested"
-      && isFrontier(tile);
+      && isFrontier(tile)
+      && !holdsKind(tile, "chart");
   }
 
   function suggestionFormHtml(tile) {
@@ -1570,11 +1622,13 @@
   }
 
   function documentFormHtml(tile) {
-    // **Already documented? Then there is nothing to add.** The one-live-row constraint refuses a
-    // second evidence row for this node, so a form whose only possible answer is "You have already
-    // documented this node" is worse than no form. Found while building D60: claiming *with*
-    // evidence left this block on screen with that refusal as its only outcome.
-    if (!CAN_SUBMIT || !markedByMe(tile) || isDocumented(tile)) return "";
+    // **Already documented? Then there is nothing to add - unless the node repeats** (D67). The
+    // reason this gate used to give was false by the time anyone read it: it cited a "one-live-row"
+    // constraint that refused a second evidence row for the node, and D62 moved that rule out of the
+    // partial index and into `_live_submission`, which answers `None` for a repeatable node. The
+    // outcome was merely conservative; the *stated reason* was stale, and a stale reason reads as a
+    // justification (docs/mesh-app.md §49.4). The constraint is gone, so it is no longer cited.
+    if (!CAN_SUBMIT || !markedByMe(tile) || (isDocumented(tile) && !tile.is_repeatable)) return "";
     return '<div class="hex-submit" id="hex-document-form"><h4>Document this mark</h4>'
       + '<p class="hex-manage-note">A link to where it happened is evidence on its own (Q22 reversed). '
       + 'Archiving the words is what keeps it readable if the message is deleted — and the row records '
@@ -1716,7 +1770,8 @@
     // height with its own scroll, and the curator's library list can run to dozens of rows — so the
     // forms a player has to reach (chart, document) come *before* the Storyteller's toolbox, not
     // after it. Found by trying to submit a chart through a form that was below the fold.
-    drawerFoot.innerHTML = claimEvidenceHtml(tile) + claimButtonHtml(tile) + storytellerTogglesHtml()
+    drawerFoot.innerHTML = claimEvidenceHtml(tile) + claimButtonHtml(tile) + markTakebackHtml(tile)
+      + storytellerTogglesHtml()
       + tileEditorHtml(tile)
       + suggestionFormHtml(tile) + chartFormHtml(tile) + documentFormHtml(tile)
       + nodeSubmissionsHtml(tile) + curateHtml(tile);

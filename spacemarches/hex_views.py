@@ -236,6 +236,12 @@ def _session_payload(session, request, participant):
     bands = hex_engine.display_bands(
         hex_engine.cell_views(tile_rows), include_locked=viewer_is_storyteller
     )
+    # **One voice, one say — as the server counts it** (D67). Derived here rather than left to the
+    # pane for the reason `documented_nodes` is derived below: the client cannot work this out from
+    # the rail, because the rail is a second fetch that has not landed yet when the drawer first
+    # opens — so a client guessing from it offers the form while the page is slow, which is D63's bug
+    # class one layer down (`docs/mesh-app.md` §50.4). One query, only for the viewer.
+    open_kinds = hex_submission_service.my_open_kinds(session, participant)
     tiles = [
         _tile_payload(
             tile,
@@ -289,6 +295,14 @@ def _session_payload(session, request, participant):
         # board, and the payload does not carry the fog in that shape. Nothing is leaked by sending
         # it: the fog boundary is drawn on the canvas, so this is a fact the reader can already see.
         "frontier_nodes": [[t.q, t.r] for t in hex_engine.frontier_tiles(session)],
+        # **Which kinds this viewer already has standing here** (D67), as `[q, r, kind]` triples —
+        # `documented_nodes`' shape and its rule: the pane asks the payload rather than re-deriving a
+        # law. The law it mirrors is `_refuse_rival_kind`, which refuses a chart while a live
+        # suggestion stands and does **not** read the node's repeatability (§49). Without this the
+        # widened chart and suggestion boxes would offer a form the server refuses.
+        "my_open_kinds": [
+            [q, r, kind] for (q, r), kinds in open_kinds.items() for kind in sorted(kinds)
+        ],
         "open_submissions": HexTileSubmission.objects.filter(
             session=session, state=HexTileSubmission.STATE_PROPOSED
         ).count(),

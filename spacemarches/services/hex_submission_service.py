@@ -889,6 +889,41 @@ def documented_nodes(session, participant) -> set[tuple[int, int]]:
     return marked & documented
 
 
+def my_open_kinds(session, participant) -> dict[tuple[int, int], set[str]]:
+    """The kinds this viewer still has standing on each node, keyed `(q, r)` (D67).
+
+    **The client's half of `_refuse_rival_kind`.** That rule refuses a submission of one kind while a
+    live row of the other stands, and it deliberately does **not** read the node's repeatability
+    (`docs/mesh-app.md` §49): repeatability repeats *the same act*, and a chart and a suggestion are
+    still one voice's one say. So when the pane widens its chart and suggestion boxes to a repeatable
+    node, it has to know which of the two this viewer already holds — or it draws a form whose only
+    outcome is a refusal, which is exactly the defect D63 opened and D61 left reachable on an empty
+    frontier node.
+
+    **Derived, never stored**, for the reason `documented_nodes` above is: a rejected row stops
+    standing, so a retry reads as free with nothing to clean up in three places.
+
+    The exclusion is `_refuse_rival_kind`'s own — *a rejected row is not a live one* — kept as one
+    condition rather than two that agree by luck, since a rule that forgot it would hide the retry the
+    refusal deliberately allows.
+
+    A viewer with no participant answers `{}` rather than raising: the Audience holds nothing, which
+    is the honest empty answer and not a special case.
+    """
+    if participant is None:
+        return {}
+    rows = (
+        HexTileSubmission.objects.filter(session=session, participant=participant)
+        .exclude(state=HexTileSubmission.STATE_REJECTED)
+        .values_list("tile__q", "tile__r", "kind")
+        .distinct()
+    )
+    open_kinds: dict[tuple[int, int], set[str]] = {}
+    for q, r, kind in rows:
+        open_kinds.setdefault((q, r), set()).add(kind)
+    return open_kinds
+
+
 # --------------------------------------------------------------------------
 # Discord evidence: a link, and what the message said
 # --------------------------------------------------------------------------
