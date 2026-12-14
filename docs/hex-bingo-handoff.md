@@ -1749,3 +1749,34 @@ keep the record in the history (important to rep tracking later)"* — which is 
 fan-out**, not the one-liner it was flagged as, so it is briefed in §47 rather than built here.
 
 **Next.** §47's brief (unclaim), then curation setting `is_repeatable` — the last piece of D62.
+
+## §34. D65 — a mark taken back is dated, not deleted (2026-12-13)
+
+`production-readiness` untouched.
+
+**What landed.** `HexTileClaim.retracted_at` (`0039_hextileclaim_retracted_at`) plus
+`HexTileClaimQuerySet.standing()`, and every non-test reader taught to use it — `check_bingos` above all,
+which would otherwise have scored an axial line off a mark the player had taken back. `unclaim_tile`
+retracts the **latest standing** row and refuses when there is none; claiming again **revives** it on a
+one-shot node and writes a new row on a repeatable one, at the user's instruction and for the reason they
+gave (*"user lost a tile due to virus and had to recapture it"*). Evidence may still be filed for a
+retracted mark — *"yes, but flagged for the Storyteller"* — so the rail's row carries `mark_retracted` and
+the card says so in words. §48 has the reasoning.
+
+**Two of §47's claims were falsified by the code, and both made the slice smaller.** Knockout REZ cannot be
+farmed by retract-and-re-claim because **retraction does not exist on a contested board** (`unclaim_tile`
+refuses there, and `HexTileClaim` is written only by the shared path); and the shared path already passed
+`first_only=True`, with a pin (`test_retract_and_remark_does_not_farm_rez`) — so the second answer confirmed
+an existing law and needed no code. The brief's *first* named hazard was the real one.
+
+**One pre-existing pin was corrected rather than satisfied**: `test_unmark_removes_only_your_own` asserted
+the row was gone, which is what the ruling replaced. It now asserts the mark no longer stands, the row
+survives, and nobody else's is touched.
+
+**Counts, measured.** `spacemarches` **1513 → 1527 OK (expected failures=1)**, project-wide **1841 OK
+(skipped=1, expected failures=1)** under `--parallel auto`; +14 pins in `spacemarches/test_hex_unclaim.py`.
+`makemigrations --check` clean at **0039**. Three controls, one mutation at a time: `check_bingos` unfiltered
+→ 2 failures, the revive branch removed → 1, the flag dead → 1.
+
+**Next.** Curation setting `is_repeatable` — the writer, a curate action, and a drawer toggle. That is the
+last item D62 briefed. Rep stays held.

@@ -4925,3 +4925,69 @@ deleted, so the history a player built stays available for the rep work the user
 
 **Not in scope.** Rep itself stays held; nothing here renders attempts differently; who may unclaim is
 unchanged.
+
+### 48. Taking a mark back dates it (D65) — 2026-12-13
+
+*"Narrow to latest claim - and to expand. I think we might need to make sure this command does not
+'delete' only 'update'. I think this kind of interaction (approval -> deny) should reverse it. But keep
+the record in the history (important to rep tracking later)"* — and, for the row shape: *"as I understand,
+this allows us to modify the flag later for rez/ludonarrative tools? Things like 'user lost a tile due to
+virus and had to recapture it.'"*
+
+**The shape.** `HexTileClaim.retracted_at` — a nullable timestamp, not `is_active`, matching `archived_at`
+and `resolved_at`: the record says *when*, and NULL already means "still standing". `unclaim_tile` retracts
+the participant's **latest standing** row and refuses when there is none. Claiming again **revives** the
+row on a one-shot node (the same attempt continued, so `claimed_at` is preserved and the node does not
+come to read as two attempts) and **writes a new one** on a repeatable node, where each attempt is its own
+record — the row shape chosen so a later flag can read how many times a node had to be taken.
+
+**The cost of never deleting is a question every reader now has to ask**, and
+`HexTileClaimQuerySet.standing()` is the single place it is answered. Eleven non-test readers were found;
+the pin is a rule rather than a habit: every `HexTileClaim.objects.filter(` in non-test code must reach
+`.standing()` inside its own window, **unless it carries a marker comment saying it is a history reader** —
+and there are exactly two, both because of the first open question's answer.
+
+### 48.1 What §47 got wrong about the readers
+
+* **Knockout REZ cannot be farmed this way at all.** §47 called it one of the two readers that matter,
+  because `record_category_progression` pays per claim on knockout. But **retraction does not exist on a
+  contested board**: `unclaim_tile` refuses with *"Only a shared board lets you take a mark back"*, and
+  `HexTileClaim` is written only by `_mark_shared_tile`. The hazard was imaginary, and the pin that proves
+  it is the refusal, not a scoring change.
+* **The shared path already refuses to pay twice.** `_mark_shared_tile` has passed `first_only=True` since
+  it was written, and that argument's own comment says retracting and re-marking must not farm REZ — and
+  there is a pin for it (`test_retract_and_remark_does_not_farm_rez`). So the second answer confirmed an
+  existing law for the second time in this slice pair, and needed no code.
+* **What did matter is the reader §47 listed first and got right.** `check_bingos` reads claims directly,
+  and a retracted mark would have completed an axial line — a bingo scored off a mark the player took back.
+  It is now filtered, and pinned as a **rule** rather than a behaviour, for a reason worth writing down:
+  **a bingo, once earned, is never un-earned**, so the retraction can only ever be tested against the input
+  to a *future* bingo. The behavioural half of the pair asserts what can be observed — an earned line is not
+  revoked.
+
+### 48.2 The readers that ask the other question, on purpose
+
+The first open question's answer — *yes, a retracted mark may be documented, flagged for the Storyteller* —
+created two readers that must **not** filter: evidence's mark check (`submit_evidence`, D31's *evidence
+documents your own mark*) and `documented_nodes`. Both now carry a `D65 history reader` marker comment, the
+static pin skips marked windows, and a second assertion fixes the count at **two** so a third cannot appear
+without someone deciding it should. This is the model comment's own prediction coming true: wanting history
+has to be said out loud.
+
+And the flag exists because of that answer: the rail's row carries `mark_retracted`, true when every claim
+the author has on the node has been retracted, and the card says *"The mark this documents has been taken
+back."* A reviewer must not be reading evidence for a mark that quietly is not there.
+
+### 48.3 One pre-existing pin was corrected, not the code
+
+`test_hex_bingo.test_unmark_removes_only_your_own` asserted that after unclaiming, no claim row exists —
+which is exactly what the ruling replaced. It is now `test_unmark_retracts_only_your_own`: the mark no
+longer **stands** for that member, the row is still there, and nobody else's mark is touched. What the pin
+was really about survived; only its premise moved.
+
+### 48.4 What is left of D62
+
+**One item: curation setting `is_repeatable`.** It is not the one-liner it was noted as — the writer is one
+line, but the flag needs a curate action and a toggle in the drawer to be reachable, so it is a small slice
+of its own. Everything else D62 briefed is built: the flag, the three duplication phases, and the
+interaction that was flagged around them.
