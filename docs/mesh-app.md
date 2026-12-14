@@ -4543,3 +4543,87 @@ instrument for opening fogged ground, which is the discovery the user's answer n
 NODE` is on the same footing and is not covered here**: it places a challenge from the library onto a
 node, fogged or not, and whether *that* should also ask the tile's question first belongs to the
 challenge-category partitioning (D52), not this slice. Recorded rather than changed.
+
+## 42. Brief — D62 repeatable nodes, and the three rulings the ask assumed (2026-12-13)
+
+Asked whether D62 was next, the answer was yes, so this is the brief. It exists because the ask —
+*repeatable nodes may be duplicated and all submit into one ledger; unlocking one does not unlock
+another; a second attempt needs a different submission* — assumed three things the code does not
+currently do. Each is a real constraint below rather than a caveat, and two of them live in the
+database rather than in Python.
+
+### 42.1 The rulings, as given
+
+| | ruling |
+|---|---|
+| **Same evidence** | Three phases, not one identity rule: **(1)** match the URL / `message_id`; **(2)** a *matching algorithm* that reports a **"% matching existing evidence"**; **(3)** a **Storyteller duplicate evaluator**, a surface that lets a person review submissions and rule. |
+| **Repeatability** | **A flag on the node** — set at creation or curation, so one board holds repeatable and one-shot nodes side by side. |
+| **Disclosure** | **D58 unchanged** — a repeatable node unlocks its six neighbours like any other. The repeated act has no *further* effect on the fog, and the user's own note is the reason: *"reunlocking"* has nothing left to do. **Disclosure is monotone**, and that is a law rather than an accident of the current code. |
+
+Phase 2 is **advisory**, and that reading is load-bearing: the algorithm *reports a percentage*, it does
+not refuse. Phase 1 can refuse on an exact identity, phase 3 decides. A percentage that gated a
+submission would be a machine ruling on a match it cannot be sure of, and the third phase would have
+nothing left to do.
+
+### 42.2 What the ask assumed, that is not true
+
+1. **`hex_one_live_submission_per_kind` cannot be narrowed to repeatable nodes.** It is a
+   `UniqueConstraint(fields=["tile","participant","kind"], condition=~Q(state="rejected"))`
+   (`models.py:2366`) — a **partial unique index**, and an index condition cannot read another table's
+   column, so "unless the tile is repeatable" is not expressible in it. D62 means **dropping that
+   constraint and moving its rule into the service** (`hex_submission_service.py`). The rule survives;
+   the *database* stops enforcing it, and the test written in its place becomes the only thing holding
+   it. That is the price of a per-node flag and it should be paid deliberately.
+2. **`HexTileClaim` is `unique_together = [["tile","participant"]]`, and the collision is one layer
+   below the one the ask named — where it is *silently swallowed*, which is worse than refused.**
+   `claim_tile` is already idempotent: `if HexTileClaim.objects.filter(tile=..., participant=...).exists():
+   return` (`hex_engine.py:1583`). So a repeatable node's second completion would create no second claim
+   and raise nothing — the ledger would read as one act. Claims are what the shared board's **holder**
+   (`hex_engine.py:1441`), the evidence derivation (`hex_submission_service.py:400`) and the bingo
+   readers count, so repeatability reaches **bingos and scoring**, not just submissions. If D62 is meant
+   to be about the *evidence* and not about the *completion count*, this is the constraint that decides
+   it.
+3. **"Duplicate" is a verdict the model does not have.** States are `proposed` / `accepted` /
+   `rejected`. A duplicate ruling is either **a fourth state** — which must then be excluded from the
+   (new, service-level) live check exactly as `rejected` is today, or a ruled-duplicate row would block
+   the very retry it exists to free — or **an annotation** (`duplicate_of`, a ForeignKey), in which case
+   the row keeps its state and the retry rule needs a different lever entirely.
+4. **Phase 3's surface largely exists already.** `_act_on_submission` (`hex_views.py:1210`) routes
+   `rate` / `accept` / `reject` / `withdraw` to the service, and D61's rail already lists the board's
+   open submissions with their authors and titles. A duplicate verdict is a fifth action on a surface
+   that is already there — but "review of user submissions" across *time* is more than the open rail,
+   so how far the queue reaches is a scope decision rather than an implementation one.
+5. **Nothing similar exists to reuse.** No `difflib` / `SequenceMatcher` use, no normalisation helper,
+   no duplicate detection anywhere in `spacemarches`. Phase 2 is new code from the comparison up, and
+   `captured_text` is the field it would compare — `link` is often the whole row, and a bare link has
+   no text to score.
+
+### 42.3 What has to be ruled before code
+
+* **Is `duplicate` a state or an annotation** (42.2.3)? Everything about the retry rule follows from it.
+* **Does a repeatable node create a second claim** (42.2.2) — and if it does, what does a second claim
+  do to bingos and to the scoring readers? This is the scoring question wearing a repeatable-node hat,
+  and it is the one worth answering first.
+* **What does the similarity compare** — captured text, the link, the author, or all three — and is its
+  percentage **stored or computed at review time**? Storing makes it a fact about the past, like D59's
+  `window_ends_at`; computing makes it a fact about now. That is the same trap §39.3 named, and the
+  answer is not obvious.
+* **Does the flag reach curation** — may a Storyteller make a placed node repeatable after the fact, and
+  what happens to the live submission already sitting on it?
+
+### 42.4 The pins this slice would owe
+
+* A repeatable tile **accepts** a second live submission by the same participant, and a one-shot tile
+  still refuses it. Both directions, or the flag is not wired.
+* The service-level replacement for the dropped constraint **refuses the case the index used to**, in the
+  same words — a test that fails if someone drops the constraint and forgets the check.
+* A repeatable node's second completion is visible to whatever 42.3's scoring answer turns out to be, and
+  a `duplicate` verdict **frees the retry** rather than blocking it.
+* `message_id` matching reports 100% and a paraphrase reports less — asserted against the algorithm and
+  not against a number chosen by hand, or the test pins a coincidence.
+
+### 42.5 Not in this brief
+
+D62's code — nothing above is built. The renderer for frontier / window / rep. And rep itself stays held,
+though the user's note lands here as a hook rather than a design: repeated completion of the same node is
+*"an interesting interaction to note for later in rep/metagame systems"*.

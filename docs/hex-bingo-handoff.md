@@ -1606,7 +1606,21 @@ had failed**: the tab was running the script it had loaded *before* the edits, b
 reloads Python and not the page. Reload before believing a pane result — the same family as §40's
 *"the live state is not the embedded payload"*.
 
-**Next, and it is the user's choice.** **D62 repeatable nodes**, per §28's recording. It collides with
-`hex_one_live_submission_per_kind` and needs rulings the user has to give: what makes two evidences the
-same, whether *repeatable* belongs to a node or a mode, and what marking a repeatable node discloses.
-Those are asked before any code is written.
+**Next: D62 repeatable nodes, briefed and not built** (`docs/mesh-app.md` §42). The three rulings were
+given and they are in the brief: **same evidence is three phases** — match the URL / `message_id`, then
+a matching algorithm reporting a *% matching existing evidence*, then a **Storyteller duplicate
+evaluator** to review and rule; **repeatability is a flag on the node**; and **D58 is unchanged**, so
+disclosure is monotone — the user's own note is that *"reunlocking"* has nothing left to do, with the
+metagame interaction recorded as a hook.
+
+The brief's job was to surface what the ask assumed, and **the ask assumed three things the code does
+not do**: `hex_one_live_submission_per_kind` is a **partial unique index** that cannot read the tile's
+flag, so the uniqueness rule has to move out of the database and into the service; `HexTileClaim`'s
+`unique_together` means the collision is one layer lower, where `claim_tile` would **silently swallow**
+a repeatable node's second completion — so D62 reaches bingos and scoring, not just submissions; and
+**"duplicate" is a verdict the model does not have**, so it is a fourth state or an annotation and the
+retry rule follows whichever is chosen. Four rulings are asked for in §42.3 before any code.
+
+**Counts stand as §29 measured them** — 1471 `spacemarches` tests at `5bde2b2`, untouched by the two
+record commits, which add no tests — and the **project-wide** suite has still not been re-run since
+`4f49b36`, so 1774 remains the last measurement rather than the current one.
