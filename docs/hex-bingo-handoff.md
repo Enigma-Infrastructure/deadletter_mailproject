@@ -1624,3 +1624,30 @@ retry rule follows whichever is chosen. Four rulings are asked for in §42.3 bef
 **Counts stand as §29 measured them** — 1471 `spacemarches` tests at `5bde2b2`, untouched by the two
 record commits, which add no tests — and the **project-wide** suite has still not been re-run since
 `4f49b36`, so 1774 remains the last measurement rather than the current one.
+
+## 30. Checkpoint — 2026-12-13: D62's flag, and a rule moved out of the database (D62, first half)
+
+**Where the tree is.** Last code commit `07b35a1`, then this record. **45 commits above `origin/main`**
+(`e4b9980`) at `07b35a1`, 46 once this record lands — measured. Nothing is pushed;
+`production-readiness` untouched.
+
+**What landed.** `HexTile.is_repeatable` (migration `0036_repeatable_nodes`), and
+`hex_one_live_submission_per_kind` **dropped**: the one-live-submission rule is now
+`hex_submission_service._live_submission`, asked by all three doors, because a partial unique index
+cannot read the tile's flag. `docs/mesh-app.md` §43 is the as-built, including the three costs of the
+move — the rule is now something every door must ask, the rejected-row exclusion is the part a move
+loses first, and the index was the only guard against a race past the `atomic()` pre-check.
+
+**Counts, measured — and the stale line is retired.** `spacemarches` alone **1478 OK (expected
+failures=1)** under `--parallel auto` at `07b35a1`, up from 1471 by exactly
+`test_hex_repeatable_nodes.py`'s seven. **Project-wide 1792 OK (skipped=1, expected failures=1)** — the
+first project-wide run since `4f49b36`, so §28's and §29's disclaimer is closed rather than repeated a
+third time. `makemigrations --check` clean.
+
+**What is deliberately not built.** The three duplication phases — identity match, percentage,
+Storyteller verdict — so a repeatable node takes a second attempt *unpoliced*, and *"a second attempt
+needs a different submission"* is social rather than checked. And `HexTileClaim` still makes a second
+completion a silent no-op, which is §42.2.2's scoring question.
+
+**Next.** §42.3's two blocking rulings — is `duplicate` a state or an annotation, and does a repeatable
+node create a second claim — then the three phases, then curation setting the flag.

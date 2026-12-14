@@ -4627,3 +4627,74 @@ nothing left to do.
 D62's code — nothing above is built. The renderer for frontier / window / rep. And rep itself stays held,
 though the user's note lands here as a hook rather than a design: repeated completion of the same node is
 *"an interesting interaction to note for later in rep/metagame systems"*.
+
+## 43. D62 built, first half — the flag, and the rule that had to leave the index (2026-12-13)
+
+Commit `07b35a1`, migration `0036_repeatable_nodes`, seven pins in `test_hex_repeatable_nodes.py`.
+§42 asked for four rulings before code; the two the *flag itself* needs were already given —
+repeatability is a flag on the node, and D58 stands — so this is those two and nothing that depends on
+the other two.
+
+### 43.1 What shipped
+
+`HexTile.is_repeatable`, a boolean, false by default. It is set when a node is made, and **nothing in
+`hex_edit_service` sets it**: whether curation may flip it after the fact, and what that does to the
+attempts already standing on the node, is §42.3's fourth ruling — so the writer that could reach it
+deliberately cannot, yet.
+
+The rule it changes is **one live submission per person per kind**, and that rule was the database's.
+`hex_one_live_submission_per_kind` is dropped and replaced by `hex_submission_service._live_submission`,
+which the three doors — chart, evidence, suggestion — all ask. `HexTileSubmission.Meta` now carries the
+comment where the constraint was, listing what the move costs.
+
+### 43.2 Why the rule had to move, and what it costs
+
+An index condition can only see **its own row**, so *"unless the node is repeatable"* — a column on
+`HexTile` — is not expressible in one. Three costs are recorded rather than glossed:
+
+1. **The rule is now something every door must ask.** It used to be the database's, so a new door could
+   not get it wrong; now a door that forgets is a hole. That is why the three ask *one* function rather
+   than three filters — and those filters had already drifted apart once: the chart door's carried a
+   comment about the rejected-row exclusion and the evidence door's did not, in the same file, for the
+   same rule.
+2. **The rejected-row exclusion is the part most easily lost in a move**, and it is the part a refusal
+   depends on: a refusal must leave the node open to the person who tried.
+3. **The index was also the only guard against two submissions racing past the `atomic()` pre-check**,
+   since that check does not lock the rows it reads. Noted, not answered — dev is a one-writer SQLite,
+   and the two doors that matter are per-participant.
+
+### 43.3 What is pinned, and what is deliberately not
+
+| pin | the fact it holds |
+|---|---|
+| a repeatable node takes a second evidence row | the flag, and that repeats land in the same ledger |
+| a repeatable node takes a second chart too | the rule was per **kind**, never evidence's alone |
+| a one-shot node still refuses, in the same words | the case the dropped index used to refuse |
+| the flag is the node's and not the board's | a repeatable centre allows while the ring node beside it refuses — on one board |
+| a rejected row is still not a live one | the case the index used to **allow**, which a move like this loses first |
+| the one-say rule is not widened | D61 stands: one node, one say, repeatable or not |
+| disclosure is monotone | D58 stands: seven open hexes, then seven again after the refused second mark |
+
+The last two are **limits recorded as deliberate**, not accidents: if repeats are meant to let one node
+carry two *different* proposals, that changes D61 and needs its own ruling. The monotone pin is the third
+ruling written down — the second mark is *refused* rather than re-applied, which is what makes the user's
+*"reunlocking"* a no-op instead of a hazard, and what makes the metagame interaction they flagged a
+question about **scoring** rather than about the fog.
+
+The two halves of the replacement were controlled by breaking them — ignoring the flag, and dropping the
+rejected-row exclusion — producing **exactly four failures**, with the three pins that must not move
+staying green. That last part is the useful half: it is what shows the one-shot refusal is not passing by
+accident.
+
+### 43.4 What is not built, and it is the half that matters
+
+**The three phases.** A repeatable node currently takes a second attempt *unpoliced* — no identity
+match, no percentage, no verdict. That is deliberate and it follows from §42.1's reading, where phase 2
+*reports* and phase 3 *decides*: building a gate before the reviewer exists would build it twice. Until
+the reviewer exists, *"a second attempt needs a different submission"* is a **social rule and not a
+checked one**, which is worth saying out loud rather than leaving to be discovered.
+
+Also open from §42.3: **is `duplicate` a state or an annotation**, and **does a repeatable node create a
+second claim** — the flag lives on submissions, and `HexTileClaim`'s `unique_together` still makes a
+second completion a silent no-op. That second one is the scoring question, and it is the one to answer
+first.
