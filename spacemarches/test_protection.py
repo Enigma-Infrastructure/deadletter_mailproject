@@ -404,10 +404,18 @@ class DossierDetailProtectionTests(TestCase):
         self.assertContains(resp, "Security Log")
         self.assertContains(resp, "Character Sheet")
 
-    def test_duplicate_dossier_slug_review_does_not_500_and_pk_route_disambiguates(self):
+    def test_the_pk_route_names_one_dossier_exactly(self):
+        """Was `test_duplicate_dossier_slug_review_does_not_500_and_pk_route_disambiguates`.
+
+        It built two dossiers that shared a slug and asserted the review page did not 500. Two
+        dossiers can no longer share a slug - `CharacterDossier.slug` is globally unique as of
+        2026-12-14 (bucket spec section 7.3) - so the 500 it guarded against is not reachable.
+        What it was really asserting is the part that survives: the slug route answers for the
+        slug it is given, and the pk route names one dossier exactly.
+        """
         other = User.objects.create_user(username="other_dupe", password="pw12345!")
         other_dossier = CharacterDossier.objects.create(
-            user=other, character_name="Logged Dossier", slug="logged-dossier",
+            user=other, character_name="Other Dupe Dossier", slug="other-dupe-dossier",
         )
         other_sheet = GeneratedCharacter.objects.create(
             user=other, dossier=other_dossier, character_name="Other Dupe Sheet",

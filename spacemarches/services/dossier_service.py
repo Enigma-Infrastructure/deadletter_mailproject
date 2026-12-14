@@ -367,17 +367,9 @@ def reassign_dossier_control(
         base = locked.slug or slugify(locked.character_name)[:140] or "character"
         candidate = base
         counter = 1
-        if target_user is not None:
-            conflict_qs = CharacterDossier.objects.filter(user=target_user)
-        elif resolved_discord_id:
-            conflict_qs = CharacterDossier.objects.filter(
-                user__isnull=True,
-                discord_owner_id=resolved_discord_id,
-            )
-        else:
-            conflict_qs = CharacterDossier.objects.filter(user__isnull=True)
-
-        while conflict_qs.filter(slug=candidate).exclude(pk=locked.pk).exists():
+        while (
+            CharacterDossier.objects.filter(slug=candidate).exclude(pk=locked.pk).exists()
+        ):
             counter += 1
             candidate = f"{base[:140]}-{counter}"
 
@@ -400,15 +392,21 @@ def reassign_dossier_control(
 
 
 def unique_dossier_slug(user, character_name: str) -> str:
-    """A slug no other dossier *of this user* already holds.
+    """A slug no other dossier already holds - globally.
 
-    Slugs are how a hub page is addressed, so two characters called the same thing need
-    two addresses. Scoped to the user because that is the scope the page resolves in.
+    Slugs are how a hub page is addressed, so two characters called the same thing need two
+    addresses. This said *"scoped to the user because that is the scope the page resolves in"*,
+    and that was false: the page resolves by slug alone (`_get_accessible_dossier` falls back to
+    a global `filter(slug=slug)`, and `dossier_review` does the same), so a per-user scope let a
+    second dossier shadow a public address. Corrected 2026-12-14.
+
+    ``user`` stays in the signature because three call sites pass it, and the scope is the only
+    thing that changed.
     """
     base = slugify(character_name or "")[:140] or "character"
     slug = base
     counter = 1
-    while CharacterDossier.objects.filter(user=user, slug=slug).exists():
+    while CharacterDossier.objects.filter(slug=slug).exists():
         counter += 1
         slug = f"{base[:140]}-{counter}"
     return slug

@@ -321,9 +321,15 @@ class DossierAndSyncServiceTests(TestCase):
         self.assertIn("Unclaimed (Discord:111000222)", md)
         self.assertIn("Rook Zero", md)
 
-        # Create a second unclaimed dossier whose slug collides with self.user's existing Vesper Nine
+        # Was: "Create a second unclaimed dossier whose slug collides with self.user's existing
+        # Vesper Nine", asserting the collision survived to be resolved at claim time. An unclaimed
+        # dossier has no user and the constraint was per-user, so it could take an address its
+        # eventual owner already held. Slugs became globally unique on 2026-12-14 (bucket spec
+        # section 7.3), so the collision is resolved at creation. The claim below still re-checks
+        # the slug, which is worth keeping: a claim hands the dossier to a user whose addresses it
+        # could not see before.
         colliding = create_character_dossier_for_discord("111000222", "Vesper Nine")
-        self.assertEqual(colliding.slug, "vesper-nine")
+        self.assertEqual(colliding.slug, "vesper-nine-2")
 
         # Claim on website link: attaches both unclaimed dossiers & resolves slug collision
         code = generate_discord_link_code(self.user)

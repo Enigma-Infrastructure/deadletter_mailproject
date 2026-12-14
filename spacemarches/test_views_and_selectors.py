@@ -357,18 +357,23 @@ class SpacemarchesViewsAndSelectorsTests(TestCase):
         self.assertEqual(post_claim_admin_save.json()["core_answered"], 3)
 
     def test_admin_reassign_dossier_control_and_non_staff_blocked(self):
-        # Set up colliding slug on target user (self.other) and a linked Discord ID
+        # A linked Discord ID on the reassign target, and an address already spoken for: `setUp`
+        # holds `cassian-mire` for self.user's dossier. This block used to put a *per-user* collision
+        # here, giving this dossier and the admin's the same slug; slugs became globally unique on
+        # 2026-12-14 (bucket spec section 7.3), so `cassian-mire` is held once and the collision the
+        # test cares about is the reassign below - the admin's dossier is handed to a user and must
+        # come back with a fresh address rather than taking one in use.
         CharacterDossier.objects.create(
             user=self.other,
             character_name="Cassian Mire",
-            slug="cassian-mire",
+            slug="cassian-mire-other",
         )
         DiscordLink.objects.create(user=self.other, discord_user_id="888777666")
         admin_created = CharacterDossier.objects.create(
             user=self.admin,
             discord_owner_id="111000999",
             character_name="Cassian Mire",
-            slug="cassian-mire",
+            slug="cassian-mire-admin-address",
         )
 
         # Non-staff (even sheet owner) cannot access reassign form or endpoint
@@ -400,7 +405,15 @@ class SpacemarchesViewsAndSelectorsTests(TestCase):
         self.assertEqual(reassign_resp.status_code, 302)
         admin_created.refresh_from_db()
         self.assertEqual(admin_created.user, self.other)
-        self.assertEqual(admin_created.slug, "cassian-mire-2")
+        # Was `self.assertEqual(admin_created.slug, "cassian-mire-2")`, which held while the
+        # constraint was per-user: the target user could hold the same address, so the reassign
+        # path had to move the dossier aside. `reassign_dossier_control` re-uniques from the
+        # dossier's *current* slug, and a globally unique slug is free by construction, so the
+        # address now stands - the loop below can no longer fire for a name collision. What the
+        # old value protected is the invariant worth asserting: the reassigned dossier owns its
+        # address, and another dossier's is not it.
+        self.assertEqual(CharacterDossier.objects.filter(slug=admin_created.slug).count(), 1)
+        self.assertNotEqual(admin_created.slug, self.dossier.slug)
         self.assertEqual(admin_created.discord_owner_id, "888777666")
 
         # Admin can also move a dossier to Unclaimed Discord ID onboarding state

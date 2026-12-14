@@ -8,6 +8,7 @@ anonymous draft gets an unclaimed hub (``CharacterDossier.user`` is nullable pre
 this) and the claim flow hands that hub to whoever the draft turns out to belong to.
 """
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError
 from django.test import Client, TestCase
 from django.urls import reverse
 
@@ -80,12 +81,42 @@ class ProvisioningTests(TestCase):
         )
         self.assertEqual(second.dossier.slug, "ryker-hendrix-2")
 
-    def test_the_address_is_scoped_to_its_user(self):
+    def test_the_address_is_global_and_another_user_cannot_take_it(self):
+        """Was `test_the_address_is_scoped_to_its_user`, and it asserted the defect.
+
+        The old body created a second user's dossier at the owner's slug, commented "Nothing held
+        under the other user's name blocks the first user's address", and asserted the owner's
+        address was unchanged. That was true, and it was the bug: the page resolves by slug alone
+        (`_get_accessible_dossier`, `dossier_review`), so the second dossier shadowed the first's
+        public address. Corrected 2026-12-14 (bucket spec section 7.3).
+        """
         other = User.objects.create_user(username="hub-other", password="pw-hub-12345")
         self.assertEqual(unique_dossier_slug(self.owner, "Sanity Sheet 1"), "sanity-sheet-1")
-        # Nothing held under the other user's name blocks the first user's address.
-        CharacterDossier.objects.create(user=other, character_name="Sanity Sheet 1", slug="sanity-sheet-1")
-        self.assertEqual(unique_dossier_slug(self.owner, "Sanity Sheet 1"), "sanity-sheet-1")
+        # Somebody else's dossier now holds that address, and the address is public, so it blocks.
+        CharacterDossier.objects.create(user=other, character_name="Other Sheet", slug="sanity-sheet-1")
+        self.assertEqual(unique_dossier_slug(self.owner, "Sanity Sheet 1"), "sanity-sheet-1-2")
+
+    def test_two_dossiers_cannot_share_an_address(self):
+        """The constraint itself, because the route queries by slug alone."""
+        other = User.objects.create_user(username="hub-third", password="pw-hub-12345")
+        CharacterDossier.objects.create(user=self.owner, character_name="One", slug="shared-address")
+        with self.assertRaises(IntegrityError):
+            CharacterDossier.objects.create(
+                user=other, character_name="Two", slug="shared-address"
+            )
+
+    def test_a_generated_slug_suffixes_across_users(self):
+        """`save()` generates a blank slug, so the generator must honour the global constraint."""
+        other = User.objects.create_user(username="hub-fourth", password="pw-hub-12345")
+        self.assertEqual(
+            CharacterDossier.objects.create(user=self.owner, character_name="Same Name").slug,
+            "same-name",
+        )
+        # A different owner, the same name: the generator must not hand out an address in use.
+        self.assertEqual(
+            CharacterDossier.objects.create(user=other, character_name="Same Name").slug,
+            "same-name-2",
+        )
 
     def test_a_lifepath_character_is_provisioned_the_same_way(self):
         # Life Path finalization goes through the same save, so it gets a hub by the same rule.

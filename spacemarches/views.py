@@ -1160,7 +1160,7 @@ def dossier_list(request):
         base_slug = slugify(character_name)[:140] or "character"
         slug = base_slug
         counter = 1
-        while CharacterDossier.objects.filter(user=request.user, slug=slug).exists():
+        while CharacterDossier.objects.filter(slug=slug).exists():
             counter += 1
             slug = f"{base_slug[:140]}-{counter}"
 

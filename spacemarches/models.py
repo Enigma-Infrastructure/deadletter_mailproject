@@ -459,7 +459,10 @@ class CharacterDossier(models.Model):
         related_name="invited_character_dossiers",
     )
     character_name = models.CharField(max_length=160)
-    slug = models.SlugField(max_length=160)
+    # Globally unique, not unique per user: the page resolves by slug alone
+    # (`_get_accessible_dossier`, `dossier_review`), so a per-user constraint let another
+    # dossier shadow a public address. Fixed 2026-12-14 (section 7.3 of the bucket spec).
+    slug = models.SlugField(max_length=160, unique=True)
     narrative_voice = models.CharField(
         max_length=20,
         choices=NARRATIVE_VOICE_CHOICES,
@@ -486,7 +489,8 @@ class CharacterDossier(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        unique_together = (("user", "slug"),)
+        # No unique_together: `slug` is unique on its own, which is what the URL route
+        # means. Two dossiers could otherwise share a public address.
         ordering = ["-updated_at"]
 
     @property
@@ -506,15 +510,9 @@ class CharacterDossier(models.Model):
             base = slugify(self.character_name)[:140] or "character"
             candidate = base
             counter = 1
-            if self.user_id is not None:
-                qs = CharacterDossier.objects.filter(user=self.user)
-            elif self.discord_owner_id:
-                qs = CharacterDossier.objects.filter(
-                    user__isnull=True,
-                    discord_owner_id=self.discord_owner_id,
-                )
-            else:
-                qs = CharacterDossier.objects.filter(user__isnull=True)
+            # Global, matching the constraint and the route: a slug is an address anyone can
+            # type, so a different dossier under a different owner may not reuse it.
+            qs = CharacterDossier.objects.all()
             while qs.filter(slug=candidate).exclude(pk=self.pk).exists():
                 counter += 1
                 candidate = f"{base[:140]}-{counter}"
