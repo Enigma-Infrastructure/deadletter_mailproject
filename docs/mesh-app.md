@@ -5732,9 +5732,32 @@ character; it compared `character_name` raw and was fixed with this slice, which
 purpose - a report about stored rows should show what is stored, and the tag is part of why the row
 is in the report.
 
-**The rows themselves are not rewritten.** Decoding at the seam fixes what the system *says* a
-character is called; it does not rewrite `character_name` in rows that already exist, and this
-slice does not either. A backfill would be a separate decision, and the dedupe command is the
-reason to be careful about making it: the stored column is what it compares.
+**The rows themselves are not rewritten - by this slice.** Decoding at the seam fixes what the
+system *says* a character is called; it does not rewrite `character_name` in rows that already
+exist. *Corrected 2026-12-14: that holds for D71 as committed, but the user then asked for the
+backfill and 0041 does rewrite them. The paragraph stays because its reasoning is what a backfill
+has to respect - the stored column is what the dedupe command compares - and 0041 is written with
+that in mind.*
+
+**The backfill, decided 2026-12-14.** Asked whether to rewrite the rows already saved, and how far,
+the user chose **names and slugs**: *"2 - names and slugs, there is not enough older user base to be
+concerned with breakage."* So migration 0041 decodes `character_name` on the sheet and on the
+dossier, and re-derives a renamed dossier's address from its decoded name - which is the half that
+matters, because the reported symptom was an address as much as a label (`/dossier/i_rain-kannon/`).
+
+Two rules, and the second is not the one 0040 used. **A row whose name carries no tag keeps its
+address** - the backfill repairs the defect, it does not re-slug the site, so `vesper-nine` is not
+disturbed. And **where two rows meet at one address, the row this migration is not decoding keeps
+it and the renaming row yields**: `-2`, `-3`… in pk order among the rows that are moving. That is
+the reachable case once the seam is fixed - a legacy `i_curi` and a `curi` saved since D71 both end
+up named `Curi`, and the row already holding the clean address is the one that keeps it. 0040's
+"lowest pk keeps the plain address" applied where *both* rows were moving, which this cannot assume.
+
+`raw_data` is untouched, because the stored document has to stay importable into MeshNet, and a name
+that decodes to nothing - the encoder's `"i_"` sentinel - is left as it is rather than blanked, and
+reported. Verified against a scratch database at 0040 holding both kinds of row at once: the two
+legacy `i_rain-kannon` dossiers came out `rain-kannon` and `rain-kannon-2`, the legacy `i_curi` came
+out `curi-2` behind the untouched `curi`, and every address in the result is distinct. The reverse
+of 0041 is a no-op: the tags are gone from the data and there is no record of which rows had one.
 
 *Decided by: the user.*
