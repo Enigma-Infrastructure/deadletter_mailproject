@@ -341,6 +341,19 @@
   var LIBRARY_URL = "{% url 'spacemarches:api_hex_library' code=session.code %}";
   var CURATE_URL = "{% url 'spacemarches:api_hex_curate' code=session.code %}";
   var RAIL_URL = "{% url 'spacemarches:api_hex_submissions' code=session.code %}";
+  // **The drawer's three submission verbs, each named, and no fallthrough** (D61). The pane emits
+  // `data-rail-action` buttons; each one looks itself up here. It was `if chart-submit … else
+  // submitEvidence`, which meant a *third* button filed evidence and nothing said so — found by
+  // adding the third button, which is the only way that shape ever gets found.
+  //
+  // `test_every_rail_action_button_has_a_handler` is the pin that keeps it this way: it reads this
+  // template and compares the buttons that are emitted with the handlers that are named, so a
+  // button nobody wired up is a *visible* gap rather than a silent one.
+  var RAIL_ACTIONS = {
+    "chart-submit": submitChart,
+    "suggest-submit": submitSuggestion,
+    "document-submit": submitEvidence
+  };
   var IS_GOALS_MAP = {% if is_goals_map %}true{% else %}false{% endif %};
   var IS_STORYTELLER = {% if is_storyteller %}true{% else %}false{% endif %};
   var IS_ARCHIVED = {% if is_archived %}true{% else %}false{% endif %};
@@ -1974,13 +1987,17 @@
     if (submitBtn) {
       var submitTile = findTile(boardState, selectedQ, selectedR);
       if (!submitTile) return;
-      // **Three actions, dispatched by name** (D61). This was `if chart-submit … else
-      // submitEvidence`, which meant a third button would have silently filed *evidence* — found by
-      // adding the third button, which is the only way that shape ever gets found.
+      // **A dispatch table, and no fallthrough** (D61). A button that is not in `RAIL_ACTIONS` does
+      // nothing and says so, rather than filing whatever the last branch happened to handle.
       var railAction = submitBtn.getAttribute("data-rail-action");
-      if (railAction === "chart-submit") submitChart(submitTile);
-      else if (railAction === "suggest-submit") submitSuggestion(submitTile);
-      else submitEvidence(submitTile);
+      var railHandler = RAIL_ACTIONS[railAction];
+      if (!railHandler) {
+        lastError = "That button is not wired up. Tell the Storyteller.";
+        setLog(lastError);
+        renderDrawer();
+        return;
+      }
+      railHandler(submitTile);
       return;
     }
     var rateBtn = e.target.closest("[data-rail-rate]");
