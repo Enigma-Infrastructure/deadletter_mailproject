@@ -315,6 +315,26 @@ reference.
   *"many things/incidents/motivations/crisis are in play"* cannot be expressed while
   `SituationParticipant.character` (`:1543`) is the only reference. Recorded here because it is the
   first consumer of BD1, and because it decides what the play layer's cast means.
+* **BD5 - a system user is an ego, and the dossier is the sleeve it is in. DECIDED (the user);
+  NOT CODED.** In the user's words: *"{System users} should have to 'sleeve' an ego. (Default
+  sleeved into their first character.)"* So the user-to-dossier relation is not ownership: it is a
+  *sleeve*, and the default is that a user's first character is the body they begin in. Recorded now
+  because the vocabulary must not foreclose what follows: *"We'll leave this uncoded now, note for
+  Easter Egg later. Where we 'reveal' they were sleeved the whole time - and suddenly they get the
+  ability to 'resleeve egos' into other characters they have impacted in the universe."* Two things
+  to keep open, and neither needs code today: **resleeving is a move between dossiers rather than a
+  new account**, and **eligibility is a relationship** - "characters they have impacted" - which the
+  scenario layer already records, because a wrap commits an impact to a dossier. The reveal adds a
+  surface, not a fact.
+* **BD6 - reputation belongs to the dossier, not to the user. DECIDED (the user); NOT CODED.**
+  *"characters should be able to hold their own reputation/etc"*, and the reason is the EP model
+  BD5 states: reputation is an ego attribute, and the sleeve carries the character. The user gave
+  the case directly - *"a storyteller using this to track a bunch of world characters, all assigned
+  to polity"* - and a Storyteller owns many dossiers, so each needs its own standing rather than one
+  standing shared by whoever made them. This **reverses the intent** that 7.4 records about
+  `ReputationGrant` being user-scoped. Nothing is built (BD3): the pass writes no rep, so what
+  changes now is the recorded intent and where the hook already sits
+  (`ClearanceGated.required_rep_network` / `required_rep_value`, `models.py:1172-1180`).
 
 ### 7.3 What is missing precisely
 
@@ -322,12 +342,29 @@ reference.
    and `CharacterDossier` is the model name. A rename is a migration plus every reference; adding
    `kind` beside the current names is a smaller change that leaves a lie in the names. **Not decided
    here** - settle it when the migration is written, and record which was chosen.
-2. **A slug collision that the generalization exposes, and it is a routing defect.**
-   `Meta.unique_together` is `(("user", "slug"))` and `user` is nullable, so two *unowned* dossiers
-   may share a slug (SQL does not compare NULLs), while `dossier_hub` resolves by slug alone
-   (`views.py:1682`). Authored dossiers - a location, a polity, the kinds nobody claims - are exactly
-   the unowned case. A partial unique constraint on `slug` where `user IS NULL`, or a namespace for
-   authored slugs, closes it.
+2. **A slug is not globally unique, and the code documents an invariant it does not hold.**
+   `Meta.unique_together` is `(("user", "slug"))`, so **any** two dossiers may share a slug - not
+   only two unowned ones, which is what this item first said. *Corrected 2026-12-14: the constraint
+   is per-user, so a player and a Storyteller collide as readily as two unowned records do.* The
+   page resolves by slug alone in both places - `_get_accessible_dossier` (`views.py:1131-1140`)
+   falls back to `filter(slug=slug).order_by("-updated_at")`, and `dossier_review`
+   (`views.py:2142-2148`) does the same - so **a slug is a public address that a second dossier can
+   shadow**. And `unique_dossier_slug`'s docstring states the scope the code does not honour:
+   *"Scoped to the user because that is the scope the page resolves in"*
+   (`services/dossier_service.py:405-417`).
+
+   **The defect is pinned by a passing test**, which is what makes this a fix rather than a line
+   nobody wrote: `test_dossier_provision.py:85-88` creates a second user's dossier at the owner's
+   slug and asserts the owner's slug is unchanged. So the fix changes an assertion, visibly.
+
+   Four uniquifiers assume the per-user scope and all move to the global one:
+   `CharacterDossier.save` (`models.py:505-521`), the create path (`views.py:1161-1167`),
+   `unique_dossier_slug`, and the claim/attach path (`dossier_service.py:370-385`). **The fix:**
+   `slug` globally unique, the four uniquifiers global, and a data migration that uniquifies any
+   existing collision (lowest pk keeps its slug) and **reports what it renamed**, because a slug is
+   a URL. The two most-recent-wins fallbacks stay - they are harmless once one row matches, and
+   they are the reason the defect was survivable in the first place, which is worth knowing if the
+   constraint is ever relaxed.
 3. **The cast's reference** (BD4) - the model change in `SituationParticipant`.
 4. **What instruments a non-character kind offers.** The menu's shape is settled; its contents for a
    location are not.
@@ -343,7 +380,9 @@ reference.
   overlay's existence as "ciphers are a character feature".
 * **`ReputationGrant` is *user*-scoped** (`:1402`), not dossier-scoped: clearance sums a user's
   grants. So "a dossier with its own reputation" is not expressible, and a rep lock gates on the
-  *reader's* standing rather than on the dossier's.
+  *reader's* standing rather than on the dossier's. *Recorded as a fact and no
+  longer as the intent: **BD6 decides the opposite** - a dossier holds its own reputation - and what
+  this bullet still says correctly is that the rows as they stand cannot express it.
 * **A location has no content source.** The corpus (`Ep2Entry.CATEGORY_CHOICES`, 18 values) holds
   designs - gear, morphs, characters, sleights - and nothing that answers "what is this place".
 
