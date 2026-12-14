@@ -1296,3 +1296,128 @@ with the ring control itself ungated. Nothing of it is in this pass, deliberatel
 — **`Ran 1690 tests in 441.315s — OK (skipped=1)`** (1665 before this pass). Browser check on `1RK1DT` over a **fresh port (8022)** with
 the anonymous half on `localhost` (a different host, hence a different session) and the Storyteller's
 on `127.0.0.1`; no console errors; the board's approval mode returned to `st_custom` afterwards.
+---
+
+## 26. Checkpoint — 2026-12-13: the clock, the frontier, the window, and a defect a green suite could not see (D43–D45, D58–D59)
+
+**The line that started it:** the build order you confirmed — *refactor → clock → frontier → window →
+rep* — plus a standing request that the catalogue support challenge categories beyond Eclipse Phase,
+and, at the end, *"lets hold off on the Rep system - lets consolidate where we are and check for
+bugs."* Rep is therefore **not started**, and this section is the consolidation.
+
+**A note on where this lives, because it changed.** The briefs and the as-built records for this
+session are all in `docs/mesh-app.md` (§30–§36), not split between the two files. This checkpoint is
+the handoff doc catching up: its previous entry was §25 on 2026-12-11, so everything below happened
+after it and none of it was recorded here until now.
+
+### 26.1 What the recon said before any code
+
+Four briefs went down first — §30 (the catalogue has one game in it), §31 (what a window **is**), §32
+(the frontier needs two things the model declines to have), §35 (the window, and its two answers
+disagreeing). Four findings changed the shape of the work:
+
+1. **Half the catalogue axis already exists on the wrong table.** A `DesignPack` already carries a
+   game reference; `HexCategory` and `HexChallengeItem` do not. And the tier vocabulary is Eclipse
+   Phase's in three places, not one.
+2. **`locked` does two jobs and flips on somebody else's mark.** `_initial_tile_state` locks every
+   ring above 0 for `goals_map`, and `claim_or_knockout_tile` opens a mark's neighbours **for every
+   reader** — by writing `state`. So `locked` cannot be re-read as "unrevealed", and vision and
+   control are one field.
+3. **There is no player position, deliberately.** `HexParticipant` carries progression and no place;
+   `HexTile.owner` is `null=True` and unused on shared boards, and `SHARED_MODES` is exactly the
+   community board. Claimed ground is a `HexTileClaim` row there and an `owner` elsewhere.
+4. **Fog was recorded as per-reader and is a tile property in fact.** `_initial_tile_state` sets it
+   from the mode and the ring alone, with no viewer in scope. The per-reader answer was a correctness
+   instinct applied to a feature that does not exist.
+
+### 26.2 What shipped
+
+| commit | what |
+| --- | --- |
+| `35f5606` | **A new category is named, not guessed at by its slug.** A category's name is its identity; the slug is a derived fallback key. Three refusals, and a second defect found by the test: matching on slug alone created a *duplicate-name twin* for the seeded `Infosec & Mesh Intrusion`. `HexMeshAppTests` had no test for `new_category` at all. |
+| `8f3d66b` | **D45a** — `CellView` NamedTuple + `cell_views(tiles)`; `display_bands` becomes a law over positions, not rows. 7 call sites. |
+| `e016b4d` | **D45b** — `tier_name`/`tier_color`/`content_tier_names` with the EP set as the default; three Python doors that had bypassed the accessors were routed through them, and an **AST-based invariant pin** now forbids the literals outside `hex_layout`. |
+| `fd58aa9` | **D45c** — the engine/catalogue split. New `services/hex_catalogue.py`; `allocate_positions` states the cell law and `allocate_challenges` coordinates it. |
+| `c496c0b` | **D43** — `services/hex_clock.py`: one answer to *"has this instant passed?"*, `now` injected, null = no deadline, a naive datetime refused by name. |
+| `bd06888` | **D44/D58** — `hex_engine.frontier_tiles(session)`: the unclaimed ground at the fog line. |
+| `7e910e4` | **D59** — the window: `HexSession.window_hours` + `HexTileSubmission.window_ends_at` (migration `0034`), stamped by the chart, read through the clock. |
+| `f7ab3f3` | The defect in 26.4, found by the bug pass. |
+
+### 26.3 Four answers reversed, and one law that took three measurements
+
+Recorded in full in `docs/mesh-app.md` §33, and carried here because reversals are the thing a
+checkpoint exists to preserve:
+
+* **Q41 fell.** Fog was recorded as *per reader*; it is a **tile** property. That withdrew the `seen`
+  table, the viewer-relative payload, the bot's PNG limitation and the JS fog mirror — four costs
+  priced in §28.5 that no longer exist.
+* **Q42's personal half fell.** *"We're going to ignore player/meeple placement"* removed the
+  **position primitive** as a concept rather than as a field.
+* **D56 withdrawn, D57 answered** (derived, and robust to a resize). Net effect: **no field, no
+  migration and no viewer** for D44 at all — it is a pure derivation.
+* **The frontier law itself** was chosen by printing numbers rather than by arguing. A predicate of
+  *"touches fog"* matched **86 of 91 tiles** (see the traps); a strict *"touches both fog and clear"*
+  excluded the entry tile; the survivor is *"an endpoint of a fog/clear adjacency, and unclaimed"*,
+  measured at **7 / 18 / 30** tiles on a radius-5 board as the board opens.
+
+### 26.4 The defect a green suite could not see
+
+This is the finding of the session, and the reason the bug pass was worth doing:
+`hex_submission_service.open_windows` counted a **rejected** chart as a player still holding the edge.
+And because a rejection is exactly what allows the retry, the same tile then answered **twice** — once
+for the refused row, once for the live one. Two answers to *"who is holding the edge"* on one cell.
+
+It was invisible because **every individual piece was correct**: the stamp was right, the clock was
+right, the boundary was right, and a rejected row genuinely does carry an unexpired instant. Only the
+*set* was wrong. Found by printing what the function returned after a ruling, not by reading it.
+
+Two smaller findings from the same pass:
+
+* **`hex_clock.has_passed(None)` is `False`** — "no deadline, so nothing has passed" — which is right
+  for a clock and **backwards for a window**: `window_is_open` as a plain delegation called every
+  windowless submission a player mid-wait. Caught by the test written to say the opposite.
+* **The dev DB was four migrations behind** (0031–0033, from earlier sessions, not just this one), so
+  the dev server could not have run anything using `chart_approval`. Now applied; it holds no hex
+  data.
+
+### 26.5 Traps this session hit
+
+1. **A "plausible" predicate that matched almost everything.** *"Touches fog"* is true of every fogged
+   tile whose neighbours are fogged. Nothing said so until the counts were printed.
+2. **The two nulls.** *"No window"* and *"no deadline"* are one null answering two opposite questions.
+3. **A resize does not widen the frontier.** Asserted the opposite first; the run corrected it, and
+   the true answer is now the pin.
+4. **Verification was too narrow for the whole session.** Every run until the bug pass was
+   `manage.py test spacemarches`. The project suite is **1749** tests across ten apps; `spacemarches`
+   alone is **1435**. Changes to `models.py` and the templates were being verified against 82% of the
+   suite.
+5. **The docs split drifted.** Briefs and as-built records both went into `docs/mesh-app.md`; this
+   file stopped at §25 on 2026-12-11.
+
+### 26.6 Still open
+
+* **Rep** — held on your instruction (*"lets hold off"*). The three rep commits above `cbe91f0`
+  (`6620330`, `9bc25eb`, `76d0822`) are briefs and decisions, not code.
+* **Nothing renders the frontier or the window.** Both have readers and no consumer in any view,
+  template or bot command — `frontier_tiles` and `open_windows` are reachable, tested, and called by
+  nothing in production.
+* **"Advance" is not a verb.** §31's answer was *"expiry frees the frontier player to advance"*, and
+  there is nothing to advance into yet: D44b's buildings are unbuilt and the hexcrawl is unbuilt. The
+  frontier moves on **marks** and windows open on **charts** — two verbs, two writers — and the
+  hexcrawl will have to reconcile them.
+* **Discord cannot set a window.** `discord_bingo.py` has its own board-builder call and does not pass
+  `window_hours`. Board creation is a Storyteller action rather than a player one, so this may be
+  correct by your parity rule — but it is an asymmetry and it is not recorded as a decision.
+* **Q47** (is a board's catalogue keyed on a game or on a board kind), the **allocation seed finding**
+  (D34's *"handing someone your seed hands them your board"* is true of the geometry and false of what
+  lands in the cells), **D55** (`linked_dossier`), and the **meta-design question** (Server 2027 shared
+  card vs TQZ/EQZ hexcrawl) all remain where they were.
+
+### Verification
+
+`manage.py check` — no issues. `makemigrations --check --dry-run` — no changes (migration `0034` is
+the only schema change, and it is committed). Project-wide suite:
+**`Ran 1749 tests in 89.443s — OK (skipped=1)`**, up from 1690 at §25. `spacemarches` alone:
+**1435 OK**. New test files: `test_hex_clock` **14**, `test_hex_frontier` **11**, `test_hex_window`
+**18**; `test_hex_layout` **46**. The dev database is migrated to `0034` and holds no hex data.
+**Nothing is pushed** — `main` is 32 commits above `origin/main`.
