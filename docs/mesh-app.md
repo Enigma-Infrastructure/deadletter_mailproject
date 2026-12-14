@@ -3945,3 +3945,70 @@ moves only when a mark opens fog — the single write in `_mark_shared_tile`. Th
   and *"the edge becoming a frontier"* share a trigger and differ only in whose timer it is.
 * **The frontier is not rendered and not read.** Nothing draws it and no caller asks for it yet.
   D44's first consumer is §31's window, which is why the law could be built and pinned without one.
+---
+
+## 35. Brief — the window, and the one thing its two answers disagree about (2026-12-13, D59)
+
+D43 (the clock) and D44/D58 (the frontier) are built. The window is next in the confirmed order and
+is the frontier's first consumer, so this brief is short — but it is not empty, because the two
+answers that closed Q48 and Q49 **do not agree with each other**, and the disagreement is a
+migration if it is discovered in code.
+
+### 35.1 What is settled
+
+* **§31 — what a window *is*.** The frontier's grace period: the interval a player who moves forward
+  gives to those behind them so that their advance does not wait on stragglers. **Not a lock-in**,
+  **nothing auto-accepts**, and **no submission's fate changes when it expires** — expiry ends an
+  opportunity and frees the player. It is not a board-wide gate; later updates may still come.
+* **D43 — the clock**, built. A deadline is a stored instant and its state is derived at read time;
+  `hex_clock.has_passed/remaining/deadline` is the one place a policy duration becomes an instant. The
+  recorded cost stands: nothing can push (D43b, a sweep, not built).
+* **D44/D58 — the frontier**, built. `frontier_tiles(session)` names the set, so *"submissions for
+  the frontier"* has a referent for the first time in this project — it is a query, not a metaphor.
+* **Q48 ANSWERED:** `window_ends_at` goes on the **submission** (`HexTileSubmission`) — Q44's
+  original assumption, which §31 had briefly cast doubt on.
+* **Q49 ANSWERED:** a player **arriving** starts the clock — the mark, not the fog opening.
+
+### 35.2 The thing the two answers disagree about
+
+Q48 puts the field on `HexTileSubmission`. Q49 says the **mark** starts the clock. Those are
+different acts on different models, and neither writer touches the other's table:
+
+* `claim_or_knockout_tile` → `_mark_shared_tile` creates a **`HexTileClaim`** and does not read or
+  write `HexTileSubmission` at all.
+* `submit_chart` creates a **`HexTileSubmission`** and creates no claim.
+
+So *"a mark stamps a submission's deadline"* is not yet an implementable sentence. Three ways to make
+it one, and the choice is the user's:
+
+* **(a) The arrival *is* the chart.** "Mark" was loose for *the player's move at the frontier*, and the
+  act that opens a window is `submit_chart`. Consistent with Q48 by construction: the writer that
+  owns the field is the writer that stamps it, and there is no second writer to keep in step.
+* **(b) The mark stamps the participant's submission on that tile** — the latest one, or a new one if
+  none exists. Cost: two writers on one column, and a mark on a tile the player has never charted
+  would have to *invent* a submission to have somewhere to put the instant.
+* **(c) The window lives on the claim after all** — i.e. Q48's other option, which the user declined.
+  Recorded only so that (b) is recognisably the same shape with a worse home.
+
+### 35.3 Also unsettled, and unasked until now
+
+* **What does expiry *do*, concretely?** §31 settled what a window *is* and stopped there. "Expiry
+  ends the opportunity" needs an object: the opportunity to submit on **that tile**, or to match the
+  frontier player **at all**, or for the frontier player to **wait**? Until this is answered the
+  window has a field but no reader — which is exactly the shape D45b warned about, a parameter
+  nothing walks through.
+* **Where does the duration come from?** A board's window length is a *policy*, and nothing in the
+  app holds one. It is either a `HexSession` field (per-board, a migration, and it must be frozen at
+  creation like `starting_integrity`, which D27 reads once), or a settings constant (one answer for
+  every board, no migration). D43's `deadline(start, duration)` takes it as an argument precisely so
+  this decision stays open.
+
+### 35.4 What the code already gives the window
+
+* `submit_chart` already refuses an empty-only node, already resolves the participant (including the
+  anonymous Audience seat), and returns the row — stamping a deadline is one line inside it, and the
+  transaction is already there.
+* `frontier_tiles(session)` is a pure read, so "was this submission made on a frontier tile?" is
+  answerable at stamp time without a new field on the tile.
+* `hex_clock.deadline()` is the single conversion, and `has_passed()` derives the state at read time,
+  so no column holds "3 hours left".
