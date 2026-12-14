@@ -4765,3 +4765,82 @@ vocabulary on approve/deny — and none of it is written, so a repeatable node s
 unpoliced and *"a second attempt needs a different submission"* remains a social rule. Nothing renders
 repeated attempts differently yet either, and **nothing in `hex_edit_service` can set the flag**: the
 ruling allows curation, and the writer is still one line away.
+
+### 45. Duplication, phases 1 and 2 (D64a) — 2026-12-13
+
+The ruling was three phases, and the first two are now code. They are **opposite kinds of answer**, and
+that is the whole shape: identity **refuses**, similarity **only reports**, and the third phase is a
+person. Building the first two together is what makes the difference visible, so they are one slice and
+phase 3 is not.
+
+**Phase 1 — identity, refused.** `spacemarches/services/hex_duplicate_service.py` holds
+`identity_of()`, and `same_act()` asks it of the participant's own rows on the node. Both
+evidence-bearing doors call it — `submit_evidence` and `submit_suggestion`, in the *same sentence*,
+because a suggestion is a chart that must carry evidence (D61) and so can be a duplicated act in exactly
+the same way. A third door, `submit_chart`, deliberately does not: two people charting one node the same
+way is not a repeated act, it is the same judgement, which is what a rating is for.
+
+**A bare paste has no identity, and that is the user's own rule** — recorded when D62 was first described
+as a slice: what makes two evidences the same is *"`message_id` for a link, **nothing** for a paste"*.
+The code says exactly that (`identity_of` returns `None` with no id and no link), one pin holds it, and
+the consequence is deliberate: two identical pastes are two submissions as far as identity goes, and it is
+the percentage and the Storyteller that notice them.
+
+**Phase 2 — similarity, reported.** `similarity_percent()` is `difflib`'s ratio over normalised text
+(case folded, punctuation dropped, whitespace collapsed) — standard library, deterministic, and with no
+parameters to tune, because a tuned number is a policy nobody wrote down. `nearest()` scopes the
+comparison to **the node**, which is the unit a Storyteller reviews. The rail's payload carries it as
+`similarity` and the card draws it as a sentence; **nothing refuses on it.**
+
+**It is computed, never stored, and the test is D59's.** `window_ends_at` is a column because it is a fact
+about a *moving frontier* the second reading would give differently. The percentage reads captured text,
+which is immutable by design (D31: a deleted message cannot unscore a row), so a second reading cannot
+disagree with the first — and a number that can only come out the same is not worth a column. Apply that
+test to the next one rather than copying this answer.
+
+**The sibling fetch is bounded by the page's tiles, not by the board.** The rail's view reads this page's
+nodes' evidence-bearing rows in one query and hands the map to every row's payload, so a row's percentage
+is measured against every row a reader can see beside it — no false *"nothing like it"* for a match that
+fell off the page — and a board of a thousand submissions costs nothing extra. A row answered on its own
+(the single-row response after a write) reads its own siblings instead.
+
+### 45.1 Two assumptions were falsified, both by running it
+
+* **A refused row does not count, and I built the opposite first.** My reading was that the message is the
+  message however the ruling went, so a refused row should still block a re-file. Against the suite,
+  `test_a_rejected_evidence_row_may_be_submitted_again` and
+  `test_a_rejected_suggestion_may_be_made_again` both failed — and they were right, for a reason my
+  argument missed: **a rejection asks for the evidence again, done properly.** A Storyteller who refuses a
+  bare link because the words were never archived is not saying *"never file this message"*, he is saying
+  *"file it with the words"* — and that retry is the *same* message. Counting refused rows would have made
+  the commonest recovery in the rail impossible. `same_act` now carries `_live_submission`'s exclusion,
+  deliberately the same one: the two rules differ in **scope** (live rows of one kind, versus any unrefused
+  evidence row) and agree about what a refusal means. What notices a re-filed duplicate is the percentage,
+  which is what a refusal *should* leave behind — a fact a person reads rather than a wall. The pin was
+  inverted in place and says so.
+* **I expected a containing quote to score above a paraphrase. It does not: 52 against 55.** `difflib`
+  divides by the length of the longer string, so a quote that *holds* another is charged for the extra
+  words. Recorded in the pin rather than tuned away, because it is the sharpest available statement of why
+  no rule may read this number — the score does not even order two cases the way a reader would.
+
+### 45.2 A finding about where duplication can even arise
+
+**Two members cannot both document one node.** Evidence documents your own mark, and a node carries one
+mark — so cross-member duplication on a node is unreachable through `submit_evidence`. The door both
+members *can* come through is the **suggestion** (D61's frontier node), and that is where phase 1's
+per-participant scope does its work: the same message filed by two members is two acts, each answered with
+its own row, and it is phase 2 that shows a Storyteller the pair. The pin for this was first written
+through the evidence door and failed on *"Mark the field first"*, which is what turned the assumption into
+a finding.
+
+### 45.3 What is not built
+
+* **Phase 3**, whose shape is settled and small: `HexTileSubmission` already has `resolved_by`,
+  `resolved_at` and `resolution_reason`, `_act_on_submission` already routes `reason=body.get("reason")`
+  into `resolve_submission`, and the card already renders `resolution.reason`. What is missing is a **reason
+  vocabulary** beside the free text (Reddit-mod style: a code plus a note), the rail's picker for it, and
+  the Discord side.
+* **Curation cannot set `is_repeatable`** — the writer is still one line in `hex_edit_service`, and the
+  ruling allows it.
+* **`unclaim_tile`** still deletes *every* attempt on a repeatable node, flagged in §44.2 and still not
+  narrowed, because narrowing it is a scoring decision rather than a flag decision.

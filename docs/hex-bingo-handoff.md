@@ -1684,3 +1684,43 @@ a pin.** One mutation at a time.
 **Next, in order.** The three phases, whose shape is now settled; curation setting the flag (one line in
 `hex_edit_service`); and `unclaim_tile`, which still deletes *every* attempt on a repeatable node and is
 flagged rather than narrowed.
+
+## §32. D64a — duplication phases 1 and 2 (2026-12-13)
+
+D63 was verified in a browser and closed at `8b0d8cc`; this pass is the next one on D62, and it is the
+first half of the three phases. `production-readiness` untouched.
+
+**What landed.** A new service, `spacemarches/services/hex_duplicate_service.py`: `identity_of()` (a
+parsed message id, else the normalised link, else **nothing** — a paste has no identity, which is the
+user's own rule), `same_act()` (phase 1, asked of the participant's own rows on the node), and
+`similarity_percent()` / `nearest()` (phase 2, `difflib` over normalised text, scoped to the node). Both
+evidence-bearing doors refuse a proved duplicate in one sentence — `submit_evidence` and
+`submit_suggestion` — and `submit_chart` deliberately does not ask. `_submission_payload` carries
+`similarity`, the rail draws it as a sentence, and nothing refuses on it. The rail's view reads the page's
+nodes' evidence in one extra query and shares the map, so the number is complete for what a reader can see
+and bounded regardless of board size.
+
+**Two of my assumptions were falsified by the suite, and both are repaired in the open.** I built phase 1
+to count **refused** rows, on the argument that the message is the message however the ruling went;
+`test_a_rejected_evidence_row_may_be_submitted_again` and `test_a_rejected_suggestion_may_be_made_again`
+failed immediately and were right — **a rejection asks for the evidence again, done properly**, so the
+retry is usually the *same* message with the words archived, and counting refused rows would have broken
+the commonest recovery in the rail. `same_act` carries `_live_submission`'s exclusion now, and the pin was
+inverted with the reasoning in it. Separately, I expected a containing quote to outscore a paraphrase; it
+is 52 against 55, because `difflib` charges the extra words — recorded rather than tuned away, since it is
+the best evidence that no rule may read the number. §45 has both.
+
+**A finding worth keeping.** Two members cannot both *document* one node (evidence needs your own mark, a
+node carries one mark), so cross-member duplication only exists through the **suggestion** door — which is
+exactly where phase 1's per-participant scope is visible. The pin was written through the evidence door
+first and failed on *"Mark the field first"*.
+
+**Counts, measured.** `spacemarches` **1503 OK (expected failures=1)** and project-wide **1817 OK
+(skipped=1, expected failures=1)**, both under `--parallel auto`; +20 pins, all in
+`spacemarches/test_hex_duplicate_evidence.py`. `makemigrations --check` clean, as it should be — no model
+or field changed this pass. Three controls, one mutation at a time, each naming its own drift: phase 1 off
+→ 3 failures, the rejected-row exclusion re-added → 1, the percentage dead → 7.
+
+**Next, in order.** Phase 3 — a reason vocabulary beside the existing free text, the rail's picker, the
+Discord side, none of which needs a new state; curation setting `is_repeatable` (one line in
+`hex_edit_service`); `unclaim_tile`, still flagged.
