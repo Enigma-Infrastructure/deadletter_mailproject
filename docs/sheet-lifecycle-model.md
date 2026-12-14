@@ -283,3 +283,17 @@ import, hand-submitted — of which `source_system` names two today. Three quest
 the user: **Q1** which "import" means (a character file, or the corpus), **Q2** whether rows are the
 record or an index over it (**the load-bearing one**), and **Q3** what becomes of the embedded
 builder's authority. Read §54 before building anything further on the block model above.
+
+### Where D72's rows hang (slice 2a, `fb34fc5`)
+
+Slice 2a (`mesh-app.md` §56) makes the rows the record and gives them a record of their own: `Sheet`,
+one per **character**, holding the document's `remainder`, the sheet's source and its revision
+marker. It is actor-keyed because the actor is what holds the document (`raw_data`, and
+`SheetRevision` beside it), and because the snapshot model above says *a sheet is an actor of the
+larger bucket*. The tracked entity is still the dossier (BD1, bucket spec §7), which is where the
+timeline, the anchors and the throughlines land — those are already dossier-keyed.
+
+The two readings are **one FK apart**, which is what made this cheap to choose: the rows hang off
+`Sheet`, so re-pointing `Sheet` is a migration on one table and no row moves. **Open:** can a
+dossier whose `kind` is not a character — a location, a polity — have a sheet? `GeneratedCharacter`
+is the only anchor a `Sheet` can hang off today, so today the answer is no.

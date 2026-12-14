@@ -6001,3 +6001,68 @@ pin is what makes it safe, because a re-point that renders differently is then a
 than a report from a player.
 
 *Decided by: the user.*
+
+## 56. D72 slice 2a as built — the sheet-level record (`%s`, 2026-12-14)
+
+**What the slice is.** One record per sheet, holding the three things a row has no place for: the
+source document's `remainder` (`packs`, `type`, the `lifePath` audit trail), which of D72's four
+methods produced the sheet, and the revision marker. Slice 1 built the rows; this is the record they
+hang off, and `sheet_entry_service.write_sheet` / `document_of` are the way in and the way out.
+
+**The correction the slice began with.** Slice 1 put the rows on the dossier. That was wrong, and
+nothing was deployed to be wrong about: a sheet has always belonged to a **character**. `raw_data`
+is the document these rows replace, and `SheetRevision` versions that same document. A dossier is the
+bucket above it, and it may hold more than one character — the embed resolves
+`dossier/<slug>/sheet/<sheet_pk>/` as a **character** pk ("Embedded sheet for a sheet that belongs to
+this dossier"), and the review publishes a dossier's *sheets*, plural. Rows on the dossier would pool
+two characters' lines into one bucket. `test_protection.py` had been calling a `GeneratedCharacter`
+`self.sheet` all along.
+
+Migration 0043 is **hand-written**, for the two reasons the autodetector made plain: it reads
+`dossier` -> `sheet` as a rename (it is not one), and it cannot add a non-nullable column without a
+default — and no default would mean anything, because `SheetEntry` has never held a row on either
+machine. The old column is removed rather than carried over. `makemigrations --check` is clean
+against the hand-written file, which is the proof that it matches the model.
+
+**The pin is the round trip through the database.** `document -> write_sheet -> document_of` equals
+the document, for the rich fixture and for a bare one. In memory the converter round-trips by
+construction; what had to be true as well is that a *stored* sheet holds enough to rebuild the
+document it came from, or re-pointing the renderer at rows would be a rewrite with no way to tell it
+apart from a loss.
+
+**What that pin found is a trap, and it is not in the converter.** Writing a sheet primes Django's
+reverse-relation cache on the character (`_state.fields_cache["sheet"]`), and `update_or_create`'s
+*update* path sets only the defaults — never `character` itself — so the cache is never refreshed.
+Measured after a second write had replaced the row: the cached object still held the **first**
+write's `remainder`, so `character.sheet` presented a sheet that was no longer the character's.
+`sheet_of()` queries rather than trusting the accessor, and the writer pops the cache it primed. The
+embed's post endpoint (2d) writes and then renders, which is exactly the sequence that would have hit
+this.
+
+**Still standing from §55:** nothing may delete `raw_data` before the remainder is modelled. The
+remainder is *kept* here rather than modelled, which is what makes the round trip exact — and is why
+`packs`, `type` and the `lifePath` trail survive.
+
+**The open question this slice settles by choosing, and it should be confirmed.** The tracked entity
+is the **dossier** (`spacemarches-dossier-bucket-spec.md` §7, BD1: *"A dossier is the tracked entity
+and a character is one kind of it"*), and §7.1 records that the "over time" half — anchors, forks,
+throughlines — is already dossier-keyed. So a sheet could hang off the dossier rather than off the
+character. Against that, the user's own model of snapshots is actor-keyed: *"each sheet is an 'actor'
+of the larger bucket"* (`sheet-lifecycle-model.md:250`), which is also what the code says. This slice
+takes the actor, because the actor is what holds the document. The cost of reading it the other way
+is now **one FK**: the rows hang off `Sheet`, so re-pointing `Sheet` is a migration on one table and
+no row moves. That is the reason `Sheet` is a record of its own rather than fields on the character.
+**Open:** can a dossier whose `kind` is not a character — a location, a polity — have a sheet?
+`GeneratedCharacter` is the only thing a `Sheet` can hang off today, so today the answer is no.
+
+**Deliberately not built:** the renderer's input change (2b), the embed's post endpoint (2d), export
+(2c), the two missing `source_system` values, the hand-submitted form, import, inline admin for the
+rows, and modelling the remainder.
+
+**Next: 2c, export — `rows -> document` out of the database**, which is what lets the embed keep
+serving MeshNet a document while the rows are the record. It has to stay importable (D71).
+
+*Decided by the user:* D72, its four sources, rows-as-the-record, the compendium answering. *Decided
+here:* the rows hang off `Sheet`, and `Sheet` is actor-keyed — flagged above for confirmation.
+
+*Decided by: the user.*
