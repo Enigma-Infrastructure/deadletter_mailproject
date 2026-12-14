@@ -248,6 +248,122 @@ class SheetRevision(models.Model):
         return f"{self.character_id} r{self.revision}"
 
 
+class SheetEntry(models.Model):
+    """One line on a dossier's sheet: a design it names, or something it carries itself.
+
+    D72 puts the authority for a sheet on Django rather than on MeshNet's document, which makes a
+    sheet rows. A row either **references** a design in the compendium (``entry``) or **carries**
+    its own content (``payload``). The reference is the point: a row that holds a name instead of a
+    link keeps a stale name the day the design is renamed.
+
+    ``reference`` is the identity as the source document stated it, and it is kept even when
+    nothing resolves it. An unmatched reference has to stay *reportable* -- the sheet says it
+    cannot name a line rather than quietly losing it (``docs/play-layer.md`` Q9, and Q19 for where
+    a design's name may come from at all). ``entry`` is the resolved convenience and is
+    ``SET_NULL``: deleting a compendium row leaves the reference behind to be reported, rather than
+    cascading a player's sheet or refusing the delete.
+
+    ``kind`` is the **sheet's own line vocabulary** -- which part of a sheet the row is drawn in --
+    and is not the document's design-type vocabulary (``activeSkill``, ``knowSkill``, ``morph``,
+    ...). A keyed design keeps its document type because its ``reference`` uid carries it.
+
+    ``provenance`` is where the line sat in the document it was converted from: which half, and the
+    collection key when the collection was keyed. That is metadata about the row's origin rather
+    than part of what the row is, and it exists so the export direction can put a line back where it
+    was -- MeshNet has to stay able to read what we hand back (the D71 rule).
+
+    ``source`` is which of the four population methods put the line here (D72 Q1). It is per row
+    rather than per sheet because a hand-edited sheet holds lines from more than one of them.
+    ``GeneratedCharacter.source_system`` names the same idea with document-era values
+    (``point_buy_v2``, ``life_path``) and two of the four; unifying the two vocabularies is a later
+    slice, deliberately not this one.
+    """
+
+    KIND_APTITUDE = "aptitude"
+    KIND_SKILL = "skill"
+    KIND_MORPH = "morph"
+    KIND_TRAIT = "trait"
+    KIND_SLEIGHT = "sleight"
+    KIND_GEAR = "gear"
+    KIND_LANGUAGE = "language"
+    KIND_MOTIVATION = "motivation"
+    KIND_REP = "rep"
+    KIND_SKILL_PACK = "skill_pack"
+    KIND_CHOICES = [
+        (KIND_APTITUDE, "Aptitude"),
+        (KIND_SKILL, "Skill"),
+        (KIND_MORPH, "Morph"),
+        (KIND_TRAIT, "Trait"),
+        (KIND_SLEIGHT, "Sleight"),
+        (KIND_GEAR, "Gear"),
+        (KIND_LANGUAGE, "Language"),
+        (KIND_MOTIVATION, "Motivation"),
+        (KIND_REP, "Reputation"),
+        (KIND_SKILL_PACK, "Skill pack"),
+    ]
+
+    SOURCE_LIFEPATH = "lifepath"
+    SOURCE_POINTBUY = "pointbuy"
+    SOURCE_IMPORT = "import"
+    SOURCE_HAND_SUBMITTED = "hand_submitted"
+    SOURCE_CHOICES = [
+        (SOURCE_LIFEPATH, "Life Path"),
+        (SOURCE_POINTBUY, "Point Buy"),
+        (SOURCE_IMPORT, "Imported"),
+        (SOURCE_HAND_SUBMITTED, "Hand submitted"),
+    ]
+
+    dossier = models.ForeignKey(
+        "CharacterDossier",
+        on_delete=models.CASCADE,
+        related_name="sheet_entries",
+    )
+    kind = models.CharField(max_length=32, choices=KIND_CHOICES)
+    entry = models.ForeignKey(
+        "Ep2Entry",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="sheet_entries",
+        help_text="The compendium design this line names, when one resolves it.",
+    )
+    reference = models.CharField(
+        max_length=200,
+        blank=True,
+        default="",
+        help_text="The identity as the source document stated it, resolvable or not.",
+    )
+    payload = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="What this line carries itself, rather than borrowing from the compendium.",
+    )
+    points = models.IntegerField(
+        null=True,
+        blank=True,
+        help_text="The one number a sheet line shows, where it has one.",
+    )
+    source = models.CharField(max_length=32, choices=SOURCE_CHOICES)
+    provenance = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Which half of the source document the line came from, and its collection key.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        # Insertion order is document order: the renderer keeps a readout list in the order the
+        # document held it, so rows have to come back out the way they went in.
+        ordering = ["id"]
+        indexes = [
+            models.Index(fields=["dossier", "kind"], name="sm_sheet_entry_d_kind_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.kind} on {self.dossier_id}: {self.reference or self.payload}"
+
+
 class OperationSession(models.Model):
     """Server-authoritative multiplayer TRPG campaign session."""
 
