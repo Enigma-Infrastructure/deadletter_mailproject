@@ -155,15 +155,23 @@ def window_is_open(submission: HexTileSubmission, *, at=None) -> bool:
 def open_windows(session: HexSession, *, at=None) -> list[HexTileSubmission]:
     """The submissions still holding the edge on this board (D59).
 
+    Only **live** charts. A chart a Storyteller has ruled on is finished with either way -- an
+    accepted one is a move that happened, a rejected one is a move that failed -- and neither is a
+    player waiting on anybody. (Found 2026-12-13 by the bug pass, after the tests were already green:
+    counting ruled-on rows made this answer **twice for one tile**, which is the shape of the bug)
+    A rejection is exactly what allows a retry, so the retry's stamped row and the rejected one both
+    matched, and the rejected one was briefly *the* answer.
+
     The frontier is a thin band and a window is opened at most once per chart on it, so the candidate
-    set -- every submission on this board that ever opened one -- stays small, and the boundary rule
+    set -- every live submission on this board that opened one -- stays small, and the boundary rule
     stays in `hex_clock` instead of being spelled a second time in SQL. A queryset filter would be
     faster and would be a *second* answer to "has this passed", which is the drift the clock exists
-    to prevent.
+    to prevent. The two conditions are different in kind: `state` is a fact about this row, and
+    whether the window has passed is the clock's question.
     """
-    candidates = session.submissions.filter(window_ends_at__isnull=False).select_related(
-        "tile", "participant"
-    )
+    candidates = session.submissions.filter(
+        window_ends_at__isnull=False, state=HexTileSubmission.STATE_PROPOSED
+    ).select_related("tile", "participant")
     return [s for s in candidates if window_is_open(s, at=at)]
 
 

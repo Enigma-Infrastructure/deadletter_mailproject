@@ -15,11 +15,14 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from django.contrib.auth import get_user_model
 from django.test import RequestFactory, TestCase
 
 from spacemarches import hex_views
 from spacemarches.models import HexParticipant, HexTile, HexTileSubmission
 from spacemarches.services import hex_engine, hex_submission_service
+
+User = get_user_model()
 
 
 def make_participant(session, name="A-Wiz"):
@@ -34,6 +37,14 @@ def chart(session, participant, tile, **kw):
     kw.setdefault("title", "A node")
     kw.setdefault("claimed_difficulty", 1)
     return hex_submission_service.submit_chart(session, participant, tile, **kw)
+
+
+def steward_request():
+    """A request holding Storyteller authority by the one route needing no board ownership: staff
+    (D42). Ruling is the only thing reached here, so this is the whole fixture it needs."""
+    request = RequestFactory().get("/")
+    request.user = User.objects.create_user(username="steward", password="pw", is_staff=True)
+    return request
 
 
 class WindowStampingTests(TestCase):
@@ -170,6 +181,29 @@ class WindowReadingTests(TestCase):
         self.assertEqual(after.state, before.state)
         self.assertEqual(after.state, HexTileSubmission.STATE_PROPOSED)
         self.assertEqual(after.resolved_at, before.resolved_at)
+
+    def test_a_ruled_on_chart_is_not_holding_the_edge(self):
+        # Found by the 2026-12-13 bug pass with the suite already green. `open_windows` counted a
+        # REJECTED chart as a player mid-wait -- and worse, a rejection is exactly what allows a
+        # retry, so the same tile then answered TWICE: once for the refused row, once for the live
+        # one. Two answers to "who is holding the edge" on one cell is the shape of the bug, and it
+        # is invisible from the readers' side because both rows were individually correct.
+        hex_submission_service.resolve_submission(
+            steward_request(), self.submission, accept=False, reason="Not this node."
+        )
+        self.assertEqual(hex_submission_service.open_windows(self.session), [])
+        retry = chart(self.session, self.participant, tile_at(self.session, 0, 0))
+        self.assertEqual(hex_submission_service.open_windows(self.session), [retry])
+
+    def test_an_accepted_chart_is_not_holding_the_edge_either(self):
+        # The same reasoning in the other direction, and the half that is easy to forget: an
+        # accepted chart is a move that *happened*, so the wait is over because the player moved.
+        # Only a live chart is a player standing still for anybody.
+        hex_submission_service.resolve_submission(
+            steward_request(), self.submission, accept=True, reason=""
+        )
+        self.assertEqual(hex_submission_service.open_windows(self.session), [])
+        self.assertEqual(self.submission.state, HexTileSubmission.STATE_ACCEPTED)
 
 
 class BuilderWindowTests(TestCase):
