@@ -5580,6 +5580,51 @@ d20-site and Stack Exchange shape), so the threshold is recorded as revisitable 
    `tier=custom` and `is_official=False` while becoming *listed* is the only reading consistent with
    D36b.
 
+**Superseded the same day (2026-12-14), on the user's own reading of the flags.** Two objections,
+both about *whose* act a flag records:
+
+- **`is_public` is a poster's condition.** It says the author chose to post. That is an authorial act,
+  so a community verdict cannot own the field - and option (b)'s third candidate put a community act
+  and an authorial act on one flag. The user caught it: *"is_public feels like a poster's
+  condition."*
+- **`is_official` is never touched by homebrew content at all** - stronger than "only by staff". The
+  core books are not a community artefact, and `can_edit_design_pack` refuses on this exact flag
+  (`design_pack_service.py:188`), so a homebrew pack that somehow acquired it would stop being
+  editable by its own author.
+
+**The answer is therefore: no gate, no threshold, no floor. Votes are decorative - they sort and they
+display.** That *dissolves* the floor problem recorded above rather than solving it: with nothing to
+cross, there is nothing to quorum. (b)'s second consequence, what crossing the threshold flips, is
+withdrawn rather than answered.
+
+**Four flags, three hands** - which is what the objection actually settled:
+
+| Flag | Whose act | Effect |
+| --- | --- | --- |
+| `is_official` | nobody's, for homebrew | marks the four books; never set by homebrew |
+| `is_public` | the poster's | posts the pack; `available_design_packs` lists it |
+| `is_storyteller_only` | the poster's | hides it from non-ST readers |
+| `is_active` | staff's | the off switch - hidden from every read path (`design_pack_service.py:140,167-175`) |
+
+So "no restrictions yet" is not "no rules": an author still chooses to post, and staff still retain
+an off switch that already exists and is already in the admin (`admin.py:230`).
+
+**What decorative still needs, and it is not a restriction.** Removing the gate does not remove the
+quorum problem; it moves it into the **ordering**. Sorted by count, a fresh good pack never surfaces
+under an old popular one. Sorted by ratio, a single upvote tops the list. The standard escape is not
+a rule but a choice offered to the reader - *new / top / best*, where `best` is a confidence-weighted
+score, which is the same arithmetic the floor would have been, applied to display instead of
+admission. That is decorative in the user's sense and still useful, and it leaves the vote table
+carrying no threshold.
+
+**Consequences for the plan.** With no gate there is no *case* for homebrew, so D36's entry rail is
+deferred rather than next, and D36a's three states presently serve the corpus lane alone. That is a
+recorded *not built yet*, not an oversight.
+
+**One recommendation, and it is D36c's own rule applied to votes:** the vote row should carry (voter,
+subject, value, when) and be wired to nothing. Then a gate added later is additive and needs no
+backfill.
+
 ### 52.8 The include verb is in scope (2026-12-14, D70)
 
 *Decided by the user:* the user-to-pack relation is built now, not waited for.
