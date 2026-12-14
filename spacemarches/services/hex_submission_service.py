@@ -310,12 +310,15 @@ def submit_evidence(
     reason="",
     captured_from="pasted",
 ) -> HexTileSubmission:
-    """Document a node you have **marked**: the link, and what the message said (D31).
+    """Document a node you have **marked**: where it happened, and — if you choose — what was said (D31).
 
-    Two things make this a record rather than a bookmark. The message's own text is captured *now*
-    and stored here, so a deletion in Discord cannot take the score back; and it is captured against
-    **your own mark**, so evidence for a node you have not marked is refused — a confirmation of
-    nothing is a lie the rail would then repeat.
+    Evidence is captured against **your own mark**, so evidence for a node you have not marked is
+    refused: a confirmation of nothing is a lie the rail would then repeat. (A **suggestion** is the
+    other door, and D61 is why it needed one — a frontier node cannot be marked at all, so requiring
+    a mark would have made the frontier's own evidence impossible to record.)
+
+    **A link is evidence; the archived words are an offer (Q22 reversed, 2026-12-13).** The floor
+    below is what is left of the old rule.
 
     A submission is **accepted as it is written**: confirming your own work needs no ruling, which is
     the user's answer for this pass. A Storyteller may still reject it once (a bad link, a doctored
@@ -335,14 +338,20 @@ def submit_evidence(
             "That link is not a Discord message. A message link looks like "
             "https://discord.com/channels/<server>/<channel>/<message>."
         )
-    # **The text is the evidence; the link is where it came from.** A link on its own is refused
-    # because a deleted message would leave a row that scores nothing and says nothing (Q22) — the
-    # web process cannot fetch it, so the text has to arrive with the submission. The bot fills the
-    # same field when it fetches a message itself (`captured_from="bot"`), so one rule serves both.
-    if not captured_text:
+    # **Q22 reversed 2026-12-13 (D60).** The rule was *"the text is the evidence; the link is where
+    # it came from"*, and a bare link was refused because the web process cannot fetch it — so a
+    # deleted message would leave a row that scores nothing and says nothing. The user's answer:
+    # *"I would like to make it so a link is valid. However, if a link is provided - perhaps a
+    # field/line for 'Archive the text'?"* So a link alone **is** evidence: it points at where the
+    # thing happened, which is what *"I claimed it because it happened here"* actually is. Archiving
+    # the words becomes an **offer the row records having taken or not** (`captured_from`).
+    #
+    # What survives of Q22 is the floor, and it is the old refusal one step weaker: evidence has to be
+    # *something*. Neither a link nor the words is still a row with nothing behind it.
+    if not link and not captured_text:
         raise HexEditRefused(
-            "Paste what the message said as well — a link alone dies with the message (Q22), and "
-            "evidence with nothing to read is not evidence."
+            "Evidence is a link to where it happened, or what the message said. One of the two has "
+            "to be here — a claim with neither has nothing behind it."
         )
 
     if not HexTileClaim.objects.filter(tile=tile, participant=participant).exists():
@@ -374,7 +383,11 @@ def submit_evidence(
             captured_text=captured_text,
             captured_author=_clean(captured_author, 120, "A captured author"),
             captured_at=captured_at,
-            captured_from=captured_from if captured_text else "",
+            # **How the row was captured, and the only place the three differ.** `bot` fetched the
+            # message itself, `pasted` carries the archived words, and `link` is a pointer with no
+            # archive — which is exactly the row a deleted message takes with it. Reading it back is
+            # how the rail, and later the rep phase, tells an archive from a pointer.
+            captured_from=(captured_from if captured_text else "") or ("link" if link else ""),
             captured_attachments=list(attachments or []),
         )
     return submission

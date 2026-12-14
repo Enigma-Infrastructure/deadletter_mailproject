@@ -338,19 +338,32 @@ class EvidenceSubmissionTests(SubmissionTestCase):
         self.assertIn("discord.com/channels", payload["error"])
         self.assertEqual(HexTileSubmission.objects.count(), 0)
 
-    def test_a_link_alone_is_refused_because_it_dies_with_the_message(self):
-        """Q22's own reasoning: *to score, you must document it against deletion*."""
+    def test_a_link_alone_is_evidence_and_the_row_says_it_carries_no_archive(self):
+        """**Q22 reversed 2026-12-13 (D60).** This test used to be
+        `test_a_link_alone_is_refused_because_it_dies_with_the_message`, on Q22's own reasoning:
+        *to score, you must document it against deletion*. The user's answer is that a link points at
+        where the thing happened and that is what a claim of support is — so the row is accepted,
+        and what replaces Q22's guarantee is that the row **says** it has no archive.
+
+        The pin matters in that direction: a reader (and later the rep phase, which wants unique
+        evidence) has to be able to tell a pointer from an archive, and `captured_from` is the only
+        place those differ.
+        """
         self.mark()
         status, payload = self.evidence(captured_text="")
-        self.assertEqual(status, 400)
-        self.assertIn("Paste what the message said", payload["error"])
-        self.assertEqual(HexTileSubmission.objects.count(), 0)
+        self.assertEqual(status, 200, payload)
+        row = HexTileSubmission.objects.get()
+        self.assertEqual(row.captured_text, "")
+        self.assertEqual(row.captured_from, "link")
+        self.assertEqual(row.message_id, "333")
 
     def test_evidence_with_nothing_at_all_is_refused(self):
+        """The floor Q22 leaves behind, and the *only* thing left of it: evidence has to be
+        **something**. Both halves of the old refusal are now accepted and this one is not."""
         self.mark()
         status, payload = self.evidence(link="", captured_text="")
         self.assertEqual(status, 400)
-        self.assertIn("Paste what the message said", payload["error"])
+        self.assertIn("nothing behind it", payload["error"])
         self.assertEqual(HexTileSubmission.objects.count(), 0)
 
     def test_pasted_text_is_sanitised_and_bounded(self):

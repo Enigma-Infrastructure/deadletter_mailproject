@@ -915,6 +915,19 @@
     return '<p class="hex-drawer-error">' + esc(lastError) + '</p>';
   }
 
+  // What pressing the button *does*: "claim" makes a mark, "unclaim" takes it back, "" means there
+  // is nothing to press. Extracted when the evidence block arrived (D60) because that block has to
+  // appear on exactly the acts that make a mark and on no others — two copies of this branch set is
+  // how the pane ends up offering evidence for an Unmark. The branch order is the original's, kept
+  // deliberately: on a shared board `burned` is not tested here and never was.
+  function claimVerb(tile) {
+    if (IS_ARCHIVED || !CAN_CLAIM || tile.locked) return "";
+    if (SHARED) return (tile.claims && tile.claims.mine) ? "unclaim" : "claim";
+    if (tile.state === "burned") return "";
+    if (tile.state === "claimed" && !!(tile.owner && tile.owner.is_me)) return "";
+    return "claim";
+  }
+
   function claimButtonHtml(tile) {
     if (IS_ARCHIVED) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Board archived</button>';
     if (!CAN_CLAIM) {
@@ -923,19 +936,37 @@
       return '<a class="sm-btn hex-claim-btn" href="{{ sign_in_url|escape }}">Sign in to mark</a>';
     }
     if (tile.locked) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Locked - Fog of War</button>';
-    var me = !!(tile.owner && tile.owner.is_me);
     if (SHARED) {
       // Shared board: you mark the field for yourself, and you may take your own mark back.
-      if (tile.claims && tile.claims.mine) {
+      if (claimVerb(tile) === "unclaim") {
         return '<button type="button" class="sm-btn hex-claim-btn" data-action="unclaim">Unmark</button>';
       }
       return '<button type="button" class="sm-btn hex-claim-btn" data-action="claim">Mark complete</button>';
     }
     if (tile.state === "burned") return '<button type="button" class="sm-btn hex-claim-btn" disabled>Burned</button>';
-    if (tile.state === "claimed" && me) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Controlled</button>';
-    if (tile.state === "contested") return '<button type="button" class="sm-btn hex-claim-btn" data-action="claim">Intrude</button>';
-    if (tile.state === "claimed") return '<button type="button" class="sm-btn hex-claim-btn" data-action="claim">Knock Out</button>';
-    return '<button type="button" class="sm-btn hex-claim-btn" data-action="claim">Claim</button>';
+    if (!claimVerb(tile)) return '<button type="button" class="sm-btn hex-claim-btn" disabled>Controlled</button>';
+    var label = tile.state === "contested" ? "Intrude" : (tile.state === "claimed" ? "Knock Out" : "Claim");
+    return '<button type="button" class="sm-btn hex-claim-btn" data-action="claim">' + label + '</button>';
+  }
+
+  // **The mark's evidence, offered in the same act** (D60). Above the button rather than below it,
+  // because these fields have to be filled in *before* the press — the mark is what carries them, so
+  // a block that appeared underneath would arrive after the act it belongs to.
+  //
+  // Nothing here is required. A mark with nothing behind it is **unsupported**, which is a state and
+  // not a failure, and the player can add evidence later from the drawer ("you can come back later
+  // to update your claim with evidence" — the user's answer).
+  function claimEvidenceHtml(tile) {
+    if (claimVerb(tile) !== "claim") return "";
+    return '<div class="hex-submit" id="hex-claim-evidence"><h4>Mark it, and say what supports it</h4>'
+      + '<p class="hex-manage-note">Optional. Without it the node reads as <strong>unsupported</strong> '
+      + '— still your mark, and you can add evidence to it later. A link is evidence on its own now; '
+      + 'archiving the words is what keeps it readable if the message is deleted.</p>'
+      + '<label>Message link<input type="text" id="hex-claim-link" maxlength="500" placeholder="https://discord.com/channels/…"></label>'
+      + '<label>Archive the text <span class="hex-manage-note">(optional)</span><textarea id="hex-claim-text" rows="3" placeholder="Paste the message"></textarea></label>'
+      + '<p class="hex-manage-note">Marking is enough on its own for the same reason: leave both blank '
+      + 'and the mark still lands.</p>'
+      + '</div>';
   }
 
   function storytellerTogglesHtml() {
@@ -1380,11 +1411,17 @@
   }
 
   function documentFormHtml(tile) {
-    if (!CAN_SUBMIT || !markedByMe(tile)) return "";
+    // **Already documented? Then there is nothing to add.** The one-live-row constraint refuses a
+    // second evidence row for this node, so a form whose only possible answer is "You have already
+    // documented this node" is worse than no form. Found while building D60: claiming *with*
+    // evidence left this block on screen with that refusal as its only outcome.
+    if (!CAN_SUBMIT || !markedByMe(tile) || isDocumented(tile)) return "";
     return '<div class="hex-submit" id="hex-document-form"><h4>Document this mark</h4>'
-      + '<p class="hex-manage-note">Paste the message that recorded it. The words are stored with this row, so a deleted message cannot take your mark back.</p>'
-      + '<label>Message link<input type="text" id="hex-evidence-link" maxlength="500" placeholder="https://discord.com/channels/…"></label>'
-      + '<label>What the message said<textarea id="hex-evidence-text" rows="3" placeholder="Paste the message"></textarea></label>'
+      + '<p class="hex-manage-note">A link to where it happened is evidence on its own (Q22 reversed). '
+      + 'Archiving the words is what keeps it readable if the message is deleted — and the row records '
+      + 'which of the two you did.</p>'
+      + '<label>Link to where it happened<input type="text" id="hex-evidence-link" maxlength="500" placeholder="https://discord.com/channels/…"></label>'
+      + '<label>Archive the text <span class="hex-manage-note">(optional)</span><textarea id="hex-evidence-text" rows="3" placeholder="Paste the message"></textarea></label>'
       + '<label>Who wrote it<input type="text" id="hex-evidence-author" maxlength="120" placeholder="Optional"></label>'
       + '<label>Why<textarea id="hex-evidence-reason" rows="2"></textarea></label>'
       + '<button type="button" class="sm-btn" data-rail-action="document-submit">Document the mark</button>'
@@ -1431,18 +1468,21 @@
   }
 
   function submitEvidence(tile) {
+    var link = valueOf("hex-evidence-link").trim();
     var text = valueOf("hex-evidence-text").trim();
-    // Asked here in words too, because the rule is the point of evidence (Q22) and a round trip to
-    // be told it is a worse answer than saying it. The server refuses it identically.
-    if (!text) {
-      lastError = "Paste what the message said — a link alone dies with the message.";
+    // **The floor, which is Q22 one step weaker** (D60). The rule used to be "the words are the
+    // evidence and a bare link is refused"; it is now "evidence has to be something". Asked here in
+    // words too, because the rule is the point of evidence and a round trip to be told is a worse
+    // answer than saying it. The server refuses it identically.
+    if (!link && !text) {
+      lastError = "Give a link to where it happened, or paste what the message said.";
       setLog(lastError);
       renderDrawer();
       return;
     }
     postRail({
       action: "submit", kind: "evidence", q: tile.q, r: tile.r,
-      link: valueOf("hex-evidence-link"),
+      link: link,
       captured_text: text,
       captured_author: valueOf("hex-evidence-author"),
       reason: valueOf("hex-evidence-reason")
@@ -1502,6 +1542,11 @@
     // Evidence is a *derivation* on the server — your mark, plus an accepted evidence row for it
     // (D31) — so the chip reads the board payload's own list rather than a flag on the claim.
     if (isDocumented(tile)) chips.push(chipHtml("Evidence", "documented"));
+    // **The other half of the derivation, named** (D60). "Unsupported" appears nowhere in the app
+    // before this: a mark with no accepted evidence row was simply *not* documented, and silence is
+    // the wrong answer for a player who wants to know whether they have anything behind their claim.
+    // Still derived — the word is a reader of `documented_nodes`, not a flag beside it.
+    else if (markedByMe(tile)) chips.push(chipHtml("Evidence", "unsupported"));
 
     var body = '<div class="hex-drawer-chips">' + chips.join("") + "</div>";
     body += '<div class="hex-drawer-body-md">' + bodyHtml(tile) + "</div>";
@@ -1512,7 +1557,8 @@
     // height with its own scroll, and the curator's library list can run to dozens of rows — so the
     // forms a player has to reach (chart, document) come *before* the Storyteller's toolbox, not
     // after it. Found by trying to submit a chart through a form that was below the fold.
-    drawerFoot.innerHTML = claimButtonHtml(tile) + storytellerTogglesHtml() + tileEditorHtml(tile)
+    drawerFoot.innerHTML = claimEvidenceHtml(tile) + claimButtonHtml(tile) + storytellerTogglesHtml()
+      + tileEditorHtml(tile)
       + chartFormHtml(tile) + documentFormHtml(tile) + nodeSubmissionsHtml(tile) + curateHtml(tile);
   }
 
@@ -1534,7 +1580,18 @@
     if (busy) return;
     busy = true;
     setLog(action === "unclaim" ? "Clearing your mark…" : "Marking node…");
-    postJson(CLAIM_URL, { q: q, r: r, action: action }).then(function (res) {
+    // **The mark's evidence rides with the mark** (D60). Read only on the act that makes one, and an
+    // empty pair of inputs is sent as nothing at all — the server decides presence by the link or the
+    // words (`_claim_evidence_from_body`), so leaving the block blank is the same request as never
+    // having rendered it.
+    var body = { q: q, r: r, action: action };
+    if (action === "claim") {
+      var link = valueOf("hex-claim-link").trim();
+      var text = valueOf("hex-claim-text").trim();
+      if (link) body.link = link;
+      if (text) body.captured_text = text;
+    }
+    postJson(CLAIM_URL, body).then(function (res) {
       busy = false;
       var data = res.data || {};
       if (res.ok && data.ok && data.board) {

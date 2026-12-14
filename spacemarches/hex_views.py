@@ -598,9 +598,31 @@ def api_hex_session(request, code: str):
     return JsonResponse(_session_payload(session, request, participant))
 
 
+def _claim_evidence_from_body(body) -> dict:
+    """The optional evidence riding along with a claim — `{}` when the player offered none (D60).
+
+    **Presence is decided by the link or the words, not by the key.** A form that sends two empty
+    strings is the same act as a form that sends nothing at all: the mark is made and the node reads
+    as *unsupported*. That is deliberate — it keeps "no evidence" a state rather than a validation
+    failure, so the pane cannot produce a refusal by rendering an empty input.
+    """
+    link = str(body.get("link") or "").strip()
+    captured_text = str(body.get("captured_text") or "").strip()
+    if not link and not captured_text:
+        return {}
+    return {
+        "link": link,
+        "captured_text": captured_text,
+        "captured_author": body.get("captured_author") or "",
+        "reason": body.get("reason") or "",
+    }
+
+
 @require_POST
 def api_hex_claim(request, code: str):
-    """Claim a tile / knock out a rival's claimed tile. Signed-in callers only."""
+    """Claim a tile / knock out a rival's claimed tile, optionally with the evidence (D60).
+
+    Signed-in callers only."""
     session = get_object_or_404(_session_queryset(), code=code.strip().upper())
     if not hex_access.can_claim(request):
         # An anonymous viewer reads the board; a claim is refused as itself (JSON 403), not
@@ -631,7 +653,29 @@ def api_hex_claim(request, code: str):
         participant = _get_or_join_participant(request, session)
         if participant is None:
             return JsonResponse({"ok": False, "error": "Could not join this board."}, status=400)
-        result = hex_engine.claim_or_knockout_tile(session, participant, q, r)
+        # **The mark and its evidence are one act** (D60). The user's answer — *"you can come back
+        # later to update your claim with evidence"* — makes evidence optional here: the claim is
+        # made either way, and a node marked without it reads as **unsupported**, which is a state
+        # rather than a failure.
+        #
+        # The transaction is the point, not decoration. The act is one act, so a refused link must
+        # leave **nothing** rather than a mark whose evidence was thrown away. The refusal is raised
+        # *inside* the block and caught outside it — catching it here would commit the claim, which
+        # is the one way to get the half-act this is meant to prevent.
+        try:
+            with transaction.atomic():
+                result = hex_engine.claim_or_knockout_tile(session, participant, q, r)
+                evidence = _claim_evidence_from_body(body)
+                if result.get("ok") and evidence:
+                    tile = HexTile.objects.filter(session=session, q=q, r=r).first()
+                    if tile is None:
+                        raise hex_edit_service.HexEditRefused("No such tile on this board.")
+                    hex_submission_service.submit_evidence(session, participant, tile, **evidence)
+        except hex_edit_service.HexEditRefused as exc:
+            # Answered in words, like every other refusal on this endpoint. The pane checks the
+            # link's *shape* before the round trip for the same reason it already asks for the words
+            # in the form (D60); this is the door for everything the pane cannot see.
+            return JsonResponse({"ok": False, "action": action, "error": str(exc)}, status=400)
 
     # A refused move (off-board, locked, burned, self-owned) is a 400, not a 500 and not a 200.
     status = 200 if result.get("ok") else 400
