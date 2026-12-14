@@ -2292,7 +2292,7 @@ to help curate/update the compendiums first with official content, then with hom
   for). *Decided by the user 2026-12-10: **(b)** — "Official = correction for staff": any
   signed-in user may propose an entry, a pack's own editor accepts into the pack they may write,
   and a proposal into an official pack queues for staff — read as curating official content first,
-  then opening homebrew.*
+  then opening homebrew.* *Amended 2026-12-14 (§52): generalised past a single entry — a whole foreign corpus is the same shape, and the three states are the whole of the state.*
 
 ### 24.4 What the data does not support
 
@@ -5402,3 +5402,108 @@ Nothing from §50.4 is open: the four gates are met, the window is drawn, the li
 the list §50.5 named, and each is still a recorded decision rather than a gap — **rep** (D44.1),
 **advance** (D44b), the **player-facing chip** (§50.3), **D52's partitioning**, **Q47**, and **Discord**,
 where `window_hours` is still not passed by the bot and none of these four surfaces has a bot-side shape.
+
+
+---
+
+## 52. Brief — the foreign-corpus submission flow, and what "checked" is not (2026-12-14, D36 amended)
+
+Written from the user's decisions of 2026-12-14, answering D36 (decided by the same user on
+2026-12-10, and recorded as **not built** by both 24.7 and 24.8) and generalising its subject. The
+trigger is a third party: `ep2e-compendium`, 15 CSVs, 1,100 rows, converted from the four books by
+"Armok" with an AI assistant, offered as a **candidate** rather than trusted as a corpus.
+
+The user's framing, which is the whole design: *"individual submits %unknown% content, and then it
+gets checked, balanced, and rep-viewed. (And admins/storytellers can manually sort things around to
+help curate the database.)"* The same sentence describes a bingo item suggestion, a homebrew entry, a
+corpus from another genre, and this set. **One flow, several use cases** — not one flow per case.
+
+### 52.1 What exists (verified 2026-12-14, against the code)
+
+- **The rail's shape is already built, for one subject.** `HexTileSubmission` is `kind` x `state`,
+  with `STATE_PROPOSED/ACCEPTED/REJECTED` (`models.py:2300-2336`), a `reason` TextField, a
+  `window_ends_at`, and the captured-evidence fields. `HexSubmissionRating` (`models.py:2494-2520`) is
+  the *inquiry* row: one per `(submission, participant)`, a `tier`, a `note`, and a docstring that
+  says the thing this brief turns on — *"A rating decides nothing yet."*
+- **D36 is briefed and unbuilt.** 24.3 specifies a **new table** rather than overloading
+  `HexTileSubmission` ("whose FKs are a board and a node"), accepted through `validated_entry_data` +
+  `persist_custom_entry` — *the CSV lane's own writers, no second content path* — with gate option
+  **(b)**: any signed-in user may propose; a pack's own editor accepts into a pack they may write; a
+  proposal into an official pack queues for staff.
+- **The corpus has the containers and none of the lifecycle.** `DesignPack` carries `tier`
+  (`crb | crb_storyteller | copt | spacemarches | custom`), `is_official`, `is_public`, `is_active`,
+  `is_storyteller_only`, `owner`, `source_url`, `metadata` (`models.py:811-845`). `Ep2Entry` carries
+  `entry_id` (unique, 64), `source`, `is_custom`, `is_storyteller_only` and the `system` JSONField
+  (`models.py:903-927`). **There is no status, review, verified or approved field on either** -
+  grep'd for, not assumed.
+- **Intake already exists by construction.** `import_ep2_csv` can only write a pack that is not
+  official (`can_edit_design_pack`, `design_pack_service.py:182-190`), with `--dry-run` and
+  `--create-only`, and `ep2_csv_service.py:356` wraps the write in one transaction. So the permission
+  wall that `ep2-content-import.md` section 1 lists as a gap is in fact the intake door.
+- **Two conversion lanes already sit beside each other**: `fixtures/ep2_entries.json` (1,042 rows,
+  `source="bubz-ep2e"`, generated from the Bubz43 Foundry packs) and `meshnet-pack-designs.json`
+  (which holds the ego rows and every `design.uid`).
+
+### 52.2 Decisions recorded (the user, 2026-12-14)
+
+- **D36a — mirror the three.** `proposed | accepted | rejected` is the **whole** of the state. A
+  submission is a case: open, accepted, rejected. The user's words: *"let checked and balanced be
+  things that happen to the proposal — think git pull submission requirements/process. States of
+  inquiry on an open case is different than the high level open/closed/pending of the case."* So
+  "checked" and "balanced" are **rows against an open proposal, not states of it** — the shape
+  `HexSubmissionRating` already has, and the reason its docstring reads the way it does. A proposal
+  may be checked many times, by different processes, and each check may pass or fail without the case
+  moving. Five states would have made every check a transition, and "checked, then re-checked"
+  unrepresentable.
+- **D36b — arbitration is a Storyteller's, defaulting to the books.** Where two conversions disagree,
+  no rule decides it: an ST does, and the authority of record is the books. The ruling is the
+  `reason` on the decision, not a new state and not a new field. This is the same `is_st` standing
+  that gates ST-only content (`clearance_service.py:156`), and the same hand that rules on a chart.
+- **D36c — reputation stays out of this lane, and the lane stays wired for it.** No rep is earned for
+  a corpus contribution now. The requirement is that the *same* system can attach later without
+  re-modelling: `meshapp-roadmap.md` section 3 S5 is rep networks, and nothing here may foreclose it.
+  The concrete reading: the decision row must carry an author and a subject, so a future rep rule has
+  something to score — which D36a's shape already provides.
+
+### 52.3 What is missing precisely
+
+1. **A submission row for a subject that is not a tile.** D36's new table, with a shape wide enough
+   for a pack (this corpus) and for one entry (D36's original subject).
+2. **The inquiry rows.** A check is a record: *what* checked (the reconciliation pass), *against
+   what*, *what it found*, and *when*. Nothing records this today.
+3. **A promotion verb.** `custom → official` has no road: `is_official` is written only by
+   migrations and the canonical pack definitions (`design_pack_service.py:35,50,65,87`), and
+   `can_edit_design_pack` refuses an official pack to everyone including staff (`:188`). Intake
+   without promotion means content can be let in and never blessed — which is the half of the user's
+   sentence ("manually sort things around to help curate the database") that has no implementation.
+4. **Per-row provenance kept.** The CSV writer discards the file's own `source` column
+   (`design_pack_service.py:287`), so after an import the four books are indistinguishable. For a
+   CC BY-NC-SA 4.0 corpus that is a licensing defect, not untidiness.
+
+### 52.4 What the data does not support
+
+- **Neither lane is ground truth.** The Foundry fixture is itself a conversion (`source="bubz-ep2e"`),
+  so a disagreement means *one of two conversions is wrong*. There are no PDFs on disk to arbitrate
+  against, which is why D36b names a Storyteller rather than a rule.
+- **Text diffing is not the check.** Normalisation noise in prose would drown the signal. The useful
+  comparison is typed and per column — numbers exact (`mp_cost`, `trait_cost`, `wt/dur/dr`,
+  `gear_points`, the six aptitude values), identifiers exact, names normalised, and `long_description`
+  deliberately **not** compared.
+- **The join key is weak.** `name + category` is the only field pair both lanes carry; `reference`
+  (`<book title> p. <page>` on Armok's side) breaks ties. Every pair below that confidence is a row
+  for a Storyteller, not a guess.
+
+### 52.5 Non-goals for this pass
+
+Reputation scoring (D36c); the Django sheet builder, which is the next slice and the point at which
+the vendored embed pair is deleted; and acquiring the books for arbitration. Nothing in this pass
+writes corpus rows into a **canonical** pack: nothing here promotes anything.
+
+### 52.6 What will pin it
+
+- A submission's state is exactly one of three, and a check row moves it **not at all** — the pin that
+  makes D36a a decision rather than a habit.
+- A refused proposal writes no corpus row, asserted on `Ep2Entry.objects.count()`.
+- The reconciliation pass writes nothing, ever: the same pin shape `--dry-run` carries today.
+- An imported row keeps its own `source`, asserted per row rather than per file.
+- The ST ruling is the only thing that resolves a disagreement, asserted by a non-ST being unable to.
