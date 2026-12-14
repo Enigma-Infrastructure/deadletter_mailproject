@@ -2101,6 +2101,19 @@ class HexTile(models.Model):
     custom_body_md = models.TextField(blank=True)
 
     state = models.CharField(max_length=16, choices=STATE_CHOICES, default="open")
+    # **A node that may be attempted more than once** (D62). A repeatable node is the *same* node and
+    # not a copy of it: every attempt lands in the same ledger (`HexTileSubmission`), and one attempt
+    # disclosing the fog stands for all of them — disclosure is monotone, which `_mark_shared_tile`
+    # already implements by refusing a second mark rather than re-opening anything.
+    #
+    # What the flag actually changes is the **one live submission per person per kind** rule, and that
+    # rule now lives in `hex_submission_service._live_submission` rather than in a constraint. The
+    # `Meta` block below records where it was and what moving it cost.
+    #
+    # It is set when a node is made, and **nothing in `hex_edit_service` sets it yet**: whether curation
+    # may flip it after the fact, and what that does to the attempts already standing on the node, is an
+    # open ruling (`docs/mesh-app.md` §42.3) and not an oversight.
+    is_repeatable = models.BooleanField(default=False)
     owner = models.ForeignKey(
         HexParticipant,
         on_delete=models.SET_NULL,
@@ -2358,16 +2371,28 @@ class HexTileSubmission(models.Model):
             models.Index(fields=["session", "state", "-created_at"]),
         ]
         constraints = [
-            # **One live proposal per person, per node, per kind** — a second chart of the same node
-            # by the same person is a revision of the first, and stacking them would let one voice
-            # fill a rail. A *rejected* row is deliberately outside the constraint: a refusal must
-            # not take the node away from the person who tried, and their rejected attempt stays on
-            # the record rather than being overwritten by the retry.
-            models.UniqueConstraint(
-                fields=["tile", "participant", "kind"],
-                condition=~models.Q(state="rejected"),
-                name="hex_one_live_submission_per_kind",
-            ),
+            # **The one-live-submission rule used to be here** — a partial unique index on
+            # `(tile, participant, kind)` excluding `rejected` rows, because a second chart of the same
+            # node by the same person is a revision of the first and stacking them would let one voice
+            # fill a rail. A *rejected* row was deliberately outside it: a refusal must not take the
+            # node away from the person who tried, and their rejected attempt stays on the record
+            # rather than being overwritten by the retry.
+            #
+            # **D62 moved it to `hex_submission_service._live_submission`, and the reason is
+            # structural rather than a preference.** An index condition can only see its *own* row, so
+            # "unless the node is repeatable" — `HexTile.is_repeatable`, another table's column — is
+            # not expressible in it. Three costs come with the move and are recorded rather than
+            # glossed:
+            #
+            # 1. The rule is now something **every door must ask**. It used to be the database's, so a
+            #    new door could not get it wrong; now a new door that forgets is a hole. The three doors
+            #    ask one function for exactly that reason.
+            # 2. The **rejected-row exclusion** is the part most easily lost in a move, and it is the
+            #    part a refusal depends on. It has its own pin, by name.
+            # 3. The index was also the only guard against two submissions racing past the pre-check in
+            #    `atomic()` at the same instant, since the check does not lock the rows it reads. Dev is
+            #    SQLite (one writer) and the two doors that matter are per-participant, so this is noted
+            #    rather than answered.
         ]
 
     def __str__(self):

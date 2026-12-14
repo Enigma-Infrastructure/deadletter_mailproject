@@ -262,16 +262,9 @@ def submit_chart(
             raise HexEditRefused("A claimed tier must be 1, 2, 3 or 4.")
 
     with transaction.atomic():
-        existing = (
-            HexTileSubmission.objects.filter(
-                tile=tile, participant=participant, kind=HexTileSubmission.KIND_CHART
-            )
-            # **The same condition as the unique constraint**, deliberately: a rejected row is not a
-            # live one, and a check that forgot that would refuse the retry the constraint allows
-            # (found 2026-12-10j by `test_a_rejected_chart_may_be_charted_again…`).
-            .exclude(state=HexTileSubmission.STATE_REJECTED)
-            .first()
-        )
+        # Was an inline filter that had to remember the rejected-row exclusion and, since D62, the
+        # node's own repeatability. One function now answers both, for all three kinds.
+        existing = _live_submission(tile, participant, HexTileSubmission.KIND_CHART)
         if existing is not None:
             # A live row is either still being judged or already accepted — both are "you have had
             # your say about this node", and each is answered with the state it is actually in.
@@ -345,6 +338,35 @@ def _evidence_parts(link: str, captured_text: str) -> tuple[str, str, dict]:
     return link, captured_text, (ids or {})
 
 
+def _live_submission(tile, participant, kind: str):
+    """This person's one live submission of this kind on this node — or `None` if the node repeats.
+
+    **One function for the three doors (D62).** This is `hex_one_live_submission_per_kind`, which used
+    to be a partial unique index and is now a check: an index condition can only see its *own* row, so
+    "unless the node is repeatable" — `HexTile.is_repeatable`, another table's column — is not
+    expressible in it. `HexTileSubmission.Meta` records where the constraint was and what the move
+    cost; the short version is that the rule is now something each door has to ask, which is why they
+    all ask *this* one instead of three filters that agree by luck.
+
+    **The rejected-row exclusion is the part most easily lost in a move.** A rejected row is not a live
+    one, so a refusal must leave the node open to the person who tried — found 2026-12-10j by
+    `test_a_rejected_chart_may_be_charted_again…`, and the reason this is a named condition rather
+    than a bare `exists()`.
+
+    `None` does not mean "there are no rows": a repeatable node with three attempts on it answers
+    `None` too, and a caller that reads the two as the same thing has stopped asking the node's
+    question. Every caller here only cares whether to refuse, which is why the return shape is
+    "the row that blocks you, or nothing".
+    """
+    if tile.is_repeatable:
+        return None
+    return (
+        HexTileSubmission.objects.filter(tile=tile, participant=participant, kind=kind)
+        .exclude(state=HexTileSubmission.STATE_REJECTED)
+        .first()
+    )
+
+
 def _refuse_rival_kind(tile, participant, kind: str, words: str) -> None:
     """Refuse a **live** submission of another kind by the same person on the same node (D61).
 
@@ -404,10 +426,7 @@ def submit_evidence(
         captured_text = sanitize_capture(captured_text)
 
     with transaction.atomic():
-        existing = HexTileSubmission.objects.filter(
-            tile=tile, participant=participant, kind=HexTileSubmission.KIND_EVIDENCE
-        ).exclude(state=HexTileSubmission.STATE_REJECTED).first()
-        if existing is not None:
+        if _live_submission(tile, participant, HexTileSubmission.KIND_EVIDENCE) is not None:
             raise HexEditRefused("You have already documented this node.")
         submission = HexTileSubmission.objects.create(
             session=session,
@@ -528,13 +547,7 @@ def submit_suggestion(
     captured_text = sanitize_capture(captured_text) if captured_text else ""
 
     with transaction.atomic():
-        existing = (
-            HexTileSubmission.objects.filter(
-                tile=tile, participant=participant, kind=HexTileSubmission.KIND_SUGGESTION
-            )
-            .exclude(state=HexTileSubmission.STATE_REJECTED)
-            .first()
-        )
+        existing = _live_submission(tile, participant, HexTileSubmission.KIND_SUGGESTION)
         if existing is not None:
             raise HexEditRefused(
                 "Your suggestion for this node is already accepted."
