@@ -1824,7 +1824,20 @@ no migration, the column is D62's. Four controls, one mutation at a time: `isins
 subtests, the field dropped from `TILE_FIELDS` → 12 pins, the payload field fog-gated → 2, `_live_submission`
 no longer asking the flag → 2.
 
-**Next.** Curation and the writer are done; D62 is closed. What remains unbuilt is the *rendering* half —
-nothing draws the flag for a player and repeated attempts render identically to first ones — which is a
-disclosure decision, not a technicality. The frontier/window/rep renderer is still the open work. Rep stays
-held; nothing has been pushed.
+**Next.** Curation and the writer are done; D62 is closed. But the QA pass found that the flag is
+**settable and inert**, and that is the next thing rather than a footnote. The template reads
+`is_repeatable` in **exactly two places**, both Storyteller-side (the editor's checkbox and `saveTile`),
+while **four** gates in `simulspace_hex.html` decide whether a player is offered an attempt —
+`claimVerb`, `documentFormHtml`, `chartFormHtml`/`canChartHere` and `suggestionFormHtml`/`canSuggestHere`
+— and **none of them asks**. So a Storyteller can flip the flag, the service honours it, and the page gives
+the player no way to take the second attempt. `§49.4` has the table.
+
+Worth naming because one of those gates carries a comment that says the reason is *"the one-live-row
+constraint refuses a second evidence row for this node"* — true when written, false since D62 moved the
+rule out of the database and made it conditional. The gate's outcome is merely conservative; its stated
+reason is stale, and a stale reason is read as a justification. **Flagged, not fixed** — it is the
+rendering half, the same frontier/rep renderer work that is still open, and not a defect D66 introduced.
+
+Also for the next session's sake: the dev database was at `0035`, not the `0039` this file carried, and
+the canvas answered `500 no such column: is_repeatable` until `migrate` ran. `§49.5`. Rep stays held;
+nothing has been pushed.

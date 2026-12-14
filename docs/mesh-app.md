@@ -5047,13 +5047,19 @@ is on it, and the fog hides the second kind of thing. The pin asserts it on a lo
 non-Storyteller, so a later tidy-up that moves it inside the gate fails rather than quietly changing what
 a player may know.
 
-#### 49.2 What is deliberately not built
+#### 49.2 Deliberately not built, and one thing that is merely not built yet
 
-**Nothing draws the flag for a player.** The payload carries it and the node editor's toggle sets it, but
-the drawer's chip row does not name it, and repeated attempts are still rendered identically to first ones.
-That is the rendering half of D62's third ruling (*"disclosure is unchanged"*) and it was not asked for
-here — the drawer's node editor is a Storyteller surface, and a chip is a product decision about telling
-players the board carries a rule. Named so it reads as *not built on purpose* rather than *missed*.
+These are two different facts and the difference matters here, so they are kept apart.
+
+**Deliberately not built — a player-facing chip naming the flag.** The payload carries it and the node
+editor's toggle sets it, but the drawer's chip row does not name it. That is the rendering half of D62's
+third ruling (*"disclosure is unchanged"*) and it was not asked for here: the node editor is a Storyteller
+surface, and a chip is a product decision about telling players the board carries a rule.
+
+**Not yet built — and D66 is what makes it matter: the second attempt is unreachable from the page.** §49.4
+has the detail, and it is *not* the same item as the chip above. The flag can now be set on a live node
+while every gate that would let a player take the second attempt still ignores it, so a repeatable node is
+settable and inert.
 
 **The one-say rule is not widened**, and that is a decision with a pin rather than an omission. Repeatability
 is about repeating *the same act*; D61's stacking rule is per node and per person, so a chart and a
@@ -5091,3 +5097,55 @@ the door left the **static** writer pin green: it asserted that a write site *ex
 field list *admitted* the field — so a write site the door refuses is dead code the pin could not see. The pin
 grew an `assertIn("is_repeatable", hex_edit_service.TILE_FIELDS)` and was re-run against the same mutation,
 which then failed 13.
+
+#### 49.4 What the browser pass found: the flag is settable and inert
+
+The QA pass was run in the browser after the pins were green, on the dev board (`ZXEYHV`, `goals_map`,
+R3). What it confirmed first is the build: the node editor renders a **Repeatable** checkbox with its
+note, an unticked box saves and the server answers `Uncharted-A saved.`, the box re-reads `true` from the
+payload after a reload, and flipping it back off saves again — with **nothing already recorded changed**
+at either flip (one standing claim still standing, one evidence row still `accepted`, one suggestion still
+`proposed`). No console errors. That is the slice working.
+
+What it also found is that **nothing a player can click consults the flag.** Measured, not inferred: the
+template reads `is_repeatable` in **exactly two places**, both on the Storyteller's side (the editor's
+checkbox at 1034 and `saveTile`'s body at 1925), while **four** gates decide whether a player is offered an
+attempt and not one of them asks:
+
+| Gate (all in `simulspace_hex.html`) | What it asks today | What it should ask on a repeatable node |
+|---|---|---|
+| `claimVerb` (943) | `tile.claims.mine` → `"unclaim"`, else `"claim"` | already marked **and one-shot** |
+| `documentFormHtml` (1577) | `isDocumented(tile)` | already documented **and one-shot** |
+| `chartFormHtml` (1516, via `canChartHere`) | my own open chart is drawn as a card instead of the form | the same, unless the node repeats |
+| `suggestionFormHtml` (1463, via `canSuggestHere`) | ditto, for a suggestion | ditto |
+
+and the flag itself is drawn nowhere, so a player is not told the node carries the rule either.
+
+So a Storyteller can set the flag, the *service* honours it (the pins above prove the second row is
+accepted), and the page offers the player no way to take it. **The flag is settable and inert.**
+
+**One of those gates carries a comment whose reason was falsified by D62.** `documentFormHtml` says:
+
+> *"Already documented? Then there is nothing to add. **The one-live-row constraint refuses a second
+> evidence row for this node**, so a form whose only possible answer is "You have already documented this
+> node" is worse than no form."*
+
+The sentence in bold was true when it was written — the rule was a partial unique index. D62 moved it to
+`_live_submission` and made it conditional on the flag, so the premise is now false on a repeatable node.
+The gate's *outcome* is merely conservative; its *stated reason* is stale, which is the more dangerous of
+the two because it will be read as a justification.
+
+**Flagged, not fixed.** This is the rendering half and it is a slice of its own — it is the same
+frontier/rep renderer work that is still open, and it is not a defect D66 introduced. It is recorded here
+because a flag that can be set with no visible effect is the kind of thing a reader should be told rather
+than left to discover, and because **the comment names a constraint that no longer exists** — the sort of
+stale note this project treats as a live hazard.
+
+#### 49.5 The dev database was four migrations behind, and the note said otherwise
+
+Not a code finding, recorded because it cost time and because the carried note was the thing that was
+wrong. The canvas answered **500 `no such column: spacemarches_hextile.is_repeatable`** on the first load:
+the dev database was at `0035`, not the `0039` the handoff carried. `db.sqlite3` is a runtime artifact
+(gitignored, rebuilt by `manage.py migrate`), so this is a *note* being stale rather than a worktree
+problem — but the 500 read like a broken build and was nothing of the sort. `migrate` applied
+`0036`–`0039` and the canvas returned 200 with the board intact (37 tiles).
