@@ -93,6 +93,36 @@ CONTESTED_RING = "#FFB300"
 BURN_CROSS = "#FF5252"
 BORDER_DIM = "#2E3A4E"
 
+# **The front line** (D69). A frontier cell is ringed. The law has two clauses — a tile is on the line
+# when it shares an edge with a tile on the other side of the fog, and is *in the frontier* only if nobody
+# has claimed it — and only the first of them is the one a reader normally sees drawn.
+#
+# **How much the second clause actually does: not much, and that was measured rather than assumed.**
+# Marking a node unlocks its fogged neighbours — the engine says so in as many words ("Unlocked 6
+# adjacent mission node(s)") — so a marked node stops being beside fog at all and leaves the *line*,
+# not merely the frontier. Measured on a fresh goals_map r3 board: the line is the centre plus ring 1 (7
+# cells); marking the centre moves it out to ring 1 + ring 2 (18 cells) with the centre on neither list.
+# **The drawn line is solid in normal play.** The gap needs the one path that puts a held tile beside fog
+# again — a Storyteller re-locking a node next to ground somebody holds (measured: 18 -> 17, the
+# held centre back on the line and now unmarked).
+#
+# A ring per cell rather than a joined stroke is what makes that difference cheap: the frontier is a *set*,
+# not an ordered walk, so a stroke would have to invent a boundary the law never computed, and every gap
+# in it would be a hole to explain. An unmarked cell is simply unmarked.
+#
+# The ring surrounds the **cell**, not the cell's fog-facing edge. Which edge faces the fog is a
+# per-viewer fact — a Storyteller sees through it (`include_locked`, D42) — while the frontier is not
+# (D58: "no viewer parameter, because there is no per-reader fog to compute"). An edge-following line
+# would have to be re-derived per viewer, would come out different for a Storyteller, and is D63's
+# defect class one more time: one rule answered off two different fields.
+#
+# All three numbers are mirrored by the template and pinned in `test_hex_layout`: the colour, the
+# dash/gap pair, and the width the ring is drawn at — the three facts the two renderers must agree on
+# or the first paint and every re-render would draw different lines.
+FRONTIER_RING = "#4DD0E1"
+FRONTIER_DASH = (2, 5)
+FRONTIER_WIDTH = 2
+
 # ---------------------------------------------------------------------------
 # Text inside a cell
 # ---------------------------------------------------------------------------

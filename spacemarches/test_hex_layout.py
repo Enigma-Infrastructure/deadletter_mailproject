@@ -518,6 +518,7 @@ class JavaScriptMirrorTests(SimpleTestCase):
         "COORD_OFFSET",
         "COORD_FONT_FRACTION",
         "COORD_FONT_FLOOR",
+        "FRONTIER_WIDTH",
     )
 
     def setUp(self):
@@ -573,6 +574,20 @@ class JavaScriptMirrorTests(SimpleTestCase):
                 f"{name} in the template does not match hex_layout.py",
             )
             self.assertIn(hex_layout.UNCHARTED_BAND, mirrored, f"{name} has no band 0")
+
+    def test_the_front_line_numbers_are_mirrored(self):
+        # D69: the front line is drawn twice — once in services/hex_svg.py and once in the template's
+        # `buildSvg` — so the numbers that decide what it looks like are the ones that must not
+        # drift. The width is checked by `test_every_constant_matches_hex_layout` above; the colour
+        # and the dash/gap pair are strings, so they are read the way CHECKER_DASH is.
+        ring = re.search(r'var FRONTIER_RING\s*=\s*"([^"]+)"', self.source)
+        self.assertIsNotNone(ring, "FRONTIER_RING is missing from the template")
+        self.assertEqual(ring.group(1), hex_layout.FRONTIER_RING)
+        dash = re.search(r"var FRONTIER_DASH\s*=\s*\[(\d+),\s*(\d+)\]", self.source)
+        self.assertIsNotNone(dash, "FRONTIER_DASH is missing from the template")
+        self.assertEqual(
+            (int(dash.group(1)), int(dash.group(2))), tuple(hex_layout.FRONTIER_DASH)
+        )
 
     def test_the_template_names_hex_layout_as_the_source(self):
         # A mirror without a pointer goes stale quietly; this one says where to look.

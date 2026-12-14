@@ -1381,9 +1381,22 @@ def get_neighbors(session: HexSession, q: int, r: int) -> list[HexTile]:
 def frontier_tiles(session: HexSession) -> list[HexTile]:
     """The frontier: the unclaimed ground at the fog line (D44, D58).
 
-    **The law.** A tile is *on the line* when it is an endpoint of a fog/clear adjacency — one of
-    its neighbours is fogged and another is not. A tile is *in the frontier* when it is on the line
-    **and nobody has claimed it**.
+    **The law.** A tile is *on the line* when it shares an edge with a tile on the other side
+    of the fog: for each neighbour, `(this is fogged) != (that is fogged)`. **Both endpoints
+    of every crossing edge are on the line**, which is what makes the two sides of it *one*
+    line rather than two. A tile is *in the frontier* when it is on the line **and nobody has
+    claimed it**.
+
+    *Corrected in D69, in place and visibly.* This paragraph used to say "one of its
+    neighbours is fogged and another is not", which describes a **mixed neighbourhood** and
+    is not the rule the code below implements. The two differ on exactly the cell that
+    matters: on a fresh `goals_map` board the centre is the only clear tile and *all six* of
+    its neighbours are fogged, so a mixed-neighbourhood test would put the held ground **off
+    its own front line** — the one tile every other tile on the line is measured
+    from. The prose said the centre was not on the line, the code said it was, and nothing
+    noticed until D69 drew the line and the ring landed on a cell the paraphrase excluded
+    (`docs/mesh-app.md` §51). The code was right: the frontier is *the ground nobody has
+    reached*, and both sides of the line are that ground.
 
     **Both sides of the line count, and they are not interchangeable.** The disclosed side is where
     play happens — `submit_chart` refuses a locked tile, so a chart can only ever land on ground a

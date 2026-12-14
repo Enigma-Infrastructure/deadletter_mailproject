@@ -16,6 +16,9 @@ from spacemarches.services.hex_layout import (
     CHECKER_DASH,
     CONTESTED_RING,
     BURN_CROSS,
+    FRONTIER_DASH,
+    FRONTIER_RING,
+    FRONTIER_WIDTH,
     COORD_OFFSET,
     LABEL_LINE_RATIO,
     STATE_FILL,
@@ -65,12 +68,20 @@ def render_hex_svg(
     include_locked: bool = False,
     claims: dict | None = None,
     viewer_color: str | None = None,
+    frontier: set | None = None,
 ) -> str:
     """Draw the board.
 
     `claims` (a shared board only) maps `(q, r)` to `{"count", "mine"}`: a cell shows how many
     members have cleared it, and tints in `viewer_color` when the viewer is one of them. On a
     contested board `claims` is None and ownership drives the fill, as before.
+
+    `frontier` (D69) is the set of `(q, r)` the engine calls the front line — handed in rather than
+    re-derived here, which is how the SVG and the client's re-render mark the same cells without
+    either of them owning the law. A claimed tile beside the fog is on the line and is **not** in the
+    set, so the line can have gaps — a possibility the law allows rather than the normal case, and
+    `hex_layout.FRONTIER_RING` carries the measurement. `include_locked` deliberately does not enter
+    it: the fog is the viewer's, the frontier is not.
 
     Each cell draws the band it *shows* rather than the band it was born with — its own when it
     holds content, the highest filled neighbour's when it does not, grey when nothing filled is
@@ -133,6 +144,11 @@ def render_hex_svg(
         # A cell with no content marks itself with a checkered edge (D22), except where the state
         # already speaks: a burned or contested ring is a stronger reading than "nothing here".
         empty = tile.is_empty and not fogged
+        # **The front line, and the mark the law allows** (D69). Read from the set the caller was
+        # handed, never re-derived: a renderer that worked it out for itself would be a second answer
+        # to a question the engine already answers (`frontier_tiles`), and the first paint and the
+        # re-render would eventually disagree about where the edge of the known is.
+        on_line = bool(frontier) and (tile.q, tile.r) in frontier
         checker = (
             ' stroke-dasharray="' + " ".join(str(v) for v in CHECKER_DASH) + '"'
             if empty and state not in ("burned", "contested")
@@ -189,13 +205,22 @@ def render_hex_svg(
         selector = selectors.get((tile.q, tile.r), "")
         aria = html.escape(f"{state} hex {selector}")
 
-        parts.append(f'<g class="hex-tile hex-tile--{locked and "locked" or state}" data-q="{tile.q}" data-r="{tile.r}" data-selector="{html.escape(selector)}" data-state="{state}" data-tier="{band}" data-empty="{1 if empty else 0}" data-claims="{claim_count}" data-mine="{"1" if mine else "0"}" role="button" tabindex="0" aria-label="{aria}">')
+        parts.append(f'<g class="hex-tile hex-tile--{locked and "locked" or state}" data-q="{tile.q}" data-r="{tile.r}" data-selector="{html.escape(selector)}" data-state="{state}" data-tier="{band}" data-empty="{1 if empty else 0}" data-claims="{claim_count}" data-mine="{"1" if mine else "0"}" data-frontier="{"1" if on_line else "0"}" role="button" tabindex="0" aria-label="{aria}">')
         claim_note = f" · {claim_count} cleared" if claim_count else ""
-        parts.append(f'<title>{html.escape(f"{selector} · Ring {tile.ring} · {tier_name(band)} · {state}{claim_note}")}</title>')
+        # The line is on the tile's own tooltip too, so it is something a reader is *told* and not
+        # only something they are shown a colour for.
+        front_note = " · front line" if on_line else ""
+        parts.append(f'<title>{html.escape(f"{selector} · Ring {tile.ring} · {tier_name(band)} · {state}{claim_note}{front_note}")}</title>')
         if (state == "claimed" and tile.owner_id) or tint:
             parts.append(f'<polygon points="{points}" fill="{fill}" fill-opacity="0.22" stroke="{stroke}" stroke-width="3" {dash}/>')
         else:
             parts.append(f'<polygon points="{points}" fill="{fill}" stroke="{stroke}" stroke-width="3" {dash}/>')
+
+        # The ring sits at the **full** cell radius, in the gap the 0.94 cell outline leaves, so it
+        # never paints over the fill or the text of either life.
+        if on_line:
+            ring_points = " ".join(f"{x:.1f},{y:.1f}" for x, y in hex_vertices(cx, cy, size))
+            parts.append(f'<polygon points="{ring_points}" fill="none" stroke="{FRONTIER_RING}" stroke-width="{FRONTIER_WIDTH}" stroke-dasharray="{FRONTIER_DASH[0]} {FRONTIER_DASH[1]}" class="hex-frontier"/>')
 
         if state == "burned":
             parts.append(f'<line x1="{cx - size * 0.55:.1f}" y1="{cy - size * 0.55:.1f}" x2="{cx + size * 0.55:.1f}" y2="{cy + size * 0.55:.1f}" stroke="{BURN_CROSS}" stroke-width="4" stroke-linecap="round" opacity="0.85"/>')

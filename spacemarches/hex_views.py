@@ -1516,6 +1516,11 @@ def hex_canvas(request, code: str):
         for t in board["tiles"]
         if t.get("claims")
     }
+    # ...and the front line from the same place (D69). `_session_payload` already carries the engine's
+    # own answer, so the renderer is handed it rather than re-deriving it — which is what makes the
+    # first paint and the client's re-render agree about where the line is *by construction* instead
+    # of by discipline. A board with no fog passes an empty set and draws no ring at all.
+    frontier_map = {(q, r) for q, r in board["frontier_nodes"]}
     viewer_color = participant.faction_color if participant else None
     return render(request, "spacemarches/simulspace_hex.html", {
         "session": session,
@@ -1526,6 +1531,7 @@ def hex_canvas(request, code: str):
                 include_locked=viewer_is_storyteller,
                 claims=claim_map,
                 viewer_color=viewer_color,
+                frontier=frontier_map,
             )
         ),
         "is_storyteller": viewer_is_storyteller,

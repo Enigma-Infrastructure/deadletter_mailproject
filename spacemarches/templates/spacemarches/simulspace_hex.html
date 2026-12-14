@@ -406,6 +406,13 @@
   // The checkered edge of a cell with no content (D22) — the same dash/gap pair as CHECKER_DASH
   // in services/hex_layout.py, which the SVG and the Pillow renderer draw.
   var CHECKER_DASH = [4, 4];
+  // **The front line** (D69) - the colour, dash pair and width of `FRONTIER_RING`,
+  // `FRONTIER_DASH` and `FRONTIER_WIDTH` in services/hex_layout.py, which is where the measurement
+  // behind them is written down. A frontier cell is ringed and the rings are not joined, so a cell the
+  // law excludes is simply unmarked rather than a hole in an otherwise unbroken outline.
+  var FRONTIER_RING = "#4DD0E1";
+  var FRONTIER_DASH = [2, 5];
+  var FRONTIER_WIDTH = 2;
   var DEFAULT_TIER_COLOR = "#9AA5B1";
   var STATE_FILL = { open: "#10161F", locked: "#0C1119", contested: "#17130C", claimed: "#10161F", burned: "#241014" };
 
@@ -708,6 +715,11 @@
       var checker = (empty && state !== "burned" && state !== "contested")
         ? ' stroke-dasharray="' + CHECKER_DASH.join(" ") + '"' : "";
       var points = hexPoints(cx, cy, size * 0.94);
+      // **The front line** (D69), read from what the payload carries (D58) and never re-derived
+      // here. Marking the whole cell rather than its fog-facing edge is deliberate: which edge
+      // faces the fog is per-viewer (`tile.locked`), so a line drawn off that would come out
+      // different for a Storyteller, who sees through the fog - D63's defect class again.
+      var onLine = isFrontier(tile, board);
       var claim = tile.claims || null;
       var claimCount = claim ? (claim.count || 0) : 0;
       var mine = !!(claim && claim.mine);
@@ -731,9 +743,14 @@
       var selector = tile.selector || "";
       var aria = esc(state + " hex " + selector);
       var ring = tile.ring != null ? tile.ring : 0;
-      parts.push('<g class="hex-tile hex-tile--' + (locked ? "locked" : state) + '" data-q="' + tile.q + '" data-r="' + tile.r + '" data-selector="' + esc(selector) + '" data-state="' + state + '" data-tier="' + tier + '" data-empty="' + (empty ? "1" : "0") + '" data-claims="' + claimCount + '" data-mine="' + (mine ? "1" : "0") + '" role="button" tabindex="0" aria-label="' + aria + '">');
-      parts.push('<title>' + esc(selector + " · Ring " + ring + " · " + (TIER_NAMES[tier] || ("T" + tier)) + " · " + state + (claimCount ? " · " + claimCount + " cleared" : "")) + '</title>');
+      parts.push('<g class="hex-tile hex-tile--' + (locked ? "locked" : state) + '" data-q="' + tile.q + '" data-r="' + tile.r + '" data-selector="' + esc(selector) + '" data-state="' + state + '" data-tier="' + tier + '" data-empty="' + (empty ? "1" : "0") + '" data-claims="' + claimCount + '" data-mine="' + (mine ? "1" : "0") + '" data-frontier="' + (onLine ? "1" : "0") + '" role="button" tabindex="0" aria-label="' + aria + '">');
+      parts.push('<title>' + esc(selector + " · Ring " + ring + " · " + (TIER_NAMES[tier] || ("T" + tier)) + " · " + state + (claimCount ? " · " + claimCount + " cleared" : "") + (onLine ? " · front line" : "")) + '</title>');
       parts.push('<polygon points="' + points + '" fill="' + fill + '"' + fillOpacity + ' stroke="' + stroke + '" stroke-width="3"' + dash + '/>');
+      // The ring is drawn at the **full** cell radius, in the gap the 0.94 outline leaves, so it
+      // paints over neither the fill nor the text of either cell.
+      if (onLine) {
+        parts.push('<polygon points="' + hexPoints(cx, cy, size) + '" fill="none" stroke="' + FRONTIER_RING + '" stroke-width="' + FRONTIER_WIDTH + '" stroke-dasharray="' + FRONTIER_DASH.join(" ") + '" class="hex-frontier"/>');
+      }
       if (state === "burned") {
         parts.push('<line x1="' + (cx - size * 0.55).toFixed(1) + '" y1="' + (cy - size * 0.55).toFixed(1) + '" x2="' + (cx + size * 0.55).toFixed(1) + '" y2="' + (cy + size * 0.55).toFixed(1) + '" stroke="' + BURN_CROSS + '" stroke-width="4" stroke-linecap="round" opacity="0.85"/>');
         parts.push('<line x1="' + (cx + size * 0.55).toFixed(1) + '" y1="' + (cy - size * 0.55).toFixed(1) + '" x2="' + (cx - size * 0.55).toFixed(1) + '" y2="' + (cy + size * 0.55).toFixed(1) + '" stroke="' + BURN_CROSS + '" stroke-width="4" stroke-linecap="round" opacity="0.85"/>');
@@ -1520,8 +1537,11 @@
   // **The front line** (D58), read from the payload where the server derived it rather than
   // re-derived here — `frontier_tiles` walks the fog/clear adjacencies of the whole board, which this
   // page cannot do: the payload does not carry the fog in that shape.
-  function isFrontier(tile) {
-    var rows = (boardState && boardState.frontier_nodes) || [];
+  // `source` is the board to read it off and defaults to the live one: the canvas builder passes
+  // the board it was handed, so a re-render draws the line of the board it is drawing rather than
+  // of whatever `boardState` happened to be holding (D69).
+  function isFrontier(tile, source) {
+    var rows = ((source || boardState) || {}).frontier_nodes || [];
     for (var i = 0; i < rows.length; i++) {
       if (rows[i][0] === tile.q && rows[i][1] === tile.r) return true;
     }
