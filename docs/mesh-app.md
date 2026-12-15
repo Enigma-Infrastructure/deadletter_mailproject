@@ -6291,8 +6291,10 @@ D72 gives a true-or-false answer to:
 
 1. **The round trip holds.** `rows → document → rows` is stable, comparing the row fields the document
    carries (`kind`, `reference`, `payload`, `points`, `source`, `provenance` — not `entry`, which is a
-   link the writer derives). This is the converter's canary: when a later slice writes something the
-   rebuild cannot read back, this is what says so first.
+   link the writer derives). **Corrected when built (§61):** `source` does *not* belong in that list.
+   `document_to_rows` stamps one `source` on every row it makes, so comparing it reports a fault for a
+   sheet whose lines arrived by two routes; the check compares the other five. This is the converter's
+   canary: when a later slice writes something the rebuild cannot read back, this is what says so first.
 2. **The marker agrees with itself.** `Sheet.revision` and the document's own `revision` are written
    from one value (slice 2d) and read by different things — a roll reads the document's, the timeline
    will read the column's. A disagreement means a writer wrote one of them.
@@ -6327,3 +6329,58 @@ does not follow. That is D72 working as decided, and the inline says so in its o
 
 *Decided by the user:* the two things to build. *Decided here:* three faults and three counts, no
 repair, an exit code that gates rather than shouts, and the inline stating that the rows are the record.
+
+## 61. D73 as built — a check that reports what has an answer, and the rows in the admin (`f80b4c2`, `70987a2`, 2026-12-14)
+
+§60 wrote the brief; this is what the two pieces are. Both are about being able to look at a sheet's
+rows: `manage.py check_sheet_rows` for what they are, and admin inlines for reading one without a shell.
+
+**The check: three faults, three counts, one exit code.** The faults are the three questions D72 gives a
+true-or-false answer to.
+
+| | fault | what it means |
+|---|---|---|
+| 1 | `rows → document → rows` is not stable | the converter stopped being lossless — the canary for a later slice writing something the rebuild cannot read back |
+| 2 | `Sheet.revision` is not the document's `revision` | the marker is written from one value and read as two (a roll reads the document's; the timeline will read the column's), so a disagreement means a writer wrote one of them |
+| 3 | `sheet.dossier_id` is not `character.dossier_id` | a character moved hub and left behind a sheet no reader of its new hub can reach (BD7) |
+
+The counts are the three ways a sheet is *meant* to be able to look: references that resolve to nothing
+(Q9's notes — the number the corpus lane exists to move, which §10 measured against the designs), rows per
+`source`, and rows with no reference at all (D72's custom fields). Two more are counted because they would
+otherwise be invisible: a converted sheet whose character has no `raw_data` left, and a sheet with no actor
+at all. Nothing is written; only a fault exits non-zero, so it gates a promotion rather than shouting at
+one.
+
+**Two corrections to §60**, recorded there in place rather than edited away. `source` came off the
+comparison list: `document_to_rows` stamps one value on every row it makes, so a sheet whose lines arrived
+by two routes would report a fault that is not one, and the check compares `kind`, `reference`, `payload`,
+`points` and `provenance` instead. And the insurance copy is not the sheet's — it is the *character's*
+`raw_data`, the document the rows replace, which the first run found the hard way: `sheet.raw_data` raised
+`AttributeError`. A sheet with no actor has no copy by construction rather than by loss, so the two are
+counted apart.
+
+**The admin.** Neither table was registered. `Sheet` is now, with its lines inline (`LifepathTable` and
+`LifepathEntry` are the same shape) and a `lines` count in the list; `SheetEntry` is registered on its own
+for searching by reference. The inline's docstring states the consequence, which is the one a person would
+otherwise discover: rows are the record, so an edit here edits the sheet, and `remainder` (the blocks the
+rows do not carry) and `raw_data` (the insurance copy) do not follow.
+
+**Pins: seven**, in `test_sheet_rows_check.py`. The one worth naming asserts that a **healthy sheet reports
+no faults**, *and* that its rows and its frozen copy differ. It is the pin that catches the wrong check
+coming back, because the wrong check — comparing rows to `raw_data` — fails on a sheet doing exactly what
+D72 decided. The others hold the marker fault, the owner fault, the unresolved reference being counted and
+named, the no-such-sheet refusal, that nothing is written, and that the admin carries the inline.
+
+**Verified:** full suite 1971 tests OK (skipped=1, expected failures=1); `test_sheet_rows_check` 7 tests OK;
+`manage.py check` 0 issues; a live run against the dev database reports `SHEETS CHECKED: 0 sheet(s)` and
+exits 0.
+
+**Deliberately not built:** repair — a fault is a decision, and choosing which side is right is a later
+one; and **the promotion verb**, which §52.3 names for a *pack* (`custom → official`, where `is_official`
+is written only by migrations and the canonical pack definitions, and `can_edit_design_pack` refuses an
+official pack to everyone including staff) and which on D72's reading could also mean a sheet's custom line
+gaining an entry, since the check now counts exactly those lines. The two are different subjects and want
+different verbs, so this waits for the user rather than picking.
+
+*Decided by the user:* the two things to build. *Decided here:* three faults, three counts, no repair, an
+exit code that gates, and the inline stating that the rows are the record.
