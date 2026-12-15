@@ -12,19 +12,23 @@ export a document that mounts; it would just be a different sheet.
 """
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.urls import reverse
 
 from spacemarches.contract_support import hydratable_violations, load_contract
 from spacemarches.models import CharacterDossier, GeneratedCharacter, SheetEntry
+from spacemarches.services.roll_service import current_revision
 from spacemarches.services.sheet_embed_service import sheet_document
 from spacemarches.services.sheet_entry_service import (
     document_to_rows,
     stored_document_of,
     write_sheet,
 )
+from spacemarches.services.sheet_stat_service import raw_document
 
 User = get_user_model()
 
@@ -53,9 +57,23 @@ DOCUMENT = {
     "lifePath": {"sheet": {"aptitude_checks": {"cognition": 99}}},
 }
 
+#: The same sheet, changed in ways only a reader of the *live* record can see: a different build
+#: budget, a second skill, a different aptitude check in the audit trail, and a revision marker the
+#: frozen copy never carried. Every pin below converts the sheet to this and then asks a reader for it,
+#: so a reader still reaching for `raw_data` answers with the sheet as it was -- and looks healthy
+#: doing it, which is the whole point.
+CHANGED = deepcopy(DOCUMENT)
+CHANGED["pointBuy"]["flexPoints"] = 3
+CHANGED["pointBuy"]["skills"]["activeSkill:ep-crb:Perception"] = {
+    "name": "Perception",
+    "points": 30,
+}
+CHANGED["lifePath"]["sheet"]["aptitude_checks"]["intuition"] = 88
+CHANGED["revision"] = 4
 
-class SheetExportTests(TestCase):
-    """The document handed to the component, before and after the sheet behind it became rows."""
+
+class SheetDocumentFixture(TestCase):
+    """A character holding a stored document, for the tests that read it back out."""
 
     def setUp(self):
         self.user = User.objects.create_user(
@@ -76,18 +94,24 @@ class SheetExportTests(TestCase):
             summary={},
         )
 
-    def convert(self):
-        """What slice 2d will do to a posted document: read it into rows and store those."""
+    def convert_to(self, document):
+        """What the writer does to a document: read it into rows and store those."""
         write_sheet(
             self.character,
-            document_to_rows(deepcopy(DOCUMENT), source=SheetEntry.SOURCE_IMPORT),
+            document_to_rows(deepcopy(document), source=SheetEntry.SOURCE_IMPORT),
         )
+
+    def convert(self):
+        self.convert_to(DOCUMENT)
 
     def rows(self):
         return [
             (row.kind, row.reference, row.points)
             for row in SheetEntry.objects.filter(sheet__character=self.character)
         ]
+
+class SheetExportTests(SheetDocumentFixture):
+    """The document handed to the component, before and after the sheet behind it became rows."""
 
     def test_the_stored_document_is_rebuilt_from_the_rows_exactly(self):
         self.convert()
@@ -136,3 +160,40 @@ class SheetExportTests(TestCase):
         )
         self.assertIsNone(stored_document_of(blank))
         self.assertEqual(sheet_document(blank), {})
+
+
+class SheetRecordReadersTests(SheetDocumentFixture):
+    """Every reader of a sheet's document goes through the live record, not the frozen copy.
+
+    D72 freezes `raw_data` when a sheet is first written. Each pin therefore converts the sheet to a
+    *changed* document before asking its reader, because the failure this guards is not a crash: a
+    reader reading the frozen copy answers with the sheet as it was, and the numbers it reports are
+    the sheet's own, just not the ones the player last saved.
+    """
+
+    def test_the_stored_copy_stays_frozen_while_the_rows_move(self):
+        """The premise of the other three: reading the live record writes nothing."""
+        self.convert_to(CHANGED)
+        self.character.refresh_from_db()
+        self.assertEqual(self.character.raw_data, DOCUMENT)
+
+    def test_the_document_the_renderer_reads_comes_from_the_rows(self):
+        """`raw_document` is what the renderer, the stats and the console all read."""
+        self.convert_to(CHANGED)
+        self.assertEqual(raw_document(self.character), CHANGED)
+
+    def test_a_roll_reads_the_revision_the_sheet_holds_now(self):
+        """A test records the revision it was made with, so a stale one is a dispute."""
+        self.assertIsNone(current_revision(self.character))
+        self.convert_to(CHANGED)
+        self.assertEqual(current_revision(self.character), 4)
+
+    def test_the_character_download_serves_the_sheet_the_player_has(self):
+        self.client.force_login(self.user)
+        self.convert_to(CHANGED)
+        response = self.client.get(
+            reverse("spacemarches:character_export", kwargs={"pk": self.character.pk})
+            + "?format=json"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.content.decode("utf-8")), CHANGED)

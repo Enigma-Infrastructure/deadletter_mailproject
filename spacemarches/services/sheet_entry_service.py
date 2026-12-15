@@ -506,6 +506,21 @@ def stored_document_of(character) -> dict | None:
     return rows_to_document(conversion_of(sheet))
 
 
+def live_document_of(character) -> dict:
+    """The character's sheet as the record holds it now: the rows, or ``raw_data`` until it has one.
+
+    **The resolver every reader goes through.** D72's cutover leaves a sheet in one of two places at
+    once -- rows for the sheets written since, ``raw_data`` for the rest -- and a reader that reaches
+    for ``raw_data`` directly does not look broken, it looks *stale*: the numbers are the sheet's, just
+    not the ones the player last saved. That is the failure this function exists to make impossible.
+    """
+    rebuilt = stored_document_of(character)
+    if rebuilt is not None:
+        return rebuilt
+    raw = getattr(character, "raw_data", None)
+    return raw if isinstance(raw, dict) else {}
+
+
 def sheet_of(character) -> Sheet | None:
     """The character's sheet, read by query rather than through ``character.sheet``.
 

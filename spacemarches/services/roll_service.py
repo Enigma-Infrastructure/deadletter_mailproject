@@ -16,6 +16,7 @@ from django.db import transaction
 
 from spacemarches.models import Situation, TestRecord
 from spacemarches.services import roles
+from spacemarches.services import sheet_stat_service
 from spacemarches.services import situation_service
 from spacemarches.services.success_test import (
     POOL_ACTION_COST,
@@ -110,10 +111,13 @@ def current_revision(character) -> int | None:
     A test records this so it can be read against the numbers it was actually made with: a
     sheet that has been revised since is a different set of numbers, and a roll against the
     wrong ones is an argument nobody can settle.
+
+    Read through the resolver rather than off the row, so a sheet that has been written since D72
+    reports the revision it holds now instead of the one frozen in ``raw_data``.
     """
     if character is None:
         return None
-    document = getattr(character, "raw_data", None)
+    document = sheet_stat_service.raw_document(character)
     if isinstance(document, dict):
         try:
             return int(document.get("revision"))

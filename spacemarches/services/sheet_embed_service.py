@@ -36,7 +36,7 @@ from spacemarches.services.clearance_service import (
     merge_overlay_payload,
 )
 from spacemarches.services.protection_service import protection_state
-from spacemarches.services.sheet_entry_service import stored_document_of
+from spacemarches.services.sheet_entry_service import live_document_of
 
 # The document type MeshNet writes in its own exports. Django stores that document
 # verbatim, so the embedded sheet round-trips the app's own format rather than one
@@ -238,21 +238,6 @@ def sheet_embed_allowed(character: GeneratedCharacter, request, viewer) -> bool:
     return True
 
 
-def sheet_source_document(character: GeneratedCharacter) -> dict[str, Any]:
-    """The document this character's sheet *is*, from wherever the record currently lives.
-
-    D72's cutover passes through here. A sheet that has been written since lives as rows and its
-    document is rebuilt from them; one that has not still lives in ``raw_data``. One function, so
-    the two spellings the component is handed -- the stored document and the envelope around it --
-    can never come from two different records, which would show up as a sheet that reads one thing
-    and saves another.
-    """
-    rebuilt = stored_document_of(character)
-    if rebuilt is not None:
-        return rebuilt
-    return character.raw_data if isinstance(character.raw_data, dict) else {}
-
-
 def sheet_document(character: GeneratedCharacter) -> dict[str, Any]:
     """The sheet's editable document, in the shape the embedded component reads.
 
@@ -261,10 +246,10 @@ def sheet_document(character: GeneratedCharacter) -> dict[str, Any]:
     older MeshNet build still imports against the current model. Empty for a
     character that has no sheet document yet.
 
-    The stored document comes from :func:`sheet_source_document`, so a converted
-    sheet serves its rows.
+    The stored document comes from the live record -- the rows once the sheet has one, `raw_data`
+    until then -- so a converted sheet serves its rows.
     """
-    return component_document(sheet_source_document(character), character)
+    return component_document(live_document_of(character), character)
 
 
 def component_document(
@@ -560,9 +545,10 @@ def sheet_embed_payload(character: GeneratedCharacter, request, viewer) -> dict[
     # whatever overlays they cleared.
     document: dict[str, Any] = {}
     if is_owner:
-        # One record, both spellings (see sheet_source_document): the document the component
-        # hydrates from and the raw state it is told to keep in step with it.
-        stored = sheet_source_document(character)
+        # One record, both spellings (see live_document_of): the document the component hydrates
+        # from and the raw state it is told to keep in step with it. Read once, so a write cannot
+        # land between the two and leave the component hydrating from one while saving the other.
+        stored = live_document_of(character)
         sheet["raw_data"] = stored
         document = component_document(stored, character)
 

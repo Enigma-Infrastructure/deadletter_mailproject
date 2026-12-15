@@ -68,11 +68,20 @@ class BaseOption:
 
 
 def raw_document(source) -> dict:
-    """The stored document, from a character or from a document already in hand."""
+    """The stored document, from a character or from a document already in hand.
+
+    A character is asked for the sheet it holds *now* -- the rows once it has been written since D72,
+    ``raw_data`` until then -- because reaching for ``raw_data`` directly would serve a frozen copy
+    of a converted sheet without looking broken (see `sheet_entry_service.live_document_of`).
+
+    Imported inside the function rather than at module load: the entry service reads this module's
+    helpers, so calling back into it is only safe once both modules are built.
+    """
     if isinstance(source, dict):
         return source
-    raw = getattr(source, "raw_data", None) or {}
-    return raw if isinstance(raw, dict) else {}
+    from spacemarches.services.sheet_entry_service import live_document_of
+
+    return live_document_of(source)
 
 
 def _documents(source):

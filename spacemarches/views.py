@@ -607,7 +607,9 @@ def character_export(request, pk: int):
     fmt = (request.GET.get("format") or "html").strip().lower()
     base_name = slugify(character.character_name) or f"character-{character.pk}"
     if fmt == "json":
-        payload = json.dumps(character.raw_data, indent=2)
+        # The sheet as the record holds it now, not the copy `raw_data` froze when it was converted:
+        # a player downloading their character is asking for the character they have.
+        payload = json.dumps(sheet_stat_service.raw_document(character), indent=2)
         resp = HttpResponse(payload, content_type="application/json; charset=utf-8")
         resp["Content-Disposition"] = f'attachment; filename="{base_name}-point-buy.json"'
         return resp
