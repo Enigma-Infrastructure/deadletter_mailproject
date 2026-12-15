@@ -27,6 +27,7 @@ from spacemarches.services.sheet_entry_service import (
     resolve_entry,
     store_document,
 )
+from spacemarches.services.sheet_render_service import sheet_view
 from spacemarches.test_sheet_entries import RICH
 
 User = get_user_model()
@@ -188,6 +189,28 @@ class HandLineTests(TestCase):
         with self.assertRaises(SheetEntry.DoesNotExist):
             remove_hand_line(self.character, self.request, self.owner, 999999)
         self.assertEqual(SheetRevision.objects.count(), 0)
+
+    def test_a_hand_written_line_is_visible_on_the_sheet(self):
+        """The point of a line: somebody can see it.
+
+        Every other pin in this file is about the record -- the merge, the marker, the round trip. This
+        one is about the page, because a line that is stored correctly and never shown is a line nobody
+        added. It is also the question slice two has to be able to answer before its button is worth
+        drawing.
+        """
+        self.add(kind=SheetEntry.KIND_GEAR, payload={"name": "A hardsuit"})
+        view = sheet_view(live_document_of(self.character))
+        shown = [row for section in view["readouts"] for row in section["rows"]]
+        self.assertTrue(
+            any(
+                "A hardsuit" in (row.get("name") or "") or "A hardsuit" in (row.get("placeholder") or "")
+                for row in shown
+            ),
+            f"the sheet shows {[row.get('name') or row.get('placeholder') for row in shown]}",
+        )
+        # And the export carries it, because the export is the document the rows rebuild.
+        document = live_document_of(self.character)
+        self.assertIn("A hardsuit", str(document.get("pointBuy", {}).get("gear", [])))
 
     def test_a_stranger_is_refused_and_a_reader_who_is_not_the_owner_is_refused_differently(self):
         """404 for a sheet they may not see, 403 for one they may see and may not change."""
