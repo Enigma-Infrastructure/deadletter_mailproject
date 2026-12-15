@@ -1011,12 +1011,16 @@ class DesignPack(models.Model):
     TIER_CRB = "crb"
     TIER_CRB_STORYTELLER = "crb_storyteller"
     TIER_COPT = "copt"
+    TIER_MULT = "mult"
+    TIER_FLEXBOT = "flexbot"
     TIER_SPACEMARCHES = "spacemarches"
     TIER_CUSTOM = "custom"
     TIER_CHOICES = [
         (TIER_CRB, "EP2e Core Rulebook"),
         (TIER_CRB_STORYTELLER, "EP2e CRB (Storyteller)"),
         (TIER_COPT, "EP2e Character Options"),
+        (TIER_MULT, "EP2e Multiplicity and Synthesis"),
+        (TIER_FLEXBOT, "EP2e Flexbot Confidential"),
         (TIER_SPACEMARCHES, "Spacemarches Official"),
         (TIER_CUSTOM, "Custom Pack"),
     ]
