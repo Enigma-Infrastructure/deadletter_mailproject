@@ -20,7 +20,13 @@
 
 ### 1. Branch and commit
 
-1. Work on **`production-readiness`**; never merge to `main` unless told.
+1. **Work on `main`.** `production-readiness` is the *release* branch: it is what deploys, work never
+   lands there directly, and it is reached only by an explicit promotion the user asks for. **Push
+   nothing without being asked**, on either branch.
+   *(Corrected 2026-12-14: this rule said "work on `production-readiness`; never merge to `main`" until
+   then -- inverted against how the work has actually gone, and neither this file nor
+   `docs/agent-prompt.md` said anything about pushing, so a fresh instance following it could have
+   pushed the release branch.)*
 2. **Stage explicit paths.** Several sessions share this checkout and the git identity, so a
    `git add -A` will sweep a peer's uncommitted work into your commit. Re-check `git status` and
    `git log` immediately before committing.
@@ -47,8 +53,10 @@
 ### 3. Verify, never infer
 
 10. Before claiming done run `manage.py check`, `manage.py makemigrations --check --dry-run` and
-    the **full** suite, and quote the counts you actually saw. Baseline 2026-12-05: **1122 tests
-    OK, 1 skipped** (~22 min). A neighbourhood run is fine while iterating — say which you ran.
+    the **full** suite, and quote the counts you actually saw -- from the command's own output, never
+    from a note. Baseline 2026-12-14: **1997 tests OK, 1 skipped, 1 expected failure**, run as
+    `manage.py test --parallel auto` (~75 s). A neighbourhood run is fine while iterating — say which
+    you ran.
 11. A **browser check is required** for anything that mounts a component, loads an asset, or claims
     a client feature works: a component that never rendered passed every typecheck and test.
 
@@ -123,6 +131,36 @@ Code + tests + documentation update in the **same commit**; all three checks gre
 quoted; the handoff checkpoint written; the browser check done if a mount or asset is involved. If a
 claim in a document turned out to be false, correct it and keep the error on the record.
 
+### 7. Habits that cost real time (learned 2026-12-14)
+
+Unnumbered on purpose: the numbered list is mirrored in `docs/agent-prompt.md` and cited by number from
+other documents, so inserting a rule into it renumbers every citation.
+
+- **Numbers come from commands.** A count, hash or duration quoted in a commit message or a document is
+  taken from the output of the command that produced it, never typed from memory or from an earlier note.
+  The mechanical form is to compute it in the same invocation that commits --
+  `N=$(.venv/Scripts/python.exe -c "import io;print(io.open('docs/mesh-app.md','rb').read().count(b'\r\n'))")`,
+  then `sed` it into the message file. Four amendments in one session were this mistake, not typos.
+- **Line endings are a build artifact here.** `core.autocrlf=true` is set system-wide, and
+  `.gitattributes` is the correct lever -- never set `core.autocrlf=false` for this repo, which makes
+  every CRLF working file hash differently from its LF blob and shows hundreds of files as modified. A
+  file written by the `write` tool lands with LF: convert it to CRLF before committing and verify with
+  `git diff --numstat`, not with MSYS `grep`, which strips CR and lies. The four bundles under
+  `spacemarches/static/spacemarches/meshnet-embed/` are marked `-text` and byte-fingerprinted by
+  `test_sheet_embed.py`; rebuilding them means updating `spacemarches/fixtures/meshnet_document_contract.json`
+  **and** `README_DROPIN.md` together.
+- **Anchors, not line numbers.** Edit by matching surrounding text and assert the match count is exactly
+  one. A `sed`-by-line-number edit to a template hit an unrelated block that happened to begin with the
+  same `{% if %}`, and silently removed the csrf token the component needed (`docs/mesh-app.md` §66.4).
+- **Never put backticks or `$(...)` in an unquoted heredoc or a `python -c` string** -- they execute.
+  Write patch scripts and commit messages to files instead, read and write them with `newline=""`, and
+  restore CRLF explicitly. `/tmp` does not exist for the Windows Python: use `%TEMP%`.
+- **Record what was decided, not just what changed.** A brief with a D-number before the code, an
+  as-built after it; a claim that has gone stale corrected **in place, visibly and dated** rather than
+  edited away; the user quoted **verbatim** in decision records; and the topical document's row in
+  `docs/README.md` extended in the same commit. `docs/mesh-app.md` is the running record for the
+  Hex-Bingo / Mesh App.
+
 ## Domain Glossary
 
 | Term | Meaning |
@@ -188,9 +226,9 @@ claim in a document turned out to be false, correct it and keep the error on the
 ### Harness operations & speedups (learned 2026-12-08)
 - **Agent workspace cwd**: the agent's working directory is NOT the repo — relative `write`/`read` paths resolve against the agent data dir, and `manage.py` will fail to start. Use absolute paths; verify with `ls` after writing.
 - **python3 is not on PATH** (Windows Store stub shadows it) — use the repo venv: `.venv\Scripts\python.exe`, i.e. `C:/Users/ariwi/Projects/deadletter_mailproject/.venv/Scripts/python.exe`. `py -3.13` also works; `py -0p` lists interpreters.
-- **Newline translation**: `Path.read_text()` converts newlines on Windows — for CRLF files (urls.py), use `read_bytes().decode("utf-8")` and `write_bytes(...encode("utf-8"))`.
+- **Newline translation**: `Path.read_text()` converts newlines on Windows — for CRLF files (urls.py), use `read_bytes().decode("utf-8")` and `write_bytes(...encode("utf-8"))`. See §7 for what a wrong line ending costs at commit time.
 - **Large heredocs truncate** (~100+ lines) and nested backslashes get mangled by transport-level JSON escaping — write large files in small chunks (write tool, ~40-50 lines), then verify with `wc -l` + `tail`; use Python for precise edits.
-- **Test speed**: full `manage.py test` exceeds 10 minutes serially — use `--parallel auto` (~90s for the 1300-test suite).
+- **Test speed**: full `manage.py test` exceeds 10 minutes serially — use `--parallel auto` (~75 s for the 1997-test suite, measured 2026-12-14).
 - **Django 6.1 has no `{% json_script %}` tag** — use the filter form `{{ value|json_script:"id" }}` (same `<script id="..." type="application/json">` output).
 - **URL ordering**: register literal/static routes (e.g. `api/hex/mastery/`) BEFORE `<str:code>`-style patterns — otherwise the generic pattern swallows them and you get 404s.
 - **Discarded-instance test bug**: `obj.tiles.get(...).field = x` silently does nothing (no variable, no save) — assign to a variable, then `.save()`.

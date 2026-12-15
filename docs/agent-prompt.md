@@ -9,7 +9,9 @@ start, how to work, and what "done" means.
 > checkout, where it cannot read `AGENTS.md` first.
 >
 > Written 2026-12-05 from a review of 27 commits on `production-readiness`; every claim below was
-> checked against the code, and the test counts are the ones actually observed.
+> checked against the code, and the test counts are the ones actually observed. *(2026-12-14: that is no
+> longer the working branch -- see rule 1 -- and the counts in the environment block are the ones
+> observed then, not now.)*
 
 ---
 
@@ -38,17 +40,22 @@ export DJANGO_SETTINGS_MODULE=deadletter_mailproject.settings
 export DJANGO_SKIP_DOTENV=1            # ignore the local .env; use settings.py dev defaults
 .venv/Scripts/python.exe manage.py check
 .venv/Scripts/python.exe manage.py makemigrations --check --dry-run
-.venv/Scripts/python.exe manage.py test
+.venv/Scripts/python.exe manage.py test --parallel auto
 ```
 
-SQLite locally; Python 3.13; ~22 minutes for the full suite.
+SQLite locally; Python 3.13; ~75 s for the full suite with `--parallel auto` (serially it exceeds
+10 minutes, which is why it gets skipped). Baseline 2026-12-14: **1997 tests OK, 1 skipped, 1 expected
+failure**.
 
 ---
 
 ## 1. Branch and commit
 
-1. **Work on `production-readiness`.** Never merge to `main` unless told.
-2. **Stage explicit paths.** Several sessions share this checkout and the git identity "MetaWizard";
+1. **Work on `main`.** Never work on `production-readiness`: it is the *release* branch — it is what
+   deploys, and it is reached only by an explicit promotion the user asks for. **Push nothing without
+   being asked**, on either branch. *(Corrected 2026-12-14; this rule said the opposite until then.)*
+2. **Stage explicit paths.** Several sessions share this checkout and the git identity
+   `Enigma-Infrastructure`;
    a `git add -A` sweeps a peer's uncommitted work into your commit. Re-check `git status` and
    `git log` immediately before committing.
 3. **A commit title names what changed and why** — e.g. *"A line that is not there must say so"*,
@@ -75,8 +82,10 @@ SQLite locally; Python 3.13; ~22 minutes for the full suite.
 ## 3. Verify, never infer
 
 10. Before you claim done, run `check`, `makemigrations --check --dry-run` and the **full** test
-    suite, and quote the counts you actually saw. Baseline as of 2026-12-05: **1122 tests OK,
-    1 skipped**. A neighbourhood run is fine while iterating — but say which one you ran.
+    suite, and quote the counts you actually saw -- from the command's own output, never from a note.
+    Baseline as of 2026-12-14: **1997 tests OK, 1 skipped, 1 expected failure**, via
+    `manage.py test --parallel auto` (~75 s). A neighbourhood run is fine while iterating — but say
+    which one you ran.
 11. A **browser check is required** for anything that mounts a component, loads an asset, or claims a
     client feature works. A component that never rendered passed every typecheck and every test
     until someone opened the page.
@@ -132,6 +141,24 @@ Code + tests + documentation update in the **same commit**; all three checks gre
 quoted; the handoff checkpoint written; and the browser check performed if a mount or asset is
 involved. If a claim in a document turned out to be false, correct the document and keep the error
 on the record.
+
+## 7. Habits that cost real time (learned 2026-12-14)
+
+Mirrors *§7 Habits* in `AGENTS.md`; the numbered rules above are cited by number elsewhere, so these are
+kept out of the list.
+
+* **Numbers come from commands.** Never type a count, hash or duration into a commit message or a
+  document: compute it in the same invocation that commits, and `sed` it in. Four amendments in one
+  session were this mistake.
+* **A file written by a tool lands with LF; this repo commits CRLF.** Convert before committing and
+  verify with `git diff --numstat` (MSYS `grep` strips CR and lies). `.gitattributes` is the lever.
+* **Anchors, not line numbers** — assert exactly one match. A line-numbered edit hit an unrelated block
+  that began with the same condition and removed the csrf token a component needed.
+* **No backticks or `$(...)` in an unquoted heredoc or `python -c`** — they execute. Patch scripts and
+  commit messages go to files under `%TEMP%`.
+* **Record what was decided:** a D-numbered brief before the code, an as-built after, stale claims
+  corrected in place and dated, the user quoted verbatim, and the topical document's `docs/README.md`
+  row extended in the same commit.
 
 ---
 
