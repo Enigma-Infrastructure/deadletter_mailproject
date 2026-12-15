@@ -6002,7 +6002,7 @@ than a report from a player.
 
 *Decided by: the user.*
 
-## 56. D72 slice 2a as built — the sheet-level record (`%s`, 2026-12-14)
+## 56. D72 slice 2a as built — the sheet-level record (`fb34fc5`, 2026-12-14)
 
 **What the slice is.** One record per sheet, holding the three things a row has no place for: the
 source document's `remainder` (`packs`, `type`, the `lifePath` audit trail), which of D72's four
@@ -6131,7 +6131,7 @@ is refused rather than given an owner.
 
 *Decided by: the user.*
 
-## 57. D72 slice 2c as built — the export (`%s`, 2026-12-14)
+## 57. D72 slice 2c as built — the export (`2047875`, 2026-12-14)
 
 **What the slice is.** The read half of the cutover: the document the embedded component is handed is
 now produced from the rows. `sheet_entry_service.stored_document_of(character)` rebuilds the stored
@@ -6184,3 +6184,94 @@ that meaning, or a save that never meant to touch the life path will delete it.
 spellings, and an object with no primary key has no sheet.
 
 *Decided by: the user.*
+
+## 59. D72 slice 2d as built — the record is the record, on both sides (`c026c0d`, `d4574a9`, 2026-12-14)
+
+Slice 2d is the cutover at the seam: every reader and every writer of a sheet document now goes through
+the live record, which is the rows once a sheet has been written and `raw_data` while one has not. It
+landed in two commits, and the order is the argument.
+
+**Readers first (`c026c0d`).** Routing a reader changes nothing for a sheet nobody has written —
+`live_document_of` hands back `raw_data` when there are no rows — so the readers could land while the
+writers still wrote where they always had. The other order would have opened a window in which a save
+had gone to the rows and a reader was still answering from the frozen copy: a sheet that looks healthy
+and is stale, which is the failure mode this project keeps having to catch by hand.
+`sheet_entry_service.live_document_of` is that one resolver. `sheet_stat_service.raw_document` asks it
+for a character and stays a pass-through for a document in hand, which is what the renderer, the stat
+readers and the console already read, so one edit covered three surfaces; `roll_service.current_revision`
+and `character_export`'s JSON download read it too; and `sheet_embed_service.sheet_source_document`
+collapsed into it rather than becoming a second resolver.
+
+**Then the writers (`d4574a9`).** The audit named two writers and was wrong in both directions.
+`api_sync` is not one — it syncs MeshNet's *agent* save through `sync_agent_save`, a different record
+entirely. `condition_service` is: `set_condition` wrote the durable state block straight into the
+document, so a condition set on a converted sheet would have gone into the frozen copy, where every
+reader that resolves the record would have missed it — a condition the sheet cannot read back. The
+writers are three: `sheet_embed_service.save_sheet_document`, `condition_service.set_condition`, and
+`views.api_characters`, which can name a record by pk and so can land on a converted sheet. One writer
+was left alone on purpose: the roster's JSON upload creates a *draft* (no `character_pk`), and a draft
+the cutover never touches is absorbed by the first write that has a hub — that is the import lane's
+business, not this slice's.
+
+Three things had to move with the writers.
+
+*Validation without storing.* `save_generated_character` both validated and persisted. It gains
+`store_document: bool = True`; with it false, an update saves every field the pipeline owns and *not*
+`raw_data`, leaving the normalized document on the instance in memory, where the caller reads it for
+the rows. A record that does not exist yet is still created with its document: a sheet nobody has
+written lives in `raw_data`, and the first row-write converts it. The caller must not save that
+instance as a whole afterwards — the docstring says so, because the instance holds a document the row
+deliberately does not.
+
+*The merge base stopped being the copy.* `stored_document` merged the incoming blocks over
+`stored_raw`. Once rows exist that resurrects every block the rows had dropped — the frozen copy is
+precisely where a dropped block still sits — so it merges over the live record. The diff
+`record_sheet_revision` records is the live document before against the merged document after, which
+is the shape the user chose to keep.
+
+*The restored blocks moved into the rows.* The shared point-buy normalizer drops an envelope-level
+`lifePath`, because MeshNet's own schema refuses it and an exported file has to be importable there.
+The old path put it back with a second `raw_data` write; the same guarantee now lives in the rows, so
+what a reader rebuilds carries the life path the normalizer would not store.
+
+**A character with no hub.** `write_sheet` refuses one rather than conjuring an owner (BD7), because
+the row would be unowned and unreachable. So `sheet_entry_service.store_document` puts a document where
+the sheet's own rules allow: the rows when the character has a hub to own them, `raw_data` when it does
+not. That is what keeps the cutover lossless, and it is why a condition can still be set on a
+dossier-less character — which two existing tests do on purpose. Two small helpers came out of needing
+one value in several places: `source_for(character)` maps a character's `source_system` onto one of
+D72's four methods (two of the four, since `source_system` has only ever carried two values; import and
+a hand-submitted sheet will have to say which they are), and `marker_of(document)` reads the revision
+marker — spelled twice while the cutover lasts, inside the document where a roll reads it and on
+`Sheet.revision` where the timeline will. Both are written from one read; the slice that makes the
+timeline read rows collapses them.
+
+**The frozen copy, exactly.** A save through any of the three writers leaves `raw_data` as it was when
+the sheet was first written, which is the insurance §55 asks for. A character saved for the *first*
+time gets both spellings, and that is not a contradiction: at that moment the rows and the copy are the
+same document, so the copy has nothing to insure yet.
+
+**Pins.** Six are new. `test_sheet_save.SheetRowWriteTests` holds five: a save writes rows and leaves
+the copy it froze; a block the normalizer drops survives in the rows; a block the sheet has *dropped*
+is not restored from the frozen copy (the hazard the merge-base change exists to avoid); the revision
+keeps the document the sheet was given, both spellings of the marker agreeing; and a document waits in
+`raw_data` until there is a hub to own it, and is then absorbed. `test_sheet_condition.ConditionRowWriteTests` holds the sixth: the state is written as rows, in the block every reader
+rebuilds the document from, and the copy stays frozen. `test_generated_characters` gains an upsert
+through the characters API doing the same. Twenty-two existing assertions across five files read the
+record through `raw_data` after a save and now read it through `live_document_of`; the three worth
+naming are the builder's save keeping a lifepath character's history, the pack map surviving a save
+that omits packs, and the state a save left behind being the state the sheet holds.
+
+**Verified:** full suite 1958 tests OK (skipped=1, expected failures=1); `makemigrations --check`
+clean; `test_sheet_save` 31 → 36, `test_generated_characters` 10 → 11.
+
+**Deliberately not built:** the per-line `source` merge — a re-save marks every line with the sheet's
+own source, so a lifepath line edited in the builder reads as point-buy until a writer that holds only
+part of a sheet exists; 2b, which on this reading is the renderer's *input* rather than its output
+(the renderer already renders the live record, so what remains is building its model from rows); the
+two missing `source_system` values; the hand-submitted form; import; inline admin for the rows; and
+modelling the remainder.
+
+*Decided by the user:* rows are the record, `raw_data` freezes as insurance, and the revision keeps the
+merged document. *Decided here:* readers before writers, one resolver rather than one per module, the
+merge base is the live record, and a hubless character's document waits where it was.
