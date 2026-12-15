@@ -8584,3 +8584,48 @@ source. The tag exists only at the end that is being pointed at.
    re-asserted at the tag).
 8. Non-vacuity: revert the tag rendering and criteria 1–2 fail; scope the tag to every reader of the
    page and 4 fails; restore the D86 label and 6 fails.
+
+
+### 83.6 As built
+
+**The service** — `_link_visible_to` (D86's single statement of the reading rule) is now called by
+`_link_render_kind`, which answers `visible` / `anonymous` / `hidden`, and both the row list and the count
+go through it. `relations_for` returns tag rows carrying a relation and nothing else — no name, no kind, no
+URL, no control — and `hidden_relation_count` now means strictly "this reader gets nothing", so a tag is not
+counted as invisible. The seal choice's second label loses "will not see it", which D87 makes false.
+
+**The view** — `anonymous_relations` is split out of `relation_rows` and `incoming_relations` excludes tags,
+so the panel can give them their own list and a tag can never be read as a link the reader may follow.
+
+**The panel** — "Points at this record" now renders for a tag alone, with one row per sealed incoming link
+reading *Anonymous tag — a record you cannot see points at this record.*
+
+**Measured on the dev database**, in a transaction that was rolled back (1 relation and 6 dossiers before and
+after): with a sealed `threatens` link from a record owned by `walker` to Nadia Vance, Nadia's owner reading
+her own hub sees "Points at this record · The Sunken Ward → Located in → this record · Remove · **Anonymous
+tag** a record you cannot see points at this record." — the tag contains no source name, no kind and no
+`href` — while the source's owner reading the sealed record sees the full row "this record → Threatens →
+Nadia Vance" with its control.
+
+**Suite 2116** (2108 at D86 plus 8). Non-vacuity measured three ways: remove the tag rendering and 5 pins
+fail (3 new, 2 revised); scope the tag to any reader of the target end and the count pin fails; restore D86's
+label and 2 fail.
+
+#### 83.6.1 What this slice assumed that the tree refused
+
+**A stranger who can read the target's page does not exist.** §83.2's table scoped the tag to the record's
+own owner and gave a privacy argument for it; criterion 4 then asked what a stranger sees, and the answer is
+a **404** — `_get_accessible_dossier` (views.py:1157) admits only the record's owner, staff, or a Storyteller,
+and for staff and Storytellers the link is already `visible` because they may edit the source. So `hidden` is
+unreachable through the hub today, D86's "No links you can see on this record yet." is a **floor** rather than
+a state anyone reads, and the tag's audience is decided twice — by `_link_render_kind` and by the door. Both
+are pinned (the count directly, the door by its 404), because either one could be the one that changes.
+
+**A whole-page absence check lies, again.** The first version of the new pins asked whether the source's name
+appeared anywhere on the target's page. It does: the add form offers every record the reader can unlock, by
+name and now by kind. The tag continues to name nothing, but the check had to be asked of the tag's own
+`<li>` — which is what the D86 module already says about the same page, one slice earlier.
+
+**A process note.** The first attempt at the service edit handed the editor a malformed payload that glued
+one edit's text into the next; `py_compile` caught it immediately, the file was restored from `HEAD`, and the
+three edits were redone one at a time. Compile after every structural edit, not at the end of them.

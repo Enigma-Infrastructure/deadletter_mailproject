@@ -20,7 +20,9 @@ SEAL_CHOICES = [
     (DossierRelation.CLEARANCE_NONE, "Open (anyone who can read this record)"),
     (
         DossierRelation.CLEARANCE_ST_ONLY,
-        "Storyteller only (the record it points at will not see it)",
+        # D87: the target is no longer blind to a sealed link -- it is shown a tag, and this label
+        # has to say what it does rather than what D86 made it do.
+        "Storyteller only (the record it points at sees an anonymous tag)",
     ),
 ]
 
@@ -45,6 +47,25 @@ def _link_visible_to(rel, viewer) -> bool:
     )
 
 
+def _link_render_kind(rel, dossier, viewer) -> str:
+    """D87: the reading rule, stated once, with three outcomes instead of two.
+
+    visible    -- D81's rule holds: the link is open, or the viewer may edit the source record.
+    anonymous  -- the link is sealed and the viewer may edit *this* record, the end it points at:
+                  they are told something is there and nothing about what.
+    hidden     -- everybody else, including a stranger reading this record's own page.
+
+    Scoped to the record's own owner rather than to every reader of the page: a stranger learning
+    that a sealed claim exists would make it public the moment two records are readable. Stated
+    here rather than in the template so the row list and the count cannot answer differently.
+    """
+    if _link_visible_to(rel, viewer):
+        return "visible"
+    if rel.target_id == dossier.pk and may_edit_relations(dossier, viewer):
+        return "anonymous"
+    return "hidden"
+
+
 def relations_for(dossier, request, viewer) -> list[dict]:
     """Renderable rows for the hub. Source gates the link; each target gates its own name."""
     rows = (
@@ -54,7 +75,24 @@ def relations_for(dossier, request, viewer) -> list[dict]:
     )
     items = []
     for rel in rows:
-        if not _link_visible_to(rel, viewer):
+        render_kind = _link_render_kind(rel, dossier, viewer)
+        if render_kind == "hidden":
+            continue
+        if render_kind == "anonymous":
+            # D87: presence and nothing else -- no name, no kind, no URL, no control, so the tag
+            # cannot be read backwards to the record behind the seal.
+            items.append(
+                {
+                    "relation": rel,
+                    "anonymous": True,
+                    "outgoing": False,
+                    "kind_label": "",
+                    "readable": False,
+                    "other_name": "",
+                    "other_url": "",
+                    "may_remove": False,
+                }
+            )
             continue
         outgoing = rel.source_id == dossier.pk
         other = rel.target if outgoing else rel.source
@@ -62,6 +100,7 @@ def relations_for(dossier, request, viewer) -> list[dict]:
         items.append(
             {
                 "relation": rel,
+                "anonymous": False,
                 "outgoing": outgoing,
                 "kind_label": rel.get_kind_display(),
                 "readable": readable,
@@ -80,14 +119,16 @@ def relations_for(dossier, request, viewer) -> list[dict]:
 
 
 def hidden_relation_count(dossier, viewer) -> int:
-    """D86: links on this record the reader is not allowed to see.
+    """D86, narrowed by D87: links on this record that this reader gets nothing for at all.
 
     The hub's empty line has to distinguish 'there are no links' from 'there are links you
-    cannot see', or a sealed claim makes the target's page state a falsehood. Same gate as
-    relations_for, through the same helper, so the two answers cannot disagree.
+    cannot see', or a sealed claim makes the target's page state a falsehood. D87 leaves the
+    count meaning strictly 'hidden': a link the target's owner is shown a tag for is not one of
+    these, and counting it would make the line claim invisibility on a page that shows a tag.
+    Same helper as relations_for, through the same statement, so the two cannot disagree.
     """
     rows = DossierRelation.objects.filter(Q(source=dossier) | Q(target=dossier))
-    return sum(1 for rel in rows if not _link_visible_to(rel, viewer))
+    return sum(1 for rel in rows if _link_render_kind(rel, dossier, viewer) == "hidden")
 
 
 def relation_targets_for(dossier, request, viewer) -> list[CharacterDossier]:

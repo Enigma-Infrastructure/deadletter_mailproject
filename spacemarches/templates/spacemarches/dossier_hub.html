@@ -316,7 +316,7 @@
           {% endfor %}
         </ul>
       {% endif %}
-      {% if incoming_relations %}
+      {% if incoming_relations or anonymous_relations %}
         <p class="sm-meta-key" style="margin: 0 0 0.2rem;">Points at this record</p>
         <ul style="margin: 0 0 0.6rem; padding-left: 1.2rem;">
           {% for item in incoming_relations %}
@@ -326,12 +326,26 @@
               {% include "spacemarches/_dossier_relation_remove.html" with item=item %}
             </li>
           {% endfor %}
+          {% comment %}
+          D87: a sealed link is not invisible to the record it points at. That end is shown a tag and
+          nothing else -- no name, no kind, no href, no control -- so presence is the whole fact and
+          the tag cannot be read backwards to the record behind the seal. Ari, 2026-12-16: "If said
+          link is behind a privacy wall they can't see. It should be marked as an 'anonymous tag'."
+          {% endcomment %}
+          {% for item in anonymous_relations %}
+            <li>
+              <span class="sm-code-tag">Anonymous tag</span>
+              <span class="text-muted">a record you cannot see points at this record.</span>
+            </li>
+          {% endfor %}
         </ul>
       {% endif %}
     {% else %}
       {% comment %}
-      D86: a sealed link hides this record's incoming claim from its own owner. Saying
-      "no links" then is a lie; say that links exist but are not visible instead.
+      D86: a sealed link hides this record's incoming claim from a reader who is not told about it.
+      Saying "no links" then is a lie; say that links exist but are not visible instead. D87 narrowed
+      who that reader is -- the record's own owner is now shown a tag instead -- so this line is what
+      a stranger sees, and what the owner sees only when the hidden link is on their outgoing side.
       {% endcomment %}
       <p class="text-muted" style="margin: 0 0 0.6rem; font-size: 0.85rem;">
         {% if hidden_relation_count %}No links you can see on this record yet.{% else %}No links on this record yet.{% endif %}

@@ -69,8 +69,10 @@ class SealFormTests(TestCase):
         options = re.findall(r'<option value="([^"]+)"', match.group(1))
         self.assertEqual(options, ["none", "st_only"])
         self.assertIn("Open (anyone who can read this record)", match.group(1))
+        # D87 changed the second label: the record it points at now sees an anonymous tag, and the
+        # old wording promised the opposite. The label is asserted so the promise cannot drift back.
         self.assertIn(
-            "Storyteller only (the record it points at will not see it)", match.group(1)
+            "Storyteller only (the record it points at sees an anonymous tag)", match.group(1)
         )
 
     def test_the_chosen_seal_reaches_the_stored_row(self):
@@ -152,6 +154,14 @@ class SealVisibilityTests(TestCase):
         section = match.group(0)
         return section, self._visible(section), markup
 
+    def _tag_row(self, section):
+        """D87's tag, as its own <li> -- the panel also holds an add form that names every record
+        the reader can reach, so an absence check over the whole panel would fail for reasons that
+        have nothing to do with the seal."""
+        tags = [row for row in re.findall(r"(?s)<li>.*?</li>", section) if "Anonymous tag" in row]
+        self.assertEqual(len(tags), 1, "expected exactly one tag row, found %d" % len(tags))
+        return tags[0]
+
     def test_the_source_owner_sees_the_sealed_link(self):
         section, text, _markup = self._hub(self.sunken, self.source_owner)
         self.assertIn("this record \u2192 Located in \u2192 Nadia Vance", text)
@@ -167,10 +177,15 @@ class SealVisibilityTests(TestCase):
         _section, text, _markup = self._hub(self.sunken, self.storyteller)
         self.assertIn("this record \u2192 Located in \u2192 Nadia Vance", text)
 
-    def test_the_target_owner_does_not_see_the_sealed_link(self):
+    def test_the_target_owner_sees_a_tag_and_not_the_link(self):
+        # D87 revised this pin. It used to assert that the target's owner saw no group and no row
+        # at all; they now see the group and an anonymous tag, and what stays hidden is the name,
+        # the kind and the control -- which is the whole of what the pin was protecting.
         section, text, _markup = self._hub(self.nadia, self.target_owner)
         self.assertNotIn("The Sunken Ward \u2192 Located in \u2192 this record", text)
-        self.assertNotIn("Points at this record", text)
+        self.assertNotIn("The Sunken Ward", self._visible(self._tag_row(section)))
+        self.assertIn("Anonymous tag", text)
+        self.assertNotIn("Located in \u2192 this record", text)
         self.assertNotIn(
             reverse(
                 "spacemarches:dossier_relation_remove",
@@ -179,9 +194,14 @@ class SealVisibilityTests(TestCase):
             section,
         )
 
-    def test_the_target_hub_says_links_exist_but_are_not_visible(self):
+    def test_the_target_hub_shows_the_tag_not_a_claim_of_invisibility(self):
+        # D87 revised this pin too: the record a sealed link points at is no longer told "links you
+        # cannot see". The D86 line survives as the floor for a reader the hub does not admit at all
+        # (`_get_accessible_dossier`, views.py:1157), pinned at the service level in
+        # test_dossier_relation_anonymous_tag.py.
         _section, text, _markup = self._hub(self.nadia, self.target_owner)
-        self.assertIn("No links you can see on this record yet.", text)
+        self.assertIn("Anonymous tag", text)
+        self.assertNotIn("No links you can see on this record yet.", text)
         self.assertNotIn("No links on this record yet.", text)
 
     def test_a_record_with_no_links_keeps_the_plain_empty_line(self):

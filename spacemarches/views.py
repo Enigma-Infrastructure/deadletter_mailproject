@@ -1560,7 +1560,12 @@ def _dossier_console_context(request, dossier: CharacterDossier, *, by_id: bool)
         "primary_has_sheet": bool(primary_state) and primary_state["has_sheet"],
         "relations": relation_rows,
         "outgoing_relations": [row for row in relation_rows if row["outgoing"]],
-        "incoming_relations": [row for row in relation_rows if not row["outgoing"]],
+        # D87: a tag is not an incoming row -- it carries no name and no kind, and the panel gives
+        # it its own list so it can never be read as a link the reader may follow.
+        "incoming_relations": [
+            row for row in relation_rows if not row["outgoing"] and not row["anonymous"]
+        ],
+        "anonymous_relations": [row for row in relation_rows if row["anonymous"]],
         "relation_targets": relation_targets_for(dossier, request, request.user),
         "relation_kind_choices": RELATION_KIND_CHOICES,
         "relation_seal_choices": RELATION_SEAL_CHOICES,
