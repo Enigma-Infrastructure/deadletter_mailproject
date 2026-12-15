@@ -6275,3 +6275,55 @@ modelling the remainder.
 *Decided by the user:* rows are the record, `raw_data` freezes as insurance, and the revision keeps the
 merged document. *Decided here:* readers before writers, one resolver rather than one per module, the
 merge base is the live record, and a hubless character's document waits where it was.
+
+## 60. Brief — the rows pass: a check that answers a question, and the rows in the admin (2026-12-14, D73)
+
+Two small things were left standing after D72 slice 2d, and both are about being able to *look* at a
+sheet's rows without a shell: a command that reports what they are, and admin inlines so a person can
+read a sheet's lines.
+
+**What the request assumes that is not true.** "Check the rows" sounds like "compare the rows to the
+document", and that check is wrong on *every converted sheet by design*: D72 froze `raw_data` when the
+sheet was first written, so from the second save onwards the two are supposed to differ — the
+difference **is** the insurance copy doing its job. A comparison would report drift everywhere and
+teach whoever ran it to ignore it, which is worse than no check. What can be checked are questions
+D72 gives a true-or-false answer to:
+
+1. **The round trip holds.** `rows → document → rows` is stable, comparing the row fields the document
+   carries (`kind`, `reference`, `payload`, `points`, `source`, `provenance` — not `entry`, which is a
+   link the writer derives). This is the converter's canary: when a later slice writes something the
+   rebuild cannot read back, this is what says so first.
+2. **The marker agrees with itself.** `Sheet.revision` and the document's own `revision` are written
+   from one value (slice 2d) and read by different things — a roll reads the document's, the timeline
+   will read the column's. A disagreement means a writer wrote one of them.
+3. **The owner holds.** A sheet with an actor has `sheet.dossier_id == character.dossier_id` (BD7).
+   A character that moved to another hub leaves a sheet behind that no reader of that hub can reach.
+
+And three counts that are not faults, because they are how a sheet is meant to be able to look:
+references that resolve to no entry (Q9's notes — the number the corpus lane exists to move), rows per
+`source` (how much of a sheet came from a life path and how much from the builder), and rows with no
+reference at all (D72's custom fields).
+
+**It reports and does not repair.** A fault here is a decision — repairing means choosing which side is
+right — and a command that quietly rewrote rows would be the wrong first move on live data. The exit
+code is non-zero for the three faults only, so it can gate a promotion; the counts print either way.
+
+**The admin.** Neither `Sheet` nor `SheetEntry` is registered today. The inline's point is inspection,
+and inspection has a consequence worth stating on the page rather than leaving to be discovered:
+**rows are the record**, so editing one in admin edits the sheet, and `raw_data` — the insurance copy —
+does not follow. That is D72 working as decided, and the inline says so in its own help text.
+
+**Pins.**
+
+* A converted sheet reports **no faults**. This is the pin that would catch the wrong check coming
+  back: comparing rows to the frozen document fails it, on a sheet that is perfectly healthy.
+* A sheet whose rows and marker disagree **is** a fault, and the exit code says so.
+* A sheet whose character has moved to another hub **is** a fault.
+* The unmatched-reference count is what the resolver says, pinned with one reference that matches and
+  one that does not — the check asks the same question the converter does rather than counting blanks.
+* The command writes nothing: every table's row count is where it started.
+* Admin: `Sheet` is registered with its entries inline, and the inline's queryset is the rows of the
+  sheet on the page.
+
+*Decided by the user:* the two things to build. *Decided here:* three faults and three counts, no
+repair, an exit code that gates rather than shouts, and the inline stating that the rows are the record.
