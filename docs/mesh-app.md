@@ -7607,3 +7607,86 @@ was taken from the tree that ran, not from a series.
 change to the documented `(unnamed)` placeholder, and a public nav entry to characters. The portal file also
 carries a peer session's edit from `7e00d93`; this slice's two anchors are in different tiles, and no
 conflict occurred.
+
+## 75. Brief — D81: records that can be related (2026-12-15)
+
+### 75.1 What was chosen
+
+Ari chose **relationships first** for the population slice, and named the content source:
+
+> 1 + the pack data being ready to pull from the armok datafiles
+
+The reason relationships come first was recorded in D79:
+
+> storytellers will be making dossiers directly (like obsidian.md relations) for locations - threats - etc.
+
+So this slice adds a **record kind** (a dossier can be a location or a threat, not only a character) and a
+**dossier-to-dossier link**. It does **not** import content yet.
+
+### 75.2 What the request assumed that was not true
+
+**There is no existing relation model to extend.** `DossierSection` (models.py:1406),
+`DossierTimelineEvent` (1488), `Situation` (1628) and `SituationParticipant` (1717) all hang off a dossier,
+but none links two dossiers to each other. The only class with "link" in its name is `DiscordLink`, which is a
+login link. This is a new model and a migration, not a field on an existing one.
+
+**`CharacterDossier` has no kind today** (models.py:635-700): the closest thing is `narrative_voice`, which
+describes how a writeup is told, not what the record is. Every dossier created so far is a character —
+including the "record with no character behind it" door D79 kept for locations and threats. That door
+currently creates a `CharacterDossier` with `character_name` used as its title, which is why the record kind
+is the first thing this slice needs.
+
+**A relation can leak a secret, so it cannot be a bare join table.** `ClearanceGated` already carries the
+protection/secret machinery, and `DossierSection` uses it with `PROTECTION_TARGET_KIND = "dossier_section"`.
+A link from a public record to an unclaimed one would publish the second record's name just by existing.
+
+**The Armok datafiles here are not Spacemarches content.** The only local Armok datafiles found are the 15
+EP book CSVs in `C:/Users/ariwi/Projects/ep2e-compendium` (1,100 rows; 1,024 imported in D76). No
+Spacemarches-specific file was found on this box, and none is assumed. Recorded verbatim above so the
+content slice can be pointed at the right source later; it is not part of this slice.
+
+### 75.3 The decision
+
+**`CharacterDossier.record_kind`**, choices `character` (default), `location`, `threat`, with a migration that
+backfills every existing row to `character`. The choice list is deliberately short and easy to extend in a
+later migration; `character_name` stays the display name for all kinds and is **not** renamed here (that
+would touch every form and card in the app for no gain).
+
+**`DossierRelation`**, a `ClearanceGated` model with `source` and `target` FKs to `CharacterDossier`, a
+`kind` choice (`related_to` default, plus `located_in`, `threatens`, `ally_of`, `member_of`), `created_by`
+(nullable) and `created_at`, unique on `(source, target, kind)`. Typed, with **`related_to` as the one-click
+default**: Ari's "like obsidian.md relations" works without picking a type, and a storyteller can say what
+the link means when it matters. A duplicate of the same triple is rejected, not silently merged.
+
+**Clearance is judged against the source** — the record whose hub is being read. If the reader may not read
+the target, the link renders as an unnamed placeholder ("a record you cannot read"), never as its title.
+Adding a relation requires the dossier owner or `roles.runs_the_play_layer(viewer)`, the same gate the play
+layer already uses (`views.py:1615`). Removing one requires the same gate.
+
+**The doors.** The character-less record form gets a "Record kind" select (character / location / threat);
+the character door keeps creating `character` unchanged, so D79 does not move. The hub gets a "Relations"
+section listing links with an add form and a remove button for editors. Targets are picked from a plain
+select of dossiers the editor may read — no autocomplete, no graph view.
+
+### 75.4 Deliberately not in this slice
+
+- Any Armok import or Spacemarches content rows: this slice makes the shape and the doors, not the data.
+- Tracking / situation state: `Situation` and `DossierTimelineEvent` are untouched.
+- A link from a dossier to an `Ep2Entry`: that is the promotion verb's job (D74), a different edge.
+- Renaming `character_name`, a graph visualisation, autocomplete, typed links beyond the five above.
+- Relations between a dossier and a sheet, or between sheets: D77's addressing rules are unchanged.
+
+### 75.5 Pins (six)
+
+1. After the migration, every pre-existing dossier is `character`.
+2. The character door still creates a `character` record (D79's pin, restated here because the model moved).
+3. Posting the record door with `record_kind=location` creates a location dossier with that title.
+4. An owner and a storyteller can add a relation; an unrelated signed-in player cannot.
+5. A reader who may not read the target sees a placeholder instead of its name.
+6. A duplicate `(source, target, kind)` is rejected, and a different `kind` between the same pair is allowed.
+
+### 75.6 Check before code
+
+Two decisions in 75.3 are worth a direct "go" or correction before a migration lands: **typed links with a
+plain `related_to` default**, and **clearance judged against the source with an unnamed placeholder for an
+unreadable target**. Everything else follows from D79 and the existing gates.
