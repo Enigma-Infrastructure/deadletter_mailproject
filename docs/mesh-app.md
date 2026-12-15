@@ -7298,3 +7298,88 @@ fixed and pinned), and the standing **deliberately not built** list — budget e
 per-line editing of a past state, merging two states, the promotion verb, the corpus fixture and seeding
 command — each already has its own record. None of them is a gap in the path a player walks today, which is
 what this list is for.
+
+## 73. Brief — D79: the door a player is told to use, and the door a storyteller needs (2026-12-15)
+
+### 73.1 What §72 found, and what Ari decided
+
+§72.1: the only creation affordance on `/spacemarches/dossier/` makes a dossier with no character
+behind it, and the sheet lane is addressed by character — so D77's hand-start lane, real and verified,
+had no door a new player could reach.
+
+Asked which way to close it, Ari chose both halves in one slice, and gave the reason. Recorded verbatim:
+
+> 3 - both in one slice, as storytellers will be making dossiers directly (like obsidian.md relations)
+> for locations - threats - etc.
+
+That sentence changes the design. **A dossier with no character is not the edge case the code calls it: it
+is the object a storyteller makes for a location or a threat** — the narrative-tracking layer this lane
+exists to carry. D79 therefore keeps the empty record and puts the character door beside it, rather than
+converting the empty record into a character.
+
+### 73.2 What the request assumed that was not true
+
+**The character-first door is not new. It was removed, and this section records where.** At
+`spacemarches/services/dossier_service.py:415-425`, `ensure_dossier_for_character` says why it exists:
+
+> A character is provisioned a hub when it comes into being — from a point-buy sheet, a life path, or an
+> anonymous draft that will be claimed later — rather than when someone goes looking for a page that does
+> not exist yet. The alternative is a flow where an empty dossier has to be created first and the
+> character attached to it afterwards, which is where the old "Create New Character Dossier" form came
+> from.
+
+D79 restores that form **alongside** the empty record. It is not a reversal of that decision: the
+reasoning that removed it assumed every dossier is a character, which is precisely what Ari's storyteller
+case denies.
+
+**The empty record's copy is written from the code's point of view.** The template calls it "Discord
+intake, or a character with no sheet yet" — two internal cases, and neither of them is "a location".
+
+**Two different objects are called a sheet in one card.** In the hub service, `sheets` means
+`GeneratedCharacter` rows (`console["linked_characters"]` is `dossier.generated_characters`); "No
+point-buy sheet is linked to this dossier yet" fires when there is no **character**; and `_sheet_entries`
+labels any character "Sheet on file" whether or not a `Sheet` row exists. D77's `Sheet` is the server's
+row of lines, and a character is the actor a sheet belongs to. Making every player-created character start
+without a `Sheet` row turns that conflation into the normal state, so D79 makes the card say which object
+it means.
+
+**The owner's door leads away from the server.** `dossier_hub_service.py:395-427` gives an owner whose
+character has no sheet `primary_url = sheet_meshnet_url`, "Open in MeshNet" — out to the JS point-buy
+builder — while the server's own sheet page (D77: the read-out plus the hand-line editor) is not the
+primary anywhere. Both surfaces are real: MeshNet is where a point-buy sheet is **built**, the sheet page
+is where a sheet **is** and where a line can be written without MeshNet at all.
+
+### 73.3 The decision
+
+**(a) A character door.** A second form on `/spacemarches/dossier/`, "Start a character", posts to the
+same view with an explicit intent. It creates the `GeneratedCharacter` (owner, name, source Point-Buy (v2),
+status Draft, empty document) and gives it its hub through `ensure_dossier_for_character` — the helper
+written for exactly this — then lands on the new hub.
+
+**No `Sheet` row is created.** D77's invariant stands: a sheet starts from its first written line. A fresh
+character's sheet page therefore shows the editor and nothing else, and the card's primary leads there.
+
+**(b) The card's landing target.** For an owner whose character has no `Sheet` row, the sheets card's
+primary is that character's sheet page, labelled for what it does, with MeshNet kept as a secondary action;
+and the entry's state stops claiming "Sheet on file" when there is none. Whether a character has a sheet is
+asked through `sheet_of` — the one resolver, which queries on purpose because `character.sheet` can be a
+stale cache (`sheet_entry_service.py:593-602`).
+
+**(c) The empty record keeps its door**, relabelled just enough that the two doors can be told apart. The
+full copy pass is the next slice, by Ari's own ordering.
+
+### 73.4 Not in this slice
+
+**A record kind.** Ari's storyteller case implies a location/threat/faction distinction on the dossier,
+which is a model change and a migration, and it needs its own brief. The PACKS figure (§72.4), the portal's
+silence about characters (§72.3) and the fuller copy pass are the following slice, as chosen.
+
+### 73.5 Pins (six)
+
+1. The character door creates the character **and** its hub, owned by the visitor, and lands on that hub.
+2. It creates no `Sheet` row — the state D77's editor is designed for.
+3. The empty-record door still creates a dossier with no character behind it.
+4. On the hub of an owner whose character has no sheet, the sheets card's primary link is the character's
+   sheet page, not MeshNet.
+5. That card does not say "Sheet on file" when there is no sheet.
+6. Signed out, neither door writes anything.
