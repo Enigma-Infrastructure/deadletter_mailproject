@@ -25,7 +25,7 @@ from typing import Any
 from django.db import transaction
 from django.utils import timezone
 
-from spacemarches.models import GeneratedCharacter, SheetRevision
+from spacemarches.models import GeneratedCharacter, SheetEntry, SheetRevision
 from spacemarches.services import roles
 from spacemarches.services.character_sync_service import (
     APTITUDE_FULL_KEYS,
@@ -36,7 +36,18 @@ from spacemarches.services.clearance_service import (
     merge_overlay_payload,
 )
 from spacemarches.services.protection_service import protection_state
-from spacemarches.services.sheet_entry_service import live_document_of, store_document
+from spacemarches.services.sheet_entry_service import (
+    HALF_POINT_BUY,
+    HALF_SHEET,
+    LINE_FIELDS,
+    conversion_of,
+    document_to_rows,
+    live_document_of,
+    resolve_entry,
+    rows_to_document,
+    sheet_of,
+    store_document,
+)
 
 # The document type MeshNet writes in its own exports. Django stores that document
 # verbatim, so the embedded sheet round-trips the app's own format rather than one
@@ -527,6 +538,213 @@ def save_sheet_document(
         store_document(saved, stored)
         changes = record_sheet_revision(saved, before, stored, actor=viewer)
     return saved, changes
+
+
+# --- A line written by hand (D74) -------------------------------------------------------
+#
+# The fourth population method, and the only writer that holds *part* of a sheet. A save here would be
+# wrong in a way that is easy to miss: `store_document` replaces every row, so sending the whole sheet
+# to save one line would restamp the `source` of lines nobody touched and re-resolve links that were
+# already resolved. These write one row each, and the untouched lines are untouched because nothing
+# reached them -- which is the whole of the merge rule D74 asked for.
+
+#: Where each half of a sheet lives in a document. `pointBuy` is a top-level block; a life path's own
+#: sheet is nested inside it, so a placement is a path rather than a key.
+HAND_HOLDER_BY_HALF = {
+    HALF_POINT_BUY: ("pointBuy",),
+    HALF_SHEET: ("lifePath", "sheet"),
+}
+
+#: The kinds a document holds as an array when the sheet has none of that kind yet. Everything else
+#: lives in a mapping, keyed by the line's name or reference. Read off the documents the converter
+#: accepts: gear and languages are arrays, and aptitudes, skills, morphs, traits, sleights,
+#: motivations, reputations and packs are mappings.
+HAND_LIST_KINDS = (SheetEntry.KIND_GEAR, SheetEntry.KIND_LANGUAGE)
+
+#: What a hand-written line may be changed in. `source` is not here: how a line arrived is not
+#: something a person edits. `entry` is not here either -- it follows `reference`, which is.
+HAND_LINE_FIELDS = ("kind", "reference", "payload", "points", "provenance")
+
+
+def _placement_of(sheet, kind, field):
+    """One field of the placement the sheet's own lines of this kind already use, if any.
+
+    Read off the rows rather than decided here, because the converter accepts either container and
+    either half: which one is right is a fact about *this* sheet, not about the kind.
+    """
+    provenance = sheet.entries.filter(kind=kind).values_list("provenance", flat=True).first()
+    value = ((provenance or {}) if isinstance(provenance, dict) else {}).get(field)
+    return value or ""
+
+
+def hand_half(sheet, kind: str) -> str:
+    """The half of the document a new line of this kind belongs in."""
+    return _placement_of(sheet, kind, "half") or HAND_HALF_BY_SOURCE.get(
+        sheet.source, HALF_POINT_BUY
+    )
+
+
+def hand_container(sheet, kind: str) -> str:
+    """Whether a new line of this kind goes into a list or a mapping."""
+    return _placement_of(sheet, kind, "container") or (
+        "list" if kind in HAND_LIST_KINDS else "dict"
+    )
+
+
+def _hand_row(kind, reference, payload, points, half, container):
+    """The row a hand-written line becomes -- **made by the converter**, not assembled here.
+
+    The invariant a hand line has to keep is the one D73's check watches: it has to be a row the
+    converter reads back unchanged. Assembling one field by field is how the first attempt put a
+    dict-container line into a collection this sheet kept as a list, which took the sheet's own gear
+    lines out of the rebuilt document and made the check report a fault. So a one-line document holding
+    the line is read into rows, and the row is whatever comes back, provenance and all.
+    """
+    given = dict(payload or {})
+    # A line read out of an array carries its name as `text`; one read out of a mapping carries it as
+    # `name`. Both have to be able to come back the way they went in, which is why the key is looked
+    # for in either.
+    key = (reference or given.get("name") or given.get("text") or "").strip()
+    if not key:
+        raise ValueError("a line needs a name or a reference")
+    body = {name: value for name, value in given.items() if value is not None and name != "text"}
+    if points is not None:
+        body["points"] = points
+    if reference and not body:
+        # What a line that names a design is: the document states the design, and the reference is the
+        # design's uid dressed the way the sheet states it. An empty mapping here reads back as a line
+        # nothing can read, which is a different thing and not what a link is.
+        body = {"design": {"uid": reference}}
+    says_more_than_a_name = any(name != "name" for name in body)
+    # A mapping is what a line that says more than a name looks like; a bare string is what a custom
+    # line in an array looks like, and what the converter reads back as text.
+    value = body if (says_more_than_a_name or container == "dict") else (given.get("name") or key)
+
+    document: dict = {}
+    block = document
+    for step in HAND_HOLDER_BY_HALF.get(half, HAND_HOLDER_BY_HALF[HALF_POINT_BUY]):
+        block = block.setdefault(step, {})
+    block[LINE_FIELDS[kind]] = {key: value} if container == "dict" else [value]
+
+    rows = document_to_rows(document, source=SheetEntry.SOURCE_HAND_SUBMITTED).rows
+    if not rows:
+        raise ValueError("a line nothing can read is not a line")
+    return rows[0]
+
+
+def _hand_write(character, request, viewer, mutate):
+    """One hand-written change: the owner's rule, one row, and the state it produced.
+
+    Owner only, and the rule is the save's own rather than a second copy of it: a viewer who may not
+    see the sheet raises :class:`SheetNotVisible` (404) and one who may read it but not change it raises
+    :class:`SheetNotEditable` (403), exactly as a save does.
+
+    The revision marker is advanced and written in both of its spellings from one read
+    (:func:`stamp_sheet_revision`), and the state is recorded with its diff, so a hand write is a state
+    a timeline can point at like any other change to the record.
+    """
+    visibility = sheet_visibility(character, request, viewer)
+    if not visibility["is_owner"]:
+        raise SheetNotEditable("Only the sheet's owner can change it.")
+    sheet = sheet_of(character)
+    if sheet is None:
+        raise ValueError("this character has no sheet yet: there is nothing to add a line to")
+    before = live_document_of(character)
+    with transaction.atomic():
+        written = mutate(sheet)
+        stamped = stamp_sheet_revision(before, character)
+        sheet.remainder = {**(sheet.remainder or {}), **stamped}
+        sheet.revision = stamped["revision"]
+        sheet.save(update_fields=["remainder", "revision", "updated_at"])
+        changes = record_sheet_revision(
+            character, before, rows_to_document(conversion_of(sheet)), actor=viewer
+        )
+        # See sheet_of(): a relation cache can hold a sheet that no longer matches the row.
+        character._state.fields_cache.pop("sheet", None)
+    return written, changes
+
+
+def _store_hand_row(sheet, row: dict, line=None):
+    """Put a converter-made row on a sheet, creating a line or updating one."""
+    line = line or SheetEntry(sheet=sheet)
+    line.kind = row["kind"]
+    line.reference = row["reference"]
+    line.entry = resolve_entry(row["reference"])
+    line.payload = row["payload"]
+    line.points = row["points"]
+    line.source = SheetEntry.SOURCE_HAND_SUBMITTED
+    line.provenance = row["provenance"]
+    line.save()
+    return line
+
+
+def add_hand_line(character, request, viewer, *, kind, reference="", payload=None, points=None):
+    """Add one line to a sheet by hand. Owner only.
+
+    A `reference` that resolves is linked to its compendium entry, and one that resolves to nothing
+    still gets a line with its reference intact (Q9). A line with no reference at all is a custom line:
+    its name lives in `payload`, and **no** `Ep2Entry` is created, because inventing compendium entries
+    from a sheet is the promotion verb's business rather than the feeder's (D74).
+    """
+    if kind not in dict(SheetEntry.KIND_CHOICES):
+        raise ValueError(f"{kind!r} is not a kind of line a sheet holds")
+
+    def mutate(sheet):
+        row = _hand_row(
+            kind, reference, payload, points, hand_half(sheet, kind), hand_container(sheet, kind)
+        )
+        return _store_hand_row(sheet, row)
+
+    return _hand_write(character, request, viewer, mutate)
+
+
+def change_hand_line(character, request, viewer, line_id, *, fields):
+    """Change what one line says. Owner only.
+
+    `fields` is what to change rather than the whole line, and its keys are checked against
+    `HAND_LINE_FIELDS`: a caller cannot set `source`, and cannot set `entry`, which follows `reference`.
+    The row is rebuilt through the converter like a new one, because the document's value is where a
+    line's number lives -- setting `points` on the row alone would leave the document saying what it
+    said before, and the change would be invisible.
+    """
+    unknown = sorted(set(fields) - set(HAND_LINE_FIELDS))
+    if unknown:
+        raise ValueError("a line cannot be changed in these ways: " + ", ".join(unknown))
+    if "kind" in fields and fields["kind"] not in dict(SheetEntry.KIND_CHOICES):
+        raise ValueError(f"{fields['kind']!r} is not a kind of line a sheet holds")
+    if "payload" in fields and not isinstance(fields["payload"], dict):
+        raise ValueError("a line's payload is a mapping")
+
+    def mutate(sheet):
+        line = sheet.entries.get(pk=line_id)
+        kind = fields.get("kind", line.kind)
+        row = _hand_row(
+            kind,
+            fields.get("reference", line.reference),
+            fields.get("payload", line.payload),
+            fields.get("points", line.points),
+            hand_half(sheet, kind),
+            hand_container(sheet, kind),
+        )
+        if "provenance" in fields:
+            row["provenance"] = fields["provenance"]
+        return _store_hand_row(sheet, row, line=line)
+
+    return _hand_write(character, request, viewer, mutate)
+
+
+def remove_hand_line(character, request, viewer, line_id):
+    """Take one line off a sheet. Owner only.
+
+    A line that is not on this sheet raises ``SheetEntry.DoesNotExist``, and because the change and its
+    revision are one transaction, nothing is recorded when it does.
+    """
+    def mutate(sheet):
+        line = sheet.entries.get(pk=line_id)
+        line.delete()
+        return None
+
+    return _hand_write(character, request, viewer, mutate)
 
 
 def sheet_embed_payload(character: GeneratedCharacter, request, viewer) -> dict[str, Any]:

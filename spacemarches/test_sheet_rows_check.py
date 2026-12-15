@@ -39,7 +39,7 @@ class SheetRowsCheckTests(TestCase):
         ensure_dossier_for_character(self.character)
         # One reference the compendium answers to, and RICH also carries one nothing does.
         Ep2Entry.objects.create(
-            entry_id="activeSkill:ep-crb:7O13YYJMcejRbw1T",
+            entry_id="7O13YYJMcejRbw1T",
             name="Fray",
             category=Ep2Entry.CATEGORY_SKILL,
             pack="ep-crb",

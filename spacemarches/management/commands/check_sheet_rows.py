@@ -29,18 +29,6 @@ from spacemarches.services.sheet_entry_service import (
     rows_to_document,
 )
 
-#: What a round trip has to preserve. `source` is excluded because it is which of D72's four methods
-#: handed the document over and `document_to_rows` stamps one value on every row it makes, so a sheet
-#: whose lines arrived by two routes would report a fault that is not one. `entry` is excluded because
-#: it is a link the writer derives, not something the document carries.
-COMPARED = tuple(field for field in ROW_FIELDS if field != "source")
-
-
-def comparable(rows) -> list[tuple]:
-    """The document-bearing fields of a conversion's rows, in document order."""
-    return [tuple(row.get(field) for field in COMPARED) for row in rows]
-
-
 class Command(BaseCommand):
     help = (
         "Report a sheet's rows: the three faults (round trip, marker, owner) and three counts "
@@ -86,13 +74,20 @@ class Command(BaseCommand):
             rebuilt = rows_to_document(conversion)
             counts["rows"] += len(conversion.rows)
 
-            # 1. The converter's canary: what it rebuilt has to read back the same way. This is about
-            #    the pair, not about the sheet -- the rows are the record, so a sheet that differs
-            #    from the document it started as is not a fault, and this deliberately cannot see it.
+            # 1. The converter's canary: the document rebuilt from the rows has to read back into the
+            #    same document. This is about the pair, not about the sheet -- the rows are the record,
+            #    so a sheet that differs from the document it started as is not a fault, and this
+            #    deliberately cannot see it.
+            #
+            #    Compared as documents rather than as row lists, which D74 had to correct: a writer that
+            #    holds one line appends its row at the end of the row list, while the document it belongs
+            #    in comes back with that line inside its own collection, so a row-list comparison reported
+            #    a fault for a change that was perfectly sound. Documents also have no `source` in them,
+            #    which retires the exclusion this check used to need for that field.
             again = document_to_rows(
                 rebuilt, source=conversion.source or SheetEntry.SOURCE_POINTBUY
             )
-            if comparable(again.rows) != comparable(conversion.rows) or again.remainder != conversion.remainder:
+            if rows_to_document(again) != rebuilt:
                 faults.append(
                     f"sheet {sheet.pk}: the rows do not survive a round trip through the document"
                 )
