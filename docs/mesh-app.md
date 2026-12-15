@@ -7383,3 +7383,52 @@ silence about characters (§72.3) and the fuller copy pass are the following sli
    sheet page, not MeshNet.
 5. That card does not say "Sheet on file" when there is no sheet.
 6. Signed out, neither door writes anything.
+
+### 73.6 As built (2026-12-15)
+
+**The code.**
+
+- `spacemarches/views.py` — `dossier_list`'s POST takes an explicit `intent`. `intent=character` creates the
+  `GeneratedCharacter` (owner, name, source Point-Buy (v2), status Draft, empty document), gives it its hub
+  through `ensure_dossier_for_character`, and redirects to that hub; anything else is the record path,
+  unchanged. `_dossier_console_context` now records, per character, `has_sheet` (`sheet_of(ch) is not None`),
+  and for the primary character `primary_has_sheet` and `primary_visible`, both read off the same
+  `sheet_states` entry.
+- `spacemarches/services/dossier_hub_service.py` — `_sheet_instrument` gained `primary_has_sheet` and
+  `primary_visible`. Its owner branch is now nested, so every case that existed before behaves exactly as it
+  did and **one** case changes: an owner whose primary character has no `Sheet` row but may read it gets that
+  character's sheet page as the card's primary ("Start the sheet"), with MeshNet left as an action beside it.
+  `_sheet_entries` no longer calls a character with no `Sheet` row "Sheet on file" — its state is the
+  summary's concept if there is one, otherwise "No sheet yet".
+- `spacemarches/templates/spacemarches/dossier_list.html` — the character door is a panel above the record
+  disclosure, with its own field ids so both forms' labels still point at one control each. The disclosure is
+  relabelled ("a location, a threat, an intake recruit") and its help no longer points at a "there" that does
+  not exist.
+
+**Two corrections made while building it, and one of them was the suite's.**
+
+1. **The first version of the card's new branch ignored the embed service's opinion.** It offered the sheet
+   page to a viewer who owns the *dossier* but may not read the *sheet* — exactly the case
+   `test_hub_surface.UnclaimedSheetDoorTests.test_a_viewer_who_may_not_read_it_is_offered_no_link` exists for,
+   which failed with `'/spacemarches/dossier/i_curi/sheet/1/' unexpectedly found in the following response`.
+   The pin was right: the hub links only what the embed service would open. The new branch now requires
+   `primary_visible` — that service's answer, read off the same entry the hub already builds.
+2. **A copy pin failed for the right reason.** `DossierListFramingTests.test_the_empty_record_path_survives_for_discord_intake`
+   looked for "Open an empty record", the label this slice replaced. It was updated in place with the new
+   reason recorded where the old claim was, rather than edited away.
+
+**Non-vacuity, measured.** Two one-token mutations, each run and reverted. Making the character branch
+unreachable (`== "character"` → `== "no-such-intent"`) fails **4 of the 6** new pins — the two that survive are
+the ones about the other door, which is the point of having them. Flipping the card's new condition fails
+**exactly pin 4**, the pin written for it. Restored, all six green.
+
+**Numbers, and a hazard found while taking them.** 2050 tests, `--parallel auto`, OK (skipped=1, expected
+failures=1), twice. **Serial collects the same 2050 and reports 12 errors the parallel run does not.** This
+project's documented invocation is `--parallel auto` (`AGENTS.md`), so the hazard is in running it serially;
+I have **not** bisected it, and it is recorded here rather than explained away. The two D79 mutations and the
+pin update were all measured under `--parallel auto`.
+
+Reconciling the counts turned up a trap worth keeping: the run that reported **2047** was the run with two
+failing tests, and the fixed tree reports **2050** — while committed test methods at HEAD are **2044** plus
+this slice's **6**, which is exactly 2050. So a failing parallel run reports fewer tests than it collected,
+and comparing "Ran N" across a failing run and a passing one means nothing. `makemigrations --check` clean.

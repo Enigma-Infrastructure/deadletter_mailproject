@@ -41,12 +41,37 @@
   </form>
 </div>
 
-<details class="sm-panel" style="margin: 1rem 0;">
-  <summary style="cursor: pointer; font-weight: 600;">Open an empty record (Discord intake, or a character with no sheet yet)</summary>
+<div class="sm-panel" style="margin: 1rem 0;">
+  <h2 style="font-size: 1.05rem; margin-bottom: 0.4rem;">Start a character</h2>
   <p class="text-muted" style="margin: 0.5rem 0 0; font-size: 0.85rem;">
-    This creates a dossier with no character behind it, which is what the Discord intake flow
-    needs for a recruit who has not generated a sheet yet. If you have a character &mdash; or
-    want one &mdash; start there instead and its hub will already exist.
+    A character brings its own record &mdash; its hub, the questionnaires, and the sheet you write
+    on. The sheet begins with the first line you write on it, so there is nothing to set up first.
+  </p>
+  <form method="post" action="{% url 'spacemarches:dossier_list' %}" style="margin-top: 0.85rem;">
+    {% csrf_token %}
+    <input type="hidden" name="intent" value="character">
+    <div class="form-group">
+      <label for="id_character_create_name">Character Name / Callsign</label>
+      <input id="id_character_create_name" type="text" name="character_name" required maxlength="160" placeholder="e.g. Dr. Elena Vance // 'Specter'">
+    </div>
+    <div class="form-group">
+      <label for="id_character_create_voice">Narrative Voice</label>
+      <select id="id_character_create_voice" name="narrative_voice">
+        {% for val, label in voice_choices %}
+          <option value="{{ val }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn">Start this character</button>
+  </form>
+</div>
+
+<details class="sm-panel" style="margin: 1rem 0;">
+  <summary style="cursor: pointer; font-weight: 600;">Open a record with no character behind it (a location, a threat, an intake recruit)</summary>
+  <p class="text-muted" style="margin: 0.5rem 0 0; font-size: 0.85rem;">
+    This creates a dossier with no character behind it, which is what a location, a threat, or the
+    Discord intake flow for a recruit needs. If you want a character instead, use
+    <strong>Start a character</strong> above &mdash; its hub comes with it.
   </p>
   <form method="post" action="{% url 'spacemarches:dossier_list' %}" style="margin-top: 0.85rem;">
     {% csrf_token %}

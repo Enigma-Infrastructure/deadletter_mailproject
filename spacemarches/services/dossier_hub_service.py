@@ -352,11 +352,21 @@ def _sheet_entries(sheet_states: list[dict[str, Any]], *, sheet_url) -> list[dic
             "public" if sheet.public_view else "private",
         ]
         concept = summary.get("concept")
+        # "Sheet on file" is a claim about a `Sheet` row, while this loop walks
+        # `GeneratedCharacter` rows. A character exists from the moment it is created; its sheet
+        # begins with its first written line (D77). Calling a character with no sheet "on file"
+        # is the conflation D79 took out of this card.
+        if concept:
+            state_label = concept
+        elif item.get("has_sheet"):
+            state_label = "Sheet on file"
+        else:
+            state_label = "No sheet yet"
         entries.append(
             {
                 "label": sheet.character_name,
                 "url": sheet_url(sheet),
-                "state": concept or "Sheet on file",
+                "state": state_label,
                 "tone": TONE_OK if sheet.status == GeneratedCharacter.STATUS_COMPLETED else TONE_WARN,
                 "meta": [m for m in meta if m],
             }
@@ -373,6 +383,8 @@ def _sheet_instrument(
     meshnet_url: str,
     is_owner: bool,
     primary_sheet=None,
+    primary_has_sheet: bool = False,
+    primary_visible: bool = True,
 ) -> dict[str, Any]:
     entries = _sheet_entries(sheet_states, sheet_url=sheet_url)
     if not sheets:
@@ -399,8 +411,16 @@ def _sheet_instrument(
         # For the owner of a sheet the action is the point of the card: the roster is an
         # inventory, and being sent to an inventory from a character's own page is the detour
         # this hub exists to remove.
-        primary_url, primary_label = sheet_meshnet_url, "Open in MeshNet"
-        actions = [{"label": "Manage roster", "url": roster_url}]
+        if primary_has_sheet or not primary_visible:
+            primary_url, primary_label = sheet_meshnet_url, "Open in MeshNet"
+            actions = [{"label": "Manage roster", "url": roster_url}]
+        else:
+            # No sheet yet, and this viewer may read it, so there is nothing in MeshNet to open.
+            # The surface that already works is the server's own sheet page, where the first line
+            # written on it starts the sheet (D77); MeshNet stays an action beside it rather than
+            # the door in front of it (D79). `primary_visible` is the embed service's opinion,
+            # because the hub links only what that service would open.
+            primary_url, primary_label = sheet_url(primary_sheet), "Start the sheet"
     elif is_owner:
         primary_url, primary_label = roster_url, "Manage roster"
     elif entries:
@@ -498,6 +518,8 @@ def build_dossier_hub(
             meshnet_url=urls["meshnet"],
             is_owner=is_owner,
             primary_sheet=console.get("primary_sheet"),
+            primary_has_sheet=console.get("primary_has_sheet", False),
+            primary_visible=console.get("primary_visible", True),
         ),
         _records_instrument(
             sections=sections,

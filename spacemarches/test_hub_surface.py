@@ -269,8 +269,12 @@ class DossierListFramingTests(HubSurfaceTestCase):
     def test_the_empty_record_path_survives_for_discord_intake(self):
         self.client.force_login(self.owner)
         response = self.client.get(reverse("spacemarches:dossier_list"))
-        # The form stays reachable, relabelled, because a Discord recruit may have no sheet yet.
-        self.assertContains(response, "Open an empty record")
+        # The form stays reachable, relabelled again. It said "Open an empty record (Discord
+        # intake, or a character with no sheet yet)" until D79, which is a label for two internal
+        # cases; it now names the records it is actually for -- a location, a threat, an intake
+        # recruit -- because D79 put a character door beside it and the two have to be told apart.
+        self.assertContains(response, "Open a record with no character behind it")
+        self.assertContains(response, "a location, a threat, or the")
         self.assertContains(response, "Discord intake")
 
 

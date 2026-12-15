@@ -145,6 +145,7 @@ from .services.dossier_service import (
     STARDATE_ERA_POST_FALL,
     _normalize_existing_record,
     compute_dossier_stats,
+    ensure_dossier_for_character,
     export_dossier_markdown,
     generate_discord_link_code,
     get_dossier_progression_summary,
@@ -1185,6 +1186,23 @@ def dossier_list(request):
             messages.error(request, "Character name is required.")
             return redirect("spacemarches:dossier_list")
 
+        if (request.POST.get("intent") or "record").strip().lower() == "character":
+            # The door the character path needs (D79): the character comes first and its hub
+            # follows, which is the order `ensure_dossier_for_character` was written for -- "A
+            # character is provisioned a hub when it comes into being". The not-a-character
+            # record below keeps the other order, because a location or a threat is not a
+            # character that has lost its sheet: it is a record with no character at all.
+            character = GeneratedCharacter.objects.create(
+                user=request.user,
+                character_name=character_name[:160],
+                source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+                status=GeneratedCharacter.STATUS_DRAFT,
+            )
+            dossier = ensure_dossier_for_character(character, narrative_voice=narrative_voice)
+            # Deliberately no Sheet row: a sheet starts from its first written line (D77), so the
+            # new character's sheet page opens on the editor with nothing on it yet.
+            return redirect("spacemarches:dossier_hub", slug=dossier.slug)
+
         base_slug = slugify(character_name)[:140] or "character"
         slug = base_slug
         counter = 1
@@ -1440,6 +1458,7 @@ def _dossier_console_context(request, dossier: CharacterDossier, *, by_id: bool)
     # (admin override) see protected sheets as locked cards. ST-only access is
     # logged when a Storyteller views a non-owner's sheet.
     sheet_states = []
+    primary_state = None
     for ch in linked_characters:
         state = protection_state(ch, request, viewer=request.user)
         # One opinion about this sheet's visibility, held by the service that answers the
@@ -1455,7 +1474,18 @@ def _dossier_console_context(request, dossier: CharacterDossier, *, by_id: bool)
                 viewer=request.user,
                 protection_type=GeneratedCharacter.PROTECTION_ST_ONLY, note="Section view",
             )
-        sheet_states.append({"sheet": ch, "visible": visible, "protection": state})
+        item = {
+            "sheet": ch,
+            "visible": visible,
+            "protection": state,
+            # A `Sheet` row is not the same thing as a character, and the card has to say
+            # which it means: `sheet_of` queries on purpose, because the reverse accessor
+            # can answer with a stale cache (D77).
+            "has_sheet": sheet_of(ch) is not None,
+        }
+        if primary_sheet is not None and ch.pk == primary_sheet.pk:
+            primary_state = item
+        sheet_states.append(item)
 
     linked_sheet_pks = [ch.pk for ch in linked_characters]
     log_q = Q(target_kind=ProtectionAccessLog.TARGET_DOSSIER, target_pk=dossier.pk)
@@ -1492,6 +1522,11 @@ def _dossier_console_context(request, dossier: CharacterDossier, *, by_id: bool)
         "is_owner_view": is_owner_view,
         "is_admin_override": dossier.user_id != request.user.pk,
         "primary_sheet": primary_sheet,
+        # Both facts the sheets card needs about the character it leads with are already in
+        # `sheet_states`: whether a `Sheet` row exists, and whether this viewer may read it
+        # (the embed service's opinion, not the hub's).
+        "primary_has_sheet": bool(primary_state) and primary_state["has_sheet"],
+        "primary_visible": bool(primary_state) and primary_state["visible"],
         "sheet_context": sheet_ctx,
         "pending_sheet_changes": pending_sheet_changes,
         "linked_censuses": linked_censuses,
