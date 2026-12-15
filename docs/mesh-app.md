@@ -7873,3 +7873,107 @@ The strings that are about a *sheet* rather than about a record stay as they are
 JSON placeholder copy ("MeshNet renders the character's numbers here…"), which only appears when a sheet
 exists, and a sheet belongs to a character. Hiding the character instruments from a non-character record,
 and filtering the list by kind, remain unbuilt.
+
+## 78. Brief and as-built — the serial suite's fourteen errors, run to ground (2026-12-15)
+
+### 78.1 What was standing
+
+A note carried for several sessions: *"Serial run reports 12 errors not seen in parallel — still
+unbisected."* It was carried as a test-quality question, which is what it turned out to be, but not the
+way the note assumed.
+
+### 78.2 The measurement
+
+A full serial run of the D81 tree: `Ran 2063 tests in 564.199s`, **FAILED (errors=14, skipped=1, expected
+failures=1)**. Fourteen, not twelve — the count in the note was itself stale, which is the hazard §73.6
+records from the other direction: the count series is not a source, the tree that ran is.
+
+### 78.3 What the errors were
+
+All fourteen sat in **one module**, `spacemarches/test_hex_submission.py`, in six of its classes, and all
+fourteen had the same shape:
+
+```
+ValueError: Content-Type header is "text/html; charset=utf-8", not "application/json"
+```
+
+raised from the module's own helper, `post_json` (line 36), on `response.json()`. The API had answered
+HTML where the tests expect JSON.
+
+### 78.4 The cause
+
+The serial run's log carries **15 `Throttled` warnings**, 13 of them
+`POST /spacemarches/api/hex/<code>/submissions/` — one per failing test — and one
+`GET /spacemarches/api/meshnet/packs/`.
+
+`ApiThrottleMiddleware` (`deadletter_mailproject/middleware.py:75`) counts requests through
+`letters.ratelimit.check_rate_limit`, keyed per authenticated user or per IP, and pairs a burst ceiling
+(120 requests / 60s) with a sustained one (1200 / 3600s). Those counters live in Django's **cache**, and
+`CACHES` is `LocMemCache` — per process, and outliving every test. A test database rolls back; a process
+cache does not.
+
+So the endpoint answered its 429 page, whose body is the rendered `429.html` with
+`Content-Type: text/html`, exactly where an authenticated POST expected JSON. The helper then raised
+instead of reporting the API's answer, which is why fourteen tests that are about rulings, ratings,
+withdrawal and evidence all failed as one error type and none of them was about what its name says.
+
+**Why `--parallel auto` never saw it.** Each worker process holds its own cache and runs a fraction of the
+run's traffic, so no worker ever spends the budget. One process running 2063 tests does. This is the
+inverse of the §73.6 lesson: there, a parallel count lied about the tree; here, a parallel *green* hid a
+serial red, and for the same underlying reason — the run environment is part of the measurement.
+
+**What it was not.** Not one polluting module. Measured in isolation and in pairs, all green:
+
+| run | result |
+|---|---|
+| `spacemarches.test_hex_submission` alone | 75 tests, OK |
+| + `letters.test_screening_and_ratelimit` | 84 tests, OK |
+| + `accounts.test_hardening` | 84 tests, OK |
+| + `accounts.test_registration` | 82 tests, OK |
+| + `spacemarches.test_api_caching` | 82 tests, OK |
+
+The budget is spent by the *volume* of a whole run, not by any one predecessor, which is why five
+sessions of bisecting by module found nothing.
+
+### 78.5 The fix
+
+The repository's own idiom, given a name. `SubmissionTestCase._clear_throttle_budget()` calls
+`cache.clear()` at the top of `setUp` — the same thing `spacemarches/test_api_caching.py` already did,
+for the same reason — and the four sibling modules that POST to the same endpoint
+(`test_hex_claim_evidence`, `test_hex_duplicate_evidence`, `test_hex_ruling_reason`, `test_hex_unclaim`)
+clear it in their fixtures with one line pointing back at the reason.
+
+### 78.6 The pins, and their non-vacuity
+
+`ThrottleBudgetTests` in `spacemarches/test_hex_submission.py`, two pins:
+
+- `test_the_fixture_clears_counters_a_previous_test_left_spent` — spends both of a user's counters, runs
+  the guard, asserts the keys are gone. This is the pin that fails if the guard is removed.
+- `test_a_spent_budget_is_what_the_helpers_json_call_dies_on` — with the burst counter spent, the POST
+  answers **429** and `Content-Type: text/html`. This pins the *mechanism*, not the guard, so it is
+  expected to survive the guard's removal.
+
+Non-vacuity, measured: with the guard's body replaced by `pass`, pin 1 fails
+(`AssertionError: 1000000 is not None`) and pin 2 passes. Both halves of that are correct.
+
+### 78.7 The measurement after
+
+| run | before | after |
+|---|---|---|
+| serial, whole suite | `Ran 2063 tests`, **FAILED (errors=14)** | `Ran 2076 tests in 478.498s`, **OK** (skipped=1, expected failures=1) |
+| `--parallel auto` | 2069 tests, OK | 2076 tests in 56.902s, OK |
+| `Throttled` lines in the log | 15 | 2 |
+
+The two surviving throttle warnings are tests that test the throttle, which is what should happen. Suite
+**2076** = 2074 at D83 plus the two pins.
+
+### 78.8 Not fixed
+
+- **The accumulation itself.** Any test that speaks to a throttled API path can still meet a budget spent
+  by the tests before it. Today's guard is per fixture, in the five modules known to POST to the hex
+  endpoints — the module that failed, and its four siblings.
+- **The MeshNet evidence.** The same log shows `GET /spacemarches/api/meshnet/packs/` throttled, so
+  MeshNet's tests can meet this too. That module was not touched, because it did not fail and fixing it
+  would be a guess about which test needed the budget.
+- **A green `--parallel` is still not evidence of a green serial run** for anything that touches
+  process-wide state — the cache today, and whatever else is found next.

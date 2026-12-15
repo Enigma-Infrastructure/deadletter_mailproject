@@ -30,6 +30,7 @@ import json
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
+from django.core.cache import cache
 from django.test import RequestFactory, TestCase
 
 from spacemarches.hex_views import _board_payload, api_hex_submissions
@@ -53,6 +54,10 @@ class UnclaimFixture(TestCase):
     """One `goals_map` board, radius 3, one member."""
 
     def setUp(self):
+        # The API throttle counts requests in the process cache, which outlives a test: a
+        # full serial run spends the budget and this POST meets the 429 page instead of
+        # JSON (see test_hex_submission.ThrottleBudgetTests).
+        cache.clear()
         self.owner = User.objects.create_user(username="owner", password="pw", is_staff=True)
         self.player = User.objects.create_user(username="player", password="pw")
         self.session = hex_engine.create_hex_session(

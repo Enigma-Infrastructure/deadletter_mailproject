@@ -25,6 +25,7 @@ import json
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
+from django.core.cache import cache
 from django.test import RequestFactory, TestCase
 
 from spacemarches.hex_views import api_hex_submissions
@@ -52,6 +53,10 @@ class DuplicationFixture(TestCase):
     """One `goals_map` board, radius 3: the centre open, one participant who has marked it."""
 
     def setUp(self):
+        # The API throttle counts requests in the process cache, which outlives a test: a
+        # full serial run spends the budget and this POST meets the 429 page instead of
+        # JSON (see test_hex_submission.ThrottleBudgetTests).
+        cache.clear()
         self.owner = User.objects.create_user(username="owner", password="pw", is_staff=True)
         self.player = User.objects.create_user(username="player", password="pw")
         self.other = User.objects.create_user(username="other", password="pw")

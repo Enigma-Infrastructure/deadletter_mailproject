@@ -20,6 +20,7 @@ import json
 import unittest
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import Client, TestCase
 from django.urls import reverse
 
@@ -41,6 +42,10 @@ class ClaimEvidenceTests(TestCase):
     """One shared board, one player, and the claim endpoint that now takes evidence with it."""
 
     def setUp(self):
+        # The API throttle counts requests in the process cache, which outlives a test: a
+        # full serial run spends the budget and this POST meets the 429 page instead of
+        # JSON (see test_hex_submission.ThrottleBudgetTests).
+        cache.clear()
         self.owner = User.objects.create_user(username="owner", password="pw")
         self.player = User.objects.create_user(username="player", password="pw")
         # `bingo_standard` is a *shared* board, which is the mode the evidence path works in: a
@@ -187,6 +192,10 @@ class KnockoutBoardEvidenceTests(TestCase):
     """
 
     def setUp(self):
+        # The API throttle counts requests in the process cache, which outlives a test: a
+        # full serial run spends the budget and this POST meets the 429 page instead of
+        # JSON (see test_hex_submission.ThrottleBudgetTests).
+        cache.clear()
         self.owner = User.objects.create_user(username="k-owner", password="pw")
         self.player = User.objects.create_user(username="k-player", password="pw")
         self.session = make_session(

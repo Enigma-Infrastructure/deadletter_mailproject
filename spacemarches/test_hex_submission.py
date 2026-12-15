@@ -15,6 +15,7 @@ from datetime import datetime, timezone as dt_timezone
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import Client, TestCase
 from django.urls import reverse
 
@@ -39,7 +40,19 @@ def post_json(client, url, payload):
 class SubmissionTestCase(TestCase):
     """A board with one empty node, one catalogue item, and the people the rules distinguish."""
 
+    def _clear_throttle_budget(self):
+        """Give this test the API throttle's whole budget back.
+
+        `ApiThrottleMiddleware` counts requests in the process cache, not in the test database, so
+        the counts survive a `TestCase` rollback: in a full serial run the run's own traffic spends
+        them and these POSTs answer the throttle's 429 *HTML* page, on which `post_json`'s
+        `response.json()` raises instead of reporting the API's answer. Cleared for the same reason
+        `test_api_caching` clears it.
+        """
+        cache.clear()
+
     def setUp(self):
+        self._clear_throttle_budget()
         self.owner = User.objects.create_user(username="owner", password="pw")
         self.charter = User.objects.create_user(username="charter", password="pw")
         self.other = User.objects.create_user(username="other", password="pw")
@@ -138,6 +151,32 @@ class SubmissionTestCase(TestCase):
 
     def rows(self):
         return list(HexTileSubmission.objects.order_by("id"))
+
+
+class ThrottleBudgetTests(SubmissionTestCase):
+    """A test must not inherit the budget an earlier one spent.
+
+    This is what turned the serial suite red while `--parallel auto` stayed green: the throttle's
+    counters live in the process cache rather than in the test database, so they outlive a test,
+    and each parallel worker saw only a slice of the traffic and never ran the budget out.
+    """
+
+    def test_the_fixture_clears_counters_a_previous_test_left_spent(self):
+        for action in ("api_burst", "api_sustained"):
+            cache.set("rl:%s:user:%d" % (action, self.owner.pk), 10 ** 6, 3600)
+        self._clear_throttle_budget()
+        for action in ("api_burst", "api_sustained"):
+            self.assertIsNone(cache.get("rl:%s:user:%d" % (action, self.owner.pk)))
+
+    def test_a_spent_budget_is_what_the_helpers_json_call_dies_on(self):
+        # The failure in the shape it took: the middleware answers with its HTML page, and the
+        # helper's `response.json()` raises on it instead of the test reporting a status.
+        cache.set("rl:api_burst:user:%d" % self.owner.pk, 10 ** 6, 3600)
+        response = self.owner_client.post(
+            self.url("api_hex_submissions"), data="{}", content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 429)
+        self.assertTrue(response.headers["Content-Type"].startswith("text/html"))
 
 
 class ChartSubmissionTests(SubmissionTestCase):
