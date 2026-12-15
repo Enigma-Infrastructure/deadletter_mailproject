@@ -7977,3 +7977,89 @@ The two surviving throttle warnings are tests that test the throttle, which is w
   would be a guess about which test needed the budget.
 - **A green `--parallel` is still not evidence of a green serial run** for anything that touches
   process-wide state — the cache today, and whatever else is found next.
+
+## 79. Walked again — the record kinds on the dev database, after D79–D83 (2026-12-15)
+
+### 79.1 What this is
+
+§72 walked the player's path and produced the gap list that D79 and D80 worked through. This is the same
+walk, run again over the surfaces D79–D83 changed, with all three record kinds live, to see what a player
+and a storyteller now see and what still cannot be done. Rendered through Django's test client against the
+dev database (no dev server restart), not read off the templates.
+
+The records walked: **Curi**, **Blank**, **Test Recruit**, **Nadia Vance** (all `character`), **The Sunken
+Ward** (`location`, `located_in` Nadia Vance), and — created for this walk — **The Hollow Choir**
+(`threat`, dossier pk 9).
+
+### 79.2 What now reads correctly, per kind
+
+D83's rule holds in the live render, on both non-character kinds and not just on the fixtures:
+
+| the page says | a character | a location | a threat |
+|---|---|---|---|
+| "Explorations of this record" / "…of this character" | character | record | record |
+| "the questions that narrativize what this record is" | character | record | record |
+| "No census has been started for this record yet." | character | record | record |
+| "Start a census for this record" | character | record | record |
+| "The record's path through its scenarios" | character | record | record |
+| the no-sheet card line | "this character has a hub…" | "this record has a hub…" | "this record has a hub…" |
+| the kind, on the card and the hub strip | "Kind: Character" | "Kind: Location" | "Kind: Threat" |
+
+And the one door that *could* have been wrong is not: a sheetless location's sheets card says **"Sheets
+belong to characters, and no character stands behind this record yet"**, with no "Start the sheet" link
+(`grep` count 0 for it on that page). D83 kept every instrument on offer and that card is the reason it can:
+the instrument that cannot apply explains itself instead of being hidden.
+
+The relations section is live too: **The Sunken Ward → Located in → Nadia Vance**, with the add form
+offering the other five records and the five link kinds, and "Protection & Review" (None / Secret / ST-Only)
+sitting on the record.
+
+### 79.3 Two errors the walk made, recorded
+
+- The list URL is `/spacemarches/dossier/` — singular, under a page renamed "Dossiers" (D82). The plural
+  `/spacemarches/dossiers/` is a 404, which the first walk hit and reported as a missing page. The rename
+  was copy; the URL was deliberately left alone.
+- The threat was created with `narrative_voice="first_person"`, and its hub then showed the raw
+  `first_person` where the location showed "First-person agent log". That is not a defect:
+  `VOICE_FIRST_PERSON` is `"FIRST_PERSON"`, and `get_narrative_voice_display()` returns the raw value for a
+  value outside the choices. `objects.create()` does not validate choices — the wrong literal was written
+  silently. The row was corrected in place; the lesson is a fixture lesson, not a code one.
+
+### 79.4 The gap list, worst first
+
+**79.4.1 — The list cannot be read by kind.** With five records the list is already a flat newest-first
+column: Threat, Location, Character, Character. Kind is visible per card (D82) but there is no grouping,
+no filter, and no sort by it, so "show me the locations" is a read of every card. This is the one that
+bites the moment a pack is populated, and it is the gap D82 deliberately deferred: a product decision, not
+a label. It needs a decision before code — grouping by kind on the page, a filter control, or both.
+
+**79.4.2 — Relations are written but only read one way.** The hub renders what a record points *at*
+(outgoing). The model carries `incoming_relations` and the clearance gate applies to both directions, but
+no page shows "who is here" — for a location that is the question a storyteller actually has. The data is
+there; the surface is not.
+
+**79.4.3 — The add form cannot seal a link, and does not say what it is linking to.** The target select
+lists display names only, so two records sharing a name would be indistinguishable, and the link can only
+be made public: the model carries the full clearance vocabulary, `relations_for` honours it, and the form
+offers none of it. Deliberately left out of D81 (a relation is not a bare join table, and the gate is
+judged against the source), but it is the difference between populating relationships and populating
+*public* relationships.
+
+**79.4.4 — "0 BIO files" is jargon in a count row.** The chip row reads `0 sheets · 0 censuses · 0 BIO
+files · 0 hidden sub-sheets · 0 rail entries`. Low severity, pure copy, same family as §74's "PACKS".
+
+**79.4.5 — A location and a threat are asked for a Narrative Voice.** Both doors, and the hub strip, carry
+"First-person agent log / Omniscient institutional dossier". For a location this may be exactly right (the
+ward's own log) or it may be character language leaking into a record that has no voice. A question for the
+user, not a defect.
+
+### 79.5 Still unverified
+
+§72.6 — the MeshNet editor's mount on a real point-buy or lifepath export — remains unproven on this box,
+for the reason recorded there: the seven production `dossier_export` files are unfetched and there is no
+Discord app. Nothing in this walk touched it.
+
+### 79.6 The dev database after the walk
+
+Dossier pk 9, **The Hollow Choir**, `threat`, owner `newbie`, no character and no sheet — the third kind,
+for the next walk or the next slice to use. Its voice was corrected to `FIRST_PERSON` in place.
