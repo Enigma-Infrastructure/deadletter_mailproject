@@ -462,6 +462,7 @@ def record_sheet_revision(
     after: dict[str, Any],
     *,
     actor=None,
+    from_revision: int | None = None,
 ) -> list[dict[str, Any]]:
     """Keep the state a change produced, with its account of how it was reached.
 
@@ -478,6 +479,9 @@ def record_sheet_revision(
         document=after,
         changes=changes,
         saved_by=actor if getattr(actor, "is_authenticated", False) else None,
+        # Where a *continued* state came from, when it came from one (D74 slice 2b): `changes` is a
+        # diff against the previous state, which is not the same fact as which state was taken.
+        from_revision=from_revision,
     )
     return changes
 
@@ -487,6 +491,8 @@ def save_sheet_document(
     request,
     viewer,
     document: dict[str, Any],
+    *,
+    from_revision: int | None = None,
 ) -> tuple[GeneratedCharacter, list[dict[str, Any]]]:
     """Persist a sheet document sent by the embedded component. Owner only.
 
@@ -537,7 +543,9 @@ def save_sheet_document(
         if restored:
             stored = {**stored, **restored}
         store_document(saved, stored)
-        changes = record_sheet_revision(saved, before, stored, actor=viewer)
+        changes = record_sheet_revision(
+            saved, before, stored, actor=viewer, from_revision=from_revision
+        )
     return saved, changes
 
 

@@ -2127,6 +2127,48 @@ def dossier_sheet_line_remove(request, slug, sheet_pk, line_id):
 
 
 @login_required
+@require_http_methods(["POST"])
+def character_sheet_continue(request, pk: int, revision: int):
+    """Continue from a past state: a new revision holding that state, on top of the latest.
+
+    Branch, not rewrite (§63.10): the state that was recorded stays exactly as it was, and the person
+    lands on the sheet's own page -- where the editor is -- with the state they chose now the live one.
+    The write is the same save the embedded component posts to, extended by one argument so the new
+    revision records which state it came from. A per-line writer would be a second write path for a
+    whole-document change, and a fork replaces every line.
+
+    The refusals are the writer's own, as everywhere in this family: 404 for a viewer with no part in
+    the record, 403 for one who may read it and not change it.
+    """
+    character = get_object_or_404(
+        GeneratedCharacter.objects.select_related("dossier", "user"),
+        pk=pk,
+    )
+    recorded = get_object_or_404(SheetRevision, character=character, revision=revision)
+    document = recorded.document if isinstance(recorded.document, dict) else {}
+    if not document:
+        raise Http404("That revision has no document to continue from.")
+    try:
+        save_sheet_document(character, request, request.user, document, from_revision=revision)
+    except SheetNotVisible as err:
+        raise Http404(str(err))
+    except SheetNotEditable as err:
+        return HttpResponseForbidden(str(err))
+    messages.success(
+        request, f"Continued from revision {revision}: its state is the sheet's now."
+    )
+    sheet = sheet_of(character)
+    if sheet is None:
+        raise Http404("That character has no sheet to continue into.")
+    return redirect(
+        reverse(
+            "spacemarches:dossier_sheet_embed",
+            kwargs={"slug": character.dossier.slug, "sheet_pk": sheet.pk},
+        )
+    )
+
+
+@login_required
 @require_http_methods(["GET"])
 def character_sheet_revision(request, pk: int, revision: int):
     """One sheet as it was at one revision: the authoritative read, of a past state.
@@ -2187,6 +2229,13 @@ def character_sheet_revision(request, pk: int, revision: int):
             "next_revision": later[0] if later else None,
             "revision_url": reverse(
                 "spacemarches:character_sheet_revision",
+                kwargs={"pk": character.pk, "revision": revision},
+            ),
+            # Continuing from this state is the owner's, and the template shows the button only then.
+            # The action itself is refused by the writer, not by a second copy of the rule here.
+            "can_fork": clearance["is_owner"],
+            "continue_url": reverse(
+                "spacemarches:character_sheet_continue",
                 kwargs={"pk": character.pk, "revision": revision},
             ),
             "review_url": reverse("spacemarches:character_review_by_id", kwargs={"pk": character.pk}),

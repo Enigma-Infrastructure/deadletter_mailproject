@@ -215,6 +215,14 @@ class SheetRevision(models.Model):
     revision = models.PositiveIntegerField(
         help_text="Matches the revision marker stored inside the document.",
     )
+    from_revision = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text=(
+            "The revision this state was continued from, when it was (D74 slice 2b). Null is not a "
+            'fork: zero is already taken by the marker\'s "before the first write".'
+        ),
+    )
     document = models.JSONField(
         default=dict,
         help_text="The whole sheet as it stood after this save.",

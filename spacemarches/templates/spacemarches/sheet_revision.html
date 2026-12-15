@@ -17,6 +17,9 @@
   Revision {{ sheet_revision.revision }} of {{ revision_count }}
   &middot; saved {{ sheet_revision.created_at }}
   {% if sheet_revision.saved_by %}&middot; by {{ sheet_revision.saved_by }}{% else %}&middot; by the server{% endif %}
+  {% if sheet_revision.from_revision is not None %}
+    &middot; continued from <a href="{% url 'spacemarches:character_sheet_revision' pk=character.pk revision=sheet_revision.from_revision %}">revision {{ sheet_revision.from_revision }}</a>
+  {% endif %}
   {% if document_marker %}
     &middot; the document calls itself revision {{ document_marker }}
     {% if marker_mismatch %}<span class="sm-status-flag is-warn">disagrees with the record</span>{% endif %}
@@ -32,6 +35,17 @@
     <a href="{% url 'spacemarches:character_sheet_revision' pk=character.pk revision=next_revision %}">revision {{ next_revision }} &rarr;</a>
   {% endif %}
 </p>
+
+{% if can_fork %}
+  <form method="post" action="{{ continue_url }}" style="margin: 0 0 0.6rem; display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap;">
+    {% csrf_token %}
+    <button class="btn btn-secondary btn-sm" type="submit">Continue from this state</button>
+    <span class="text-muted" style="font-size: 0.8rem;">
+      Takes this state as the sheet's next revision. Nothing recorded here changes, and the sheet's own
+      page is where it is edited.
+    </span>
+  </form>
+{% endif %}
 
 <section class="sm-panel">
   {{ sheet_read_html|safe }}

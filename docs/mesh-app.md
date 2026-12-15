@@ -6953,3 +6953,53 @@ on top of the current one, and then lands the person on the sheet's own page, wh
 
 Parallel branches as a model (a fork is a state reached from an earlier one, not a second live sheet);
 per-line edits of a past state; any change to how a revision renders; and a merge of two states.
+
+
+## 69. D74 slice 2b as built — continuing from a past state (2026-12-14, D74)
+
+§68 is the brief. What landed, and the one thing the first run of the pins got wrong.
+
+### 69.1 The surfaces
+
+A revision's page offers its owner one action: **Continue from this state**. It writes a new revision
+holding *that revision's* document -- taken as it stands, not re-derived from the live sheet -- on top of
+the latest one, records where it came from, and lands the person on the sheet's own page, where the editor
+is.
+
+* `character_sheet_continue` (POST, `.../revision/<n>/continue/`) calls `save_sheet_document(...,
+  from_revision=N)` -- the one save path the embedded component already posts to, extended by one optional
+  argument. A per-line writer would be a second write path for a whole-document change.
+* `SheetRevision.from_revision`, nullable, added by `0045_sheetrevision_from_revision`. Null is not a
+  fork; zero was already taken by the marker's "before the first write". The revision page shows it beside
+  the other facts about that state, as a link back to the state it came from.
+* The button is the owner's (`can_fork`); the action's refusals are the **writer's** own, not a second
+  copy of the rule in the view: 404 for a viewer with no part in the record, 403 for one who may read it
+  and not change it. A refusal writes nothing.
+
+### 69.2 What the pins proved
+
+Eight, all passing: the chosen state becomes the sheet (the pin this slice exists for, asserted by a
+difference that proves the state was *taken* rather than rebuilt); the rows agree with it and D73's three
+faults stay closed; the new revision records `from_revision` while an ordinary save records nothing; a fork
+of an *older* state lands on top of the latest and leaves what came after untouched; the marker advances by
+one in both spellings; a reader who may see history cannot continue from it, and one who may see neither
+gets 404 from the page and the action alike; and a revision with no document is refused rather than
+continued from into an empty sheet.
+
+### 69.3 What the first run found
+
+The play-layer pin failed as written: a **superuser is not the play layer**, and the revision page's
+*visibility* gate is asked before its standing gate -- so a superuser who owns nothing gets a 404 rather
+than a read-only page. The reader the pin needed is a **Storyteller** (`user.is_st`) with the sheet
+`st_only`, which is the one account that may read a record's history without being able to continue from
+it.
+
+Worth recording because "admin" and "the table" are two different standings in this codebase, and the
+difference decides which refusal a reader gets. §68's promise of a play-layer pin is kept by the
+Storyteller, not by the staff flag.
+
+### 69.4 What is still not built, and was not invented
+
+Parallel branches as a model; per-line editing of a past state (a revision is a snapshot, and the action
+lands you on the live sheet, where §66's editor is); merging two states; and any change to how a revision
+renders.

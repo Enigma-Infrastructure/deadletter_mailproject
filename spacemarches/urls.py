@@ -180,6 +180,12 @@ urlpatterns = [
         views.character_sheet_revision,
         name="character_sheet_revision",
     ),
+    # Continue from a state: a new revision holding it, on top of the latest (D74 slice 2b).
+    path(
+        "character/<int:pk>/revision/<int:revision>/continue/",
+        views.character_sheet_continue,
+        name="character_sheet_continue",
+    ),
     path("situations/", views.situation_list, name="situation_list"),
     path("situation/<int:pk>/", views.situation_detail, name="situation_detail"),
     path("census/<int:pk>/review/", views.census_review, name="census_review"),
