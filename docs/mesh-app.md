@@ -7720,3 +7720,18 @@ or Spacemarches content rows; no change to `Situation` or `DossierTimelineEvent`
 edge (the promotion verb's); no renaming of `character_name`; no graph view, autocomplete, or extra link
 kinds. The add form always creates a `none`-clearance relation — the model can carry the other clearance
 kinds and `relations_for` honours them, but there is no UI to set them yet.
+
+### 75.8 Confirmation on the dev database (2026-12-15)
+
+Migration `0048` was applied to the dev database (a runtime artifact, untracked). Walked with the test client
+against that same database, not against the test one:
+
+- Posting the storyteller door with `record_kind=location` returned 302 to `/spacemarches/dossier/the-sunken-ward/`;
+  the record reads back `location` with **no `GeneratedCharacter`** behind it.
+- Posting its add form with `kind=located_in` returned 302 back to the same hub.
+- The hub answered 200 (23,453 bytes) with a **Relations** section, the rendered label "Located in", the target
+  named, and the add form present. One relation in the database: *The Sunken Ward → Nadia Vance | located_in*.
+
+**The browser server on :8811 was not restarted** — it runs `--noreload` and still carries the D79 build, so
+the page will not show this slice until it is restarted. Left alone deliberately: another session may be
+using it. The sealed-target placeholder was checked by pin 5 in the test database, not walked in a browser.
