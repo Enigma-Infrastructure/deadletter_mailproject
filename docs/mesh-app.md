@@ -8033,10 +8033,12 @@ no filter, and no sort by it, so "show me the locations" is a read of every card
 bites the moment a pack is populated, and it is the gap D82 deliberately deferred: a product decision, not
 a label. It needs a decision before code — grouping by kind on the page, a filter control, or both.
 
-**79.4.2 — Relations are written but only read one way.** The hub renders what a record points *at*
-(outgoing). The model carries `incoming_relations` and the clearance gate applies to both directions, but
-no page shows "who is here" — for a location that is the question a storyteller actually has. The data is
-there; the surface is not.
+**79.4.2 — Relations are rendered as if they ran one way only.** ~~The hub renders what a record points *at*
+(outgoing).~~ **Corrected 2026-12-15 by §81.2, which is what the code says it is:** `relations_for` already queries
+both directions and flags `outgoing`. The walk read a hub whose only link was its own, so every row it saw was
+outgoing. What is actually missing is the *rendering*: on the target's page the same row reads "Located in Nadia
+Vance / The Sunken Ward" — the verb in front of the host's own name, the other record dangling after it, and the
+fact reversed. D85 (§81) states the direction, groups the two ends, and decides who may remove a link.
 
 **79.4.3 — The add form cannot seal a link, and does not say what it is linking to.** The target select
 lists display names only, so two records sharing a name would be indistinguishable, and the link can only
@@ -8202,3 +8204,107 @@ the full run, which is exactly what a full run is for.
 
 The roster could not be seen from `newbie`, who is not an admin: `gm_dossier_cards` renders only for a
 staff or ST viewer. It was left exactly as it was.
+
+## 81. Brief — D85: a link states which way it runs, and who may take it away (2026-12-15)
+
+### 81.1 What prompted it, and a correction to it
+
+§79.4.2 recorded: *"Relations are written but only read one way … The model carries
+`incoming_relations` and the clearance gate applies to both directions, but no page shows 'who is here'."*
+**That is wrong, and it is wrong in the direction that matters.** D81's `relations_for`
+(`spacemarches/services/dossier_relation_service.py:32`) already queries both ways —
+`Q(source=dossier) | Q(target=dossier)` — and sets `outgoing` on every row. The walk that produced
+§79.4.2 read the *location's* hub, where the only relation in the dev database is one the location
+owns, so every row it saw happened to be outgoing. The gap is not the query. It is the rendering.
+
+### 81.2 The defect, measured
+
+The dev database holds one link: **The Sunken Ward — Located in → Nadia Vance**. Rendered on the
+*source's* hub it reads:
+
+```
+The Sunken Ward Located in  Nadia Vance
+```
+
+Rendered on the *target's* hub — Nadia's page — the same row reads:
+
+```
+Located in Nadia Vance
+The Sunken Ward
+```
+
+which is not a sentence about the relation at all: the verb has been put in front of the **host page's
+own name**, and the other record dangles after it. The template's branch
+(`dossier_hub.html:305`) is:
+
+```django
+{% if item.outgoing %}{{ dossier.character_name }} {{ item.kind_label }}{% else %}{{ item.kind_label }} {{ dossier.character_name }}{% endif %}
+```
+
+It interpolates the host's name for the outgoing case and then swaps the order for the incoming one,
+without ever saying which end is which. A reader on the target's page is told the opposite of the fact.
+
+### 81.3 What is unpinned, and therefore undecided
+
+D81's seven pins cover the kinds, the two doors, adding (owner and ST yes, stranger no), the unnamed
+placeholder for an unreadable target, duplicates, and the default kind. **Nothing pins the direction,
+and nothing pins who may remove a link.** The second of those has been decided two different ways:
+D81's brief says *"adding and removing require the owner or `runs_the_play_layer`"* of the source, while
+`remove_relation` checks `may_edit_relations(dossier)` — the **page's** record. So today either end's
+owner can delete a link, and the target's owner can delete a claim the source's owner authored. That is
+a defensible rule and an undocumented one; this brief decides it rather than leaving it to whichever end
+happens to be rendered.
+
+### 81.4 The shape
+
+**Rendering: one rule, both directions, and the host end is never named.** Every row reads
+`source → kind → target`, with this page's own end elided to "this record":
+
+- on the source's hub: `this record → Located in → Nadia Vance`
+- on the target's hub: `The Sunken Ward → Located in → this record`
+
+The panel keeps its heading and its add form, and inside it the rows are grouped the way D84 grouped
+the list — a labelled division is cheap and cannot be misread:
+
+- **"This record points at"** — the links this record owns.
+- **"Points at this record"** — the links someone else owns that name this one.
+
+Each group appears only when it has rows; a record with neither keeps today's "No links on this record
+yet."
+
+*The road not taken:* one mixed list with a per-row arrow and no group headings. Smaller diff, but a
+mixed list makes the reader notice which way each row runs, which is exactly what failed here.
+
+**Removal: the linking record's owner, or the play layer.** `remove_relation` checks
+`may_edit_relations(relation.source, viewer)` instead of the page's record, and each row carries its own
+`may_remove` so the control is offered only where it will work. **This is a deliberate tightening**, and
+the argument for the other rule is real: a target's owner might want to stop being pointed at. It is not
+taken because a link is a claim the *linking* record's owner authored — a player must not be able to
+delete the world's statement that their character is missing from the Sunken Ward — and because D81
+already recorded the source-side rule. A target's remedy is the link's own clearance, the record's
+protection, or the play layer, all of which exist.
+
+Clearance is untouched: the source gates who sees the link and each end gates its own name, so an
+unreadable source is still "a record you cannot read" with no link and no title.
+
+### 81.5 Acceptance criteria
+
+1. On the target's hub, an incoming row names the other record **before** the verb and says the far end
+   is this record; on the source's hub the row says the same thing the other way round. *Pin:* the
+   visible sentence, tags stripped, in order — `The Sunken Ward → Located in → this record` and
+   `this record → Located in → Nadia Vance`.
+2. Neither page renders the retired fragment `Located in Nadia Vance` followed by the other name — the
+   order that told the target's reader the opposite.
+3. Each group's heading appears only when that group has rows, and a record with no links at all keeps
+   its "No links on this record yet."
+4. The Remove control is offered to the **source's** owner (and to the play layer) and not to the
+   target's owner; a POST by the target's owner is a 404 rather than a silent deletion. *Pin:* both
+   ends, with the row still present after the refused attempt.
+5. An unreadable source reads "a record you cannot read" on the target's hub, with no link and no title.
+6. Non-vacuity measured: reverse the row rendering and 1–2 fail; reverse the removal check and 4 fails.
+
+### 81.6 Out of scope
+
+The link's clearance *form* (§79.4.3 — the model carries the vocabulary, the add form still makes
+`none`), the target select showing each candidate's kind, and any reciprocal or mirrored relation: a
+link stays one-way in the model, and both ends reading it is a view of one arrow, not two arrows.
