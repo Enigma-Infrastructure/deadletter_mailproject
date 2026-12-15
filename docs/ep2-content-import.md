@@ -414,3 +414,82 @@ genuinely undecided: `beamWeapon` (6), `kineticAmmo` (16), `exovirusSubstrain` (
   and whether the corpus arrives as its own design pack or feeding the official one.
 
 *Measured with `manage.py measure_corpus_coverage --corpus /path/to/ep2e-compendium`, 2026-12-14.*
+
+
+## 11. Brief — the corpus lane's import (D75, 2026-12-14)
+
+§10 measured the corpus. This is what building it means, and the one thing that has to be decided before
+any of it runs.
+
+### 11.1 What exists (verified 2026-12-14)
+
+* **The door is already built, and it refuses the corpus as it stands.** `manage.py import_ep2_csv --file
+  entries.csv --pack <slug> --user <name>` reads one file through `services/ep2_csv_service.py`, which
+  names eleven columns (`CSV_COLUMNS`) and treats **any other column as an error**: `"Unknown column(s).
+  Expected: …"`. Every corpus file carries nine columns the lane does not know
+  (`long_description`, `source`, `page`, `editor_note`, …), so today every one of them is refused outright.
+* **The corpus is otherwise already this template.** Its `SCHEMA.md` says the first fifteen columns are
+  shared and fixed, and checked against the code, **its first eleven are `CSV_COLUMNS` exactly, in the
+  lane's order** -- the lane is missing nothing and the corpus is offering nine columns more. That is what
+  makes this lane small: it is a projection, not a mapping of sixty-one columns.
+* **The one row write path** is `design_pack_service.create_or_update_custom_entry(user, design_pack, data)`
+  behind `ensure_can_edit_design_pack`: owner or staff, official packs refused, `category` checked against
+  `VALID_ENTRY_CATEGORIES` (the eighteen `CATEGORY_CHOICES`), `name` required, and an `entry_id` that
+  belongs to another pack refused. The bulk door is `import_design_pack_payload(…, target_pack=…)`, capped
+  at 500 entries -- the corpus is 1,100 rows, so it is a run of files, not one payload.
+* **The category per file is fixed** (one value per file, fifteen values), and `entry_type` is the per-file
+  kind. Those are the only two vocabularies in play; §10.1 already counted what the design side's types do
+  (71% land in a choice by camelCase→snake_case alone).
+
+### 11.2 What the slice builds
+
+**`manage.py import_ep2_csv --corpus <dir> --pack <slug> --user <name>`**, extending the existing command
+rather than adding a second one: the file door stays exactly as it is, and the corpus door reads the
+directory, projects each file onto `CSV_COLUMNS`, and feeds the same service. Plus:
+
+* **the category map**, one table with three verdicts -- accepted as-is (`gear`, `morph`, `trait`,
+  `sleight`, `skill`), mapped (`psi-substrain` → `substance`? `ware-package`/`gear-pack` → `gear`), and
+  **refused** (`disorder`, `background`, `career`, `faction`, `interest`, `aptitude-template`,
+  `rep-network` -- lifepath vocabulary that is not a sheet line);
+* **a dry run by default** (the lane's own convention), whose refusal report counts the rows it would
+  refuse, per file, rather than swallowing them;
+* nothing else. No second writer, no new table, no fixture written into the repo.
+
+### 11.3 What has to be decided first, and it is not a code question
+
+**The licence.** The corpus's own `ATTRIBUTION.md` is explicit: the books it is adapted from are
+**CC BY-NC-SA 4.0** -- noncommercial only, attribution to Posthuman Studios required, and derivatives
+shared under the same licence. Importing it puts book text into this site's database and shows it to
+readers, which is exactly the act that licence governs. `AGENTS.md` rule 4 asks for a stated licensing
+decision before licensed material is committed; this is the same question one step earlier -- before it is
+*served*. It is the user's to answer, and it is the reason this brief builds a dry run first.
+
+**Which pack.** Its own, recommended: the corpus is a third-party source, its provenance should be visible
+in the pack it lands in, and `is_official` is written only by migrations and canonical definitions -- an
+import into the official pack would produce a pack `can_edit_design_pack` then refuses to everybody.
+
+**Three collections stay unmapped** (`subStrains`, `reputations`, `motivations`): the corpus's categories
+for them are refused by the model, and widening `CATEGORY_CHOICES` to take `rep-network`/`interest` is not
+this slice -- that is the vocabulary question §10.2 left open.
+
+### 11.4 What will pin it
+
+1. **The projection is exact**: a corpus file projected onto `CSV_COLUMNS` yields the lane's eleven, and
+   the nine extra columns are dropped rather than passed through as errors (the pin that would have caught
+   today's refusal).
+2. **The map is total**: every one of the fifteen corpus categories either lands in a `CATEGORY_CHOICES`
+   value or is refused **by name**, and the refused set is exactly the ten files §10.1 measured.
+3. **A dry run writes nothing**: row counts of `Ep2Entry` and `DesignPack` before and after, as §10's own
+   command pinned.
+4. **A re-run updates in place**: the same corpus twice leaves one entry per key, not two.
+5. **The outcome the lane exists for**: after an import, a sheet line whose reference names an imported
+   key resolves -- `resolve_entry` answers, the sheet shows the name, and `check_sheet_rows` reports no
+   unresolved reference for it. That is the user-visible promise, and the reason the lane is worth the
+   licence question.
+
+### 11.5 Non-goals
+
+Widening `CATEGORY_CHOICES`; committing any corpus file, or a fixture derived from one, into the repo; a
+web door for the corpus (the JSON upload already exists for a pack, and a corpus import is an operator's
+run); the 50 dropped columns as payload (that is the template-extension question §10.2 named); and
+`knowSkill` coverage (285 designs at 2% -- a know-skill stays a note, chosen rather than discovered).
