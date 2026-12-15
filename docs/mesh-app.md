@@ -6384,3 +6384,56 @@ different verbs, so this waits for the user rather than picking.
 
 *Decided by the user:* the two things to build. *Decided here:* three faults, three counts, no repair, an
 exit code that gates, and the inline stating that the rows are the record.
+
+## 62. D72 slice 2b re-scoped — the renderer keeps its document, and the pin at last (`26c49a9`, 2026-12-14)
+
+§54.12 item 4 named slice 2b as "re-pointing the renderer's input", §56 and §57 called it "the renderer
+prefers rows", and §59 left it as "the renderer's *input* rather than its output". Opening it in order to
+build it showed that the slice's premise is wrong, and that what is actually missing is the pin §54.12
+item 3 told us to write *first* and which nothing had written.
+
+**Why the renderer keeps its document.** `sheet_render_service`'s own docstring says it takes a document,
+not a character, and gives the reason: "a revision's stored state renders from itself". The two call sites
+are the proof of it.
+
+| path | what it renders | where |
+|---|---|---|
+| the live sheet page | `component_document(live_document_of(character))` — **the rows** | `views.py:1913` |
+| a past revision's page | `recorded.document` — the snapshot taken when that revision was written | `views.py:2014` |
+
+The user's own decision is that a revision keeps the merged document, so a row set is not a format a past
+revision can be rendered from. A renderer that built its model from rows would therefore have to give up
+the revision page or keep a document path anyway — and what it would remove is one `rows_to_document` per
+live read, which is the adapter rather than an indirection worth paying a page for.
+
+**So D72's read side is closed.** The rows are the record; the live page renders what the rows say, because
+the document it is handed *is* the rebuilt rows; and a revision renders its own snapshot because the user
+decided it keeps one. Slice 2b's code is **deliberately not built** — not "not yet", decided against, on
+the reasoning above.
+
+**What was missing is the pin**, and it exists now (`spacemarches/test_sheet_render_equivalence.py`, 3
+tests). Over eight document shapes — a rich point-buy export, a document that is nothing but lines, a
+lifepath document with its point-buy half, nothing at all, a bare point-buy half, one carrying a `revision`
+marker, a line nothing can read, and a half that is not a mapping — `sheet_view` cannot tell
+`rows_to_document(document_to_rows(document))` from the document. That is a stronger claim than the
+converter's own losslessness pins, because it also holds the *renderer's* reading of the rebuilt shape: the
+wrapper keys, the fallback chains, which key family names a design, and the order the rows come back in.
+Two companions hold the adjacent principles: what a reader sees does not depend on which of the four methods
+handed the document over (`source` is a box fact, D72), and a rebuild keeps the `revision` key, because the
+revision page reads the marker off the snapshot.
+
+**The pin was checked as a canary rather than trusted when it passed.** It passed on the first run, which is
+what a pin written after the fact always does; so the converter was broken on purpose — the last line of
+every document dropped in `document_to_rows` — and five sub-tests failed, naming the documents they are. The
+mutation was reverted and `git diff` on the converter is empty. Worth noting which of the three did *not*
+fail: the source-independence pin, correctly, since both sides of it lose the same line.
+
+**Verified:** full suite 1974 tests OK (skipped=1, expected failures=1); `test_sheet_render_equivalence` 3
+tests OK in 9 ms on its own.
+
+**Next:** the hand-submitted feeder — the sheet builder, and the first writer that holds only *part* of a
+sheet, which is what the recorded per-line `source` merge has been waiting for. It wants its own brief
+(D74). The promotion verb's subject (§61) is still the user's to settle, and it is the import lane's
+question rather than the hand-submitted lane's, which is why D74 can be written without it.
+
+*Decided by the user:* nothing here. *Decided here:* 2b's code is decided against, and the pin is written.
