@@ -791,3 +791,34 @@ official and public, and the two small books are different tiers; the ids follow
 old ids are gone; an id already taken is not stolen; the Storyteller flags are cleared; the `pack`
 field is left alone; the landing pack goes and the notice travels to all four target packs; a row
 with no book stays where it is and keeps the pack alive; and a second run writes nothing.
+
+## 16. The corpus lane, measured again (2026-12-16, reads only)
+
+**What changed was the premise, not the data.** Section 10 called this compendium a corpus "found on this
+box", and `docs/mesh-app.md` §75.2 went further and treated the Armok datafiles as absent. Ari, 2026-12-16:
+*"The CSV's in C:\Users\ariwi\Projects\ep2e-compendium *is* the first set of datafiles from armok."* The set
+has been in the checkout, and imported by D76, the whole time; what was wrong was calling the path unknown.
+Corrected in place in `docs/mesh-app.md` §75.2 and §76.4.
+
+**Measured with `manage.py measure_corpus_coverage --corpus C:/Users/ariwi/Projects/ep2e-compendium`:**
+
+- 15 files, 1,100 rows.
+- **148 rows (13%) would be refused outright** by `Ep2Entry.CATEGORY_CHOICES`: ware-packages 35, disorders
+  20, gear-packs 17, factions 16, interests 16, careers 14, backgrounds 10, aptitude-templates 7,
+  rep-networks 7, psi-substrains 6.
+- Of the 840 designs the vendored MeshNet packs name: **corpus 434 (51%), shipped fixture 284 (33%),
+  neither 378**.
+- **Three of the nine collections a document names have 0 shipped rows and a refused corpus file**:
+  `subStrains` (psi-substrains), `reputations` (rep-networks), `motivations` (interests).
+- 600 of 840 designs (71%) land in `CATEGORY_CHOICES` by case alone; the rest need a hand decision.
+
+**The dev database, measured the same day.** 2,906 `Ep2Entry` rows across 112 packs. Of the corpus's own
+packs, seven have no `Ep2Entry` row at all — aptitude-templates (7), backgrounds (10), careers (14), factions
+(16), interests (16), psi-substrains (6), rep-networks (7) — **76 rows with no destination**. They are the
+lifepath generator's material, and `seed_lifepath_data` reads
+`spacemarches/fixtures/ep2e_lifepath_tables.json` rather than these CSVs; that fixture is unseeded in the dev
+database, where `LifepathTable`, `LifepathEntry` and `LifepathSession` are all 0 rows.
+
+**So the first Armok set is not a coverage problem, it is two decisions:** whether `CATEGORY_CHOICES` widens
+by the ten categories the corpus needs (148 rows), and whether the lifepath tables are generated from these
+CSVs or seeded from the fixture (76 rows, seven packs). Neither is in the link lane that D85–D87 finished.

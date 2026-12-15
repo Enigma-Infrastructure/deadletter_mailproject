@@ -7640,10 +7640,15 @@ is the first thing this slice needs.
 protection/secret machinery, and `DossierSection` uses it with `PROTECTION_TARGET_KIND = "dossier_section"`.
 A link from a public record to an unclaimed one would publish the second record's name just by existing.
 
-**The Armok datafiles here are not Spacemarches content.** The only local Armok datafiles found are the 15
-EP book CSVs in `C:/Users/ariwi/Projects/ep2e-compendium` (1,100 rows; 1,024 imported in D76). No
-Spacemarches-specific file was found on this box, and none is assumed. Recorded verbatim above so the
-content slice can be pointed at the right source later; it is not part of this slice.
+**The Armok datafiles here are not Spacemarches content.** *(Corrected 2026-12-16, marked wrong in place:
+the first sentence of the correction is that they are not absent.)* The 15 EP book CSVs in
+`C:/Users/ariwi/Projects/ep2e-compendium` (1,100 rows) **are** the first set of datafiles from Armok — Ari,
+2026-12-16: *"The CSV's in C:\Users\ariwi\Projects\ep2e-compendium *is* the first set of datafiles from
+armok."* This paragraph was written from a premise that did not hold: the set had been found and imported
+(D76) before the paragraph claimed the datafiles were not on the box, and §76.4 then repeated that as
+"still blocked" for two slices. What survives is the distinction the content lane actually turns on — they
+are EP *system* content, not Spacemarches setting content — together with a measurement of what they do and
+do not reach (`docs/ep2-content-import.md` §16).
 
 ### 75.3 The decision
 
@@ -7782,8 +7787,9 @@ every kind; only the labels around it stop assuming one.
   should have to scan, and this slice is labels.
 - Anything to do with the questionnaire, the census, or the sheets: those stay character-only instruments,
   which is what their own copy already says.
-- The Armok content import. Still blocked: the datafiles are not on this box (§75.2), and no guess replaces
-  the path.
+- The Armok content import. **Not blocked** (corrected 2026-12-16): the datafiles are the compendium CSVs
+  already imported in D76 (§75.2). What is missing is a Spacemarches-specific set, and 76 rows of the existing
+  set have no destination yet.
 
 ### 76.5 Pins (five)
 
