@@ -341,12 +341,23 @@ def validate_rows(design_pack, rows: list[dict[str, str]]) -> tuple[list[dict[st
 def import_csv(user, design_pack, text: str) -> CsvImportResult:
     """Validate the whole file, then write it in one transaction.
 
-    Permission is checked at the door and re-checked inside the transaction, so
-    a refusal of any kind means nothing was written.
+    The file door of the one writer: this is `import_rows` with the file's text parsed first.
+    """
+    return import_rows(user, design_pack, parse_csv(text))
+
+
+def import_rows(user, design_pack, rows: list[dict[str, str]]) -> CsvImportResult:
+    """Validate these rows, then write them in one transaction.
+
+    Both doors come through here: the file door parses a CSV into rows first, and the corpus door
+    projects a foreign corpus onto the lane's columns first (docs/ep2-content-import.md section 11).
+    One writer, so a row cannot be checked one way and written another.
+
+    Permission is checked at the door and re-checked inside the transaction, so a refusal of any
+    kind means nothing was written.
     """
     ensure_can_edit_design_pack(user, design_pack)
 
-    rows = parse_csv(text)
     prepared, errors = validate_rows(design_pack, rows)
     if errors:
         raise CsvImportRefused(errors, rows)

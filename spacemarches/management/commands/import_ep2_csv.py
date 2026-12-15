@@ -16,10 +16,11 @@ from django.contrib.auth import get_user_model
 
 from spacemarches.models import DesignPack, Ep2Entry
 from spacemarches.services.design_pack_service import ensure_can_edit_design_pack
+from spacemarches.services.ep2_corpus_service import project_corpus, read_corpus
 from spacemarches.services.ep2_csv_service import (
     CsvError,
     CsvImportRefused,
-    import_csv,
+    import_rows,
     parse_csv,
     validate_rows,
 )
@@ -39,7 +40,14 @@ class Command(BaseCommand):
     )
 
     def add_arguments(self, parser) -> None:
-        parser.add_argument("--file", required=True, help="Path to the CSV file (UTF-8).")
+        parser.add_argument("--file", help="Path to the CSV file (UTF-8).")
+        parser.add_argument(
+            "--corpus",
+            help=(
+                "Path to a foreign corpus directory (ep2e-compendium): every CSV in it is read, "
+                "projected onto this lane's columns, and imported. Exactly one of --file/--corpus."
+            ),
+        )
         parser.add_argument("--pack", required=True, help="DesignPack slug to import into.")
         parser.add_argument("--user", required=True, help="Username whose permissions are used.")
         parser.add_argument(
@@ -61,13 +69,18 @@ class Command(BaseCommand):
         if user is None:
             raise CommandError(f"No user named '{options['user']}'.")
 
-        path = Path(options["file"])
-        try:
-            text = path.read_text(encoding="utf-8")
-        except OSError as exc:
-            raise CommandError(f"Cannot read {path}: {exc}") from exc
-        except UnicodeDecodeError as exc:
-            raise CommandError(f"{path} is not valid UTF-8 (C9): {exc}") from exc
+        if bool(options["file"]) == bool(options["corpus"]):
+            raise CommandError("Exactly one of --file or --corpus is required.")
+
+        text = ""
+        if options["file"]:
+            path = Path(options["file"])
+            try:
+                text = path.read_text(encoding="utf-8")
+            except OSError as exc:
+                raise CommandError(f"Cannot read {path}: {exc}") from exc
+            except UnicodeDecodeError as exc:
+                raise CommandError(f"{path} is not valid UTF-8 (C9): {exc}") from exc
 
         # The same question the apply path asks, asked at the same point: a --dry-run that
         # reported "rows would import" for a pack this user may not write to was answering a
@@ -77,13 +90,21 @@ class Command(BaseCommand):
         except PermissionError as exc:
             raise CommandError(str(exc)) from exc
 
-        if options["dry_run"] or options["create_only"]:
-            # report path: same validation, no writes
+        # Rows from whichever door, before either path asks anything about them. The corpus door
+        # reports what the category map refused and carries on: a refusal there is a word that was
+        # never a sheet line, not a fault in the rows (section 11).
+        if options["corpus"]:
+            rows, projections = self._corpus_rows(Path(options["corpus"]))
+            self._report_refusals(projections)
+        else:
             try:
                 rows = parse_csv(text)
             except CsvImportRefused as exc:
                 _report(exc.errors, self.stderr)
                 raise CommandError(str(exc)) from exc
+
+        if options["dry_run"] or options["create_only"]:
+            # report path: same validation, no writes
             prepared, errors = validate_rows(pack, rows)
             existing = set(
                 Ep2Entry.objects.filter(
@@ -117,7 +138,7 @@ class Command(BaseCommand):
             # --create-only alone: fall through to the real import, which re-validates.
 
         try:
-            result = import_csv(user, pack, text)
+            result = import_rows(user, pack, rows)
         except CsvImportRefused as exc:
             _report(exc.errors, self.stderr)
             raise CommandError(str(exc)) from exc
@@ -130,3 +151,38 @@ class Command(BaseCommand):
                 f"into '{pack.slug}' ({result.rows} rows)."
             )
         )
+
+    # ------------------------------------------------------------------ the corpus door
+
+    def _corpus_rows(self, directory: Path):
+        """The corpus projected onto this lane's columns, and what the map refused.
+
+        Writes nothing and decides nothing: a refusal is reported and the rest is imported, because a
+        category this lane does not take was never a sheet line rather than a fault in the row.
+        """
+        try:
+            corpus = read_corpus(directory)
+        except ValueError as exc:
+            raise CommandError(str(exc)) from exc
+        projections = project_corpus(corpus)
+        rows: list[dict[str, str]] = []
+        for projection in projections.values():
+            rows.extend(projection.rows)
+        return rows, list(projections.items())
+
+    def _report_refusals(self, projections) -> None:
+        """Say what the map refused, by file and by category, before anything is written."""
+        total = sum(projection.refused_total for _, projection in projections)
+        if not total:
+            return
+        taken = sum(len(projection.rows) for _, projection in projections)
+        self.stdout.write(
+            f"CORPUS: {len(projections)} files, {taken} rows taken, "
+            f"{total} refused by category"
+        )
+        for name, projection in projections:
+            for category, count in sorted(projection.refused.items(), key=lambda item: -item[1]):
+                self.stdout.write(
+                    f"  refused {name:<32} {count:>4} rows  category={category:<18} "
+                    f"{projection.reasons[category]}"
+                )

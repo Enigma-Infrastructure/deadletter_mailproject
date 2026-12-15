@@ -448,9 +448,13 @@ rather than adding a second one: the file door stays exactly as it is, and the c
 directory, projects each file onto `CSV_COLUMNS`, and feeds the same service. Plus:
 
 * **the category map**, one table with three verdicts -- accepted as-is (`gear`, `morph`, `trait`,
-  `sleight`, `skill`), mapped (`psi-substrain` → `substance`? `ware-package`/`gear-pack` → `gear`), and
-  **refused** (`disorder`, `background`, `career`, `faction`, `interest`, `aptitude-template`,
-  `rep-network` -- lifepath vocabulary that is not a sheet line);
+  `sleight`, `skill`), mapped (`disorder` → `trait`, `ware-package` → `gear`, `gear-pack` → `gear`), and
+  **refused** (`background`, `career`, `faction`, `aptitude-template` -- lifepath vocabulary that is
+  not a sheet line -- and `psi-substrain`, `rep-network`, `interest`, the three collections below).
+  *(Corrected 2026-12-14, marked wrong here rather than edited away: this list refused `disorder`
+  and never mentioned `ware-package` or `gear-pack`. The map takes those three, so §10.1's 148
+  refusals are 76 refusals and 72 mapped rows. The corpus's own `entry_type` rides through
+  unchanged, so a mapped row still says what it is. See §12.2.)*;
 * **a dry run by default** (the lane's own convention), whose refusal report counts the rows it would
   refuse, per file, rather than swallowing them;
 * nothing else. No second writer, no new table, no fixture written into the repo.
@@ -467,6 +471,9 @@ decision before licensed material is committed; this is the same question one st
 **Which pack.** Its own, recommended: the corpus is a third-party source, its provenance should be visible
 in the pack it lands in, and `is_official` is written only by migrations and canonical definitions -- an
 import into the official pack would produce a pack `can_edit_design_pack` then refuses to everybody.
+*(Verified 2026-12-14: all four shipped packs are official, so there is no official pack this import
+could go into without changing the permission rule. The corpus's pack is its own, and its slug wants
+to be short -- see §12.3.)*
 
 **Three collections stay unmapped** (`subStrains`, `reputations`, `motivations`): the corpus's categories
 for them are refused by the model, and widening `CATEGORY_CHOICES` to take `rep-network`/`interest` is not
@@ -479,6 +486,9 @@ this slice -- that is the vocabulary question §10.2 left open.
    today's refusal).
 2. **The map is total**: every one of the fifteen corpus categories either lands in a `CATEGORY_CHOICES`
    value or is refused **by name**, and the refused set is exactly the ten files §10.1 measured.
+   *(Corrected 2026-12-14, marked wrong here rather than edited away: the refused set is **seven**
+   files, not ten -- four lifepath and the three collections of §11.3 -- and three more are mapped
+   rather than refused. See §12.2.)*
 3. **A dry run writes nothing**: row counts of `Ep2Entry` and `DesignPack` before and after, as §10's own
    command pinned.
 4. **A re-run updates in place**: the same corpus twice leaves one entry per key, not two.
@@ -486,6 +496,10 @@ this slice -- that is the vocabulary question §10.2 left open.
    key resolves -- `resolve_entry` answers, the sheet shows the name, and `check_sheet_rows` reports no
    unresolved reference for it. That is the user-visible promise, and the reason the lane is worth the
    licence question.
+   *(Corrected 2026-12-14, marked wrong here rather than edited away: a corpus key is a slug and a
+   sheet's design references are MeshNet uids, and nothing reads a compendium entry by name, so an
+   import does **not** make a design nameable on a sheet. What it reaches is the readers that ask
+   the compendium by category -- `get_sheet_morph_choices()` among them. See §12.4.)*
 
 ### 11.5 Non-goals
 
@@ -493,3 +507,68 @@ Widening `CATEGORY_CHOICES`; committing any corpus file, or a fixture derived fr
 web door for the corpus (the JSON upload already exists for a pack, and a corpus import is an operator's
 run); the 50 dropped columns as payload (that is the template-extension question §10.2 named); and
 `knowSkill` coverage (285 designs at 2% -- a know-skill stays a note, chosen rather than discovered).
+
+## 12. The corpus lane's import, as built (2026-12-14)
+
+The door exists and the corpus has been read against it. Nothing was imported: the licence question in
+§11.3 is still open, and a dry run writes nothing, which is how this was checked.
+
+### 12.1 What was built
+
+| file | |
+|---|---|
+| `services/ep2_corpus_service.py` | **new** -- `read_corpus` (the one reader), `CATEGORY_MAP`, `REFUSED_CATEGORIES`, `project_file` / `project_corpus` |
+| `services/ep2_csv_service.py` | `import_rows(user, pack, rows)` is the writer; `import_csv` is it with the text parsed first |
+| `management/commands/import_ep2_csv.py` | `--corpus <dir>` beside `--file` (exactly one of the two), the same `--dry-run` / `--create-only` flags, and a report of what the map refused |
+| `management/commands/measure_corpus_coverage.py` | its private reader is gone; it reads through the service, so a measurement and an import cannot disagree about what the corpus contains |
+| `test_corpus_import.py` | **new** -- twelve pins |
+
+### 12.2 The map, measured against the real corpus
+
+`manage.py import_ep2_csv --corpus <dir> --pack <slug> --user <name> --dry-run` against
+`ep2e-compendium`, 2026-12-14: **15 files, 1,024 rows taken, 76 refused**, and the refusals are the
+seven categories §11.3 names -- four lifepath files (47 rows) and the three collections it left open
+(29 rows). Nothing was written: the dev database's pack, entry and user counts were the same before and
+after.
+
+**§11.2's verdict list was wrong, and is corrected in place above.** It refused `disorder` and never
+mentioned `ware-package` or `gear-pack`. The map takes those three -- a disorder is a trait a character
+carries, a pack of gear is gear -- so §10.1's 148 refusals are 76 refusals and 72 mapped rows. The
+corpus's own `entry_type` rides through unchanged, so a mapped row still says what it is.
+
+### 12.3 The key's length is the pack slug's business
+
+The lane's entry id is `<pack slug>:<key>` (`_prepare_row`), and an id may be 64 characters. With a
+15-character pack slug that leaves 48 for the key, and one corpus key does not fit:
+`high-explosive-armor-piercing-heap-seeker-grenade`. With a six-character slug all 1,024 fit. The
+pack's name is therefore a decision with a consequence, and it is one more reason the pack is the
+user's to choose.
+
+### 12.4 What the import reaches, and what it does not
+
+**It does not make a design nameable on a sheet.** §10.1 said the corpus and the shipped designs join
+by *name*, because a corpus key is a slug and a MeshNet key is a short id; and nothing in the code
+reads a compendium entry by name -- `resolve_entries` asks by `entry_id`, and the renderer names a
+design from the document's packs or from the shipped designs. So the 51% coverage §10 measured is not
+reachable through a sheet's naming path, and §11.4's fifth pin said otherwise. It is corrected in
+place above.
+
+**What it does reach is the readers that already ask the compendium by category** --
+`get_sheet_morph_choices()` among them, which is how the corpus's 146 morphs would reach character
+creation. That is the lane's user-visible payoff as it stands, and it is a smaller claim than §11.4.5
+made.
+
+### 12.5 Pins
+
+Twelve, in `test_corpus_import.py`: the projection keeps the lane's eleven columns and drops the rest;
+a mapped row keeps its own `entry_type`; the map is total over the fifteen categories the corpus
+declares; a refused category is counted with its reason rather than dropped; the reader keeps the files
+that carry names; the door imports every file and names what it refused; a dry run writes nothing; a
+re-run updates in place; exactly one door is required; an imported key resolves for the id the lane
+gives it and for a uid built on it; an imported morph reaches the sheet's morph choices; and the two
+doors agree row for row.
+
+### 12.6 Still open
+
+The licence (CC BY-NC-SA 4.0 -- noncommercial, attribution, share-alike) and the pack, which is the
+corpus's own, in a short slug. Nothing is imported until the first is answered.

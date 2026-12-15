@@ -21,7 +21,6 @@ See ``docs/ep2-content-import.md`` section 10 for what this measured on 2026-12-
 from __future__ import annotations
 
 import collections
-import csv
 import json
 import re
 from pathlib import Path
@@ -30,6 +29,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from spacemarches.models import Ep2Entry
+from spacemarches.services.ep2_corpus_service import fold, read_corpus  # the one corpus reader
 
 FIXTURES_RELATIVE = "spacemarches/fixtures"
 
@@ -47,11 +47,6 @@ COLLECTIONS = (
     ("motivations", "interest"),
     ("expertTraining", "skill"),
 )
-
-
-def fold(text) -> str:
-    """Casefolded, stripped -- how a name is compared. Not a slug: names are what both sides carry."""
-    return str(text or "").strip().casefold()
 
 
 def snake(text) -> str:
@@ -85,7 +80,10 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         fixtures = Path(settings.BASE_DIR) / (options["fixtures"] or FIXTURES_RELATIVE)
-        corpus = self._read_corpus(Path(options["corpus"]))
+        try:
+            corpus = read_corpus(Path(options["corpus"]))
+        except ValueError as exc:
+            raise CommandError(str(exc)) from exc
         designs = self._load(fixtures / "meshnet-pack-designs.json")
         shipped = [entry["fields"] for entry in self._load(fixtures / "ep2_entries.json")]
 
@@ -193,19 +191,6 @@ class Command(BaseCommand):
             self.stdout.write(f"  {kind:<22} {count:>4} designs  -> {snake(kind):<22} {verdict}")
 
     # ------------------------------------------------------------------------ reading
-
-    def _read_corpus(self, directory: Path) -> dict[str, list[dict]]:
-        if not directory.is_dir():
-            raise CommandError(f"no such corpus directory: {directory}")
-        corpus: dict[str, list[dict]] = {}
-        for path in sorted(directory.glob("*.csv")):
-            with path.open("r", encoding="utf-8", newline="") as handle:
-                rows = [row for row in csv.DictReader(handle) if fold(row.get("name"))]
-            if rows:
-                corpus[path.name] = rows
-        if not corpus:
-            raise CommandError(f"no CSVs with a name column in {directory}")
-        return corpus
 
     def _load(self, path: Path):
         if not path.is_file():
