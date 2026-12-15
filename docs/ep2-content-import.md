@@ -333,3 +333,84 @@ Not fixed, on purpose: the per-row collision reads (§8.4), `--create-only` bein
 the transaction (a shell-only race between two concurrent imports of the same file — both are the
 same owner, and the web door has no such flag), and no rate limit (Q5 — the JSON door has none
 either).
+
+## 10. The corpus lane, measured (2026-12-14, reads only)
+
+The corpus lane opens with a question of coverage rather than of code. D72 makes a sheet compendium
+references plus custom fields, so the first thing worth knowing is whether the foreign corpus
+(`ep2e-compendium`: 15 CSVs, 1,100 rows, four books, CC BY-NC-SA 4.0) would give a sheet somewhere to
+point. A design with no entry behind it keeps a line that stays a note (Q9) — not a failure, but
+exactly the part of the sheet the corpus was supposed to make good.
+
+The measurement is a command rather than a paragraph, so it can be re-run and pointed at another
+corpus:
+
+```
+manage.py measure_corpus_coverage --corpus /path/to/ep2e-compendium
+```
+
+It reads the CSVs, the vendored designs (`fixtures/meshnet-pack-designs.json`) and the shipped
+compendium (`fixtures/ep2_entries.json`), and prints four tables. It writes nothing: no entry, no
+pack, no row. `spacemarches/test_corpus_coverage.py` holds that, in six pins — including that the row
+count of every table is where it was before the command ran.
+
+### 10.1 What it measured
+
+**Design coverage, by name, of the 840 designs the vendored packs offer: the corpus backs 434 (51%),
+the shipped compendium 284 (33%), and nothing backs 378 (45%).** The join is by *name* because the two
+sides name keys in different namespaces: a corpus `key` is a slug (`cortical-stack`) while a MeshNet
+key is a short id (`WInDtEOcWKB0AOyV`), so a key join would report a coverage that is not there.
+
+The largest single hole is `knowSkill`: **285 of the 840 designs, of which the shipped fixture backs
+1% and the corpus 2%.** The rest of "nothing backs" is `activeSkill` 28, `movement` 20,
+`successTestModifier` 16, `trait` 12, `environment` 8.
+
+**The corpus is a second source, not a replacement.** 178 designs are backed only by the corpus
+(`trait` 94, `skillPack` 55, `activeSkill` 17, `exovirusSubstrain` 5) and 28 only by the shipped
+fixture (`kineticAmmo` 13, `epsilonSleight` 10, `ego` 4, `character` 1). Importing the corpus cannot be
+a swap, and a sheet that reads well today is not one the corpus improves uniformly.
+
+**148 of the 1,100 rows (13%) would be refused outright by `Ep2Entry.CATEGORY_CHOICES`.** Ten of the
+fifteen files declare a category the model does not accept: `ware-package` 35, `disorder` 20,
+`gear-pack` 17, `faction` 16, `interest` 16, `career` 14, `background` 10, `aptitude-template` 7,
+`rep-network` 7, `psi-substrain` 6. Of those, 101 rows carry something a sheet can name; the other 47
+are lifepath material — backgrounds, careers, factions, aptitude templates — that was never a sheet
+line and should not become one.
+
+**Three of the nine collections a document names have no importable source at all.** `egoTraits`
+(trait, 176 rows, accepted), `skills` and `expertTraining` (skill, 22, accepted), `sleights` (64),
+`morphs` (146) and `gear` (544) are covered. `subStrains` (psi-substrain, 6), `reputations`
+(rep-network, 7) and `motivations` (interest, 16) each have exactly one candidate in the corpus, and
+the model refuses its category. So the answer to "does that import cover all of a sheet's nameable
+designs?" is **no** — and the gap is structural, not a matter of volume: 22 rows stand between three
+named collections and any entry at all.
+
+**The types need a map, and mostly a small one.** 600 of the 840 designs (71%) land in
+`CATEGORY_CHOICES` by camelCase→snake_case alone: `knowSkill`→`know_skill`, `skillPack`→`skill_pack`,
+`weaponAccessory`→`weapon_accessory`, and `trait`, `movement`, `environment`, `rep`, `ego`,
+`character` unchanged. Twelve types need a hand decision, and most have an obvious counterpart already
+in the choices: `activeSkill`→`skill`, `gammaSleight`/`chiSleight`/`epsilonSleight`→`sleight`,
+`successTestModifier`→`modifier`, `chemical`/`toxin`→`substance`, and `software`/`service`→`gear` (the
+shipped fixture keeps `software` as an `entry_type`, which is where that vocabulary belongs). Four are
+genuinely undecided: `beamWeapon` (6), `kineticAmmo` (16), `exovirusSubstrain` (5), `digitalForm` (5).
+
+### 10.2 What this decides, and what it leaves open
+
+* **The corpus is a feeder, and a partial one (51%).** The sheet's existing fallbacks stay: the shipped
+  compendium behind a reference, and a reference that resolves to nothing staying a note (Q9).
+* **A mapping is needed on two axes before any import**: corpus `category` → the model's, and the
+  designs' `design_type` → the model's. Neither is a widening of `CATEGORY_CHOICES` — `background`,
+  `career`, `faction` and `aptitude-template` are lifepath vocabulary, and widening the choices to
+  take them would make lifepath material into sheet lines.
+* **`knowSkill` is the coverage hole worth naming** (285 designs, 2% backed): whatever the corpus lane
+  builds, a know-skill will usually be a note. That may be right — a know-skill is a specialisation
+  the player writes — but it should be chosen rather than discovered.
+* **The columns are not free.** The widest corpus file carries 61 columns and the import template
+  takes 11, so 50 of them would be dropped: the corpus spent those columns on the mechanical payload
+  the sheet would want, which is the argument for extending the template rather than shrinking the
+  corpus.
+* **Left open:** whether `subStrains`, `reputations` and `motivations` get their vocabulary from the
+  corpus at all, or from the packs (the shipped `Ep2Entry.CATEGORY_CHOICES` already reserves `rep`),
+  and whether the corpus arrives as its own design pack or feeding the official one.
+
+*Measured with `manage.py measure_corpus_coverage --corpus /path/to/ep2e-compendium`, 2026-12-14.*
