@@ -100,49 +100,44 @@
   </form>
 </details>
 
-<h2 style="margin-top: 1.35rem;">Your Active Dossiers ({{ dossier_cards|length }})</h2>
-{% if dossier_cards %}
-  <div class="sm-card-grid">
-    {% for card in dossier_cards %}
-      <article class="sm-card" style="display: flex; flex-direction: column; gap: 0.5rem;">
-        <h3 style="margin: 0;">
-          <a href="{% url 'spacemarches:dossier_hub' slug=card.dossier.slug %}">{{ card.dossier.character_name }}</a>
-        </h3>
-        <div class="sm-meta-strip">
-          <span><span class="sm-meta-key">Kind</span> {{ card.dossier.get_record_kind_display }}</span>
-          <span><span class="sm-meta-key">Voice</span> {{ card.dossier.get_narrative_voice_display }}</span>
-          <span><span class="sm-meta-key">Core</span> <span class="sm-meta-val">{{ card.stats.core_answered }}/{{ card.stats.core_total }}</span></span>
-          <span><span class="sm-meta-key">Total</span> <span class="sm-meta-val">{{ card.stats.answered_count }}/{{ card.stats.total_questions }} ({{ card.stats.completion_percent }}%)</span></span>
-        </div>
-        {% if card.sheets %}
-          <div style="display: flex; flex-direction: column; gap: 0.3rem;">
-            <span class="sm-meta-key">Sheets</span>
-            {% for sheet in card.sheets %}
-              <div style="display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: baseline; font-size: 0.84rem;">
-                <a href="{% url 'spacemarches:dossier_sheet_embed_by_id' pk=card.dossier.pk sheet_pk=sheet.pk %}" style="font-weight: 600;">{{ sheet.character_name }}</a>
-                <span class="text-muted">{{ sheet.get_source_system_display }} &middot; {{ sheet.get_status_display }}</span>
-              </div>
-            {% endfor %}
-          </div>
-        {% else %}
-          <p class="text-muted" style="margin: 0; font-size: 0.82rem;">
-            {% if card.dossier.record_kind == 'character' %}
-              No sheet yet &mdash; this character has a hub and nothing built in it.
-            {% else %}
-              No sheet yet &mdash; this record has a hub and nothing built in it.
-            {% endif %}
-          </p>
-        {% endif %}
-        <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; margin-top: auto;">
-          <a class="btn btn-sm" href="{% url 'spacemarches:dossier_hub' slug=card.dossier.slug %}">Open hub</a>
-          <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:dossier_export' slug=card.dossier.slug %}">Export MD</a>
-        </div>
-      </article>
+<h2 style="margin-top: 1.35rem;">Your Active Dossiers {% if dossier_letter %}({{ dossier_shown_total }} of {{ dossier_cards|length }}, filed under {{ dossier_letter }}){% else %}({{ dossier_cards|length }}){% endif %}</h2>
+{% if dossier_letters %}
+  <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: baseline; margin: 0.35rem 0 0.9rem;">
+    <span class="sm-meta-key">Filed under</span>
+    {% if dossier_letter %}
+      <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:dossier_list' %}">All</a>
+    {% else %}
+      <span class="btn btn-sm" aria-current="true">All</span>
+    {% endif %}
+    {% for letter in dossier_letters %}
+      {% if letter == dossier_letter %}
+        <span class="btn btn-sm" aria-current="true">{{ letter }}</span>
+      {% else %}
+        <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:dossier_list' %}?letter={{ letter|urlencode }}">{{ letter }}</a>
+      {% endif %}
     {% endfor %}
   </div>
-{% else %}
-  <p class="text-muted">You do not have any character dossiers yet. Start a character above, or open a record with no character behind it.</p>
 {% endif %}
+{% for section in sections %}
+  <h3 style="margin: 1.2rem 0 0.5rem; font-size: 1.05rem;">{{ section.label }} ({{ section.shown }}{% if section.shown != section.total %} of {{ section.total }}{% endif %})</h3>
+  {% if section.cards %}
+    <div class="sm-card-grid">
+      {% for card in section.cards %}
+        {% include "spacemarches/_dossier_list_card.html" with card=card %}
+      {% endfor %}
+    </div>
+  {% elif section.total %}
+    <p class="text-muted" style="margin: 0;">None of your {{ section.total }} {{ section.label|lower }} records file under {{ dossier_letter }}. <a href="{% url 'spacemarches:dossier_list' %}">Show all {{ dossier_cards|length }}</a></p>
+  {% else %}
+    <p class="text-muted" style="margin: 0;">
+      {% if section.kind == 'character' %}
+        No characters yet. Start a character above &mdash; its hub comes with it.
+      {% else %}
+        No {{ section.label|lower }}s yet &mdash; use the record door above, with Record kind set to {{ section.label }}.
+      {% endif %}
+    </p>
+  {% endif %}
+{% endfor %}
 
 {% if is_admin %}
   <h2 style="margin-top: 2rem;">GM / Admin Roster ({{ gm_dossier_cards|length }})</h2>

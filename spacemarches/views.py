@@ -106,6 +106,7 @@ from .services.clearance_service import (
     timeline_event_readable,
 )
 from .services.dossier_hub_service import build_dossier_hub
+from .services.dossier_index_service import dossier_sections, index_letters
 from .services.sheet_history_service import rail_counts, sheet_history
 from .services.sheet_entry_service import sheet_of, store_document
 from .services.timeline_graph_service import anchor_family
@@ -1249,6 +1250,14 @@ def dossier_list(request):
         }
         for dossier in dossiers
     ]
+    # D84: the page's outer division is the record kind, and inside a section the sub-division is
+    # the letter an index would file the title under. One lens for the whole page rather than one
+    # per section -- a reader who asks for S wants every S they hold -- and a single character
+    # only, because a longer string asks for something the index cannot answer.
+    requested_letter = (request.GET.get("letter") or "").strip()
+    letter = requested_letter.upper() if len(requested_letter) == 1 else None
+    sections = dossier_sections(dossier_cards, letter=letter)
+    shown_total = sum(section["shown"] for section in sections)
     gm_dossier_cards = []
     if _is_admin(request.user):
         other_dossiers = list(
@@ -1271,6 +1280,10 @@ def dossier_list(request):
         "spacemarches/dossier_list.html",
         {
             "dossier_cards": dossier_cards,
+            "sections": sections,
+            "dossier_letter": letter,
+            "dossier_letters": index_letters(dossier_cards),
+            "dossier_shown_total": shown_total,
             "gm_dossier_cards": gm_dossier_cards,
             "is_admin": _is_admin(request.user),
             "discord_link": discord_link,

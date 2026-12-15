@@ -8151,3 +8151,54 @@ page title.
 Two decisions. **A, B or C** — and for A or B, whether the lens also applies to the GM / Admin roster.
 (Recommended yes, one mechanism: a storyteller with two hundred records has the larger problem, and an
 exempt list would have to say why it is exempt.)
+
+### 80.8 The decision
+
+Ari, 2026-12-15, verbatim: **"C - Both, so that we can have the larger categories/sections - and then
+the subcategorizations (like filtering letters on a census)"** — and, on the roster, **"Decide when we
+see it"**.
+
+Read as an order: the sections are the outer division and the sub-categorization sits *inside* them, with
+the letter strip of an index named as the example. So C is built as **one mechanism rather than two** —
+sections by record kind, and one letter lens for the page — not as tabs plus sections, which would have
+been two ways of saying the same thing and two things to keep honest. The GM / Admin roster is untouched
+and its behaviour stays an open decision.
+
+### 80.9 As built
+
+- **`spacemarches/services/dossier_index_service.py`** — `index_letter(title)`, `index_letters(cards)`
+  and `dossier_sections(cards, letter=None)`. Pure functions over cards the view has already fetched, so
+  the reading can be pinned without a request and the view stays a query and a template.
+- **`dossier_list`** (`spacemarches/views.py:1187`) — takes a one-character `?letter=`, upper-cases it, and
+  hands the template the sections, the strip's letters and the number shown. A longer value is ignored
+  rather than treated as a prefix: a reader typing more is asking for something the index cannot answer,
+  so the page shows everything rather than nothing.
+- **`dossier_list.html`** — a heading per section carrying "shown of held", the "Filed under" strip (the
+  letter being read is marked instead of linking to itself; `#` is URL-encoded, since a raw `#` would end
+  the URL rather than be its query value), and three empty states: a section the lens emptied names what
+  it held and offers the whole list back, and a section the owner holds nothing in carries that kind's
+  door — "No characters yet. Start a character above — its hub comes with it." keeps D80's sentence, and
+  the record door is named with the Record kind to set.
+- **`_dossier_list_card.html`** — the owner's card extracted so the section loop stays a loop. The GM
+  roster keeps its own card: it shows who controls the record and links by pk, so it is not this card.
+
+Measured on the dev database, owner `newbie`, four records. **All:** Character 2, Location 1, Threat 1,
+strip `H N S T`. **`?letter=s`:** Location 1 — The Sunken Ward — while Characters reports "0 of 2" and
+Threat "0 of 1", each offering the list back. **`?letter=y`:** nothing shown, every section still
+reporting what it held. The article peel is visible in the strip itself: *The Sunken Ward* is an S and
+*The Hollow Choir* an H.
+
+Suite **2091** (2076 at §79 plus 15 pins): `--parallel auto` 71.0s and serial 765.3s, both OK (skipped=1,
+expected failures=1), `Throttled` warnings still 2. Non-vacuity measured: make the view ignore the lens and
+5 pins fail; make `dossier_sections` stop grouping and 2 fail with 9 errors. `makemigrations --check`
+clean — no model change, as the brief predicted.
+
+Three errors of mine, recorded. Two of the new pins asserted my own wrong expectations before the code was
+right: *The Hollow Choir* is an H once the article is peeled, and the active letter is **not** a link to
+itself. The third is a process error worth keeping: the non-vacuity measurement restored `views.py` from a
+backup taken *before* the slice, which silently wiped the view half of it — **a restore point has to be the
+thing you want back, not the thing you started from.** The suite caught it as 7 failures and 9 errors in
+the full run, which is exactly what a full run is for.
+
+The roster could not be seen from `newbie`, who is not an admin: `gm_dossier_cards` renders only for a
+staff or ST viewer. It was left exactly as it was.
