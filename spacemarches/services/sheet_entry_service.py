@@ -461,15 +461,52 @@ def resolve_entry(reference: str):
     Where a design is *named* is Q19, and the user answered it: the compendium wins and the designs
     the server ships are the fallback, because the shipped data is known to be out of date.
     """
-    text = str(reference or "").strip()
-    if not text:
-        return None
-    parts = [part for part in text.split(":") if part]
+    return resolve_entries([reference])[str(reference or "").strip()]
+
+
+def _candidate_keys(reference: str) -> list[str]:
+    """The spellings one reference may have in the compendium: its bare key, and ``pack:key``.
+
+    A document's uid reads ``type:pack:key`` while `Ep2Entry.entry_id` is usually the bare key and
+    sometimes ``pack:key``, so both are tried and both have to be unambiguous.
+    """
+    parts = [part for part in reference.split(":") if part]
     candidates = {parts[-1]}
     if len(parts) >= 2:
         candidates.add(f"{parts[-2]}:{parts[-1]}")
-    matches = list(Ep2Entry.objects.filter(entry_id__in=sorted(candidates))[:2])
-    return matches[0] if len(matches) == 1 else None
+    return sorted(candidates)
+
+
+def resolve_entries(references) -> dict[str, Any]:
+    """Many references in one query, keyed by the reference as given (stripped).
+
+    The same rule as :func:`resolve_entry`, and deliberately the same code: a reference resolves when
+    exactly one compendium entry answers to any of its spellings, and to nothing otherwise. The
+    single-reference form is this function with one key, so there is one place the rule can be wrong
+    rather than two. It exists because a sheet's lines each carry a reference, and asking one at a time
+    is a query per line (`AGENTS.md` §5 rule 29).
+
+    Every reference given is a key of the answer, including one with no text -- which resolves to
+    nothing, exactly as :func:`resolve_entry` answers for it. A caller can therefore read its own
+    reference back out without guarding, and asking about an empty reference asks the compendium
+    nothing at all.
+    """
+    wanted: dict[str, list[str]] = {}
+    keys: set[str] = set()
+    for reference in references:
+        text = str(reference or "").strip()
+        candidates = _candidate_keys(text) if text else []
+        wanted[text] = candidates
+        keys.update(candidates)
+    if not keys:
+        return {text: None for text in wanted}
+    by_key = {entry.entry_id: entry for entry in Ep2Entry.objects.filter(entry_id__in=sorted(keys))}
+    resolved: dict[str, Any] = {}
+    for text, candidates in wanted.items():
+        matches = {by_key[key] for key in candidates if key in by_key}
+        # More than one spelling answering is ambiguity, exactly as an unmatched reference is nothing.
+        resolved[text] = next(iter(matches)) if len(matches) == 1 else None
+    return resolved
 
 
 def row_of(entry: SheetEntry) -> dict:
@@ -641,10 +678,13 @@ def write_sheet(character, conversion: Conversion, *, revision: int = 0) -> list
             },
         )
         sheet.entries.all().delete()
+        # One query for the whole sheet: a converted sheet carries a reference per row, and asking one
+        # at a time is a query per row (`AGENTS.md` §5 rule 29).
+        resolution = resolve_entries(row.get("reference") or "" for row in conversion.rows)
         made: list[SheetEntry] = []
         for row in conversion.rows:
             reference = row.get("reference") or ""
-            entry = resolve_entry(reference)
+            entry = resolution.get(reference) if reference else None
             if reference and entry is None:
                 notes.append(f"nothing in the compendium answers to {reference}")
             made.append(

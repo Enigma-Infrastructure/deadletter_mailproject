@@ -6,8 +6,9 @@ and the renderer change will lean on.
 """
 
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError
+from django.db import IntegrityError, connection
 from django.test import SimpleTestCase, TestCase
+from django.test.utils import CaptureQueriesContext
 
 from spacemarches.models import (
     CharacterDossier,
@@ -16,13 +17,17 @@ from spacemarches.models import (
     Sheet,
     SheetEntry,
 )
+from spacemarches.services.character_sync_service import ensure_dossier_for_character
 from spacemarches.services.sheet_entry_service import (
     document_of,
     document_to_rows,
+    resolve_entries,
     resolve_entry,
     rows_to_document,
     write_sheet,
 )
+
+User = get_user_model()
 
 #: A document of every shape a point-buy export arrives in: both key families of aptitude, skills
 #: keyed by identity and by name and one nothing can read, a gear list holding a string and a design,
@@ -409,6 +414,136 @@ class SheetEntryLinkTests(TestCase):
         self.assertEqual(resolve_entry("bareKeyOnly"), entry)
         self.assertEqual(resolve_entry("gear:ep-crb:bareKeyOnly"), entry)
         self.assertIsNone(resolve_entry(""))
+
+
+class BatchedResolutionTests(TestCase):
+    """One query for many references, and the same answers as asking one at a time.
+
+    The rule is `resolve_entry`'s, so the pin that matters is that the batched form cannot answer
+    differently -- not that it is implemented a particular way. The second pin is the defect itself:
+    a sheet's lines each carry a reference, and asking one at a time is a query per line
+    (`AGENTS.md` §5 rule 29).
+    """
+
+    #: Every shape a reference takes, including the two that resolve through *both* of their
+    #: spellings, the one two entries answer to, and the ones that are not references at all.
+    CASES = (
+        "bareKeyOnly",
+        "gear:ep-crb:bareKeyOnly",
+        "activeSkill:ep-crb:k1",
+        "ep-crb:k1",
+        "single",
+        "ep-crb:single",
+        "activeSkill:ep-crb:nobody-home",
+        "",
+        "   ",
+    )
+
+    def setUp(self):
+        for entry_id, name in (
+            ("bareKeyOnly", "Bare"),
+            ("k1", "Bare K"),
+            ("ep-crb:k1", "Prefixed K"),
+            ("single", "One Entry, Two Spellings"),
+        ):
+            Ep2Entry.objects.create(
+                entry_id=entry_id,
+                name=name,
+                category=Ep2Entry.CATEGORY_SKILL,
+                pack="ep-crb",
+            )
+
+    def test_the_batched_form_answers_exactly_as_the_single_one(self):
+        """Same rule or it is a second rule: every case, both ways, the same answer.
+
+        The answer is keyed by the reference as it was given *stripped*, which is why `"   "` and `""`
+        are the same key: whitespace is not part of a reference anywhere else either.
+        """
+        batched = resolve_entries(self.CASES)
+        for case in self.CASES:
+            with self.subTest(reference=case):
+                self.assertEqual(batched[case.strip()], resolve_entry(case))
+        # And the answers are the interesting ones rather than all None.
+        self.assertIsNotNone(batched["bareKeyOnly"])
+        self.assertIsNotNone(batched["single"])
+        self.assertIsNotNone(batched["ep-crb:single"])
+        # Two entries answering one key stays unresolved, exactly as one entry never heard of does.
+        self.assertIsNone(batched["activeSkill:ep-crb:k1"])
+        self.assertIsNone(batched["activeSkill:ep-crb:nobody-home"])
+        self.assertIsNone(batched[""])
+        self.assertIsNone(batched["   ".strip()])
+
+    def test_a_reference_asked_twice_gets_one_answer(self):
+        """Spelled three ways, one key: the answer is keyed by the reference as given, stripped."""
+        resolved = resolve_entries(["single", "single", "  single  "])
+        self.assertEqual(len(resolved), 1)
+        self.assertIsNotNone(resolved["single"])
+
+    def test_many_references_are_one_query(self):
+        references = [f"activeSkill:ep-crb:k{i}" for i in range(20)]
+        with self.assertNumQueries(1):
+            resolved = resolve_entries(references)
+        self.assertEqual(len(resolved), 20)
+
+    def test_nothing_to_resolve_asks_nothing(self):
+        """An empty reference is answered, not skipped: a caller reads its own key back, and no query runs."""
+        with self.assertNumQueries(0):
+            self.assertEqual(resolve_entries(["", "   "]), {"": None})
+            self.assertEqual(resolve_entries([]), {})
+
+
+class WholeSheetWriteQueryTests(TestCase):
+    """`write_sheet` is the other caller that asked per row, and this is what says so.
+
+    The count is compared against itself at two sizes rather than asserted as a number: the point is
+    that it does not grow with the rows, and a future refactor is free to change the constant.
+    """
+
+    def rows_document(self, count):
+        """`count` skill rows, each naming a design by uid: the shape a point-buy export arrives in."""
+        return {
+            "type": "point-buy-exported",
+            "pointBuy": {
+                "skills": {
+                    f"k{index}": {"design": {"uid": f"activeSkill:ep-crb:k{index}"}}
+                    for index in range(count)
+                }
+            },
+        }
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="bulk-owner", password="pw-bulk-12345")
+        self.character = GeneratedCharacter.objects.create(
+            user=self.user,
+            character_name="Bulk",
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+            raw_data={"pointBuy": {"name": "i_Bulk"}},
+            summary={"character_name": "Bulk"},
+            status=GeneratedCharacter.STATUS_COMPLETED,
+        )
+        ensure_dossier_for_character(self.character)
+
+    def test_the_write_does_not_ask_the_compendium_once_per_row(self):
+        # A warm-up write, so both measured writes take the same path -- replacing an existing sheet
+        # rather than the first one being created. The point is that the count does not grow with the
+        # rows, not that two different operations happen to cost the same.
+        write_sheet(
+            self.character,
+            document_to_rows(self.rows_document(3), source=SheetEntry.SOURCE_POINTBUY),
+        )
+        with CaptureQueriesContext(connection) as one:
+            write_sheet(
+                self.character,
+                document_to_rows(self.rows_document(1), source=SheetEntry.SOURCE_POINTBUY),
+            )
+        with CaptureQueriesContext(connection) as many:
+            write_sheet(
+                self.character,
+                document_to_rows(self.rows_document(6), source=SheetEntry.SOURCE_POINTBUY),
+            )
+        self.assertGreater(len(one), 0)
+        self.assertEqual(len(many), len(one))
+        self.assertEqual(SheetEntry.objects.filter(sheet__character=self.character).count(), 6)
 
 
 class SheetStorageTests(TestCase):

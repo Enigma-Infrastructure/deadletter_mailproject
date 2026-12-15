@@ -6790,6 +6790,9 @@ mount** so it is there whether or not the bundle hydrates:
   points and its `source`, which is the first surface where a person can see where a line came from -- and
   resolves a reference for its label through `resolve_entry`, the way the sheet's own readout resolves it,
   because a hand line writes the reference and does not attach the entry itself.
+  *(2026-12-14, §67: as first written, that was a query per line. It resolves through `resolve_entries`
+  now -- one query for the sheet -- and the sentence above is kept because it was true when it was
+  written.)*
 
 No JavaScript of ours: the forms post and redirect, and the one script on that page is the vendored
 bundle's. Everything the editor needs is in the owner's context (`editor_lines`, `design_matches`,
@@ -6838,3 +6841,48 @@ entries; and the corpus import.
 
 Verified: 1997 tests OK (skipped=1, expected failures=1); `makemigrations --check` clean;
 `test_sheet_editor` 10; `test_sheet_hand_submitted` 13.
+
+
+## 67. The editor's line list was an N+1, and resolving references is now one query (2026-12-14)
+
+§66.1's editor resolved each line's reference for its label, which is one compendium query per line -- and
+that is `AGENTS.md` §5 rule 29. It was not alone: `write_sheet` resolved every row as it wrote a sheet,
+and `check_sheet_rows` resolved every row as it counted. Three callers, one defect, and the fix is one
+function they all use.
+
+### 67.1 One rule, one implementation
+
+`sheet_entry_service.resolve_entries(references)` answers many at once: one query for the union of the
+spellings the references may have, keyed by the reference as given, stripped. **Every** reference given is
+a key of the answer, including one with no text, which resolves to nothing -- so a caller reads its own
+reference straight back out without guarding, and asking about an empty reference asks the compendium
+nothing at all.
+
+`resolve_entry` is now three lines of it. The rule -- exactly one entry answering any of a reference's
+spellings, ambiguity is nothing -- stays in one place, because a batched copy of a decision is the second
+implementation rule 26 forbids. The spellings are `_candidate_keys`: the bare key, and `pack:key` when the
+reference has one.
+
+### 67.2 What pins it
+
+Three, and every one was checked by breaking the resolver on purpose -- made to query per key -- and
+watching all three fail by name:
+
+* `test_the_batched_form_answers_exactly_as_the_single_one` (nine spellings, both ways, the same answer,
+  including two spellings that answer to one entry, the key two entries answer to, and the empty ones).
+  This is the pin that matters: it asserts the *answer*, not the queries.
+* `test_many_references_are_one_query` -- twenty references, one query (`40 != 1` when broken).
+* `test_the_write_does_not_ask_the_compendium_once_per_row` and
+  `test_the_editor_does_not_ask_the_compendium_once_per_line` -- the two callers, each measured at two
+  sizes after a warm-up so both runs take the same write path, and compared against *themselves* rather
+  than against a number a future refactor would have to keep matching (`20 != 10`, `21 != 11` when broken).
+
+### 67.3 A finding: the parallel suite is intermittently dishonest
+
+`manage.py test --parallel auto` reported **two failures in `accounts.test_preferences`** on one of the
+three full runs today and was clean on the others, on an unchanged tree; that module alone is OK, and the
+whole `accounts` app under `--parallel auto` is OK. Nothing in this slice reaches `accounts`.
+
+Recorded rather than chased: a suite that fails one run in three, on an app unrelated to your change, is
+how an agent concludes their own change broke something -- or, worse, concludes the suite is noise and
+stops reading it. It is outside this slice and outside that app, so it is a finding, not a fix.

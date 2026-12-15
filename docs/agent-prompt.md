@@ -83,9 +83,11 @@ failure**.
 
 10. Before you claim done, run `check`, `makemigrations --check --dry-run` and the **full** test
     suite, and quote the counts you actually saw -- from the command's own output, never from a note.
-    Baseline as of 2026-12-14: **1997 tests OK, 1 skipped, 1 expected failure**, via
+    Baseline as of 2026-12-14: **2003 tests OK, 1 skipped, 1 expected failure**, via
     `manage.py test --parallel auto` (~75 s). A neighbourhood run is fine while iterating — but say
-    which one you ran.
+    which one you ran. The parallel suite is occasionally dishonest: it has reported two
+    `accounts.test_preferences` failures on a run whose next run was clean, on an unchanged tree, so a
+    failure in an app your change cannot reach is worth re-running before you believe it.
 11. A **browser check is required** for anything that mounts a component, loads an asset, or claims a
     client feature works. A component that never rendered passed every typecheck and every test
     until someone opened the page.

@@ -9,11 +9,14 @@ import io
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from spacemarches.models import Ep2Entry, GeneratedCharacter, Sheet, SheetEntry
 from spacemarches.services.character_sync_service import ensure_dossier_for_character
+from spacemarches.services.sheet_embed_service import sheet_lines
 from spacemarches.services.sheet_entry_service import (
     live_document_of,
     resolve_entry,
@@ -201,6 +204,24 @@ class SheetEditorTests(TestCase):
         self.client.post(self.line_url("remove", line.pk))
         report, code = self.run_check()
         self.assertEqual(code, 0, report)
+
+    def test_the_editor_does_not_ask_the_compendium_once_per_line(self):
+        """AGENTS.md §5 rule 29: the line list's cost must not grow with the number of lines."""
+        with CaptureQueriesContext(connection) as one:
+            before = sheet_lines(self.character)
+        for index in range(5):
+            SheetEntry.objects.create(
+                sheet=self.sheet,
+                kind=SheetEntry.KIND_SKILL,
+                reference=f"activeSkill:ep-crb:hand{index}",
+                payload={"name": f"Hand {index}"},
+                source=SheetEntry.SOURCE_HAND_SUBMITTED,
+            )
+        with CaptureQueriesContext(connection) as many:
+            lines = sheet_lines(self.character)
+        self.assertEqual(len(lines), len(before) + 5)
+        self.assertGreater(len(one), 0)
+        self.assertEqual(len(many), len(one))
 
     def test_the_sheet_still_renders_after_a_hand_change(self):
         """The page's own view is the authority a reader sees; a hand line has to reach it."""

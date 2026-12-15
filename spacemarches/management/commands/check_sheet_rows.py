@@ -25,7 +25,7 @@ from spacemarches.services.sheet_entry_service import (
     conversion_of,
     document_to_rows,
     marker_of,
-    resolve_entry,
+    resolve_entries,
     rows_to_document,
 )
 
@@ -118,14 +118,19 @@ class Command(BaseCommand):
             if not sheet.source:
                 counts["without_a_source"] += 1
 
-            for entry in sheet.entries.all():
+            entries = list(sheet.entries.all())
+            # Asked the way the converter asks it, so a compendium that has gained the entry since the
+            # save is not reported as a gap that is already gone -- and asked once for the sheet rather
+            # than once per row (`AGENTS.md` §5 rule 29).
+            resolvable = resolve_entries(
+                entry.reference for entry in entries if entry.reference and entry.entry_id is None
+            )
+            for entry in entries:
                 by_source[entry.source or "(none)"] += 1
                 if not entry.reference:
                     counts["custom_lines"] += 1
                 elif entry.entry_id is None:
-                    # Asked the way the converter asks it, so a compendium that has gained the entry
-                    # since the save is not reported as a gap that is already gone.
-                    if resolve_entry(entry.reference) is None:
+                    if resolvable[entry.reference] is None:
                         unresolved[entry.reference] += 1
                     else:
                         counts["unlinked_but_resolvable_now"] += 1

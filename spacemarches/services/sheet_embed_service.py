@@ -43,6 +43,7 @@ from spacemarches.services.sheet_entry_service import (
     conversion_of,
     document_to_rows,
     live_document_of,
+    resolve_entries,
     resolve_entry,
     rows_to_document,
     sheet_of,
@@ -763,14 +764,20 @@ def sheet_lines(character) -> list[dict[str, Any]]:
     sheet = sheet_of(character)
     if sheet is None:
         return []
+    rows = list(sheet.entries.select_related("entry").all())
+    # A hand line writes the reference and does not attach the entry, so those are resolved here -- in
+    # one query for the sheet, not one per line (`AGENTS.md` §5 rule 29).
+    resolution = resolve_entries(
+        entry.reference for entry in rows if entry.reference and not entry.entry_id
+    )
     lines: list[dict[str, Any]] = []
-    for entry in sheet.entries.select_related("entry").all():
+    for entry in rows:
         payload = entry.payload if isinstance(entry.payload, dict) else {}
         entry_name = entry.entry.name if entry.entry_id and entry.entry else ""
         if not entry_name and entry.reference:
-            # A hand line names a design by reference and does not attach the entry itself: the link
-            # is resolved on read, so this label resolves it too and shows the name the sheet shows.
-            resolved = resolve_entry(entry.reference)
+            # A hand line names a design by reference and does not attach the entry itself: the link is
+            # resolved on read, so this label resolves it too and shows the name the sheet shows.
+            resolved = resolution[entry.reference]
             entry_name = resolved.name if resolved is not None else ""
         label = (
             entry_name
