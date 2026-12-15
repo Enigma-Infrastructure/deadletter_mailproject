@@ -8637,3 +8637,55 @@ name and now by kind. The tag continues to name nothing, but the check had to be
 **A process note.** The first attempt at the service edit handed the editor a malformed payload that glued
 one edit's text into the next; `py_compile` caught it immediately, the file was restored from `HEAD`, and the
 three edits were redone one at a time. Compile after every structural edit, not at the end of them.
+
+### 84 The seven words the corpus lane refused: D88 brief
+
+`ep2_corpus_service.REFUSED_CATEGORIES` refused seven words with the reason "lifepath material, never
+a sheet line". Ari, 2026-12-16: **all seven are core 2e content** — "Character options has Lifepath
+(events, random tables, etc) but the infrastructure is build in core 2e". The reasons are wrong, and
+for four of the seven the refusal cost nothing at all, while for two it cost whole kinds of content.
+
+#### 84.1 What the request assumed that is not true
+
+- **That refusing those four words kept lifepath material out.** They are already in: 56 `skill_pack`
+  rows carrying `system.skillPackType` = background/career/interest/faction, which is exactly what the
+  sheet's `get_sheet_skill_pack_choices()` reads, with the corpus's names and `ep2e-core` page numbers.
+  The corpus's four copies duplicate rows the sheet already offers.
+- **That one remedy fits the seven.** Measured: `aptitude-template` has nothing in the table (7 rows),
+  `psi-substrain` has five rows twice and "The Swarm" nowhere, `rep-network` has seven `rep` rows keyed
+  by code and no names, and the four pack words are complete already.
+- **That a category per word would add content.** For the four it would duplicate 56 rows and fork the
+  reader that finds them.
+
+The measurements, the wrong claims in §16.1 corrected in place, and the lane-level mechanism are
+`docs/ep2-content-import.md` §16.2 and §17.
+
+#### 84.2 The three decisions
+
+1. **Merge onto the existing rows** — the four pack words (Ari).
+2. **Their own categories** — `aptitude_template` and `psi_substrain` join `Ep2Entry.CATEGORY_CHOICES`
+   with a migration (Ari).
+3. **Import as seven separate rows** — the rep networks: "with an ote that we will re:review during the
+   Rep pass (integrating into the site, more than onto the character sheet)" (Ari).
+
+#### 84.3 What D88 does not do
+
+The sub-strain's grant on the sheet — Ari's *"Like a recursive bundle (re: our design motif)"* is D89,
+and D88's whole job is to get the row in with its keys. The Rep pass. The lifepath tables. Nothing on
+`production-readiness`, and nothing pushed.
+
+#### 84.4 Acceptance criteria
+
+- The seven words map or are categories; `REFUSED_CATEGORIES` is empty; an unknown word is still refused
+  at the door.
+- Importing the four corpus files twice leaves the `skill_pack` count and reports nothing created.
+- A merged background row carries the corpus's `skills`; a sub-strain its `free_sleight_keys` and
+  `negative_trait_keys`; an aptitude template its six aptitudes; a rep row its `rep_code`.
+- Fourteen `rep` rows, the corpus's seven carrying their names.
+- Non-vacuity: revert the map and a pin fails; revert the merge and the duplicate pin fails; drop the
+  slot marker and the pack-choice pin fails.
+
+#### 84.5 Left to Ari
+
+Which of the two sub-strain sets is the sub-strain (`docs/ep2-content-import.md` §17.5.1); the two
+labels (§17.5.2); whether the five rows move by command or by migration (§17.5.3).

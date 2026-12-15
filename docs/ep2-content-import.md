@@ -867,3 +867,146 @@ designs; the three collections with no shipped rows). The two decisions do not: 
 for core 2e**, and the lifepath material is deferred to its own pass, sourced from Character options rather
 than the core book. The lane that will do it should start from `REFUSED_CATEGORIES`, which already says what
 each word is and why it is not a sheet line.
+
+### 16.2 Three claims of 16.1 withdrawn by their author (2026-12-16)
+
+Ari, reading §16.1, verbatim:
+
+> You have stripped out real content (psi-substrains, for asyncs) from the core book via an assuption
+
+and, asked which of the seven words the lane refuses are core-book content:
+
+> RE: https://eclipsephase.github.io/en/ all of those are are core 2e content. Character options has
+> Lifepath (events, random tables, etc) but the infrastructure is build in core 2e
+
+All seven are core 2e content. So the lane's reasons for refusing them describe something that is not
+true of the rows, and three claims above go with them.
+
+**Withdrawn: "no category needs widening for core 2e" (§16.1).** Two do. `aptitude_template` and
+`psi_substrain` are categories as of D88 (§17). The other five words need no new category, but not for
+the reason recorded above.
+
+**Withdrawn: "The seven refused words are refused on purpose" (§16.1)**, and with it the reading that
+§10.2's "would make lifepath material into sheet lines" had answered the question in advance. What each
+word actually costs, measured by name against the dev database:
+
+| corpus word | rows | in the dev database today | what the refusal cost |
+|---|---|---|---|
+| `background` | 10 | `skill_pack` 10, `system.skillPackType = "background"` | nothing |
+| `career` | 14 | `skill_pack` 14, `skillPackType = "career"` | nothing |
+| `faction` | 16 | `skill_pack` 16, `skillPackType = "faction"` | nothing |
+| `interest` | 16 | `skill_pack` 16, `skillPackType = "interest"` | nothing |
+| `rep-network` | 7 | `rep` 7, keyed by code (`@-rep` … `x-rep`), not by name | the human names |
+| `psi-substrain` | 6 | 5 present twice — `psi` rows (`source="bubz-ep2e"`, pack `psi-sub-strains`) and `exovirusSubstrain` rows (`source="meshnet"`, pack `ep-crb`) | "The Swarm", and no sub-strain kind |
+| `aptitude-template` | 7 | none at all | all seven rows |
+
+The four `skill_pack` groups are not a name collision. `get_sheet_skill_pack_choices()`
+(`spacemarches/services/character_sync_service.py:49`) filters `Ep2Entry.objects.filter(category=
+"skill_pack")` and groups by `system.skillPackType` into exactly **background / career / interest /
+faction**, and those 56 rows carry the corpus's names and page numbers (`ep2e-core` pp. 38–42). The
+same content, through the other door: which is why refusing the corpus's four files cost no content.
+
+**Withdrawn: "the lane that will do it should start from `REFUSED_CATEGORIES`" (§16.1).** It should
+not. For all seven words that dict says something untrue of the rows, and the lifepath pass starts
+from the lifepath *tables*, which are Character options material, not from this lane.
+
+**One more instrument gap, found measuring this.** `measure_corpus_coverage` reads two files —
+`meshnet-pack-designs.json` for the designs the vendored packs offer, `ep2_entries.json` for what is
+"shipped" — and never the table, as its own docstring says (names are the join, and "a MeshNet key is a
+short id … different namespaces"). So its line "only the corpus backs: exovirusSubstrain 5" does not
+mean the database lacks them: five rows carry `entry_type="exovirusSubstrain"`, `source="meshnet"`,
+`pack="ep-crb"`. A design the site's own seeding wrote is invisible to the instrument's "shipped"
+column. Fourth time in this project: read the code that produced the number.
+
+## 17. Brief -- the seven words the lane refused (D88, 2026-12-16)
+
+§16.2 says what the refusals cost. This is the slice that pays them back, on Ari's three answers of
+2026-12-16.
+
+### 17.1 The three decisions, verbatim
+
+Asked what the corpus's four pack-shaped files should do, Ari answered **"Merge onto the existing
+rows"**. Asked where the genuinely missing kinds should live: **"Their own categories"**. Asked what
+should happen to the rep networks' names: **"Import as 7 seperate rows- with an ote that we will
+re:review during the Rep pass (integrating into the site, more than onto the character sheet)"**.
+
+Against §16.2's table that is three different jobs, not one:
+
+- **four that are already in** (`background`, `career`, `faction`, `interest`) — bring the corpus's copy
+  *onto* the row that is already there, because that row is what the sheet reads;
+- **two that are not** (`aptitude-template`, `psi-substrain`) — a category each;
+- **one that is in under a code** (`rep-network`) — its own rows and the names, with the Rep pass to
+  reconcile the pair later.
+
+### 17.2 What the lane has to learn
+
+**It drops every extra column the corpus carries.** `project_file` keeps the lane's eleven
+`CSV_COLUMNS` and drops the rest, deliberately: §11.1 refuses unknown columns rather than passing them
+on. So nothing has ever carried the corpus's `skills` string, a sub-strain's `free_sleight_keys` /
+`negative_trait_keys`, an aptitude template's six aptitudes, or a rep network's `rep_code`. D88 names
+the columns it will carry and puts them in `system`, the JSON field `Ep2Entry` already keeps
+`wareType`, `complexity` and `skillPackType` in.
+
+**The four pack words keep their existing home.** The category the sheet reads is `skill_pack`, with
+the slot in `system.skillPackType` (`"background"`, `"career"`, `"interest"`, `"faction"`), because
+that is what `get_sheet_skill_pack_choices()` filters and groups on. So `CATEGORY_MAP` gains those four
+words → `skill_pack`, and the projection writes the slot marker with them.
+
+**A merge cannot be derived; it has to be resolved.** The existing rows' `entry_id`s are MeshNet's
+Foundry ids (`ep-crb:skillPack:1j8A45u7QK8t3WKv`), not the corpus's slugs (`ep-crb:colonist`), so the
+two namespaces never meet on identity. The rule D88 proposes: for a merged word, resolve the existing
+row by **(category, name, `system.skillPackType`)**; when one is found, adopt its `entry_id` so the
+writer's existing update path applies (`is_update` is literally `existing is not None` —
+`design_pack_service.py:322`); when none is found, create it — which is a real content gap and should
+be readable as one rather than as a duplicate.
+
+**`REFUSED_CATEGORIES` empties; the default refusal stays.** A corpus that grows a word the model
+neither has nor maps is still refused at the door, `_NOT_A_CATEGORY`, which is the behaviour §10.1
+asked for. What goes is the seven-word dict and its wrong reasons.
+
+**A sub-strain's five rows move; the corpus's six merge onto them.** The `exovirusSubstrain` rows
+(`source="meshnet"`, pack `ep-crb`) become `psi_substrain` and the corpus's file merges by name onto
+them, so "The Swarm" is the one row six-against-five adds. The second set of five (`psi` rows,
+`source="bubz-ep2e"`) is a provenance question, not a merge (17.5.1).
+
+**Rep networks arrive beside their codes, not on top of them.** Seven corpus rows of category `rep`,
+`entry_type="rep-network"`, carrying their names and `rep_code`; the seven code rows stay. Fourteen
+`rep` rows in the dev database afterwards is the deliberate state until the Rep pass — recorded here
+so the number is not discovered as a surprise later.
+
+### 17.3 What will pin it
+
+- **The vocabulary**: both new words are in `Ep2Entry.CATEGORY_CHOICES` and therefore in
+  `VALID_ENTRY_CATEGORIES`, which both doors read (`design_pack_service.py:23`).
+- **The map**: each of the seven words resolves to a category; `REFUSED_CATEGORIES` is empty; a word
+  nobody has heard of (`quantum-wombat`) is still refused with `_NOT_A_CATEGORY`.
+- **The merge is idempotent**: importing the four corpus files twice leaves the `skill_pack` count
+  where it was and reports nothing created. This is the pin that catches the failure that matters here
+  — a second Colonist rather than an updated one.
+- **The slot rides**: an imported background row carries `system.skillPackType == "background"`, and
+  `get_sheet_skill_pack_choices()["background"]` offers it once.
+- **The carried columns**: a background row's `system` holds the corpus's `skills`; a sub-strain's its
+  `free_sleight_keys` and `negative_trait_keys`; an aptitude template's its six aptitudes; a rep row's
+  its `rep_code`.
+- **The rep pair**: fourteen `rep` rows, the corpus's seven named, and the Rep-pass note in the trail.
+- **Non-vacuity**: revert the map for the four words and a pin fails; revert resolve-by-name and the
+  duplicate pin fails; drop the slot marker and the pack-choice pin fails.
+
+### 17.4 What D88 does not do
+
+- **The sub-strain's grant on the sheet.** Ari answered that one *"Like a recursive bundle (re: our
+  design motif)"* — a sub-strain eventually fills a free sleight and requires negative traits out of its
+  keys. That is D89. D88 gets the row in with its keys intact and stops.
+- **The Rep pass**, the bubz `psi` set, the lifepath tables (Character options), and any production
+  data move (17.5.3).
+- **No loosening of the file door**: the extra columns D88 carries are named, not "whatever the file
+  has".
+
+### 17.5 What this brief leaves to Ari
+
+1. **Which set is the sub-strain**: the five `meshnet` `exovirusSubstrain` rows (the vendored packs'
+  own designs), the five `bubz-ep2e` `psi` rows, or one merged set.
+2. **The two labels**: "Psi Sub-strain" and "Aptitude Template" are proposed; both are display copy.
+3. **How the five rows move on production**: a management command (repeatable, runs wherever the
+   seeding runs) or a data migration. The repo's content has always been written by commands, so D88
+   proposes the command.
