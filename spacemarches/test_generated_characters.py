@@ -8,7 +8,14 @@ from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
 
-from spacemarches.models import ArchiveEntry, CharacterDossier, ForumThread, GeneratedCharacter
+from spacemarches.models import (
+    ArchiveEntry,
+    CharacterDossier,
+    ForumThread,
+    GeneratedCharacter,
+    Sheet,
+)
+from spacemarches.services.sheet_entry_service import live_document_of
 from spacemarches.services.character_sync_service import (
     export_generated_character_html,
     export_generated_character_markdown,
@@ -630,3 +637,41 @@ class LifepathExportEventsTests(TestCase):
         self.assertEqual(ch2.discord_owner_id, "555999001")
         md2 = export_generated_character_markdown(ch2)
         self.assertIn("## Events & Incidents", md2)
+
+
+class CharactersApiRowWriteTests(TestCase):
+    """D72: a save through the characters API goes to the sheet's rows, whichever way it matched.
+
+    The endpoint can target a record three ways -- created, matched by ``external_id``, or named by
+    ``id`` -- and every one of them is an edit to a sheet that may already have been converted. These
+    pins name the two things that would go wrong quietly if a save reached for the frozen copy: the
+    new document would be invisible to every reader, and the insurance copy would stop being one.
+    """
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="api-rows", password="pw-characters-12345")
+        self.client.force_login(self.user)
+        self.url = reverse("spacemarches:api_characters")
+
+    def post(self, payload):
+        return self.client.post(self.url, data=json.dumps(payload), content_type="application/json")
+
+    def test_an_upsert_writes_rows_and_leaves_the_copy_it_froze(self):
+        first = self.post(
+            {"external_id": "pb-rows", "raw_data": make_sample_point_buy_payload(name="Vesper")}
+        )
+        self.assertEqual(first.status_code, 200)
+        character = GeneratedCharacter.objects.get(external_id="pb-rows")
+        self.assertTrue(Sheet.objects.filter(character=character).exists())
+        frozen = dict(character.raw_data)
+
+        # The same record by pk: the incoming document has to land in the rows, not in the copy.
+        again = self.post(
+            {"id": character.pk, "raw_data": make_sample_point_buy_payload(name="Vesper Mk3")}
+        )
+        self.assertEqual(again.status_code, 200)
+        character.refresh_from_db()
+        self.assertEqual(character.raw_data, frozen)
+        held = live_document_of(character)
+        self.assertIn("Vesper Mk3", json.dumps(held))
+        self.assertNotEqual(held, character.raw_data)

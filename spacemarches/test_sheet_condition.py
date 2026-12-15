@@ -19,11 +19,13 @@ from django.urls import reverse
 
 from spacemarches.models import (
     CharacterDossier,
+    Sheet,
     DossierTimelineEvent,
     GeneratedCharacter,
     NarrativeCondition,
     SheetRevision,
 )
+from spacemarches.services.sheet_entry_service import live_document_of, marker_of
 from spacemarches.services.condition_service import (
     DEFAULT_CONDITION_SLUG,
     ConditionNotAvailable,
@@ -142,25 +144,25 @@ class CharacterConditionTests(ConditionVocabularyTestCase):
         self.assertTrue(state["is_default"])
         self.assertTrue(state["is_known"])
         self.assertEqual(state["name"], "Unscathed")
-        self.assertEqual(self.sheet.raw_data.get("state"), None)
+        self.assertEqual(live_document_of(self.sheet).get("state"), None)
 
     def test_the_owner_moves_the_condition(self):
         state, _ = set_condition(self.sheet, "hobbled", actor=self.owner, since="AF 12.4.7")
         self.sheet.refresh_from_db()
         self.assertEqual(state["condition"], "hobbled")
-        self.assertEqual(self.sheet.raw_data["state"]["condition"], "hobbled")
-        self.assertEqual(self.sheet.raw_data["state"]["since"], "AF 12.4.7")
+        self.assertEqual(live_document_of(self.sheet)["state"]["condition"], "hobbled")
+        self.assertEqual(live_document_of(self.sheet)["state"]["since"], "AF 12.4.7")
 
     def test_a_storyteller_may_move_it_too(self):
         set_condition(self.sheet, "captured", actor=self.storyteller, reason="Taken at the TQZ")
         self.sheet.refresh_from_db()
-        self.assertEqual(self.sheet.raw_data["state"]["condition"], "captured")
+        self.assertEqual(live_document_of(self.sheet)["state"]["condition"], "captured")
 
     def test_a_stranger_may_not(self):
         with self.assertRaises(ConditionNotEditable):
             set_condition(self.sheet, "dead", actor=self.stranger)
         self.sheet.refresh_from_db()
-        self.assertNotIn("state", self.sheet.raw_data)
+        self.assertNotIn("state", live_document_of(self.sheet))
         self.assertEqual(SheetRevision.objects.count(), 0)
 
     def test_an_anonymous_editor_may_not(self):
@@ -171,13 +173,13 @@ class CharacterConditionTests(ConditionVocabularyTestCase):
         with self.assertRaises(ConditionNotAvailable):
             set_condition(self.sheet, "slightly_miffed", actor=self.owner)
         self.sheet.refresh_from_db()
-        self.assertNotIn("state", self.sheet.raw_data)
+        self.assertNotIn("state", live_document_of(self.sheet))
 
     def test_a_situational_condition_belongs_to_a_scenario(self):
         with self.assertRaises(ConditionNotAvailable):
             set_condition(self.sheet, "chase_scene", actor=self.owner)
         self.sheet.refresh_from_db()
-        self.assertNotIn("state", self.sheet.raw_data)
+        self.assertNotIn("state", live_document_of(self.sheet))
 
     def test_a_terminal_condition_is_reported_as_terminal(self):
         state, _ = set_condition(self.sheet, "dead", actor=self.owner)
@@ -199,10 +201,10 @@ class CharacterConditionTests(ConditionVocabularyTestCase):
         )
         set_condition(lifepath_sheet, "mutilated", actor=self.owner)
         lifepath_sheet.refresh_from_db()
-        self.assertEqual(lifepath_sheet.raw_data["lifePath"]["session_id"], 7)
-        self.assertEqual(lifepath_sheet.raw_data["pointBuy"]["name"], "i_Lightbringer")
+        self.assertEqual(live_document_of(lifepath_sheet)["lifePath"]["session_id"], 7)
+        self.assertEqual(live_document_of(lifepath_sheet)["pointBuy"]["name"], "i_Lightbringer")
         self.assertEqual(lifepath_sheet.summary["character_name"], "Lightbringer")
-        self.assertEqual(lifepath_sheet.raw_data["createdAt"], "2026-01-01T00:00:00.000")
+        self.assertEqual(live_document_of(lifepath_sheet)["createdAt"], "2026-01-01T00:00:00.000")
 
     def test_the_name_and_summary_are_not_rewritten(self):
         before = self.sheet.summary
@@ -215,13 +217,13 @@ class CharacterConditionTests(ConditionVocabularyTestCase):
         set_condition(self.sheet, "hobbled", actor=self.owner, note="Through the shoulder")
         set_condition(self.sheet, "hobbled", actor=self.owner)
         self.sheet.refresh_from_db()
-        self.assertEqual(self.sheet.raw_data["state"]["note"], "Through the shoulder")
+        self.assertEqual(live_document_of(self.sheet)["state"]["note"], "Through the shoulder")
 
     def test_a_new_condition_replaces_the_old_detail(self):
         set_condition(self.sheet, "hobbled", actor=self.owner, note="Through the shoulder")
         set_condition(self.sheet, "dead", actor=self.owner, note="Bled out in the corridor")
         self.sheet.refresh_from_db()
-        self.assertEqual(self.sheet.raw_data["state"]["note"], "Bled out in the corridor")
+        self.assertEqual(live_document_of(self.sheet)["state"]["note"], "Bled out in the corridor")
 
 
 class ConditionKeepsARevisionTests(ConditionVocabularyTestCase):
@@ -232,15 +234,15 @@ class ConditionKeepsARevisionTests(ConditionVocabularyTestCase):
         self.sheet.refresh_from_db()
         rows = list(self.sheet.sheet_revisions.order_by("revision"))
         self.assertEqual([row.revision for row in rows], [1])
-        self.assertEqual(rows[0].document, self.sheet.raw_data)
+        self.assertEqual(rows[0].document, live_document_of(self.sheet))
         self.assertEqual(rows[0].saved_by, self.owner)
 
     def test_every_move_advances_the_markers(self):
         set_condition(self.sheet, "hobbled", actor=self.owner)
         set_condition(self.sheet, "mutilated", actor=self.owner)
         self.sheet.refresh_from_db()
-        self.assertEqual(self.sheet.raw_data["revision"], 2)
-        self.assertIn("revisedAt", self.sheet.raw_data)
+        self.assertEqual(live_document_of(self.sheet)["revision"], 2)
+        self.assertIn("revisedAt", live_document_of(self.sheet))
         self.assertEqual(
             [row.revision for row in self.sheet.sheet_revisions.order_by("revision")], [1, 2]
         )
@@ -253,7 +255,7 @@ class ConditionKeepsARevisionTests(ConditionVocabularyTestCase):
     def test_a_sheets_own_creation_time_is_not_moved(self):
         set_condition(self.sheet, "hobbled", actor=self.owner)
         self.sheet.refresh_from_db()
-        self.assertEqual(self.sheet.raw_data["createdAt"], self.sheet.created_at.isoformat())
+        self.assertEqual(live_document_of(self.sheet)["createdAt"], self.sheet.created_at.isoformat())
 
 
 class ConditionAnchorTests(ConditionVocabularyTestCase):
@@ -276,7 +278,7 @@ class ConditionAnchorTests(ConditionVocabularyTestCase):
         # *meant*: the vocabulary has one kind for a node that names a save, and the table itself
         # refuses a revision on any other (see the constraint tests in test_bucket_console).
         self.assertEqual(anchor.kind, DossierTimelineEvent.KIND_NOTE)
-        self.assertEqual(anchor.revision, self.sheet.raw_data["revision"])
+        self.assertEqual(anchor.revision, live_document_of(self.sheet)["revision"])
         self.assertTrue(anchor.is_note_on_a_state)
         self.assertEqual(anchor.title, "Condition: Hobbled")
         self.assertIn("Unscathed -> Hobbled", anchor.body)
@@ -293,7 +295,7 @@ class ConditionAnchorTests(ConditionVocabularyTestCase):
         )
         set_condition(loose, "dead", actor=self.owner)
         loose.refresh_from_db()
-        self.assertEqual(loose.raw_data["state"]["condition"], "dead")
+        self.assertEqual(live_document_of(loose)["state"]["condition"], "dead")
         self.assertEqual(DossierTimelineEvent.objects.filter(character=loose).count(), 0)
 
     def test_restating_the_same_condition_leaves_no_anchor(self):
@@ -339,3 +341,21 @@ class ConditionPayloadTests(ConditionVocabularyTestCase):
         self.assertEqual(payload["condition"]["condition"], DEFAULT_CONDITION_SLUG)
         self.assertEqual(payload["condition"]["name"], "Unscathed")
         self.assertFalse(payload["condition"]["is_terminal"])
+
+
+class ConditionRowWriteTests(ConditionVocabularyTestCase):
+    """D72: the durable state is rows too.
+
+    A condition that only reached `raw_data` would be a condition the sheet cannot read back --
+    which is what the frozen copy would have made of the state if the write had stayed there.
+    """
+
+    def test_the_state_is_written_as_rows_and_the_copy_stays_frozen(self):
+        set_condition(self.sheet, "hobbled", actor=self.owner, since="AF 12.4.7")
+        self.sheet.refresh_from_db()
+        self.assertEqual(live_document_of(self.sheet)["state"]["condition"], "hobbled")
+        self.assertNotIn("state", self.sheet.raw_data)
+        # It is in the row store, in the block every reader rebuilds the document from.
+        stored = Sheet.objects.get(character=self.sheet)
+        self.assertEqual(stored.remainder["state"]["condition"], "hobbled")
+        self.assertEqual(stored.revision, marker_of(live_document_of(self.sheet)))

@@ -39,8 +39,8 @@ from spacemarches.services.sheet_embed_service import (
     record_sheet_revision,
     sheet_visibility,
     stamp_sheet_revision,
-    stored_raw,
 )
+from spacemarches.services.sheet_entry_service import live_document_of, store_document
 
 #: The envelope block holding the durable state. A block, like every other part of the
 #: document, so whoever writes it owns only it and the rest of the sheet is untouched.
@@ -108,7 +108,7 @@ def character_state(character: GeneratedCharacter) -> dict[str, Any]:
     is renamed out of the vocabulary while a sheet still carries it, that is something a
     reader should see, not something this function should hide.
     """
-    block = stored_raw(character).get(STATE_BLOCK_KEY)
+    block = live_document_of(character).get(STATE_BLOCK_KEY)
     block = block if isinstance(block, dict) else {}
     slug = block.get("condition") or DEFAULT_CONDITION_SLUG
     condition = resolve_condition(slug)
@@ -179,7 +179,7 @@ def set_condition(
             f"'{condition.name}' is a situational condition and belongs to a scenario."
         )
 
-    before = stored_raw(character)
+    before = live_document_of(character)
     previous_block = before.get(STATE_BLOCK_KEY)
     previous_block = previous_block if isinstance(previous_block, dict) else {}
     previous_slug = previous_block.get("condition") or DEFAULT_CONDITION_SLUG
@@ -203,8 +203,11 @@ def set_condition(
     stored.update(stamp_sheet_revision(before, character))
 
     with transaction.atomic():
-        character.raw_data = stored
-        character.save(update_fields=["raw_data", "updated_at"])
+        # Rows, not `raw_data` (D72): the frozen copy is an insurance copy, and a condition that
+        # only reached it would be a condition the sheet itself cannot read back.
+        store_document(character, stored)
+        # The character's own timestamp is activity on a page, which is not the sheet's business.
+        character.save(update_fields=["updated_at"])
         changes = record_sheet_revision(character, before, stored, actor=actor)
         if character.dossier_id and previous_slug != condition.slug:
             _record_anchor(

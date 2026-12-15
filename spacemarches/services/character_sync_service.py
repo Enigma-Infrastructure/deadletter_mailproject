@@ -484,8 +484,19 @@ def save_generated_character(
     raw_data: dict[str, Any] | None = None,
     dossier_id: int | str | None = None,
     character_pk: int | None = None,
+    store_document: bool = True,
 ) -> tuple[GeneratedCharacter, bool]:
-    """Create or update a GeneratedCharacter owned by the authenticated user."""
+    """Create or update a GeneratedCharacter owned by the authenticated user.
+
+    ``store_document=False`` validates and derives without *storing* the document: the row keeps the
+    ``raw_data`` it already had, and the returned instance carries the document the pipeline made of
+    the incoming one so the caller can store that as rows (D72). Only an update is affected -- a
+    character that does not exist yet is created with its document, because a sheet nobody has
+    written since lives in ``raw_data`` and the first row-write converts it.
+
+    The caller must therefore not save the returned instance as a whole: it holds a document the row
+    deliberately does not, and a later ``save()`` would write it after all.
+    """
     if user is None or not getattr(user, "is_authenticated", False):
         raise ValueError("Authenticated user required to save a generated character.")
 
@@ -573,7 +584,23 @@ def save_generated_character(
             # own it already.
             if existing.user_id is None:
                 existing.user = user
-            existing.save()
+            if store_document:
+                existing.save()
+            else:
+                # The fields the pipeline owns, named exhaustively: `raw_data` is not among them, so
+                # the frozen copy survives an edit that changed everything else about the character.
+                # See `sheet_entry_service.write_sheet` for where the document goes instead.
+                existing.save(
+                    update_fields=[
+                        "character_name",
+                        "source_system",
+                        "summary",
+                        "external_id",
+                        "dossier",
+                        "user",
+                        "updated_at",
+                    ]
+                )
             # A hub that came with the draft comes with the claim: same character, same page,
             # no second one -- and a record that somehow has no hub gets one here rather than
             # being left as the one character without a door.

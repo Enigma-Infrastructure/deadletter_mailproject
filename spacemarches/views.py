@@ -104,6 +104,7 @@ from .services.clearance_service import (
 )
 from .services.dossier_hub_service import build_dossier_hub
 from .services.sheet_history_service import rail_counts, sheet_history
+from .services.sheet_entry_service import store_document
 from .services.timeline_graph_service import anchor_family
 from .services.sheet_embed_service import (
     SheetNotEditable,
@@ -930,6 +931,19 @@ def dossier_protection(request, slug: str):
     return redirect("spacemarches:dossier_hub", slug=dossier.slug)
 
 
+def _document_gone_to_rows(character):
+    """D72: the save pipeline froze ``raw_data``, so the document it derived goes to the rows.
+
+    ``store_document=False`` leaves the normalized document on the instance in memory; this puts it
+    where the sheet's own rules say it belongs -- the rows when the character has a hub to own them,
+    and ``raw_data`` when it does not.
+    """
+    document = character.raw_data if isinstance(character.raw_data, dict) else None
+    if document:
+        store_document(character, document)
+    return character
+
+
 @require_http_methods(["GET", "POST"])
 def api_characters(request):
     """JSON endpoint listing or saving/importing Point-Buy v2 characters.
@@ -1024,8 +1038,11 @@ def api_characters(request):
                     source_system=str(entry.get("source_system") or GeneratedCharacter.SOURCE_POINT_BUY_V2),
                     raw_data=entry.get("raw_data"),
                     dossier_id=entry.get("dossier_id"),
+                    store_document=False,
                 )
-                saved_items.append(serialize_generated_character(char, include_raw=False))
+                saved_items.append(
+                    serialize_generated_character(_document_gone_to_rows(char), include_raw=False)
+                )
             except ValueError as err:
                 return JsonResponse({"error": str(err)}, status=400)
         return JsonResponse({"status": "ok", "characters": saved_items})
@@ -1043,7 +1060,9 @@ def api_characters(request):
             raw_data=raw_data,
             dossier_id=payload.get("dossier_id"),
             character_pk=payload.get("id"),
+            store_document=False,
         )
+        _document_gone_to_rows(char)
     except ValueError as err:
         return JsonResponse({"error": str(err)}, status=400)
 

@@ -36,7 +36,7 @@ from spacemarches.services.clearance_service import (
     merge_overlay_payload,
 )
 from spacemarches.services.protection_service import protection_state
-from spacemarches.services.sheet_entry_service import live_document_of
+from spacemarches.services.sheet_entry_service import live_document_of, store_document
 
 # The document type MeshNet writes in its own exports. Django stores that document
 # verbatim, so the embedded sheet round-trips the app's own format rather than one
@@ -308,7 +308,9 @@ def stored_document(character: GeneratedCharacter, document: dict[str, Any]) -> 
     """
     if not isinstance(document, dict):
         raise ValueError("Sheet document must be a JSON object.")
-    existing = stored_raw(character)
+    # The merge base is the live record, not the stored copy: once a sheet lives as rows, merging
+    # over a frozen `raw_data` would resurrect every block the rows had dropped.
+    existing = live_document_of(character)
     stored = {**existing, **document}
     # Packs accumulate rather than replace: they are the evidence a reader needs to
     # render the sheet's designs, so a save that bundles nothing new must not throw
@@ -492,6 +494,11 @@ def save_sheet_document(
     blocks the component never sent are restored after normalization, and the export
     path stays free to strip them on the way out.
 
+    What is stored is **rows** (D72), and ``raw_data`` keeps the copy it froze when the sheet was
+    first written -- the insurance §55 asks for. The restored blocks therefore go into the rows
+    rather than into a second ``raw_data`` write, which is where the same guarantee now lives: the
+    document a reader rebuilds carries the life path the normalizer refused to store.
+
     Returns ``(saved, changes)``: the record as saved, and the mechanical report of
     what this save changed -- the raw material a timeline classifies into events. The
     save is also kept as a :class:`~spacemarches.models.SheetRevision`, because a
@@ -501,7 +508,9 @@ def save_sheet_document(
     visibility = sheet_visibility(character, request, viewer)
     if not visibility["is_owner"]:
         raise SheetNotEditable("Only the sheet's owner can save it.")
-    before = stored_raw(character)
+    # The diff is taken between the document the sheet held and the document it now holds, both read
+    # from the live record (the user's answer: the revision keeps its shape under the cutover).
+    before = live_document_of(character)
     blocks = {key: value for key, value in before.items() if key not in document}
     with transaction.atomic():
         saved, _created = save_generated_character(
@@ -509,13 +518,14 @@ def save_sheet_document(
             raw_data=stored_document(character, document),
             source_system=character.source_system,
             character_pk=character.pk,
+            store_document=False,
         )
-        current = saved.raw_data if isinstance(saved.raw_data, dict) else {}
-        restored = {key: value for key, value in blocks.items() if key not in current}
+        stored = saved.raw_data if isinstance(saved.raw_data, dict) else {}
+        restored = {key: value for key, value in blocks.items() if key not in stored}
         if restored:
-            saved.raw_data = {**current, **restored}
-            saved.save(update_fields=["raw_data"])
-        changes = record_sheet_revision(saved, before, saved.raw_data, actor=viewer)
+            stored = {**stored, **restored}
+        store_document(saved, stored)
+        changes = record_sheet_revision(saved, before, stored, actor=viewer)
     return saved, changes
 
 

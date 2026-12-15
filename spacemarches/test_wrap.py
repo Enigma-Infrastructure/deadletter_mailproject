@@ -26,6 +26,7 @@ from spacemarches.models import (
 )
 from spacemarches.services.clearance_service import character_rail_nodes
 from spacemarches.services.sheet_history_service import sheet_history
+from spacemarches.services.sheet_entry_service import live_document_of
 from spacemarches.services.wrap_service import (
     ParticipantOutcome,
     WrapNotPermitted,
@@ -92,7 +93,7 @@ class WrapTestCase(TestCase):
         return wrap_situation(self.situation, **kwargs)
 
     def condition_of(self, character):
-        return (character.raw_data.get("state") or {}).get("condition")
+        return (live_document_of(character).get("state") or {}).get("condition")
 
     def state_anchors(self, character):
         """The anchors that name a state, asked for by the invariant rather than by a kind.
@@ -116,7 +117,7 @@ class CommitTests(WrapTestCase):
         self.assertEqual(self.condition_of(self.sheet), "hobbled")
         rows = list(self.sheet.sheet_revisions.order_by("revision"))
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0].revision, self.sheet.raw_data["revision"])
+        self.assertEqual(rows[0].revision, live_document_of(self.sheet)["revision"])
         # The commit is a normal save: the change report says what moved, in the diff's words.
         self.assertTrue(any("state" in str(change.get("path", "")) for change in rows[0].changes))
 
@@ -159,7 +160,7 @@ class CommitTests(WrapTestCase):
         self.wrap(outcomes=[ParticipantOutcome(self.ryker, condition="hobbled", note="Took a hit")])
         self.sheet.refresh_from_db()
         anchor = self.state_anchors(self.sheet).get()
-        self.assertEqual(anchor.revision, self.sheet.raw_data["revision"])
+        self.assertEqual(anchor.revision, live_document_of(self.sheet)["revision"])
         self.assertTrue(anchor.is_note_on_a_state)
         self.assertEqual(anchor.kind, DossierTimelineEvent.KIND_NOTE)
 

@@ -29,7 +29,7 @@ from typing import Any
 
 from django.db import transaction
 
-from spacemarches.models import Ep2Entry, Sheet, SheetEntry
+from spacemarches.models import Ep2Entry, GeneratedCharacter, Sheet, SheetEntry
 from spacemarches.services.sheet_render_service import (
     READOUT_FIELDS,
     _halves,
@@ -506,6 +506,38 @@ def stored_document_of(character) -> dict | None:
     return rows_to_document(conversion_of(sheet))
 
 
+#: The population method a character's own `source_system` names (D72 Q1).
+SOURCE_BY_SOURCE_SYSTEM = {
+    GeneratedCharacter.SOURCE_POINT_BUY_V2: SheetEntry.SOURCE_POINTBUY,
+    GeneratedCharacter.SOURCE_LIFE_PATH: SheetEntry.SOURCE_LIFEPATH,
+}
+
+
+def source_for(character) -> str:
+    """Which of D72's four methods produced a character's sheet, as far as `source_system` knows.
+
+    Two of the four are covered, because `source_system` has only ever carried two values; import and
+    a hand-submitted sheet arrive from a surface that will say which it is when those slices land.
+    """
+    return SOURCE_BY_SOURCE_SYSTEM.get(
+        getattr(character, "source_system", ""), SheetEntry.SOURCE_POINTBUY
+    )
+
+
+def marker_of(document) -> int:
+    """The revision marker a document carries, as a number.
+
+    Spelled twice while the cutover lasts: inside the document, where a roll reads it and every
+    writer stamps it (``stamp_sheet_revision``), and on :attr:`Sheet.revision`, where the timeline
+    will read it. Both are written from this one value; the slice that makes the timeline read rows
+    is where the two collapse.
+    """
+    try:
+        return int((document or {}).get("revision") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def live_document_of(character) -> dict:
     """The character's sheet as the record holds it now: the rows, or ``raw_data`` until it has one.
 
@@ -548,6 +580,27 @@ def document_of(character) -> dict:
     if sheet is None:
         return {}
     return rows_to_document(conversion_of(sheet))
+
+
+def store_document(character, document: dict, *, source: str | None = None) -> bool:
+    """Store a document where the sheet's own rules put it, and say which of the two it was.
+
+    Rows once the character has a hub to own them (D72); otherwise the record's ``raw_data`` -- where
+    a document has always lived. A sheet belongs to a dossier (BD7) and the hub is what owns it, so a
+    character with no hub has nowhere to put rows, and :func:`write_sheet` refuses rather than
+    conjuring an owner. Its document waits where it was, and the first write that does have a hub
+    converts it, absorbing whatever the live document then held.
+    """
+    if character.dossier_id is None:
+        character.raw_data = document
+        character.save(update_fields=["raw_data", "updated_at"])
+        return False
+    write_sheet(
+        character,
+        document_to_rows(document, source=source or source_for(character)),
+        revision=marker_of(document),
+    )
+    return True
 
 
 def write_sheet(character, conversion: Conversion, *, revision: int = 0) -> list[str]:

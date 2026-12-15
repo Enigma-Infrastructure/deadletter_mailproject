@@ -11,11 +11,19 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
 
-from spacemarches.models import GeneratedCharacter
+from spacemarches.models import GeneratedCharacter, Sheet, SheetEntry, SheetRevision
 from spacemarches.services.sheet_embed_service import (
     SHEET_DOCUMENT_TYPE,
     sheet_document,
     stored_document,
+)
+from spacemarches.services.character_sync_service import ensure_dossier_for_character
+from spacemarches.services.sheet_entry_service import (
+    document_to_rows,
+    live_document_of,
+    marker_of,
+    store_document,
+    write_sheet,
 )
 
 User = get_user_model()
@@ -150,6 +158,15 @@ class SheetSaveEndpointTests(TestCase):
         )
         self.url = reverse("spacemarches:api_character_sheet", kwargs={"pk": self.character.pk})
 
+    def held(self):
+        """The sheet as it is now, read the way every reader reads it.
+
+        D72 froze ``raw_data`` when the sheet was first written, so a test that asks
+        the record directly asks the insurance copy. This is the question the renderer
+        asks.
+        """
+        return live_document_of(self.character)
+
     def post(self, document, client=None):
         return (client or self.client).post(
             self.url, data=json.dumps(document), content_type="application/json"
@@ -164,7 +181,10 @@ class SheetSaveEndpointTests(TestCase):
         payload = response.json()
         self.assertEqual(payload["document"]["pointBuy"]["flexPoints"], 3)
         self.character.refresh_from_db()
-        self.assertEqual(self.character.raw_data["pointBuy"]["flexPoints"], 3)
+        self.assertEqual(self.held()["pointBuy"]["flexPoints"], 3)
+        # Rows are the record now, so the insurance copy still says what it said before
+        # the save: 2, the flexPoints this sheet started with.
+        self.assertEqual(self.character.raw_data["pointBuy"]["flexPoints"], 2)
 
     def test_the_server_rederives_the_name_rather_than_trusting_the_client(self):
         self.client.force_login(self.owner)
@@ -197,7 +217,7 @@ class SheetSaveEndpointTests(TestCase):
         echoed["document"]["pointBuy"]["flexPoints"] = 1
         self.assertEqual(self.post(echoed).status_code, 200)
         self.character.refresh_from_db()
-        self.assertEqual(self.character.raw_data["pointBuy"]["flexPoints"], 1)
+        self.assertEqual(self.held()["pointBuy"]["flexPoints"], 1)
 
     def test_a_read_only_viewer_may_not_save(self):
         self.character.public_view = True
@@ -205,7 +225,7 @@ class SheetSaveEndpointTests(TestCase):
         self.client.force_login(self.stranger)
         self.assertEqual(self.post(legacy_document()).status_code, 403)
         self.character.refresh_from_db()
-        self.assertEqual(self.character.raw_data["pointBuy"]["name"], "i_Curi")
+        self.assertEqual(self.held()["pointBuy"]["name"], "i_Curi")
 
     def test_an_anonymous_visitor_may_not_save_a_public_sheet(self):
         self.character.public_view = True
@@ -241,7 +261,7 @@ class SheetSaveEndpointTests(TestCase):
         )
         self.assertEqual(response.status_code, 404)
         other.refresh_from_db()
-        self.assertEqual(other.raw_data["pointBuy"]["name"], "i_Theirs")
+        self.assertEqual(live_document_of(other)["pointBuy"]["name"], "i_Theirs")
 
     def test_malformed_json_is_refused(self):
         self.client.force_login(self.owner)
@@ -259,7 +279,7 @@ class SheetSaveEndpointTests(TestCase):
         response = self.post(huge)
         self.assertEqual(response.status_code, 400)
         self.character.refresh_from_db()
-        self.assertEqual(self.character.raw_data["pointBuy"]["name"], "i_Curi")
+        self.assertEqual(self.held()["pointBuy"]["name"], "i_Curi")
 
     def test_csrf_is_enforced(self):
         client = Client(enforce_csrf_checks=True)
@@ -292,7 +312,7 @@ class SheetSaveEndpointTests(TestCase):
         }
         self.assertEqual(self.post(thin).status_code, 200)
         self.character.refresh_from_db()
-        self.assertEqual(self.character.raw_data["packs"], {"crb": {"id": "crb", "name": "Core Rules"}})
+        self.assertEqual(self.held()["packs"], {"crb": {"id": "crb", "name": "Core Rules"}})
 
     def test_saving_a_lifepath_character_keeps_its_life_path(self):
         """End to end: the builder's own save must not cost a lifepath character its history."""
@@ -311,8 +331,8 @@ class SheetSaveEndpointTests(TestCase):
         }
         self.assertEqual(self.post(outbound).status_code, 200)
         self.character.refresh_from_db()
-        self.assertEqual(self.character.raw_data["lifePath"]["version"], 3)
-        self.assertEqual(self.character.raw_data["pointBuy"]["flexPoints"], 2)
+        self.assertEqual(self.held()["lifePath"]["version"], 3)
+        self.assertEqual(live_document_of(self.character)["pointBuy"]["flexPoints"], 2)
 
 
     def test_the_server_clamps_a_value_the_schema_does_not_allow(self):
@@ -320,4 +340,99 @@ class SheetSaveEndpointTests(TestCase):
         self.client.force_login(self.owner)
         self.post({**legacy_document(), "pointBuy": {"name": "i_Curi", "flexPoints": 99}})
         self.character.refresh_from_db()
-        self.assertEqual(self.character.raw_data["pointBuy"]["flexPoints"], 3)
+        self.assertEqual(self.held()["pointBuy"]["flexPoints"], 3)
+
+
+class SheetRowWriteTests(TestCase):
+    """D72's cutover at the write path: the rows are the record, `raw_data` is the insurance copy.
+
+    These are the pins that would go quiet if a save started reaching for the frozen copy again:
+    the document a reader rebuilds is the one that was saved, a block the normalizer refuses
+    survives somewhere, and a block the sheet has dropped stays dropped.
+    """
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="row-owner", password="pw-sheet-save-12345")
+        self.character = GeneratedCharacter.objects.create(
+            user=self.owner,
+            character_name="Curi",
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+            raw_data={**legacy_document(), "lifePath": {"steps": ["childhood", "career"]}},
+            summary={"character_name": "Curi"},
+            status=GeneratedCharacter.STATUS_COMPLETED,
+        )
+        # The production invariant: a character comes into being with the hub page that holds it,
+        # and a sheet belongs to that hub (BD7) rather than to the character wearing it.
+        ensure_dossier_for_character(self.character)
+        self.url = reverse("spacemarches:api_character_sheet", kwargs={"pk": self.character.pk})
+        self.client.force_login(self.owner)
+
+    def save(self, document):
+        return self.client.post(
+            self.url, data=json.dumps(document), content_type="application/json"
+        )
+
+    def test_a_save_writes_rows_and_leaves_the_copy_it_froze(self):
+        document = legacy_document(name="i_Renamed")
+        document["pointBuy"]["flexPoints"] = 3
+        self.assertEqual(self.save(document).status_code, 200)
+        self.character.refresh_from_db()
+        self.assertTrue(Sheet.objects.get(character=self.character).entries.exists())
+        # The sheet holds what was saved...
+        self.assertEqual(live_document_of(self.character)["pointBuy"]["flexPoints"], 3)
+        # ...and the insurance copy still says what the sheet said before the save.
+        self.assertEqual(self.character.raw_data["pointBuy"]["flexPoints"], 2)
+
+    def test_a_block_the_normalizer_drops_survives_in_the_rows(self):
+        """MeshNet's schema refuses an envelope-level `lifePath`; a sheet still has to keep one."""
+        self.assertEqual(self.save(legacy_document(name="i_Edited")).status_code, 200)
+        expected = {"steps": ["childhood", "career"]}
+        self.assertEqual(live_document_of(self.character)["lifePath"], expected)
+        self.assertEqual(sheet_document(self.character)["lifePath"], expected)
+
+    def test_a_block_the_sheet_has_dropped_is_not_restored_from_the_frozen_copy(self):
+        """The merge base is the live record, not the copy: a dropped block has to stay dropped.
+
+        The frozen copy is exactly where a merge over `raw_data` would resurrect it from, which is
+        what made that line worth changing and what this pin would catch.
+        """
+        document = legacy_document(name="i_Bare")
+        write_sheet(
+            self.character,
+            document_to_rows(document, source=SheetEntry.SOURCE_POINTBUY),
+        )
+        self.assertIn("lifePath", self.character.raw_data)
+        self.assertNotIn("lifePath", live_document_of(self.character))
+        self.assertEqual(self.save(document).status_code, 200)
+        self.character.refresh_from_db()
+        self.assertNotIn("lifePath", live_document_of(self.character))
+
+    def test_the_revision_keeps_the_document_the_sheet_was_given(self):
+        self.assertEqual(self.save(legacy_document(name="i_Rev")).status_code, 200)
+        self.character.refresh_from_db()
+        held = live_document_of(self.character)
+        row = SheetRevision.objects.filter(character=self.character).first()
+        self.assertEqual(row.document, held)
+        # Spelled twice while the cutover lasts, and both are written from one value.
+        self.assertEqual(Sheet.objects.get(character=self.character).revision, marker_of(held))
+
+    def test_a_document_waits_in_raw_data_until_there_is_a_hub_to_own_it(self):
+        """A hubless character is refused rows rather than conjured an owner (BD7).
+
+        So its document stays where a document has always lived, and is absorbed by the first write
+        that does have a hub -- which is what makes the cutover lossless for a sheet nobody has
+        written since.
+        """
+        hub = self.character.dossier
+        self.character.dossier = None
+        self.character.save(update_fields=["dossier"])
+        self.assertFalse(store_document(self.character, legacy_document(name="i_Waiting")))
+        self.character.refresh_from_db()
+        self.assertEqual(self.character.raw_data["pointBuy"]["name"], "i_Waiting")
+        self.assertFalse(Sheet.objects.filter(character=self.character).exists())
+        # A hub arrives, and the next write converts whatever the live document then holds.
+        self.character.dossier = hub
+        self.character.save(update_fields=["dossier"])
+        self.assertTrue(store_document(self.character, live_document_of(self.character)))
+        self.assertEqual(live_document_of(self.character)["pointBuy"]["name"], "i_Waiting")
+        self.assertEqual(Sheet.objects.get(character=self.character).revision, 0)

@@ -22,6 +22,7 @@ from django.urls import reverse
 
 from spacemarches.models import GeneratedCharacter, SheetRevision
 from spacemarches.services.sheet_embed_service import diff_sheet_documents
+from spacemarches.services.sheet_entry_service import live_document_of
 from spacemarches.test_sheet_save import legacy_document
 
 User = get_user_model()
@@ -93,14 +94,14 @@ class SheetRevisionMarkerTests(TestCase):
     def test_the_first_save_starts_the_revision_count(self):
         self.client.force_login(self.owner)
         self.save(legacy_document(name="i_First"))
-        self.assertEqual(self.character.raw_data["revision"], 1)
+        self.assertEqual(live_document_of(self.character)["revision"], 1)
 
     def test_every_save_advances_it(self):
         self.client.force_login(self.owner)
         self.save(legacy_document(name="i_First"))
         self.save(legacy_document(name="i_Second"))
-        self.assertEqual(self.character.raw_data["revision"], 2)
-        self.assertIn("revisedAt", self.character.raw_data)
+        self.assertEqual(live_document_of(self.character)["revision"], 2)
+        self.assertIn("revisedAt", live_document_of(self.character))
 
     def test_a_save_never_moves_creation_time(self):
         """The component stamps its own createdAt on every save; the record wins."""
@@ -108,7 +109,7 @@ class SheetRevisionMarkerTests(TestCase):
         self.save(
             {**legacy_document(name="i_Curi"), "createdAt": "2027-06-01T12:00:00.000"}
         )
-        self.assertEqual(self.character.raw_data["createdAt"], "2026-01-01T00:00:00.000")
+        self.assertEqual(live_document_of(self.character)["createdAt"], "2026-01-01T00:00:00.000")
 
     def test_a_record_created_without_markers_gets_them(self):
         bare = legacy_document()
@@ -129,8 +130,8 @@ class SheetRevisionMarkerTests(TestCase):
             content_type="application/json",
         )
         fresh.refresh_from_db()
-        self.assertEqual(fresh.raw_data["revision"], 1)
-        self.assertEqual(fresh.raw_data["createdAt"], fresh.created_at.isoformat())
+        self.assertEqual(live_document_of(fresh)["revision"], 1)
+        self.assertEqual(live_document_of(fresh)["createdAt"], fresh.created_at.isoformat())
 
     def test_the_response_carries_the_new_revision(self):
         self.client.force_login(self.owner)
@@ -311,7 +312,7 @@ class SheetRevisionRetentionTests(TestCase):
         row = self.revisions()[0]
         self.assertEqual(row.document["pointBuy"]["flexPoints"], 3)
         self.character.refresh_from_db()
-        self.assertEqual(row.document, self.character.raw_data)
+        self.assertEqual(row.document, live_document_of(self.character))
 
     def test_every_save_is_kept_in_order(self):
         self.post(full_document(name="i_First"))
