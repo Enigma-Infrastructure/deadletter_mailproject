@@ -8783,3 +8783,86 @@ The copy and the roster's *gate* are small and reversible. The roster's *scope* 
 small: it needs a link from a record to the pack it was built for, which is a model change and a
 migration, and it is a **separate slice** from deciding who sees the roster -- so this slice decides
 the gate and leaves the scope to its own decision unless you say otherwise.
+### 85.6 The decision (2026-12-16)
+
+Ari's three answers, verbatim where they are answers and not choices:
+
+**1. The count row's noun: "writeups."** (Among "sections", "writeups", "blocks", and leaving it
+alone.) "BIO" stays the house term where it names the thing -- the bucket's "BIO & dossier writeups",
+"add a BIO block below" -- but the count row stops saying "files": the count is of `DossierSection`
+rows, and nothing on this side of the product is a file.
+
+**2. The voice:** *"The voice term is a thing from the origional census document (representing how
+people talk about their character when answering questions). It's purely a log-detail."*
+
+So the voice is not a property of a record; it is a property of the **log** -- the questionnaire
+answers about a character. Two consequences, and the dev database settles the second one by
+accident:
+
+- **Asked where a character is born.** The character door keeps the question. The record door --
+  "Open a record with no character behind it (a location, a threat, an intake recruit)" -- stops
+  asking, because that door's own copy says what it is for.
+- **Shown where a character is behind the record.** The hub, the owner card, the roster card, the
+  detail page, the public review page and the export show the voice when the record has a
+  character behind it. **"Test Recruit"** (pk 6 on the dev database) is a `record_kind="character"`
+  record with **no character behind it** -- the intake recruit -- and a rule of "kind == character"
+  would have shown it a voice that nothing ever chose, which is the defect the walk found. A
+  recruit has no log yet, so it carries no voice until it has one.
+- The census keeps its own voice, which is the concept's home: the hub's census entry reads
+  `census.get_narrative_voice_display()` under "Default Narrative Voice", and a census is exactly
+  "how people talk about their character when answering questions".
+
+**3. The roster: staff and ST, site-wide.** The gate becomes `roles.runs_the_play_layer(user)` --
+  the predicate the play layer already uses. **Nothing new is exposed**: `_get_accessible_dossier`
+  already admits an ST to any record's hub (`can_reach_others = _is_admin(user) or _is_st(user)`),
+  so the roster only lists what the ST could already open by slug. The scope stays site-wide by
+  Ari's choice; a pack-scoped roster is still a separate slice, and it would need a record -> pack
+  relation that does not exist -- `CharacterDossier` has no pack field, `Sheet` has `dossier` and
+  `character`, and the only pack foreign key in the mesh is `Ep2Entry.design_pack` -- so it would
+  exclude the records that have no sheet, The Sunken Ward among them.
+
+**And one thing the answers made necessary.** The count row is one sentence, so it has to agree
+with itself: it said "1 sheets", "1 censuses", "1 BIO files" and "1 rail entries" before this slice,
+and a row that reads "1 writeup · 1 sheets" is a worse sentence than the one it replaced. The
+count row's labels are now built by the service (`_count_label`), which agrees with the singular,
+and the raw counts stay in the context for anything that counts rather than shows.
+### 85.7 As built (2026-12-16)
+
+| file | what changed |
+|---|---|
+| `models.py` | `CharacterDossier.carries_voice` -- a record carries a voice only when a character is behind it |
+| `views.py` | the record door does not read or ask for a voice; the roster's gate is `roles.runs_the_play_layer`, and the context key is `can_see_roster` |
+| `services/dossier_hub_service.py` | `_count_label` and the five labels the count row reads; the state line says "N writeups · N hidden sub-sheets" |
+| `services/dossier_service.py` | the export carries a "Narrative Voice" line only for a record that has one |
+| `templates/spacemarches/dossier_list.html` | the record door's voice select is gone; the roster block and the roster card follow the new gate and the new rule |
+| `templates/spacemarches/_dossier_list_card.html` | the card's "Voice" only for a record that carries one |
+| `templates/spacemarches/dossier_hub.html` | the header's "Voice" only for a record that carries one; the count row reads the service's labels |
+| `templates/spacemarches/dossier_detail.html`, `dossier_review.html` | the same, on the detail and public review pages |
+| `templates/spacemarches/_bucket_publication.html`, `dossier_bucket.html` | "No writeups have been published here yet." and "No writeups yet -- add a BIO block below." |
+| `test_dossier_usability_layer.py` | **new** -- 16 pins in three classes |
+| `test_dossier_hub.py` | two pins revised in place: the count row's copy ("1 sheet", "1 census", "1 writeup", "1 rail entry") |
+
+**Measured on the dev database.** Six records, of which four have a character behind them: Curi,
+Blank, Nadia Vance and **Test Recruit** -- a character-kind record with none, which is why the
+rule is the character and not the kind. Two have none by kind: The Sunken Ward (a location) and
+The Hollow Choir (a threat). All six rows still carry a `narrative_voice` value, because the column
+is not the question; what changed is that three of the six no longer show one.
+
+**Pins.** 16 new, two revised. Suite **2153** (2137 + 16): `--parallel auto` 84.9s and serial
+948.7s, both OK (skipped=1, expected failures=1), `Throttled` 2. No migration: the voice column is
+unchanged and the count row is copy.
+
+**Non-vacuity, three ways.** `carries_voice` always true -> **5** pins fail; the roster's gate back
+to `_is_admin` -> **2**; the count row's noun back to "BIO files" -> **3**. The third measurement was
+wrong the first time, and the error is worth keeping: it reverted the count strip but not the hub's
+state line, and two pins still passed on the state line's "1 writeup". **A pin can pass on the wrong
+occurrence of the string it names** -- the D85 lesson again, and the reason the revert has to be
+complete before the count means anything.
+
+**Deliberately not built.** The roster's *scope*: it is site-wide, and making it one pack's
+players is a relation that does not exist yet. The voice's two vocabularies -- the dossier's
+"First-person agent log" / "Omniscient institutional dossier" and the census's "First-person (as
+character)" / "Omniscient narrative" -- are still two vocabularies for two values; the census's is
+the concept's home, and harmonising them is copy Ari did not ask for. The Discord bot's own voice
+lines (the intake embeds and the dossier list) are untouched: they are character surfaces by
+construction, and the bot cannot be run on this box.

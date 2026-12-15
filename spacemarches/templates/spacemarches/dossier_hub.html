@@ -55,7 +55,7 @@
     <h1 style="margin: 0.1rem 0 0.25rem;">{{ dossier.character_name }}</h1>
     {% include "spacemarches/_dossier_identity_strip.html" %}
     <p class="text-muted" style="margin: 0; font-size: 0.84rem;">
-      Voice: {{ dossier.get_narrative_voice_display }}
+      {% if dossier.carries_voice %}Voice: {{ dossier.get_narrative_voice_display }}{% endif %}
       &middot; opened {{ dossier.created_at|date:"Y-m-d" }}
       &middot; updated {{ dossier.updated_at|date:"Y-m-d" }}
       &middot; instantiated {{ dossier.slug }}
@@ -68,11 +68,11 @@
           State: {{ hub.state.name }}{% if not hub.state.is_known %} (not in the vocabulary){% endif %}
         </span>
       {% endif %}
-      <span>{{ hub.counts.sheets }} sheets</span>
-      <span>{{ hub.counts.censuses }} censuses</span>
-      <span>{{ hub.counts.sections }} BIO files</span>
-      <span>{{ hub.counts.overlays }} hidden sub-sheets</span>
-      <span>{{ hub.counts.events }} rail entries</span>
+      <span>{{ hub.counts.sheets_label }}</span>
+      <span>{{ hub.counts.censuses_label }}</span>
+      <span>{{ hub.counts.writeups_label }}</span>
+      <span>{{ hub.counts.sub_sheets_label }}</span>
+      <span>{{ hub.counts.rail_label }}</span>
       {% if hub.counts.sealed %}<span class="hub-sealed">{{ hub.counts.sealed }} sealed from you</span>{% endif %}
     </div>
     <div style="display: flex; gap: 0.4rem; flex-wrap: wrap; justify-content: flex-end;">

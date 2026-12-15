@@ -12,7 +12,7 @@
     <h1 style="margin-bottom: 0.25rem;">{{ dossier.character_name }}</h1>
     {% include "spacemarches/_dossier_identity_strip.html" %}
     <p class="text-muted" id="dossier-progress-line">
-      Voice: {{ dossier.get_narrative_voice_display }} &middot;
+      {% if dossier.carries_voice %}Voice: {{ dossier.get_narrative_voice_display }} &middot;{% endif %}
       Core: <strong id="stat-core">{{ stats.core_answered }}/{{ stats.core_total }}</strong> &middot;
       Total: <strong id="stat-total">{{ stats.answered_count }}/{{ stats.total_questions }}</strong>
       (<span id="stat-pct">{{ stats.completion_percent }}</span>%)

@@ -721,6 +721,20 @@ class CharacterDossier(models.Model):
             return f"Unclaimed (Discord:{self.discord_owner_id})"
         return "Unclaimed"
 
+    @property
+    def carries_voice(self) -> bool:
+        """Whether this record carries a voice at all.
+
+        D89, from Ari on 2026-12-16: the voice is "a thing from the original census document
+        (representing how people talk about their character when answering questions). It's
+        purely a log-detail." So it belongs to the log -- the questionnaire answers about a
+        character -- and a record with no character behind it has no log to carry one: a
+        location, a threat, or an intake recruit that has not been onboarded yet. The value stays
+        on the row, because the column is not the question; this is what says whether the voice
+        is worth showing, or is only a default nobody chose.
+        """
+        return self.generated_characters.exists()
+
     def save(self, *args, **kwargs):
         if not self.slug and self.character_name:
             base = slugify(self.character_name)[:140] or "character"

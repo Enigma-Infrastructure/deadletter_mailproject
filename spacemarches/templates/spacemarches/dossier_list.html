@@ -80,14 +80,10 @@
       <label for="id_character_name">Title</label>
       <input id="id_character_name" type="text" name="character_name" required maxlength="160" placeholder="e.g. Dr. Elena Vance // 'Specter'">
     </div>
-    <div class="form-group">
-      <label for="id_narrative_voice">Narrative Voice</label>
-      <select id="id_narrative_voice" name="narrative_voice">
-        {% for val, label in voice_choices %}
-          <option value="{{ val }}">{{ label }}</option>
-        {% endfor %}
-      </select>
-    </div>
+    {% comment %}D89 (2026-12-16): the record door does not ask for a voice. A voice is a log
+    detail -- how people talk about a character when answering questions -- and this door exists
+    for a record with no character behind it: a location, a threat, an intake recruit. The
+    character door above is where the question belongs.{% endcomment %}
     <div class="form-group">
       <label for="id_record_kind">Record kind</label>
       <select id="id_record_kind" name="record_kind">
@@ -139,7 +135,7 @@
   {% endif %}
 {% endfor %}
 
-{% if is_admin %}
+{% if can_see_roster %}
   <h2 style="margin-top: 2rem;">GM / Admin Roster ({{ gm_dossier_cards|length }})</h2>
   <p class="text-muted" style="margin-bottom: 0.75rem;">View and update any unclaimed Discord onboarding dossier or player-controlled character sheet.</p>
   {% if gm_dossier_cards %}
@@ -152,7 +148,7 @@
           <div class="sm-meta-strip">
             <span><span class="sm-meta-key">Control</span> <strong>{{ card.dossier.owner_display }}</strong></span>
             {% if card.dossier.invited_by %}<span><span class="sm-meta-key">Invited</span> {{ card.dossier.invited_by }}</span>{% endif %}
-            <span><span class="sm-meta-key">Voice</span> {{ card.dossier.get_narrative_voice_display }}</span>
+            {% if card.dossier.carries_voice %}<span><span class="sm-meta-key">Voice</span> {{ card.dossier.get_narrative_voice_display }}</span>{% endif %}
             <span><span class="sm-meta-key">Core</span> {{ card.stats.core_answered }}/{{ card.stats.core_total }}</span>
             <span><span class="sm-meta-key">Total</span> {{ card.stats.answered_count }}/{{ card.stats.total_questions }} ({{ card.stats.completion_percent }}%)</span>
           </div>

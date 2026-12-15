@@ -118,10 +118,12 @@ class HubContentTests(DossierHubTestCase):
         DossierTimelineEvent.objects.create(dossier=self.dossier, title="Mission 1")
         create_census(self.owner, character_name="Ryker Hendrix", dossier=self.dossier)
         response = self.client.get(self.hub_slug)
-        self.assertContains(response, "1 sheets")
-        self.assertContains(response, "1 censuses")
-        self.assertContains(response, "1 BIO files")
-        self.assertContains(response, "1 rail entries")
+        # D89 (2026-12-16): the count row says "writeups" -- the count is of DossierSection
+        # rows, and nothing here is a file -- and the row agrees with itself in the singular.
+        self.assertContains(response, "1 sheet")
+        self.assertContains(response, "1 census")
+        self.assertContains(response, "1 writeup")
+        self.assertContains(response, "1 rail entry")
 
     def test_hub_reports_questionnaire_progress_and_owner_actions(self):
         response = self.client.get(self.hub_slug)
@@ -226,7 +228,7 @@ class HubSealedContentTests(DossierHubTestCase):
     def test_owner_sees_everything_and_no_seal_warning(self):
         self.client.force_login(self.owner)
         response = self.client.get(self.hub_slug)
-        self.assertContains(response, "1 BIO files")
+        self.assertContains(response, "1 writeup")  # D89: the count row's noun, revised in place
         self.assertNotContains(response, "sealed from you")
 
     def test_another_viewer_is_told_something_is_sealed_without_seeing_it(self):

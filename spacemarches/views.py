@@ -1190,6 +1190,9 @@ def dossier_list(request):
     """List the user's character dossiers, create a new dossier, and manage Discord link code."""
     if request.method == "POST":
         character_name = (request.POST.get("character_name") or "").strip()
+        # D89 (2026-12-16): a voice is a log detail -- how people talk about a character when
+        # answering questions -- so it is read only where a character is born (the character door
+        # below). The record door's rows take the default, and the door does not ask for one.
         narrative_voice = (request.POST.get("narrative_voice") or CharacterDossier.VOICE_FIRST_PERSON).strip()
         if narrative_voice not in {CharacterDossier.VOICE_FIRST_PERSON, CharacterDossier.VOICE_OMNISCIENT}:
             narrative_voice = CharacterDossier.VOICE_FIRST_PERSON
@@ -1229,7 +1232,9 @@ def dossier_list(request):
             user=request.user,
             character_name=character_name[:160],
             slug=slug,
-            narrative_voice=narrative_voice,
+            # D89: no voice here. This door is for a record with no character behind it, and a
+            # voice is a log detail about a character -- the row keeps the default, and nothing
+            # shows it until a character is behind the record.
             record_kind=record_kind,
         )
         # The hub, not the questionnaire: the hub is the record's front page and its first
@@ -1261,7 +1266,14 @@ def dossier_list(request):
     sections = dossier_sections(dossier_cards, letter=letter)
     shown_total = sum(section["shown"] for section in sections)
     gm_dossier_cards = []
-    if _is_admin(request.user):
+    # D89: the roster is the GM's list, and the GM is the table's staff -- `is_st`, not site
+    # admin. `roles.runs_the_play_layer` is the predicate the play layer already uses, and it
+    # exposes nothing new: `_get_accessible_dossier` already admits an ST to any record's hub,
+    # so the roster only lists what the ST could already open by slug. The scope stays
+    # site-wide by Ari's choice; a pack-scoped roster needs a record -> pack relation that does
+    # not exist yet (section 85.6).
+    can_see_roster = roles.runs_the_play_layer(request.user)
+    if can_see_roster:
         other_dossiers = list(
             CharacterDossier.objects.filter(Q(user__isnull=True) | ~Q(user=request.user))
             .select_related("user", "invited_by")
@@ -1287,7 +1299,7 @@ def dossier_list(request):
             "dossier_letters": index_letters(dossier_cards),
             "dossier_shown_total": shown_total,
             "gm_dossier_cards": gm_dossier_cards,
-            "is_admin": _is_admin(request.user),
+            "can_see_roster": can_see_roster,
             "discord_link": discord_link,
             "voice_choices": CharacterDossier.NARRATIVE_VOICE_CHOICES,
             "record_kind_choices": CharacterDossier.RECORD_KIND_CHOICES,

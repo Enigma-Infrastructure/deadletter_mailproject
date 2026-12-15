@@ -1072,7 +1072,12 @@ def export_dossier_markdown(dossier: CharacterDossier, include_private: bool = F
     lines = [
         f"# {dossier.character_name}",
         "",
-        f"- **Narrative Voice:** {dossier.get_narrative_voice_display()}",
+    ]
+    # D89: a voice is a log detail, so a record with no character behind it does not carry one
+    # and the export does not claim one.
+    if dossier.carries_voice:
+        lines.append(f"- **Narrative Voice:** {dossier.get_narrative_voice_display()}")
+    lines += [
         f"- **Owner:** {dossier.owner_display}",
         f"- **Export Scope:** {'Full Dossier (Including GM Eyes Only)' if include_private else 'Player / Public Dossier'}",
         "",

@@ -104,9 +104,11 @@
 
     <section class="sm-panel">
       <p class="sm-eyebrow">Dossier Summary</p>
-      <p style="margin: 0.35rem 0 0;">
-        Voice: <strong>{{ dossier.get_narrative_voice_display }}</strong>
-      </p>
+      {% if dossier.carries_voice %}
+        <p style="margin: 0.35rem 0 0;">
+          Voice: <strong>{{ dossier.get_narrative_voice_display }}</strong>
+        </p>
+      {% endif %}
       <p class="text-muted" style="margin: 0.45rem 0 0; font-size: 0.84rem;">
         This is a read-only public review. The questionnaire stays private to its owner.
       </p>

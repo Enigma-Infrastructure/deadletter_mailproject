@@ -33,6 +33,16 @@ TONE_MUTED = "muted"
 TONE_SEALED = "sealed"
 
 
+def _count_label(count: int, noun: str) -> str:
+    """One count and its noun, agreeing with each other: "1 writeup", "2 writeups".
+
+    D89 (2026-12-16): the hub's count row is one sentence, so it has to agree with itself.
+    Before this the row said "1 sheets" and "1 BIO files" -- the number and the noun were
+    written apart, and nothing corrected them for the singular.
+    """
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
 def _chips(*pairs) -> list[dict[str, Any]]:
     """Count chips worth showing. A "0 sealed" badge is noise, not information."""
     return [{"label": label, "value": value} for label, value in pairs if value]
@@ -306,9 +316,9 @@ def _records_instrument(
 ) -> dict[str, Any]:
     total = len(sections) + len(overlays)
     if not total:
-        state, tone = "No files yet", TONE_MUTED
+        state, tone = "No writeups yet", TONE_MUTED
     else:
-        state = f"{len(sections)} BIO files · {len(overlays)} hidden sub-sheets"
+        state = f"{_count_label(len(sections), 'writeup')} · {_count_label(len(overlays), 'hidden sub-sheet')}"
         tone = TONE_OK
         if sealed_blocks or sealed_overlays:
             state += f" · {sealed_blocks + sealed_overlays} sealed from you"
@@ -575,5 +585,12 @@ def build_dossier_hub(
             "censuses": len(console["linked_censuses"]),
             "sheets": len(console["linked_characters"]),
             "sealed": sealed_blocks + sealed_overlays + sealed_events,
+            # D89: the row's own labels, so the template does not have to join a number and a
+            # noun apart. The raw counts stay above for anything that counts rather than shows.
+            "sheets_label": _count_label(len(console["linked_characters"]), "sheet"),
+            "censuses_label": _count_label(len(console["linked_censuses"]), "census"),
+            "writeups_label": _count_label(len(sections), "writeup"),
+            "sub_sheets_label": _count_label(len(overlays), "hidden sub-sheet"),
+            "rail_label": _count_label(len(events), "rail entry"),
         },
     }
