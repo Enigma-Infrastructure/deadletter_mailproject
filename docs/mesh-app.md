@@ -8509,3 +8509,78 @@ points at. D86 is a writing slice and did not touch the reading rule; whether th
 told *something* points at it belongs with the §79.4.5 "what a record is told" slice. Also still open
 from §79: the roster decision (needs Ari's account), and the other three clearance tiers, which are
 a form-and-hashing slice of their own.
+
+> **Answered 2026-12-16.** A sealed link is *not* left invisible to the record it points at: that end
+> is shown an anonymous tag. The answer and what it changes are §83.
+
+### 83 The anonymous tag: D87 brief
+
+§82.5 asked whether a sealed link should stay invisible to the record it points at. Answered
+2026-12-16, verbatim:
+
+> RE: 82.5 - a link should show up on a record (IE: Reverse linking) so a individual can 'see where
+> they showed up on the mesh'. If said link is behind a privacy wall they can't see. It should be
+> marked as an 'anonymous tag'
+
+#### 83.1 What the answer changes
+
+D86 shipped the honest-blind line: the target's hub said "No links you can see on this record yet."
+and named nothing. The answer replaces the line with a **tag**: the record it points at is told that
+something is there, and is not told what. So the reading rule gains a third outcome, and the row list
+— not the copy — becomes the place the fact lives.
+
+#### 83.2 The three outcomes
+
+D86 stated the reading rule once, in `_link_visible_to`, so the row list and the hidden count could not
+disagree. D87 extends that one statement rather than adding a second gate beside it:
+
+| outcome | when | what the page shows |
+|---|---|---|
+| `visible` | D81's rule: open, or the viewer may edit the source record | the full row, name and link and control |
+| `anonymous` | the link is sealed, and the viewer may edit **this** record — the end it points at | an anonymous tag: presence, no name, no kind, no link, no control |
+| `hidden` | everything else | nothing; the record still counts as having links the reader cannot see |
+
+**Why the tag is scoped to the record's own owner and the play layer**, and not to every reader who can
+open the target's page: the individual who should "see where they showed up" is the one whose record it
+is. A stranger reading the same page learns nothing new, which keeps a sealed link from becoming public
+knowledge the moment two records are readable. This is the tighter of the two readings of the answer and
+it is written down here so it can be changed in one place if the other was meant.
+
+**Why the source's page shows no tag.** A sealed link is the source's private claim; announcing it as a
+tag on the source's own hub would publish the very thing the seal hides to everyone who can read the
+source. The tag exists only at the end that is being pointed at.
+
+#### 83.3 The copy that has to move with it
+
+- The seal select's second choice reads "Storyteller only **the record it points at will not see it**"
+  (D86). D87 makes that false. It becomes "Storyteller only (the record it points at sees an anonymous
+  tag)".
+- The empty line keeps its D86 job for every other case — a reader who sees neither a row nor a tag, and
+  a record whose only incoming links are hidden, still reads "No links you can see on this record yet."
+  It stops being the *only* thing a sealed link produces.
+
+#### 83.4 What D87 does not do
+
+- **No kind on the tag.** The tag says a record points here, not "a threat threatens you". The kind is
+  the source's claim, and hiding it is the point of the privacy wall. If the tag should carry the kind,
+  that is one line in one template and a decision to record, not a rebuild.
+- **No tag on the source's end**, and none for a stranger at the target's end (§83.2).
+- **No reaching back through the tag.** It carries no URL, no title and no control, so a sealed link
+  cannot be used to discover the record behind it.
+- **No change to who may remove a link (D85)** or to how a link is sealed (D86).
+
+#### 83.5 Acceptance criteria
+
+1. The target's owner sees one tag per sealed incoming link, reading "Anonymous tag", with no record
+   name, no kind label and no `href`.
+2. The source's title appears nowhere on the target's page — in the markup or in its text.
+3. The source's owner and the play layer still see the full row on the source's hub, and the source's
+   own page shows no tag for its own sealed link when a stranger reads it.
+4. A stranger who can read the target's page sees neither row nor tag, and the empty line still says
+   the links are not visible to them.
+5. An open link is unchanged: named rows both ways, no tag.
+6. The seal select's second label no longer promises the target will not see the link.
+7. The tag carries no removal control, and the target's owner's POST is still refused (D85's rule,
+   re-asserted at the tag).
+8. Non-vacuity: revert the tag rendering and criteria 1–2 fail; scope the tag to every reader of the
+   page and 4 fails; restore the D86 label and 6 fails.
