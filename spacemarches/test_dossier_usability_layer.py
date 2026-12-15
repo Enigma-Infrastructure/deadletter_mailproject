@@ -20,6 +20,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from spacemarches.models import CharacterDossier, DossierSection, GeneratedCharacter
+from spacemarches.services import dossier_hub_service
 
 User = get_user_model()
 
@@ -27,7 +28,13 @@ VOICE_KEY = 'class="sm-meta-key">Voice'
 
 
 class TheCountRowTests(TestCase):
-    """The count row counts writeups, and it agrees with itself."""
+    """The count row counts writeups, and it agrees with itself.
+
+    D89.1 (2026-12-16): the first version pinned the singular only -- every fixture here had one
+    of something -- so the row's plurals were unpinned and a live walk found "0 censuss" and
+    "0 rail entrys" on a fresh record. The plural pins below are the ones that would have
+    caught it; the singular pins stay as they were.
+    """
 
     def setUp(self):
         self.owner = User.objects.create_user(username="count-owner", password="pw-count-12345")
@@ -66,6 +73,42 @@ class TheCountRowTests(TestCase):
 
         self.assertContains(response, "1 sheet")
         self.assertNotContains(response, "1 sheets")
+
+    def test_every_noun_the_row_shows_has_a_plural(self):
+        """Each noun this row shows, in both forms, named once here so a new one has to be added.
+
+        D89.1: the row joins a number to a noun in the service, so the agreement is the
+        service's job -- and the nouns are listed here rather than inferred from a page, so
+        this pin says which nouns the row is expected to show at all.
+        """
+        cases = {
+            "sheet": ("1 sheet", "2 sheets"),
+            "census": ("1 census", "2 censuses"),
+            "writeup": ("1 writeup", "2 writeups"),
+            "hidden sub-sheet": ("1 hidden sub-sheet", "2 hidden sub-sheets"),
+            "rail entry": ("1 rail entry", "2 rail entries"),
+        }
+        for noun, (one, many) in cases.items():
+            with self.subTest(noun=noun):
+                self.assertEqual(dossier_hub_service._count_label(1, noun), one)
+                self.assertEqual(dossier_hub_service._count_label(2, noun), many)
+
+    def test_a_fresh_record_counts_zero_without_inventing_a_word(self):
+        """What a record with nothing on it reads. The walk read "0 censuss" and "0 rail entrys".
+
+        The zeros are the case the walk was in and the case D89's pins never took: five empty
+        collections, so five plurals and not one singular anywhere on the row.
+        """
+        response = self._hub()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "0 sheets")
+        self.assertContains(response, "0 censuses")
+        self.assertContains(response, "0 writeups")
+        self.assertContains(response, "0 hidden sub-sheets")
+        self.assertContains(response, "0 rail entries")
+        self.assertNotContains(response, "0 censuss")
+        self.assertNotContains(response, "0 rail entrys")
 
     def test_the_publication_empty_state_says_writeups(self):
         response = self.client.get(

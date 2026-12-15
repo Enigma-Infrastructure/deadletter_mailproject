@@ -33,6 +33,26 @@ TONE_MUTED = "muted"
 TONE_SEALED = "sealed"
 
 
+def _plural(noun: str) -> str:
+    """The plural of one noun, by the rule its last word follows.
+
+    D89.1 (2026-12-16): the first version of the count label simply appended an "s", which is
+    right for "writeup" and wrong for two of the five nouns this row shows -- a fresh record
+    read "0 censuss" and "0 rail entrys". No pin read a plural at all: every count pin in D89
+    used a fixture with one of something, so only the singular was ever asserted, and a live
+    walk found the plural. The walk found it, not the suite.
+
+    The rule lives on the last word rather than a table of whole nouns, because a table only
+    covers the nouns someone remembered -- "rail entry" is right here without being listed.
+    """
+    word = noun.rsplit(" ", 1)[-1].rsplit("-", 1)[-1]
+    if word.endswith(("s", "x", "z", "ch", "sh")):
+        return noun + "es"
+    if len(word) > 1 and word.endswith("y") and word[-2] not in "aeiou":
+        return noun[:-1] + "ies"
+    return noun + "s"
+
+
 def _count_label(count: int, noun: str) -> str:
     """One count and its noun, agreeing with each other: "1 writeup", "2 writeups".
 
@@ -40,7 +60,7 @@ def _count_label(count: int, noun: str) -> str:
     Before this the row said "1 sheets" and "1 BIO files" -- the number and the noun were
     written apart, and nothing corrected them for the singular.
     """
-    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+    return f"{count} {noun}" if count == 1 else f"{count} {_plural(noun)}"
 
 
 def _chips(*pairs) -> list[dict[str, Any]]:

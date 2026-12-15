@@ -8866,3 +8866,90 @@ character)" / "Omniscient narrative" -- are still two vocabularies for two value
 the concept's home, and harmonising them is copy Ari did not ask for. The Discord bot's own voice
 lines (the intake embeds and the dossier list) are untouched: they are character surfaces by
 construction, and the bot cannot be run on this box.
+
+### 85.8 D89.1: the count row's plurals (2026-12-16)
+
+**What the walk found.** The count row on a record with nothing on it read **"0 censuss"** and
+**"0 rail entrys"**. D89 moved the agreement between the number and its noun out of the template and
+into the service, and the service appended a blind "s". The row's three states:
+
+| the row's version | a record with one of each | a fresh record |
+|---|---|---|
+| before D89 -- the template hard-coded the plural | "1 sheets", "1 censuses", "1 BIO files", "1 rail entries" | "0 sheets", "0 censuses", "0 BIO files", "0 rail entries" |
+| D89 -- `_count_label` appends a blind "s" | "1 sheet", "1 census", "1 writeup", "1 rail entry" | **"0 censuss", "0 rail entrys"** |
+| D89.1 -- `_plural`, the rule on the last word | "1 sheet", "1 census", "1 writeup", "1 rail entry" | "0 sheets", "0 censuses", "0 writeups", "0 rail entries" |
+
+So the slice traded one wrong form for two others: the template's plural was right and its singular
+was wrong ("1 sheets"); the service's singular was right and two of its plurals were wrong. Both are
+the same mistake seen from two sides -- one form of a noun written in one place and the other form
+written in another, or derived by a rule that does not hold for every noun.
+
+**Why no pin caught it.** Every count pin in D89 used a fixture with *one* of something, so only the
+singular was ever asserted; the five zeros appear on no page the suite looked at, and a green 2153
+was not evidence about them. **The walk found it, not the suite** -- the fifth time in this project
+that an instrument's verdict stood in for the system's behaviour, and the first time the instrument
+was the test suite itself. No pin read a plural at all.
+
+**The fix.** `_plural(noun)` in `services/dossier_hub_service.py` applies the rule to the noun's
+**last word** -- a final "s", "x", "z", "ch" or "sh" takes "es"; a consonant before a final "y"
+makes "ies"; everything else takes "s" -- rather than a table of whole nouns, because a table only
+covers the nouns someone remembered to add ("rail entry" is right here without being listed, and
+"hidden sub-sheet" is judged on "sheet"). `_count_label` still returns the bare noun at one.
+
+**Pins.** Two new in `TheCountRowTests`, so the file goes 16 -> 18.
+`test_every_noun_the_row_shows_has_a_plural` names each of the row's five nouns in both forms, so a
+sixth noun has to be added here on purpose.
+`test_a_fresh_record_counts_zero_without_inventing_a_word` reads the row the walk was looking at,
+with each zero paired to a positive assertion that the needle is on the page at all.
+
+**Non-vacuity.** `_count_label` back to D89's blind "s" -> **3** failures (two pins; `census` and
+`rail entry` each fail again under `subTest`). The revert ran against a copy in `%TEMP%` and was
+restored by byte comparison -- not by `git checkout`, because the work was uncommitted.
+
+**Suite.** **2155** (2153 + 2): `--parallel auto` 88.5s, serial 797.0s, both OK (skipped=1,
+expected failures=1), `Throttled` 2. No migration: a helper and copy.
+
+### 85.9 The walk: what is ready, and the second thing it found (2026-12-16)
+
+Ari, after D89: *"Is the system ready for use? Character creation? Etc?"* The server on :8811 had
+died with the D79 build (`--noreload`), so a fresh one was started on :8812; a non-staff, non-ST
+account was created (`walkthrough`); and the player's path was walked in a real browser.
+
+**Ready, walked end to end.** Sign in -> the dossier list -> **create a character**
+("Dr. Elena Vance // 'Specter'", dossier pk 10, character pk 8, sheet pk 8) -> the hub -> the sheet
+page -> the point-buy (v2) editor -> the catalogue lookup ("Goo", "Autocook", "Electrogravitics" all
+answer) -> adding a line, which lands on the sheet with its identity, its kind and
+"hand_submitted". The `?q=` lookup is a query on the sheet page rather than an endpoint of its own,
+and it answers **before anything has been written to a sheet** -- which is where a person begins.
+
+**Not walkable on this box.** The roster needs an account that runs the play layer and no account
+here is staff or ST. The Discord sign-in and the intake embeds cannot be reached from this machine.
+A real point-buy or lifepath export needs the player's own document.
+
+**Production is 82 commits behind `main`.** `origin/production-readiness` is `1a6dc91`
+(2026-12-14): the deployed server runs the tree before D67, and every slice in this trail is on
+`main` here and unpushed. "Ready for use" therefore splits -- the player path is ready in this tree,
+and none of it is on the server.
+
+**The second finding: the lookup offers designs the sheet cannot name.** A line added from the lookup
+showed on the sheet as `V w9 om za wgo vj jyzo (unnamed)` and `Ep crb (unnamed &hellip;cook)`.
+Measured on the dev database: **2,906** `Ep2Entry` rows, of which **840** (29%) can be named --
+`ep-crb` 738, `ep-copt` 91, `ep-crb-gm` 11 -- and **2,066** (71%) cannot: every one of the other 105
+packs, `firearm-ammo` (144), `traits` (104), `physical-augmentations` (91), `negative-traits` (91)
+and the rest.
+
+The two halves read different sources. The **lookup** queries `Ep2Entry`
+(`design_pack_service.find_designs`), whose docstring says *"this only finds designs a sheet could
+name"*. The **namer** reads the bundled `fixtures/meshnet-pack-designs.json` -- 839 keys, bare
+Foundry ids -- through `_lookup_design_name_by_key`, and its own docstring explains why it has no
+`Ep2Entry` fallback: a name silently sourced from a partly-matching `entry_id` lookup is worse than
+an honest "cannot name this". A row whose trailing key is not one of those 839 is shown as a
+placeholder and carries no points.
+
+That is the data-source question rather than a line to fix, and `docs/play-layer.md` **Q19** already
+holds the decision. What has moved is the *size* of the seam: the lookup now offers 2,066 rows the
+namer must refuse, so the honest placeholder is a common answer rather than an edge case -- and the
+corpus's own rows are among them, because the corpus writes an `ep-crb:<slug>` id while its pack is
+the corpus's own family (`ep-crb:autocook` is `specialized-fabbers`, `ep-crb:freeq` is `nanodrugs`).
+The namer's docstring is stale on both figures it quotes: rows whose `entry_id` begins `ep-crb:` are
+**1,481**, not 738, and the table is 2,906 rows, not 1,791. The next content slice meets this seam.
