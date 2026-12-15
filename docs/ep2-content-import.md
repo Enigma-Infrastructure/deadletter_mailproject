@@ -634,3 +634,86 @@ checks and leaves the column that says what the row is.
 The twelve pins in `test_corpus_import.py` (section 12.5) and the import's own counts: 1,024 rows,
 the category split above, and the dev database's entry count before and after. The attribution is
 carried in `spacemarches/fixtures/ATTRIBUTION.md` and on the site's own attribution card.
+
+## 14. Brief -- the corpus under the official book packs (D76, 2026-12-14)
+
+> **The user, 2026-12-14:** "This should be an official pack - so once confirmed, we should
+> migrate it under the book pack it's part of."
+
+Section 13 is the confirmation: 1,024 rows are in the dev database. This brief is the migration, and
+it has three decisions that are not code.
+
+### 14.1 What the migration has to move
+
+The corpus is four books, and a pack here is a book:
+
+| book | rows imported | target |
+|---|---|---|
+| Eclipse Phase Second Edition | 743 | `ep-crb` |
+| Eclipse Phase Character Options | 271 | `ep-copt` |
+| Eclipse Phase Multiplicity and Synthesis | 7 | **new** official pack |
+| Eclipse Phase Flexbot Confidential | 3 | **new** official pack |
+
+743 + 271 + 7 + 3 = 1,024. The two small books have no shipped pack to land in -- `ep-crb`,
+`ep-copt`, `ep-crb-storyteller` and `spacemarches` are the four -- and `is_official` is written only
+by migrations and canonical definitions, so a new official pack is a migration's work.
+
+### 14.2 What it has to fix on the way
+
+**The entry ids.** An entry's id is `<its pack>:<key>`, so the imported rows carry `corpus:<key>`
+and the moved rows must carry `<target pack>:<key>`. Nothing references them yet -- the dev
+database holds no sheet -- so this is the cheap moment to do it. *Decided by inference from the
+user's sentence: "migrate it under the book pack" means the id follows the pack.*
+
+**The `pack` field is the wrong vocabulary.** The corpus's `pack` column is a book's *section*
+(`active-skills`, `aircraft` -- 91 distinct values), and it landed in `Ep2Entry.pack`, which the
+read side uses as a *pack label* (`format_pack_label`, and `get_sheet_morph_choices`'s fallback).
+The migration sets that field to the target pack's label and moves the section into the entry's
+`system` payload, where a free-form fact belongs.
+
+**The attribution.** The `corpus` pack's description carries the licence notice, and it has to
+travel: the migration appends the notice to each target pack's description, or the entries lose
+their provenance with the pack. Each row's own `reference` -- book and page -- travels with the row
+anyway.
+
+**The `corpus` pack.** It is emptied and deleted. It was never meant to be a pack: it is the
+landing place the door could reach, because an official pack is refused to `can_edit_design_pack`.
+
+### 14.3 The three decisions
+
+1. **The transport to production.** The corpus's CSVs are not in this repository, and the
+   production server has not been touched. Three ways: **(a)** a committed fixture of the 1,024
+   rows plus a seeding command -- the repo's own pattern for the shipped compendium, and the only
+   one that needs nothing on the server but the code; **(b)** an operator's run of the import on
+   the server with the corpus's CSVs placed there -- no licensed text in the repository, but every
+   deployment needs the run; **(c)** the corpus stays on the development machine and the site keeps
+   the shipped compendium. *Recommended: (a)* -- the licence permits redistribution
+   noncommercially with attribution, the fixture carries the notice, and the repo already ships
+   compendium data this way.
+2. **One pack per book, or one for the two small ones.** Eleven rows in two books. A pack is a
+   book here, so two packs; one shared pack is fewer moving parts and a pack that is not a book.
+   *Recommended: one per book*, because every other pack in the app is a book and a reader of the
+   compendium asks which book a thing came from.
+3. **What happens to the three Flexbot rows.** A confidential book, three rows, none marked
+   Storyteller-only in the corpus's own column. Publishing a GM supplement's content to
+   non-Storyteller readers is a question the licence's noncommercial term does not answer.
+   *Recommended: the new Flexbot pack is Storyteller-only* (`is_storyteller_only`), which is what
+   the app already has for such material (`ep-crb-storyteller`) and what the corpus's own column
+   would have said had it marked them.
+
+### 14.4 What will pin it
+
+1. every corpus row is in the pack for its book (743 / 271 / 7 / 3), and none is left behind;
+2. every moved entry's id is `<target pack>:<key>`, and no two entries share one;
+3. `resolve_entry("ep-crb:flying-car")` answers, and the answer's name is the row's name;
+4. the morph choices still offer the corpus's 141 non-Storyteller morphs, now with uids carrying
+   `ep-crb` or `ep-copt`;
+5. the `corpus` pack is gone, and each target pack's description carries the licence notice;
+6. the migration is idempotent: a second run writes nothing.
+
+### 14.5 Non-goals
+
+Touching production (`production-readiness` is release-only, and the transport is decision 1
+above); re-keying anything the shipped compendium already has; the name-based join (section 12.4),
+which would make the corpus reach a sheet's naming path and is a different slice; and the fifty
+dropped columns (section 10.2's template question).
