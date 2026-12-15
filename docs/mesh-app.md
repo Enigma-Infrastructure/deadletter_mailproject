@@ -6886,3 +6886,70 @@ whole `accounts` app under `--parallel auto` is OK. Nothing in this slice reache
 Recorded rather than chased: a suite that fails one run in three, on an app unrelated to your change, is
 how an agent concludes their own change broke something -- or, worse, concludes the suite is noise and
 stops reading it. It is outside this slice and outside that app, so it is a finding, not a fix.
+
+## 68. Brief — D74 slice 2b: continuing from a past state (2026-12-14, D74)
+
+§63.10 settled the reading; §66.5 said what was missing; this is what it means. The user's reason for
+putting the editor on the sheet's own page was the timeline -- *"each fork/parallel sheet on the timeline
+be directly adjusted/tweaked"* -- and a timeline's states are revisions.
+
+### 68.1 What exists
+
+`character_sheet_revision` (`views.py:1965`) serves one revision: owner **or** play-layer
+(`roles.runs_the_play_layer`), 404 for anyone else, rendering `recorded.document` through the same renderer
+the live sheet uses, with the previous and next revision numbers, the document's own marker next to the
+number the row is filed under, and the recorded `changes`. It is read-only, and deliberately narrower than
+the embed (§19's rule: history is not a publication surface).
+
+A revision *is* a document, and `SheetRevision` holds `(character, revision, document, changes, saved_by,
+created_at)`. What it does **not** hold is where a state came from: `changes` is a diff against the
+immediately previous state, which is a different fact from *which* state was taken as the starting point.
+
+### 68.2 What the slice does
+
+**One action on a revision's page, for the owner: "Continue from this state".** It writes a new revision
+whose document is *that revision's* document -- taken as it stands, not re-derived from the live sheet --
+on top of the current one, and then lands the person on the sheet's own page, where the editor is.
+
+| | |
+|---|---|
+| the write | `save_sheet_document(character, request, viewer, document, from_revision=N)` -- the one save path the bundle already posts to, extended by one optional argument |
+| the document | `recorded.document` verbatim: the state chosen, not a rebuild of it |
+| what it records | a new revision with `from_revision = N`; an ordinary save records null |
+| who may | the owner. A play-layer reader keeps the read-only page they have now, and the writer refuses them a second time |
+| where it lands | the sheet's own page -- the editor is there, and a wholesale write is what the rows now say |
+
+### 68.3 The decisions
+
+* **Branch, not rewrite** (§63.10, kept). The previous state stays. This is the whole reason `changes`
+  exists: rewriting a state makes the next revision's account of itself a lie.
+* **A whole document, not one line.** A fork replaces every line, so every line's `source` is restamped --
+  correct, because every line really is being replaced. That is why it is the *whole-document* save path
+  and not §64's per-line writers, and why the two slices do not share a writer.
+* **Per-line editing stays on the live sheet.** A revision is a snapshot; per-line ops act on the sheet
+  that is live now. A page that offered per-line edits of a past state would either rewrite history or
+  silently edit a different state than the one on screen, and both are the same mistake.
+* **`from_revision` is an integer on the revision, not a foreign key.** A revision is already identified by
+  `(character, revision)`; a FK would be a second identity for the same thing, and would have to answer
+  what happens when the state it points at is the live sheet, which is not a revision at all. Null means
+  "not a fork" -- zero is already taken by the marker's "before the first write".
+* **No new read rule.** The page's clearance is unchanged; the action is a write, and writes are the
+  owner's everywhere in this family.
+
+### 68.4 What will pin it
+
+1. **Continuing from revision N writes a revision whose document is revision N's** -- compared to the
+   stored document, so a rebuild that happens to agree is not what passes.
+2. **The rows agree with it**: after a fork, `live_document_of` is the state that was continued from, and
+   `check_sheet_rows` reports no faults (D73's three).
+3. **`from_revision` records N**, and an ordinary save records null.
+4. **A fork of an older revision lands on top of the latest one**: the revisions in between survive, the
+   new one is numbered `latest + 1`, and it points back at the older state.
+5. **The marker advances by one**, in both spellings, as every other write does.
+6. **Only the owner**: a play-layer reader gets the page without the button, and their POST is refused.
+7. **A stranger still gets 404**, and the revision's own page is unchanged for them.
+
+### 68.5 Non-goals
+
+Parallel branches as a model (a fork is a state reached from an earlier one, not a second live sheet);
+per-line edits of a past state; any change to how a revision renders; and a merge of two states.
