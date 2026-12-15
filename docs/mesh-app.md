@@ -7690,3 +7690,33 @@ select of dossiers the editor may read — no autocomplete, no graph view.
 Two decisions in 75.3 are worth a direct "go" or correction before a migration lands: **typed links with a
 plain `related_to` default**, and **clearance judged against the source with an unnamed placeholder for an
 unreadable target**. Everything else follows from D79 and the existing gates.
+
+### 75.7 As built (2026-12-15)
+
+Ari confirmed both decisions from 75.6: **typed links with a plain `related_to` default**, and **clearance
+judged against the source with an unnamed placeholder for an unreadable target**.
+
+**Model and migration.** `CharacterDossier.record_kind` (`character` default, `location`, `threat`) and the new
+`DossierRelation(ClearanceGated)` — typed, one-way, unique on `(source, target, kind)` — land together in
+`0048_characterdossier_record_kind_dossierrelation`. The AddField default is what backfills existing rows;
+no hand-written data migration was needed, and pin 1 pins the default rather than replaying the migration.
+
+**Service and surfaces.** `spacemarches/services/dossier_relation_service.py` holds the one opinion about
+who may edit a link (`may_edit_relations`), what a hub may list (`relations_for`), what the add form may name
+(`relation_targets_for`), and the two mutations. The storyteller door in `dossier_list` gained a "Record
+kind" select and its POST reads it; the character door still creates `character` with no `Sheet` row. The hub
+gained a Relations section with an add form and a remove button for the owner or the play layer.
+
+**Seven pins**, one more than the brief listed: the plain default got its own test rather than being folded
+into the add-form pin. They are non-vacuous in the ordinary way — during implementation two of them failed
+on real mistakes: `from spacemarches import roles` (the module is `spacemarches.services.roles`) and an
+`add_relation` that required `kind` instead of defaulting it. Both were fixed; no pin was weakened.
+
+**Suite: 2063** under `--parallel auto` (skipped=1, expected failures=1): 2056 at D80 plus these seven.
+`makemigrations --check` is clean.
+
+**Deliberately unbuilt (75.4), restated so it is not read as pending work in this slice:** no Armok import
+or Spacemarches content rows; no change to `Situation` or `DossierTimelineEvent`; no dossier-to-`Ep2Entry`
+edge (the promotion verb's); no renaming of `character_name`; no graph view, autocomplete, or extra link
+kinds. The add form always creates a `none`-clearance relation — the model can carry the other clearance
+kinds and `relations_for` honours them, but there is no UI to set them yet.

@@ -88,6 +88,14 @@
         {% endfor %}
       </select>
     </div>
+    <div class="form-group">
+      <label for="id_record_kind">Record kind</label>
+      <select id="id_record_kind" name="record_kind">
+        {% for val, label in record_kind_choices %}
+          <option value="{{ val }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
     <button type="submit" class="btn">Initialize Dossier</button>
   </form>
 </details>

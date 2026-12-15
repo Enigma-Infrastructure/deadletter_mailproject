@@ -111,6 +111,12 @@ urlpatterns = [
         views.dossier_sheet_line_remove,
         name="dossier_sheet_line_remove",
     ),
+    path("dossier/<slug:slug>/relation/add/", views.dossier_relation_add, name="dossier_relation_add"),
+    path(
+        "dossier/<slug:slug>/relation/<int:relation_pk>/remove/",
+        views.dossier_relation_remove,
+        name="dossier_relation_remove",
+    ),
     path("dossier/<slug:slug>/answer/", views.dossier_answer, name="dossier_answer"),
     path("dossier/<slug:slug>/export/", views.dossier_export, name="dossier_export"),
     path("dossier/<slug:slug>/toggle-sensitive/", views.dossier_toggle_sensitive, name="dossier_toggle_sensitive"),

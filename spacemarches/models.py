@@ -642,6 +642,17 @@ class CharacterDossier(models.Model):
         (VOICE_OMNISCIENT, "Omniscient institutional dossier"),
     ]
 
+    # A dossier is the tracked entity, and a character is one kind of it (D81).
+    # Locations, threats and NPCs are records too; the storyteller door makes those.
+    RECORD_CHARACTER = "character"
+    RECORD_LOCATION = "location"
+    RECORD_THREAT = "threat"
+    RECORD_KIND_CHOICES = [
+        (RECORD_CHARACTER, "Character"),
+        (RECORD_LOCATION, "Location"),
+        (RECORD_THREAT, "Threat"),
+    ]
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
@@ -666,6 +677,12 @@ class CharacterDossier(models.Model):
         max_length=20,
         choices=NARRATIVE_VOICE_CHOICES,
         default=VOICE_FIRST_PERSON,
+    )
+    record_kind = models.CharField(
+        max_length=16,
+        choices=RECORD_KIND_CHOICES,
+        default=RECORD_CHARACTER,
+        help_text="What the record is: a character, a location, or a threat.",
     )
     responses = models.JSONField(default=dict, blank=True)
     show_sensitive_appendix = models.BooleanField(default=False)
@@ -1401,6 +1418,62 @@ class ClearanceGated(models.Model):
     @property
     def is_gated(self) -> bool:
         return self.clearance_kind not in ("", self.CLEARANCE_NONE)
+
+
+class DossierRelation(ClearanceGated):
+    """A typed, one-way link between two records, in the storyteller's own hand.
+
+    "Like obsidian.md relations": a plain ``related_to`` edge is one click, and a
+    storyteller can say what it means when it matters. A relation can leak a secret,
+    so it inherits ClearanceGated; visibility is judged against the source record,
+    whose hub is being read. The target's name is only shown when it can be read too.
+    """
+    PROTECTION_TARGET_KIND = "dossier_relation"
+
+    KIND_RELATED_TO = "related_to"
+    KIND_LOCATED_IN = "located_in"
+    KIND_THREATENS = "threatens"
+    KIND_ALLY_OF = "ally_of"
+    KIND_MEMBER_OF = "member_of"
+    KIND_CHOICES = [
+        (KIND_RELATED_TO, "Related to"),
+        (KIND_LOCATED_IN, "Located in"),
+        (KIND_THREATENS, "Threatens"),
+        (KIND_ALLY_OF, "Ally of"),
+        (KIND_MEMBER_OF, "Member of"),
+    ]
+
+    source = models.ForeignKey(
+        CharacterDossier,
+        on_delete=models.CASCADE,
+        related_name="outgoing_relations",
+    )
+    target = models.ForeignKey(
+        CharacterDossier,
+        on_delete=models.CASCADE,
+        related_name="incoming_relations",
+    )
+    kind = models.CharField(max_length=16, choices=KIND_CHOICES, default=KIND_RELATED_TO)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="created_dossier_relations",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["source", "target", "kind"],
+                name="spacemarches_uniq_dossier_relation",
+            ),
+        ]
+        ordering = ["kind", "id"]
+
+    def __str__(self) -> str:
+        return f"{self.source} {self.get_kind_display()} {self.target}"
 
 
 class DossierSection(ClearanceGated):

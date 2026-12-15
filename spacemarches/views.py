@@ -28,6 +28,7 @@ from .markdown_utils import (
 from .models import (
     ArchiveEntry,
     CharacterDossier,
+    DossierRelation,
     Sheet,
     SheetEntry,
     DesignPack,
@@ -188,6 +189,14 @@ from .services.protection_service import (
     protection_state,
     set_secret,
     verify_secret,
+)
+from .services.dossier_relation_service import (
+    KIND_CHOICES as RELATION_KIND_CHOICES,
+    add_relation,
+    may_edit_relations,
+    relation_targets_for,
+    relations_for,
+    remove_relation,
 )
 
 User = get_user_model()
@@ -1210,11 +1219,15 @@ def dossier_list(request):
             counter += 1
             slug = f"{base_slug[:140]}-{counter}"
 
+        record_kind = request.POST.get("record_kind") or CharacterDossier.RECORD_CHARACTER
+        if record_kind not in dict(CharacterDossier.RECORD_KIND_CHOICES):
+            record_kind = CharacterDossier.RECORD_CHARACTER
         dossier = CharacterDossier.objects.create(
             user=request.user,
             character_name=character_name[:160],
             slug=slug,
             narrative_voice=narrative_voice,
+            record_kind=record_kind,
         )
         # The hub, not the questionnaire: the hub is the record's front page and its first
         # instrument is "Begin questionnaire", so this is the same click with the model visible.
@@ -1262,6 +1275,7 @@ def dossier_list(request):
             "is_admin": _is_admin(request.user),
             "discord_link": discord_link,
             "voice_choices": CharacterDossier.NARRATIVE_VOICE_CHOICES,
+            "record_kind_choices": CharacterDossier.RECORD_KIND_CHOICES,
         },
     )
 
@@ -1526,6 +1540,10 @@ def _dossier_console_context(request, dossier: CharacterDossier, *, by_id: bool)
         # `sheet_states`: whether a `Sheet` row exists, and whether this viewer may read it
         # (the embed service's opinion, not the hub's).
         "primary_has_sheet": bool(primary_state) and primary_state["has_sheet"],
+        "relations": relations_for(dossier, request, request.user),
+        "relation_targets": relation_targets_for(dossier, request, request.user),
+        "relation_kind_choices": RELATION_KIND_CHOICES,
+        "can_edit_relations": may_edit_relations(dossier, request.user),
         "primary_visible": bool(primary_state) and primary_state["visible"],
         "sheet_context": sheet_ctx,
         "pending_sheet_changes": pending_sheet_changes,
@@ -4301,3 +4319,40 @@ def situation_detail(request, pk):
             "error": error,
         },
     )
+
+@login_required
+@require_POST
+def dossier_relation_add(request, slug: str):
+    """Add a typed link from this record to one the reader may name."""
+    source = get_object_or_404(CharacterDossier, slug=slug)
+    if not may_edit_relations(source, request.user):
+        raise Http404
+    target_pk = request.POST.get("target", "")
+    if not str(target_pk).isdigit():
+        return redirect("spacemarches:dossier_hub", slug=slug)
+    target = get_object_or_404(CharacterDossier, pk=target_pk)
+    if protection_state(target, request, viewer=request.user)["locked"]:
+        raise Http404
+    try:
+        add_relation(
+            source=source,
+            target=target,
+            kind=request.POST.get("kind", ""),
+            user=request.user,
+        )
+    except ValueError:
+        # A duplicate or a self-link: the page already shows the state, nothing to add.
+        pass
+    return redirect("spacemarches:dossier_hub", slug=slug)
+
+
+@login_required
+@require_POST
+def dossier_relation_remove(request, slug: str, relation_pk: int):
+    dossier = get_object_or_404(CharacterDossier, slug=slug)
+    relation = get_object_or_404(DossierRelation, pk=relation_pk)
+    try:
+        remove_relation(dossier=dossier, relation=relation, viewer=request.user)
+    except (PermissionError, ValueError):
+        raise Http404
+    return redirect("spacemarches:dossier_hub", slug=slug)
