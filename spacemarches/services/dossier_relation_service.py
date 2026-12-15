@@ -13,6 +13,17 @@ from spacemarches.services.protection_service import protection_state
 
 KIND_CHOICES = DossierRelation.KIND_CHOICES
 
+# D86: only the two tiers that need no extra input can be given a seal on the add form.
+# rep needs a network and a score; secret needs a plaintext answer to hash. Both are a
+# different slice. The service still accepts the whole vocabulary (unknown -> none).
+SEAL_CHOICES = [
+    (DossierRelation.CLEARANCE_NONE, "Open (anyone who can read this record)"),
+    (
+        DossierRelation.CLEARANCE_ST_ONLY,
+        "Storyteller only (the record it points at will not see it)",
+    ),
+]
+
 
 def may_edit_relations(dossier, viewer) -> bool:
     """The record's owner, or the play layer, may change its links."""
@@ -25,6 +36,15 @@ def may_edit_relations(dossier, viewer) -> bool:
     return roles.runs_the_play_layer(viewer)
 
 
+def _link_visible_to(rel, viewer) -> bool:
+    """D81's reading rule, stated once so the row list and the count cannot drift: a sealed
+    link is shown to the source's owner and the play layer, and to nobody else."""
+    return (
+        rel.clearance_kind == DossierRelation.CLEARANCE_NONE
+        or may_edit_relations(rel.source, viewer)
+    )
+
+
 def relations_for(dossier, request, viewer) -> list[dict]:
     """Renderable rows for the hub. Source gates the link; each target gates its own name."""
     rows = (
@@ -34,10 +54,7 @@ def relations_for(dossier, request, viewer) -> list[dict]:
     )
     items = []
     for rel in rows:
-        if (
-            rel.clearance_kind != DossierRelation.CLEARANCE_NONE
-            and not may_edit_relations(rel.source, viewer)
-        ):
+        if not _link_visible_to(rel, viewer):
             continue
         outgoing = rel.source_id == dossier.pk
         other = rel.target if outgoing else rel.source
@@ -62,21 +79,45 @@ def relations_for(dossier, request, viewer) -> list[dict]:
     return items
 
 
+def hidden_relation_count(dossier, viewer) -> int:
+    """D86: links on this record the reader is not allowed to see.
+
+    The hub's empty line has to distinguish 'there are no links' from 'there are links you
+    cannot see', or a sealed claim makes the target's page state a falsehood. Same gate as
+    relations_for, through the same helper, so the two answers cannot disagree.
+    """
+    rows = DossierRelation.objects.filter(Q(source=dossier) | Q(target=dossier))
+    return sum(1 for rel in rows if not _link_visible_to(rel, viewer))
+
+
 def relation_targets_for(dossier, request, viewer) -> list[CharacterDossier]:
     """Candidates for the add form: only dossiers this reader may actually name."""
     rows = CharacterDossier.objects.exclude(pk=dossier.pk).order_by("character_name")[:100]
     return [row for row in rows if protection_state(row, request, viewer=viewer)["unlocked"]]
 
 
-def add_relation(*, source, target, kind="", user=None) -> DossierRelation:
-    """One plain link by default; a duplicate of the same triple is refused, not merged."""
+def add_relation(*, source, target, kind="", clearance_kind="", user=None) -> DossierRelation:
+    """One plain link by default; a duplicate of the same triple is refused, not merged.
+
+    D86: the seal is written at birth, because a link has no re-seal path. An unknown value
+    falls back to open, exactly as an unknown kind falls back to related_to.
+    """
     if source.pk == target.pk:
         raise ValueError("A record cannot relate to itself.")
     kind = kind if kind in dict(DossierRelation.KIND_CHOICES) else DossierRelation.KIND_RELATED_TO
+    clearance_kind = (
+        clearance_kind
+        if clearance_kind in dict(DossierRelation.CLEARANCE_CHOICES)
+        else DossierRelation.CLEARANCE_NONE
+    )
     if DossierRelation.objects.filter(source=source, target=target, kind=kind).exists():
         raise ValueError("That link already exists.")
     return DossierRelation.objects.create(
-        source=source, target=target, kind=kind, created_by=user
+        source=source,
+        target=target,
+        kind=kind,
+        clearance_kind=clearance_kind,
+        created_by=user,
     )
 
 

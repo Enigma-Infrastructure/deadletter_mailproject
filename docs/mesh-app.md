@@ -8439,3 +8439,73 @@ friendlier to the player and leaks one fact; the first keeps the link the source
 builds the first, because it is what the code already does and the slice is about the *writing* path.
 Changing it is a reading-rule change and belongs with §79.4.5's question about asking a location for a
 Narrative Voice, in one slice about what a record is told.
+
+#### 82.6 As built — D86 (2026-12-15)
+
+**The writing seam** (`spacemarches/services/dossier_relation_service.py`) — `add_relation` takes
+`clearance_kind` and writes it. Validation is against the whole `DossierRelation.CLEARANCE_CHOICES`
+vocabulary, exactly as `kind` is validated, with an unknown value falling back to `CLEARANCE_NONE`;
+the fallback was measured through the view with `clearance_kind="not_a_tier"`. The *form* offers only
+`none` and `st_only` via a new `SEAL_CHOICES`, because `rep` needs a network and a score and `secret`
+needs a plaintext answer to hash. `rep_or_secret` is a real choice and the service will store it if
+handed one directly — my first draft of the fallback pin used it and failed correctly, since the
+brief promises fallback for an *unknown* value, not for an unoffered one. The pin now uses a value
+outside the vocabulary.
+
+**The reading seam, stated once** — the clearance test that `relations_for` applied inline is now
+`_link_visible_to(rel, viewer)`, shared with a new `hidden_relation_count(dossier, viewer)`. The
+empty line needs the count, and a second copy of the gate would have let the count and the rows
+disagree. No reading rule changed: a sealed link stays visible to the source's owner and the play
+layer and is dropped for everyone else, including the target's owner.
+
+**The view** (`views.py`) — the hub context gains `relation_seal_choices` and
+`hidden_relation_count`. `dossier_relation_add` reads `clearance_kind` from the POST and now calls
+`messages.error(request, str(err))` on a `ValueError` instead of a silent `pass`, so a duplicate is
+named on the page the redirect lands on. The base template already renders messages, so no template
+work was needed for that half.
+
+**The panel** (`dossier_hub.html`) — a third select offers the two seals; each target option carries
+` &mdash; {{ choice.get_record_kind_display }}`; and the empty branch of `{% if relations %}` reads
+"No links you can see on this record yet." when `hidden_relation_count` is nonzero, keeping the old
+line for a record with no links at all.
+
+**Suite 2108** (2098 at D85 plus 10 pins in the new `spacemarches/test_dossier_relation_seal.py`).
+`--parallel auto` Ran 2108 in 61.7s OK; serial Ran 2108 in 474.8s OK, both skipped=1 expected
+failures=1; `Throttled` lines 2, unchanged. `makemigrations --check` clean — the clearance columns
+have existed since D81, so D86 added no migration.
+
+**Non-vacuity measured** by reverting one path at a time and re-running the module, restoring the
+post-patch bytes after each and checking the hash:
+
+| reverted path | pins that fail |
+|---|---|
+| the `clearance_kind` write in `add_relation` | 3 |
+| the kind label in the target select | 1 |
+| the conditional empty-state line | 1 |
+| the duplicate `messages.error` | 1 |
+
+The brief §82.4.7 predicted 2 pins for the clearance write; the tree that ran gives 3 (the stored-row
+pin and both target-hub pins). Recorded as measured, not as predicted — same rule as the count.
+
+**Two harness mistakes, both caught before they could become findings.** The first fallback pin used
+`rep_or_secret`, a valid tier, and failed against correct code — the brief's promise is confined to
+unknown values. The first non-vacuity script decoded the test runner's output as cp1252 on this
+Windows console and lost the failing pin names; Django writes them to stderr, so parsing stdout
+alone reported "exit=1, failing=0". The harness now reads both streams as UTF-8 and the "duplicate
+message" mutation uses a three-line anchor, since `messages.error(request, str(err))` appears eight
+times in `views.py`.
+
+**Walked on the dev database**, read-only inside a transaction that was rolled back. The source side
+(The Sunken Ward) lists both the seeded open `located_in` link and a temporary sealed `related_to`
+link, and the target select reads "Blank — Character", "Curi — Character", "The Hollow Choir —
+Threat". The seeded DB has both ends owned by `newbie` and an existing open link into Nadia Vance,
+so the hidden-line branch cannot fire there without new records; that half is measured by the pins
+on fresh rows with distinct owners. Nothing was written: the temporary user, the target reassignment
+and the temporary relation were all rolled back, and the relation table still holds only pk 1 at
+`none`.
+
+**§82.5's question left open, deliberately.** A sealed link is still invisible to the record it
+points at. D86 is a writing slice and did not touch the reading rule; whether the target should be
+told *something* points at it belongs with the §79.4.5 "what a record is told" slice. Also still open
+from §79: the roster decision (needs Ari's account), and the other three clearance tiers, which are
+a form-and-hashing slice of their own.

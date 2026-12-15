@@ -329,7 +329,13 @@
         </ul>
       {% endif %}
     {% else %}
-      <p class="text-muted" style="margin: 0 0 0.6rem; font-size: 0.85rem;">No links on this record yet.</p>
+      {% comment %}
+      D86: a sealed link hides this record's incoming claim from its own owner. Saying
+      "no links" then is a lie; say that links exist but are not visible instead.
+      {% endcomment %}
+      <p class="text-muted" style="margin: 0 0 0.6rem; font-size: 0.85rem;">
+        {% if hidden_relation_count %}No links you can see on this record yet.{% else %}No links on this record yet.{% endif %}
+      </p>
     {% endif %}
     {% if can_edit_relations %}
       <form method="post" action="{% url 'spacemarches:dossier_relation_add' slug=dossier.slug %}" style="display:flex; flex-wrap:wrap; gap:0.45rem; align-items:end;">
@@ -337,13 +343,19 @@
         <div class="form-group" style="margin:0;">
           <label for="id_relation_target">Other record</label>
           <select id="id_relation_target" name="target" required>
-            {% for choice in relation_targets %}<option value="{{ choice.pk }}">{{ choice.character_name }}</option>{% endfor %}
+            {% for choice in relation_targets %}<option value="{{ choice.pk }}">{{ choice.character_name }} &mdash; {{ choice.get_record_kind_display }}</option>{% endfor %}
           </select>
         </div>
         <div class="form-group" style="margin:0;">
           <label for="id_relation_kind">Link kind</label>
           <select id="id_relation_kind" name="kind">
             {% for val, label in relation_kind_choices %}<option value="{{ val }}">{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label for="id_relation_seal">Seal</label>
+          <select id="id_relation_seal" name="clearance_kind">
+            {% for val, label in relation_seal_choices %}<option value="{{ val }}">{{ label }}</option>{% endfor %}
           </select>
         </div>
         <button type="submit" class="btn btn-sm">Add link</button>

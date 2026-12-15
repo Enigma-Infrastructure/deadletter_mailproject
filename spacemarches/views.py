@@ -193,7 +193,9 @@ from .services.protection_service import (
 )
 from .services.dossier_relation_service import (
     KIND_CHOICES as RELATION_KIND_CHOICES,
+    SEAL_CHOICES as RELATION_SEAL_CHOICES,
     add_relation,
+    hidden_relation_count,
     may_edit_relations,
     relation_targets_for,
     relations_for,
@@ -1561,6 +1563,8 @@ def _dossier_console_context(request, dossier: CharacterDossier, *, by_id: bool)
         "incoming_relations": [row for row in relation_rows if not row["outgoing"]],
         "relation_targets": relation_targets_for(dossier, request, request.user),
         "relation_kind_choices": RELATION_KIND_CHOICES,
+        "relation_seal_choices": RELATION_SEAL_CHOICES,
+        "hidden_relation_count": hidden_relation_count(dossier, request.user),
         "can_edit_relations": may_edit_relations(dossier, request.user),
         # The hub's copy says "character" for a character and "record" otherwise (D83).
         "record_noun": (
@@ -4362,11 +4366,13 @@ def dossier_relation_add(request, slug: str):
             source=source,
             target=target,
             kind=request.POST.get("kind", ""),
+            clearance_kind=request.POST.get("clearance_kind", ""),
             user=request.user,
         )
-    except ValueError:
-        # A duplicate or a self-link: the page already shows the state, nothing to add.
-        pass
+    except ValueError as err:
+        # D86: a refused duplicate used to look identical to a successful add. Say why on
+        # the page the redirect lands on, rather than leaving the reader to guess.
+        messages.error(request, str(err))
     return redirect("spacemarches:dossier_hub", slug=slug)
 
 
