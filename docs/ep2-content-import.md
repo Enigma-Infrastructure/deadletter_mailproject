@@ -803,7 +803,9 @@ Corrected in place in `docs/mesh-app.md` §75.2 and §76.4.
 **Measured with `manage.py measure_corpus_coverage --corpus C:/Users/ariwi/Projects/ep2e-compendium`:**
 
 - 15 files, 1,100 rows.
-- **148 rows (13%) would be refused outright** by `Ep2Entry.CATEGORY_CHOICES`: ware-packages 35, disorders
+- **148 rows (13%) would be refused outright** by `Ep2Entry.CATEGORY_CHOICES` — *but see §16.1: this is the
+  instrument's raw vocabulary check, and the importing lane maps three of these words onto the model's*:
+  ware-packages 35, disorders
   20, gear-packs 17, factions 16, interests 16, careers 14, backgrounds 10, aptitude-templates 7,
   rep-networks 7, psi-substrains 6.
 - Of the 840 designs the vendored MeshNet packs name: **corpus 434 (51%), shipped fixture 284 (33%),
@@ -822,3 +824,46 @@ database, where `LifepathTable`, `LifepathEntry` and `LifepathSession` are all 0
 **So the first Armok set is not a coverage problem, it is two decisions:** whether `CATEGORY_CHOICES` widens
 by the ten categories the corpus needs (148 rows), and whether the lifepath tables are generated from these
 CSVs or seeded from the fixture (76 rows, seven packs). Neither is in the link lane that D85–D87 finished.
+
+> **Both of those decisions are withdrawn, 2026-12-16.** Ari scoped the lifepath material to its own pass, and
+> checking the first decision showed the lane had already answered it — three of the words are mapped on the
+> way in and are in the database. See §16.1, which states what was wrong and how.
+
+
+### 16.1 Corrected the same day, twice over
+
+Ari scoped the lifepath question on 2026-12-16, verbatim:
+
+> Lifepath material will get it's own pass (as lifepath comes from Character options, not core 2e - core 2e
+> holds everything for pointbuy)
+
+That settles §16's second decision by deferral. It also sent me back to check the first one, and both of
+§16's numbers were wrong in the same way §75.2 was wrong: **an instrument's verdict is not the system's
+behaviour.**
+
+**The 148 "refused" rows are a vocabulary verdict, not an import outcome.** `measure_corpus_coverage` checks
+each CSV's declared `category` against `Ep2Entry.CATEGORY_CHOICES` directly, and the lane that actually
+imports does something the instrument does not: `ep2_corpus_service.CATEGORY_MAP` folds three of those words
+onto the model's — `disorder` → `trait`, `ware-package` → `gear`, `gear-pack` → `gear` — and each keeps its
+own `entry_type`, so a mapped row still says what it is. Verified against the dev database by name: all 35
+ware-package rows are present as `gear`, all 17 gear-pack rows as `gear`, and the 20 disorder names as
+`trait`. So **72 of §16's 148 are already imported, and no category needs widening for core 2e.**
+
+**The seven refused words are refused on purpose.** `ep2_corpus_service.REFUSED_CATEGORIES` names each one
+with its reason: the four lifepath words (`background`, `career`, `faction`, `aptitude-template`) as "lifepath
+material, never a sheet line", and the three the §10.2 vocabulary question left open (`psi-substrain`,
+`rep-network`, `interest`) as that question. §10.2 had already said that widening `CATEGORY_CHOICES` for them
+"would make lifepath material into sheet lines" — the answer was in the lane before I asked it again.
+
+**The "76 rows with no destination" was not a valid join.** It came from comparing each CSV's `source_book`
+column with `Ep2Entry.pack`, and several of those files carry an empty or category-shaped `source_book`, so
+the comparison grouped rows under a string that is not a pack at all. Fallen out, that claim is: the lane
+refuses those seven categories deliberately, and a name join cannot settle where they should go — several of
+those names already exist in the database under other categories (`backgrounds`, `careers` and `interests`
+land on `skill_pack` rows), which is exactly why a name is not an identity here.
+
+**What is left of §16, then.** The measurements stand (15 files, 1,100 rows; the coverage split of the 840
+designs; the three collections with no shipped rows). The two decisions do not: there is **nothing to widen
+for core 2e**, and the lifepath material is deferred to its own pass, sourced from Character options rather
+than the core book. The lane that will do it should start from `REFUSED_CATEGORIES`, which already says what
+each word is and why it is not a sheet line.

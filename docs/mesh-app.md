@@ -7788,8 +7788,10 @@ every kind; only the labels around it stop assuming one.
 - Anything to do with the questionnaire, the census, or the sheets: those stay character-only instruments,
   which is what their own copy already says.
 - The Armok content import. **Not blocked** (corrected 2026-12-16): the datafiles are the compendium CSVs
-  already imported in D76 (§75.2). What is missing is a Spacemarches-specific set, and 76 rows of the existing
-  set have no destination yet.
+  already imported in D76 (§75.2); the categories the model lacks are mapped on the way in, not refused
+  (`ep2_corpus_service.CATEGORY_MAP`), so nothing needs widening. The lifepath material — the seven words
+  `REFUSED_CATEGORIES` refuses on purpose — is Ari's own later pass, sourced from Character options rather
+  than the core book.
 
 ### 76.5 Pins (five)
 
