@@ -6437,3 +6437,153 @@ sheet, which is what the recorded per-line `source` merge has been waiting for. 
 question rather than the hand-submitted lane's, which is why D74 can be written without it.
 
 *Decided by the user:* nothing here. *Decided here:* 2b's code is decided against, and the pin is written.
+
+## 63. Brief — the hand-submitted feeder: a line a person adds is a row (2026-12-14, D74)
+
+The roadmap's phrase for this is "the sheet builder". That phrase is not usable in this codebase (§63.3),
+so this brief names it what it is: **the hand-submitted feeder**, the fourth of D72's four population
+methods and the only one where a person, rather than a generator or an import, decides what is on the sheet.
+
+### 63.1 What exists today (verified)
+
+* **The source exists and nothing writes it.** `SheetEntry.SOURCE_HAND_SUBMITTED` is declared
+  (`models.py:317`, the choice at `:322`) and appears nowhere outside `models.py`, migrations and tests. Two
+  of the four methods have writers (`pointbuy`, `lifepath`); `hand_submitted` and `import` have none, and
+  `import` belongs to the corpus lane (`docs/ep2-content-import.md` §10).
+* **The sheet's page is server-rendered and already shows the live record.** `dossier_sheet_embed`
+  (`urls.py:95`) → `_render_sheet_embed` (`views.py:1886`) → `dossier_sheet_embed.html`, which carries the
+  component's payload *and* a fallback drawn by `render_sheet(document)` over the fragments in
+  `templates/spacemarches/sheet/` (`views.py:1913`). Slice 2d re-pointed that document at the rows, so the
+  page already draws what the rows say.
+* **The only editor is the vendored bundle.** `api_character_sheet` (`urls.py:60`) GETs the payload and
+  POSTs a whole *document* (`views.py:3652`), and the component is `meshnet-embed`: `-text` in
+  `.gitattributes`, byte-fingerprinted by `test_the_vendored_bundles_match_their_recorded_fingerprints`, and
+  rebuildable only by updating `fixtures/meshnet_document_contract.json` and `README_DROPIN.md` together. A
+  Django-side form is therefore **new** surface rather than a re-point, and it cannot live in the bundle from
+  this machine.
+* **Authorization lives in the service, not at the endpoint.** Owner only —
+  `SheetNotEditable("Only the sheet's owner can save it.")` (`sheet_embed_service.py:510`) — raised inside
+  the save so the rule is not spread across surfaces.
+* **The compendium can be read but not searched.** `Ep2Entry` is queried by services (`resolve_entry` by exact
+  uid, `sheet_entry_service.py:471`; skills, reps and morphs for the point-buy pipeline; `design_pack_service`
+  for one pack) and a pack has a page (`design_pack_detail.html`), but there is no lookup surface for "find me
+  a design by name". A hand-submitted line that names a design needs a uid from somewhere else today.
+* **The write path is wholesale, and its own docstring asks for this slice.** `write_sheet`
+  (`sheet_entry_service.py:604`) replaces a sheet's rows rather than merging: "Merging belongs to a writer
+  that holds only part of a sheet, and none of the feeders does -- the embedded builder, an imported file and
+  a hand-submitted form all arrive with a document. A partial write is a later slice, and it will need to say
+  so explicitly." This is that slice, and it does not arrive with a document.
+* **The marker is the server's, and read twice.** `stamp_sheet_revision` (`sheet_embed_service.py:419`; called
+  at `:331` for a save and by `condition_service.py:203` for a condition) advances `revision` by one and
+  stamps `revisedAt`, never `createdAt`; `Sheet.revision` mirrors it, and `SheetRevision.revision` is
+  `after.get("revision") or 0` (`sheet_embed_service.py:465`). Slice 2d writes both spellings from one read.
+* **D73's admin is not this.** It edits rows, but it is staff-only, unscoped by ownership, and stamps no
+  `source` and no provenance. It is an operator's tool; this is the owner's.
+
+### 63.2 What is missing, precisely
+
+1. A **rows-native write path an owner may use**: add a line that names a compendium design or carries a
+   custom name, change a line's points, remove a line — each landing on `SheetEntry` with
+   `source=hand_submitted` and provenance saying how it arrived.
+2. **The partial-write rule, made explicit.** Today any whole-document writer restamps every row (`write_sheet`
+   deletes and rebuilds), so a writer holding part of a sheet would rewrite lines nobody touched: the per-line
+   `source` gap §59 recorded as deliberately not built.
+3. **A way to find a design.** Without a lookup, a hand-submitted line can only name a design whose uid the
+   person already has in front of them.
+4. **The form** — small, server-rendered, on the sheet's own page, owner only, and working without the bundle.
+
+### 63.3 What the request assumes that is not true
+
+* **"hand-submitted does too [writes rows directly]"** (§54.10) — there is no hand-submitted writer at all. The
+  only editing surface's POST was re-pointed by slice 2d and is document-shaped by construction, so "does too"
+  was aspirational when it was written.
+* **"the sheet builder"** — in this codebase "the builder" already means the hex board's builder
+  (`hex_views._parse_builder`, D37's palette and radius). The roadmap's phrase and the app's name are two
+  different things, and the briefs have been quoting the roadmap's.
+* **The bundle cannot host this**, which also means the sheet gains a *second* editor: the component holds a
+  copy and adopts whatever the server last answered, so a hand edit and a component save can race. That is
+  last-write-wins over a whole document, and it is named in §63.7 rather than solved here.
+* **A hand-submitted sheet need not be a new sheet.** A line added to a point-buy sheet makes the sheet's rows
+  mixed, which a single `Sheet.source` cannot describe. §63.6 decides it.
+
+### 63.4 The shape this proposes
+
+**Rows in, rows out — no document anywhere in the path.** A writer in `sheet_entry_service`, beside
+`write_sheet`, that holds *part* of a sheet:
+
+    add_line(character, *, kind, reference="", payload=None, points=0, provenance=None, actor=None)
+    update_line(character, line_id, **fields)
+    remove_line(character, line_id, *, actor=None)
+
+Each one: check the same owner rule the save uses; inside one transaction write the one row; read
+`existing = live_document_of(character)`, `stamped = stamp_sheet_revision(existing, character)`, merge the
+stamp into the document, write `Sheet.revision` from it (`marker_of`, one read for both spellings), and
+`record_sheet_revision(character, before, after, actor=actor)` so the state and its account of how it was
+reached are one write.
+
+**Why the merge rule falls out rather than being written.** `store_document` is never called, so no row is
+rewritten: untouched lines keep their own `source` and their own `entry` link because nothing touched them.
+The rule is "say what you are doing" — the API's verbs *are* the partial write — rather than a matching pass
+over rows deciding what changed.
+
+**How a custom line differs from a named one.** A line whose `reference` resolves gets an `entry` link. A line
+with a name and no reference is a custom line: the name lives in `payload`, `reference` stays empty, and **no
+`Ep2Entry` is created** — inventing compendium entries from a sheet is the promotion verb's business (§61),
+not the feeder's.
+
+### 63.5 The questions that change the design
+
+* **Q1 — where the form lives.** On the sheet's own page (`dossier_sheet_embed`), or on an editor page of its
+  own, or behind the vendored bundle (which this machine cannot rebuild).
+* **Q2 — what one interaction writes.** A per-line operation (add, change, remove), which is what makes a
+  partial write real; or the sheet's whole list of lines at once, which is a simpler form and restamps the
+  `source` of every line the person did not touch.
+* **Q3 — how a design is found.** A lookup across the compendium by name; the pack's own page, picking from
+  its list; or typing the uid, which is all `resolve_entry` accepts today.
+
+The answers are recorded in §63.10.
+
+### 63.6 Already decidable without an answer
+
+* **Owner only**, the rule that exists (`sheet_embed_service.py:510`) reused rather than restated: a viewer who
+  may not see the sheet gets 404, one who may read but not write gets 403, exactly as the endpoint answers
+  today.
+* **`Sheet.source` names how the sheet came to be; a row's `source` names how that line arrived.** A hand-added
+  line on a point-buy sheet leaves the sheet's own source alone and shows up in D73's `by source` count, which
+  is what that count is for.
+* **No budget enforcement.** Points are recorded as stated; totalling is the renderer's business, and a sheet
+  that overspends is a sheet rather than an error.
+* **A line's half follows its kind**, not the form: a morph row belongs where morphs are read. `provenance`
+  keeps saying which half a line was read from.
+* **The revision is kept** (the user's decision): a hand write is a state a timeline can point at, with a diff,
+  like every other change to the record.
+* **D73's check stays green after a hand write**, which is a pin below rather than an intention — and the first
+  cross-slice pin this lane has.
+
+### 63.7 Non-goals
+
+Rebuilding or calling into the vendored bundle; two people editing one sheet at once (last-write-wins over a
+whole document, as today); creating or promoting compendium entries; enforcing a point budget; a submission
+queue; the corpus import, which is `import`'s writer and the other empty source; a sheet with no actor (a
+location's); per-participant rendering.
+
+### 63.8 What will pin it
+
+1. **The merge pin** — add one line to a saved sheet, then assert every other row is unchanged, including its
+   `source` and its `entry`. This is the pin for the recorded gap, and it fails against `store_document`.
+2. **The marker pin** — one hand write advances `Sheet.revision` by one, the document's marker agrees, and
+   `SheetRevision` holds the new state with a non-empty `changes`.
+3. **The check pin** — `manage.py check_sheet_rows` reports no faults after a hand write. D73's three faults are
+   exactly the ways a hand write could be wrong.
+4. **The authorization pins** — a stranger gets 404 and a reader who is not the owner gets 403, on whatever
+   endpoint the form posts to.
+5. **The custom-line pin** — a line with a name and no reference stores `payload`, leaves `reference` empty, and
+   creates no `Ep2Entry`.
+6. **The unresolved-line pin** — a typed reference nothing answers to still gets a row with its reference
+   intact (Q9), and the check counts it.
+
+### 63.9 The first slice
+
+**The writer and the merge rule, with no UI**: `add_line`, `update_line`, `remove_line`, the marker handling,
+the notes `write_sheet` returns, and pins 1-3 and 5-6. **Slice two** is the form on the sheet's page plus the
+design lookup, which is where Q1 and Q3 are spent.
