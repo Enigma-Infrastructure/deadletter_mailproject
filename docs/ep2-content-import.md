@@ -572,3 +572,65 @@ doors agree row for row.
 
 The licence (CC BY-NC-SA 4.0 -- noncommercial, attribution, share-alike) and the pack, which is the
 corpus's own, in a short slug. Nothing is imported until the first is answered.
+
+## 13. The corpus imported (2026-12-14)
+
+The licence question in section 11.3 is answered, and the corpus is in the dev database.
+
+> **The user, 2026-12-14**, on the licence: "Site is noncommercial - and we allready attribute the
+> posthuman license in lots of places/pages". On the pack: "This should be an official pack - so
+> once confirmed, we should migrate it under the book pack it's part of."
+
+So the import ran, and what is in the database today is **not** where it is meant to end up. It is
+in the `corpus` pack because the door refuses official packs (`can_edit_design_pack` can edit a
+custom pack and refuses an official one), and the migration the user asked for -- entries under the
+official book pack each row belongs to -- is still to come.
+
+### 13.1 What landed
+
+`manage.py import_ep2_csv --corpus <dir> --pack corpus --user ari_check` against the local
+`ep2e-compendium` checkout: **1,024 new, 0 updated**, and the 76 refused rows refused by name (the
+four lifepath files and the three collections section 11.3 left open). In the pack:
+
+| category | rows | |
+|---|---|---|
+| gear | 596 | the corpus's 544 gear, plus 35 ware packages and 17 gear packs, mapped |
+| trait | 196 | the corpus's 176 traits, plus 20 disorders, mapped |
+| morph | 146 | |
+| sleight | 64 | |
+| skill | 22 | |
+
+The arithmetic is the map's, checked: 596 + 196 + 146 + 64 + 22 = 1,024.
+
+**The morph choices reach character creation.** `get_sheet_morph_choices()` offers 141 of them --
+the corpus's 146 morphs, less the 5 that are `is_storyteller_only` (Character Options' limited
+editions, p. 144-145), which that reader withholds on purpose. The corpus's `storyteller_only`
+column rides through the projection, so the filter is the corpus's own statement rather than the
+reader's guess.
+
+**A mapped row still says what it is.** "Alien Behavior Disorder" is stored with
+`category="trait"` and `entry_type="disorder"`, because the map changes the column the model
+checks and leaves the column that says what the row is.
+
+**Each row carries its own attribution**: `reference` names the book and page it came from
+("Eclipse Phase Second Edition p. 350"), and the pack's description carries the licence notice.
+
+### 13.2 Where it is not
+
+* **It is in the dev database, not in production.** The production server has not been touched,
+  and the corpus's CSVs are not in this repository -- a deployment needs the import run, not a
+  fixture.
+* **It is in its own pack, not under the official book packs.** All four shipped packs are
+  official, and an official pack is refused to `can_edit_design_pack`, so the door could not write
+  there. The migration the user asked for is the next slice, and it has to say which official pack
+  each book's rows belong to: the corpus is 818 rows *Eclipse Phase Second Edition*, 271
+  *Character Options*, 8 *Multiplicity and Synthesis* and 3 *Flexbot Confidential*, and only the
+  first two have a shipped pack to land in.
+* **Nothing reads a compendium entry by name** (section 12.4), so the 51% coverage section 10
+  measured is still not reachable through a sheet's naming path.
+
+### 13.3 What checks it
+
+The twelve pins in `test_corpus_import.py` (section 12.5) and the import's own counts: 1,024 rows,
+the category split above, and the dev database's entry count before and after. The attribution is
+carried in `spacemarches/fixtures/ATTRIBUTION.md` and on the site's own attribution card.

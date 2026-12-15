@@ -68,3 +68,20 @@ has now decided both. Neither was referenced by any template, view or bundle.
   (https://docs.google.com/document/d/16xufvywcntUv75oW-LBOKab536s1vkZEq_fF8jXMe4g…).
   The only code that reads the assets directory (`views._resolve_meshnet_bundle`) globs
   `index-*.js` and `index-*.css`, so nothing noticed the file leaving.
+
+## The EP2e compendium corpus (the `ep2e-compendium` CSV set)
+
+Imported 2026-12-14 with `manage.py import_ep2_csv --corpus <dir> --pack corpus --user <name>`
+(`docs/ep2-content-import.md` sections 11 to 13). The CSV set is **not** in this repository: its
+rows were read from a local checkout and written into the `corpus` design pack, so what a
+deployment needs is the import run, not a fixture.
+
+- Content adapted from *Eclipse Phase Second Edition*, *Eclipse Phase Character Options*,
+  *Eclipse Phase Multiplicity and Synthesis* and *Eclipse Phase Flexbot Confidential*.
+- Copyright **Posthuman Studios LLC**. Licence:
+  [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) -- the same term as the
+  Bubz43 content above, because the licence follows the Eclipse Phase content rather than the
+  file it happens to be quoted in. NonCommercial and ShareAlike apply to anything redistributed
+  from here.
+- The attribution is carried by the data rather than by this file alone: every entry's `reference`
+  names the book and page it came from, and the `corpus` pack's description carries the notice.
