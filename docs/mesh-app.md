@@ -7487,3 +7487,92 @@ does not work" are different facts, and this is the first rather than the second
    been run on this box, so `resolve_condition` answers `None` for the code's own default and the template
    prints the parenthetical it prints for any unknown slug. **A deployment that skips that command shows the
    same line on every character**, which is worth knowing before players see it rather than after.
+
+## 74. Brief — D80: the copy pass, and what "Packs" counts (2026-12-15)
+
+### 74.1 What this slice is
+
+Ari's choice after D79: the copy pass, plus the decision the front page's PACKS figure needs. Four copy
+defects were named in §72 and §73; reading the files that carry them re-scoped three of the four, and that
+re-scoping is the reason this brief exists before the edits rather than instead of them.
+
+### 74.2 What the request assumed that was not true
+
+**§72.5 needs nothing, and its item is withdrawn.** The "(unnamed)" suffix is deliberate and documented:
+`sheet_render_service.py:178-182` builds it (`f"{kind} (unnamed …{short})"`) with the reason in the comment
+above it, and the sheet page **already prints the explanation** — *"N design(s) on this sheet are stored by
+identity and this server cannot name them, so they are shown under a placeholder that says so"*
+(`sheet_embed_service.py:810`). "Worth a line of copy now" is already done; what remains is the promotion
+verb's, exactly as D74 recorded.
+
+**§72.3 is not a missing link.** The portal already offers the lane: `portal.html:13-14` renders
+"Characters ({{ summary.dossier_count }})" and "Saved sheets ({{ summary.generated_character_count }})" — but
+behind `{% if user.is_authenticated %}`. So the defect is not navigation. It is that the **public** copy (the
+MeshNet tile at `portal.html:22`) pitches building a character and never says what signing in keeps.
+
+**The PACKS number is not wrong. The word is.** `get_ep2_catalog_summary()` already returns **both**
+quantities — `pack_count` (`base_qs.values("pack").distinct().count()`, `ep2_service.py:299`) and
+`design_packs` (the real `DesignPack` rows with their entry counts) — and the tile picks the first and labels
+it "Packs". And `pack` is not a book on the shipped corpus: its values are subject sections —
+`active-skills`, `aircraft`, `alis-and-muses`, `apps`, `armor` … (`format_pack_label`'s own docstring example
+is "combat-augmentations"). The compendium page **already distinguishes the two**: the select for this field is
+labelled "Section / Pack" (`compendium_list.html:54`) while the other says "Design Pack" (line 45).
+
+**The biggest copy defect is one D79 created.** `dossier_list.html:8-13` opens:
+
+> A character and its dossier are the same record: the hub page. Every character brings one with it — from a
+> point-buy sheet, a life path, or an anonymous draft you claim on login — **so there is nothing to create
+> here first.**
+
+That was true when `ensure_dossier_for_character`'s docstring explained why a character is provisioned its hub
+on creation. D79 then put two creation forms on that page. The page's own first sentence now contradicts
+the page, and this slice is what fixes it.
+
+### 74.3 The decision
+
+**"Packs" becomes "Sections" wherever it counts `Ep2Entry.pack`.** The number stays — 109 visible on the dev
+database — and the word becomes the one the compendium's own control already uses, in the portal tile and in
+the compendium's own summary line (`compendium_list.html:10`). Deliberately **not** switching the tile to
+`design_packs|length` (6 on the dev database): that is a different fact, and the tile's job is scale — while
+"Custom Packs" beside it already points at the design-pack list. The tile then names both things correctly
+instead of one thing twice.
+
+**The dossier list's opening paragraph describes the two doors it now has** and stops claiming there is
+nothing to create there.
+
+**Its empty state names a door** — "Start a character above" rather than "Create one above", which now has two
+candidates.
+
+**The hub's header button drops when the character has no sheet.** For a character with no sheet the hub offers
+the sheet page three times: "Embedded sheet" in the header (`dossier_hub.html:82`), "the sheet page is where it
+is edited" in the stats prose (line 101), and D79's card primary "Start the sheet". Only the last describes the
+state the reader is in, and "embedded" claims a sheet that does not exist. The rule the hub gets is **one door
+per state, labelled for that state**; with a sheet, nothing changes.
+
+**One sentence on the public MeshNet tile**: signing in keeps a character here — its own record, a hub, the
+sheet, the questionnaires. It says what signing in gives and deliberately does **not** promise that a MeshNet
+export lands, because that flow is unverified on this box (§72.6).
+
+### 74.4 Not in this slice
+
+- **A record kind** (location / threat) on the dossier: still its own brief — a model change and a migration.
+- The `(unnamed)` placeholder, for the reason in 74.2 — deliberate, and already explained on the page.
+- A public **nav** entry to characters: the entry exists for signed-in readers, and whether a stranger should
+  be given a link that lands on a login is a product decision rather than a copy fix.
+
+### 74.5 A peer session is editing one of these files
+
+`portal.html` was changed by a peer session in `7e00d93` ("The portal names the community tile for what it
+is" — the forums tile renamed to Community). This slice's two portal edits are a word in the compendium tile
+and a sentence in the MeshNet tile, both anchored and in different sections. Recorded because, on this shared
+checkout, a commit landing between a brief and its code has already happened once (§73.6).
+
+### 74.6 Pins (five)
+
+1. The dossier list does not claim there is nothing to create there, and names both doors.
+2. Its empty state names the door it means.
+3. The portal's compendium tile labels this quantity "Sections", **and the number it renders is the one
+   `get_ep2_catalog_summary()["pack_count"]` returns** — a pin on the answer, not on the text computing it.
+4. The hub's header sheet button is absent for a character with no sheet, and present with the same label for
+   a character that has one.
+5. Signed out, the portal's MeshNet tile carries the sentence — and the tile still does not promise an import.
