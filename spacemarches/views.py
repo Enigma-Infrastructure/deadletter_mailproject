@@ -1933,16 +1933,13 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
     # The lookup is a query on this page rather than an endpoint of its own: one field matching a
     # design's name, its pack and its description, and the page renders the matches itself.
     design_query = (request.GET.get("q") or "").strip()
-    sheet = sheet_of(character)
-    design_matches = (
-        find_designs(design_query)
-        if clearance["is_owner"] and design_query and sheet is not None
-        else []
-    )
+    # The lookup is about the compendium and never was about the sheet, so it answers before anything
+    # has been written to one -- which is when a person most needs it.
+    design_matches = find_designs(design_query) if clearance["is_owner"] and design_query else []
     for match in design_matches:
         match["add_url"] = reverse(
             "spacemarches:dossier_sheet_line_add",
-            kwargs={"slug": character.dossier.slug, "sheet_pk": sheet.pk},
+            kwargs={"slug": character.dossier.slug, "sheet_pk": character.pk},
         )
 
     return render(
@@ -1985,7 +1982,7 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
                         "spacemarches:dossier_sheet_line_points",
                         kwargs={
                             "slug": character.dossier.slug,
-                            "sheet_pk": sheet.pk,
+                            "sheet_pk": character.pk,
                             "line_id": line["id"],
                         },
                     ),
@@ -1993,7 +1990,7 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
                         "spacemarches:dossier_sheet_line_remove",
                         kwargs={
                             "slug": character.dossier.slug,
-                            "sheet_pk": sheet.pk,
+                            "sheet_pk": character.pk,
                             "line_id": line["id"],
                         },
                     ),
@@ -2005,14 +2002,15 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
             "sheet_kinds": [
                 {"value": value, "label": label} for value, label in SheetEntry.KIND_CHOICES
             ],
-            "sheet_page_url": _sheet_page_url(sheet),
-            "sheet_line_add_url": (
-                reverse(
-                    "spacemarches:dossier_sheet_line_add",
-                    kwargs={"slug": character.dossier.slug, "sheet_pk": sheet.pk},
-                )
-                if sheet is not None
-                else ""
+            # Every URL the editor posts to names the character, and so does the page's own URL.
+            # A sheet is derivable from its character -- `Sheet.character` is a one-to-one and
+            # `sheet_of` is the one resolver -- so there is no second addressing to keep in step.
+            # It is also the only spelling that works before a sheet exists, which is the whole
+            # point of the editor being here on a record with nothing in it yet.
+            "sheet_page_url": _sheet_page_url(character),
+            "sheet_line_add_url": reverse(
+                "spacemarches:dossier_sheet_line_add",
+                kwargs={"slug": character.dossier.slug, "sheet_pk": character.pk},
             ),
         },
     )
@@ -2021,31 +2019,30 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
 def _sheet_for_edit(slug, sheet_pk):
     """The sheet a hand-written change is aimed at, and the character wearing it.
 
-    Found by the dossier's slug and the sheet's own id -- the pair the page's URL carries -- so a
-    line cannot be written to a sheet the person was not looking at. The owner rule is the writers'
-    (404 for a sheet they may not see, 403 for one they may read and not change); this only finds
-    the sheet.
+    Found by the dossier's slug and the **character's** id -- the pair every page and form in this
+    family carries, whatever the parameter is called -- so a line cannot be written to a character
+    the person was not looking at. The owner rule is the writers' (404 for a sheet they may not see,
+    403 for one they may read and not change); this only finds the character and its sheet, and the
+    sheet may be None, because a first hand-written line starts one.
     """
     dossier = get_object_or_404(CharacterDossier, slug=slug)
-    sheet = get_object_or_404(Sheet, pk=sheet_pk, dossier=dossier)
-    character = sheet.character
-    if character is None:
-        raise Http404("That sheet has no character to write for.")
-    return sheet, character
+    character = get_object_or_404(GeneratedCharacter, pk=sheet_pk, dossier=dossier)
+    return sheet_of(character), character
 
 
-def _sheet_page_url(sheet) -> str:
-    """The sheet's own page, or nothing when there is no sheet to link to.
+def _sheet_page_url(character) -> str:
+    """The page a character's sheet is read and edited on.
 
-    A character may have no sheet at all -- the embed serves those too, with no document -- and the
-    page's own URL is the one thing that cannot be spelled then. An empty string means "no editor":
-    the add form's action and the lines' actions all come from here.
+    Takes the **character**, not the sheet, because that is what the page's own route resolves and
+    what every form in this family posts to. It used to take a sheet and pass `sheet.pk`, which the
+    page then read as a character's id: correct only while the two rows happened to share a number,
+    and a 404 after every successful write once they did not (D77).
     """
-    if sheet is None:
+    if character is None or character.dossier_id is None:
         return ""
     return reverse(
         "spacemarches:dossier_sheet_embed",
-        kwargs={"slug": sheet.dossier.slug, "sheet_pk": sheet.pk},
+        kwargs={"slug": character.dossier.slug, "sheet_pk": character.pk},
     )
 
 
@@ -2056,7 +2053,7 @@ def _hand_change(request, slug, sheet_pk, change):
     not change is a 403, and a line that is not on this sheet is a 404 too. A value the writer will
     not accept is a message and the page again.
     """
-    sheet, character = _sheet_for_edit(slug, sheet_pk)
+    _sheet, character = _sheet_for_edit(slug, sheet_pk)
     try:
         change(character)
     except SheetNotVisible as err:
@@ -2067,7 +2064,7 @@ def _hand_change(request, slug, sheet_pk, change):
         raise Http404("That line is not on this sheet.")
     except ValueError as err:
         messages.error(request, str(err))
-    return redirect(_sheet_page_url(sheet))
+    return redirect(_sheet_page_url(character))
 
 
 @require_http_methods(["POST"])

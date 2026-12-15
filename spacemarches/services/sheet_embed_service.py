@@ -43,6 +43,7 @@ from spacemarches.services.sheet_entry_service import (
     conversion_of,
     document_to_rows,
     live_document_of,
+    ensure_sheet,
     resolve_entries,
     resolve_entry,
     rows_to_document,
@@ -575,21 +576,33 @@ HAND_LIST_KINDS = (SheetEntry.KIND_GEAR, SheetEntry.KIND_LANGUAGE)
 HAND_LINE_FIELDS = ("kind", "reference", "payload", "points", "provenance")
 
 
-def _placement_of(sheet, kind, field):
-    """One field of the placement the sheet's own lines of this kind already use, if any.
+def _placement_of(sheet, kind, field, *, of_any_kind: bool = False):
+    """One field of the placement the sheet's own lines already use, if any.
 
     Read off the rows rather than decided here, because the converter accepts either container and
-    either half: which one is right is a fact about *this* sheet, not about the kind.
+    either half: which one is right is a fact about *this* sheet, not about the kind -- and not about
+    the method that handed the document over either, which is what `of_any_kind` is for. A sheet that
+    already holds lines of any kind has answered the question.
     """
-    provenance = sheet.entries.filter(kind=kind).values_list("provenance", flat=True).first()
+    rows = sheet.entries.all() if of_any_kind else sheet.entries.filter(kind=kind)
+    provenance = rows.values_list("provenance", flat=True).first()
     value = ((provenance or {}) if isinstance(provenance, dict) else {}).get(field)
     return value or ""
 
 
 def hand_half(sheet, kind: str) -> str:
-    """The half of the document a new line of this kind belongs in."""
-    return _placement_of(sheet, kind, "half") or HAND_HALF_BY_SOURCE.get(
-        sheet.source, HALF_POINT_BUY
+    """The half of the document a new line of this kind belongs in.
+
+    Off the sheet's own lines: first one of the same kind, then any line at all, and only a sheet
+    with no lines whatsoever falls through to the top-level block. The last step used to consult a
+    `HAND_HALF_BY_SOURCE` table that was never defined anywhere, and the fallback had never been
+    evaluated, because every sheet the suite had ever built already held a line of the kind it was
+    asked for -- so a person adding the first line of a kind to a sheet got a NameError (D77).
+    """
+    return (
+        _placement_of(sheet, kind, "half")
+        or _placement_of(sheet, kind, "half", of_any_kind=True)
+        or HALF_POINT_BUY
     )
 
 
@@ -661,9 +674,11 @@ def _hand_write(character, request, viewer, mutate):
     visibility = sheet_visibility(character, request, viewer)
     if not visibility["is_owner"]:
         raise SheetNotEditable("Only the sheet's owner can change it.")
-    sheet = sheet_of(character)
-    if sheet is None:
-        raise ValueError("this character has no sheet yet: there is nothing to add a line to")
+    # A line is the one write that does not arrive with a document, so a sheet that is not there
+    # yet is an empty sheet and not a mistake: the first hand-written line starts it. The ownership
+    # rule is ensure_sheet's, and a character with no dossier is still refused -- a sheet needs an
+    # owner, or the row is one nobody can reach.
+    sheet = ensure_sheet(character)
     before = live_document_of(character)
     with transaction.atomic():
         written = mutate(sheet)

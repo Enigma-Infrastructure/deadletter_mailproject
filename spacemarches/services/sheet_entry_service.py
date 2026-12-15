@@ -611,6 +611,53 @@ def sheet_of(character) -> Sheet | None:
     return Sheet.objects.filter(character_id=character_pk).first()
 
 
+def owning_dossier(character):
+    """The dossier that owns this character's sheet, or a refusal.
+
+    One rule, one implementation: a sheet belongs to a dossier (BD1), and a character with no dossier
+    has no owner for one, so it is refused rather than given one -- the row would be unowned and
+    unreachable. Both writers ask this rather than each spelling the rule out.
+    """
+    dossier = character.dossier
+    if dossier is None:
+        raise ValueError(
+            "a sheet belongs to a dossier (BD1) and this character has none: "
+            "link the character to a hub before writing its sheet"
+        )
+    return dossier
+
+
+def ensure_sheet(character) -> Sheet:
+    """The character's sheet, starting one when nothing has been written to it yet.
+
+    A hand-written line is the one write that does not arrive with a document, so it is the one that
+    can come first: the sheet is absent because nothing has been stored, not because a sheet is the
+    wrong shape for this character. It is created with the hand-submitted source, an empty remainder
+    and revision 0 -- which is exactly a document that holds no lines and no non-line parts, so the
+    round trip stays exact.
+
+    :func:`write_sheet` does not need this: it replaces a sheet wholesale and creates the row itself
+    when there is none. A character with no dossier is refused by :func:`owning_dossier`, here as
+    there.
+    """
+    sheet = sheet_of(character)
+    if sheet is not None:
+        return sheet
+    sheet, _created = Sheet.objects.get_or_create(
+        dossier=owning_dossier(character),
+        character=character,
+        defaults={
+            "remainder": {},
+            "source": SheetEntry.SOURCE_HAND_SUBMITTED,
+            "revision": 0,
+        },
+    )
+    # See sheet_of(): a write primes Django's reverse cache on the character, and nothing may leave
+    # an object there that a later read could take for the stored one.
+    character._state.fields_cache.pop("sheet", None)
+    return sheet
+
+
 def document_of(character) -> dict:
     """The document a character's sheet holds, rebuilt from its lines and its remainder."""
     sheet = sheet_of(character)
@@ -652,18 +699,13 @@ def write_sheet(character, conversion: Conversion, *, revision: int = 0) -> list
     unmatched reference stays reportable (Q9). A note is not a failure.
 
     The sheet belongs to the character's dossier, which is what owns it (BD1); the character is the
-    actor it is written for. A character with no hub has no owner for its sheet and is refused rather
-    than given one, because the row would be unowned and unreachable. Writing a sheet that has no
+    actor it is written for. A character with no hub is refused rather than given one -- that is
+    :func:`owning_dossier`'s rule, shared with the hand writer rather than copied here. Writing a sheet that has no
     actor at all -- a location's -- is a new argument on this function and not a new table: it needs
     no rows of its own, only a `dossier` instead of a `character`.
     """
     notes: list[str] = []
-    dossier = character.dossier
-    if dossier is None:
-        raise ValueError(
-            "a sheet belongs to a dossier (BD1) and this character has none: "
-            "link the character to a hub before writing its sheet"
-        )
+    dossier = owning_dossier(character)
     source = conversion.source or next(
         (row.get("source") for row in conversion.rows if row.get("source")), ""
     )

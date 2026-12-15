@@ -7100,3 +7100,28 @@ is a page to key it to. The vendored bundle failing to mount on a document it ca
 (`[meshnet-embed] could not mount … reading 'data'`) is the bundle's own payload contract and needs a
 real production document to judge, which this database does not have. And linking a hand-written line
 to a compendium design of the same name remains the promotion verb's business (D74).
+
+### 70.6 A third bug, found by the pins
+
+Putting the first two pins to work found a third, of the same shape. `hand_half` picks the half of the
+document a new line belongs in by reading it off the sheet's own lines **of that kind**, and falls back
+to `HAND_HALF_BY_SOURCE.get(sheet.source, HALF_POINT_BUY)` when the sheet has none — a name that is
+**defined nowhere in the repository**. The `or` short-circuits, so the fallback was reached only when a
+sheet held no line of the kind being added. Every sheet the suite had ever built already held a line of
+every kind it was asked for, so that never happened — and a person adding the first line of a kind to a
+sheet got a `NameError`, which is a 500.
+
+It is not fixed by defining the table. The fallback's own neighbouring docstring already argues the point
+in the other direction — *which half is right is a fact about this sheet, not about the kind* — and the
+same holds for the source: an imported life path's document is nested under `lifePath` whatever the
+method that handed it over was called. So the fallback now reads the half off **any** of the sheet's
+lines, and only a sheet with no lines at all falls through to the top-level block. A sixth pin adds the
+first line of a kind a sheet has not got.
+
+All three bugs hide the same way: each needs a sheet that is *not* already a full one — no sheet at all,
+or no line of the kind — and the second also needs rows whose ids do not match. Section 70.4's five pins
+became six.
+
+The pins were then checked against the old build rather than assumed to catch anything. Reverting only
+`_sheet_page_url` to its sheet-keyed form and re-running the module fails three of the six — *Couldn't
+find 'Edit this sheet'*, and `404 != 200` twice — and restoring it turns all six green.

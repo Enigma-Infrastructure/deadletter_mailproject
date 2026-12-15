@@ -66,17 +66,17 @@ class SheetEditorTests(TestCase):
         self.dossier = self.character.dossier
         self.page = reverse(
             "spacemarches:dossier_sheet_embed",
-            kwargs={"slug": self.dossier.slug, "sheet_pk": self.sheet.pk},
+            kwargs={"slug": self.dossier.slug, "sheet_pk": self.character.pk},
         )
         self.add_url = reverse(
             "spacemarches:dossier_sheet_line_add",
-            kwargs={"slug": self.dossier.slug, "sheet_pk": self.sheet.pk},
+            kwargs={"slug": self.dossier.slug, "sheet_pk": self.character.pk},
         )
 
     def line_url(self, name, line_id):
         return reverse(
             f"spacemarches:dossier_sheet_line_{name}",
-            kwargs={"slug": self.dossier.slug, "sheet_pk": self.sheet.pk, "line_id": line_id},
+            kwargs={"slug": self.dossier.slug, "sheet_pk": self.character.pk, "line_id": line_id},
         )
 
     def add_line(self, **post):
