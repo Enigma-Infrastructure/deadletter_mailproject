@@ -7428,7 +7428,24 @@ project's documented invocation is `--parallel auto` (`AGENTS.md`), so the hazar
 I have **not** bisected it, and it is recorded here rather than explained away. The two D79 mutations and the
 pin update were all measured under `--parallel auto`.
 
-Reconciling the counts turned up a trap worth keeping: the run that reported **2047** was the run with two
-failing tests, and the fixed tree reports **2050** — while committed test methods at HEAD are **2044** plus
-this slice's **6**, which is exactly 2050. So a failing parallel run reports fewer tests than it collected,
-and comparing "Ran N" across a failing run and a passing one means nothing. `makemigrations --check` clean.
+Reconciling the counts turned up a trap, and then a second one underneath it.
+
+This paragraph first read: *"Reconciling the counts turned up a trap worth keeping: the run that reported
+2047 was the run with two failing tests, and the fixed tree reports 2050 — while committed test methods at
+HEAD are 2044 plus this slice's 6, which is exactly 2050. So a failing parallel run reports fewer tests than
+it collected, and comparing 'Ran N' across a failing run and a passing one means nothing."* **That conclusion
+is over-claimed and is withdrawn.**
+
+What is measured: `7e00d93` — *"The portal names the community tile for what it is"*, a **peer session's**
+portal change and its new test module — landed on this shared checkout **between my brief (`fae8b7b`) and my
+code commit (`c234958`)**, which is the condition `docs/agent-prompt.md` warns about for a reason. So the
+2041 and 2047 recorded earlier were taken on trees that peers were also committing to. They are not a clean
+series: the gap between 2047 and 2050 may be a failing run under-counting, or peers' tests arriving and going,
+and I cannot tell which from here. The under-count is a hypothesis, not a finding.
+
+What holds is the number that is checkable against the tree in front of it: committed test methods at HEAD are
+**2044**, this slice adds **6**, and the tree measures **2050**. All of these runs — the two parallel passes,
+the serial run, and the error count in it — were taken on a moving tree with a peer committing to it, so none
+of them is attributable from here either. **Take the count from the tree, not from the series**: the habits
+already say it, and this is the first time in this lane that a peer commit made the series itself the thing
+that lied. `makemigrations --check` clean.
