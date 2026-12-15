@@ -268,6 +268,11 @@ LOGOUT_REDIRECT_URL = "/"
 ACCOUNT_SIGNUP_FIELDS = ["username*", "email*", "password1*"]
 ACCOUNT_LOGIN_METHODS = {"username", "email"}
 ACCOUNT_UNIQUE_EMAIL = True
+
+# Which product's home a visitor lands on when they sign in without saying where they were going
+# (D77b). An explicit `next` still wins; this only decides the fallback, which used to be
+# Deadletter's desk for every product.
+ACCOUNT_ADAPTER = "accounts.adapter.SurfaceAccountAdapter"
 # A new account lands on its own status page, which is the promise the letters registration
 # page made ("registration starts pending, signs you in, and shows you where you stand").
 # Without this, signup falls through to LOGIN_REDIRECT_URL (/letters/desk/), a different promise.

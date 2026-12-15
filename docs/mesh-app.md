@@ -7125,3 +7125,51 @@ became six.
 The pins were then checked against the old build rather than assumed to catch anything. Reverting only
 `_sheet_page_url` to its sheet-keyed form and re-running the module fails three of the six — *Couldn't
 find 'Edit this sheet'*, and `404 != 200` twice — and restoring it turns all six green.
+
+## 71. Brief — D77b: after a login with no `next`, the surface decides (2026-12-15)
+
+### 71.1 What the walkthrough found, and what it did not
+
+The gated path already works, and it was checked rather than assumed. Signed out, `/spacemarches/dossier/`
+goes to `/accounts/login/?next=/spacemarches/dossier/`; the page wears the Spacemarches palette and says so;
+the Discord door carries the same `next` itself; the foot link reads "Back to Spacemarches"; and signing in
+returns the visitor to `/spacemarches/dossier/`.
+
+The gap is the fallback. `LOGIN_REDIRECT_URL = "/letters/desk/"` (settings.py:234) is one global Deadletter
+path, so a login that arrives with **no** `next` lands on the Deadletter desk whatever product the visitor
+was reading. Real triggers: a typed or bookmarked `/accounts/login/`, and `templates/429.html`'s "Return to
+sign in", which carries none — so a rate-limited Spacemarches reader is sent to Deadletter.
+
+My own first walkthrough hit exactly this and I reported it as "a Spacemarches player lands on the Deadletter
+desk". That was right about the fallback and wrong about the normal path; this section is the correction.
+
+### 71.2 Not by splitting the login page
+
+The shared shell already *is* the per-side split. One template (`templates/account/_auth_shell.html`) over one
+registry (`accounts/theme.py`), a surface per product, resolved in this order: `?src=`/`?surface=`, then
+session memory, then the referer, then `next`. The palette, the page's head (pre-paint, stylesheet, palette
+engine) and the back-link all come from the surface, and `SurfaceMemoryMiddleware` remembers which product a
+visitor was browsing so the shared door keeps matching it.
+
+Separate pages per product would duplicate that shell and multiply the auth surface — login, signup, password
+reset, the Discord door, rate limits, CSRF — for a site whose stated identity is "one login for Deadletter
+Mail, Spacemarches, and the forums". What is missing is not a page. It is one destination.
+
+### 71.3 The decision
+
+**The destination is the surface's.** Allauth 65's `DefaultAccountAdapter.get_login_redirect_url(request)`
+returns the *default* only, and its own docstring says an explicit `next` takes precedence — so the hook
+decides precisely the case that is broken and nothing else.
+
+`accounts/adapter.py` (new) returns the resolved surface's `home_url_name`, the key the registry already
+carries for the back-link, and keeps `LOGIN_REDIRECT_URL` for the default surface: Deadletter's destination
+is deliberately the desk rather than the site's front page, and the setting says so.
+
+Logout is the same question and is **not** in this slice. `LOGOUT_REDIRECT_URL = "/"` sends a Spacemarches
+visitor to whatever `/` is, and with two hosts that is worth deciding deliberately rather than inheriting.
+
+### 71.4 Pins (three)
+
+1. No `next`, with the session remembering Spacemarches: the visitor lands on the portal, not the desk.
+2. No `next` and no memory: unchanged — `/letters/desk/`.
+3. `next=/spacemarches/dossier/`: the explicit destination still wins, so nothing about the gated path moved.
