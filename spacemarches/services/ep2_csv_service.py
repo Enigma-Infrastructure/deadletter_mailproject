@@ -26,6 +26,7 @@ from typing import Any
 from django.db import transaction
 from django.utils.text import slugify
 
+from spacemarches.models import Ep2Entry
 from spacemarches.services.design_pack_service import (
     ensure_can_edit_design_pack,
     persist_custom_entry,
@@ -197,8 +198,14 @@ def _prepare_row(
     row_no = int(row.get("_row") or row_no)  # the line in the file, not the row's index
 
     key = slugify(row.get("key", ""))
+    # A merge row (D88) already has an entry in this pack under an id derived from something else --
+    # MeshNet's Foundry ids (``ep-crb:skillPack:1j8A45u7QK8t3WKv``) -- so the identity is resolved
+    # before validation and wins over the key. Nothing else about the row changes.
+    merge_id = str(row.get("_merge_entry_id") or "").strip()
     if not key:
         add(CsvError(row_no, "key", row.get("key", ""), "key is required (letters, digits, dashes)."))
+    elif merge_id:
+        row["_entry_id"] = merge_id
     else:
         derived = f"{design_pack.slug}:{key}"
         if len(derived) > 64:
@@ -293,6 +300,15 @@ def _prepare_row(
         resource = "morphPoints" if row.get("category", "").strip().lower() == "morph" else "gearPoints"
         system["acquisition"] = {"cost": gear_points, "resource": resource}
 
+    # Keys that travel beside the row rather than in a column: the skill-pack slot marker the sheet
+    # groups on (the corpus lane), and the corpus's own columns, kept whole under one key (D88).
+    extra = row.get("_system_extra")
+    if isinstance(extra, dict):
+        system.update({str(k): v for k, v in extra.items() if str(v or "").strip()})
+    carried = row.get("_corpus_bin")
+    if isinstance(carried, dict) and carried:
+        system["corpus"] = {str(k): v for k, v in carried.items()}
+
     return {
         "_row_no": int(row.get("_row") or row_no),
         "_ware": bool(codes),
@@ -346,6 +362,56 @@ def import_csv(user, design_pack, text: str) -> CsvImportResult:
     return import_rows(user, design_pack, parse_csv(text))
 
 
+#: Categories whose rows are identified by *name* rather than by the corpus's key, because the entry
+#: they belong to already exists under an id nobody can derive from that key (D88). The value is the
+#: `system` key that keeps two rows of the same name apart; "" means there is no such key.
+MERGE_BY_NAME: dict[str, str] = {
+    "skill_pack": "skillPackType",  # a Background and a Career may carry the same name
+    "exovirus_substrain": "",
+}
+
+#: What a merge row keeps from the row it merges onto, when the corpus says nothing. The corpus's
+#: `description` column is empty in all fifteen files -- its text is `long_description` -- so writing
+#: it through would blank what the existing row already says. Silence is not a claim.
+MERGE_KEEPS_BLANK = ("description", "reference", "storyteller_only")
+
+
+def adopt_existing_identity(design_pack, rows: list[dict[str, str]]) -> int:
+    """Point each mergeable row at the entry it already has, so an import updates rather than adds.
+
+    Returns how many rows adopted an identity. Reads only. A row with no match keeps the id its key
+    derives, which is how a corpus row that has no entry yet gets created.
+    """
+    adopted = 0
+    for row in rows:
+        category = str(row.get("category") or "").strip()
+        if category not in MERGE_BY_NAME:
+            continue
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        slot_key = MERGE_BY_NAME[category]
+        extra = row.get("_system_extra")
+        slot = str(extra.get(slot_key) or "") if (slot_key and isinstance(extra, dict)) else ""
+        for candidate in Ep2Entry.objects.filter(
+            design_pack=design_pack, category=category, name__iexact=name
+        ):
+            if slot and str((candidate.system or {}).get(slot_key) or "") != slot:
+                continue
+            row["_merge_entry_id"] = candidate.entry_id
+            for column in MERGE_KEEPS_BLANK:
+                if str(row.get(column) or "").strip():
+                    continue
+                current = getattr(candidate, column, "")
+                if isinstance(current, bool):
+                    row[column] = "yes" if current else "no"
+                elif current:
+                    row[column] = str(current)
+            adopted += 1
+            break
+    return adopted
+
+
 def import_rows(user, design_pack, rows: list[dict[str, str]]) -> CsvImportResult:
     """Validate these rows, then write them in one transaction.
 
@@ -357,6 +423,10 @@ def import_rows(user, design_pack, rows: list[dict[str, str]]) -> CsvImportResul
     kind means nothing was written.
     """
     ensure_can_edit_design_pack(user, design_pack)
+
+    # Rows that belong to an entry the tree already has adopt its id first, so the same import run
+    # twice updates in place instead of adding a second row with the same name (D88).
+    adopt_existing_identity(design_pack, rows)
 
     prepared, errors = validate_rows(design_pack, rows)
     if errors:

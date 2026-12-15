@@ -171,15 +171,20 @@ class Command(BaseCommand):
         return rows, list(projections.items())
 
     def _report_refusals(self, projections) -> None:
-        """Say what the map refused, by file and by category, before anything is written."""
+        """Say what the corpus door read and what the map refused, before anything is written.
+
+        The summary line is printed even when nothing was refused: since D88 the map refuses nothing
+        in this corpus, and "0 refused by category" is the door saying it read the files rather than
+        the door saying nothing at all.
+        """
         total = sum(projection.refused_total for _, projection in projections)
-        if not total:
-            return
         taken = sum(len(projection.rows) for _, projection in projections)
         self.stdout.write(
             f"CORPUS: {len(projections)} files, {taken} rows taken, "
             f"{total} refused by category"
         )
+        if not total:
+            return
         for name, projection in projections:
             for category, count in sorted(projection.refused.items(), key=lambda item: -item[1]):
                 self.stdout.write(

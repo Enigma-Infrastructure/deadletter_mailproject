@@ -1018,3 +1018,51 @@ so the number is not discovered as a surprise later.
 3. **How the five rows move on production**: a management command (repeatable, runs wherever the
    seeding runs) or a data migration. The repo's content has always been written by commands, so D88
    proposes the command.
+### 17.6 As built -- D88 (2026-12-16)
+
+| file | |
+|---|---|
+| `models.py` | `CATEGORY_APTITUDE_TEMPLATE`, `CATEGORY_EXOVIRUS_SUBSTRAIN`, and `category` widened to 32 characters -- a choice the field cannot hold is not a choice |
+| `migrations/0049_ep2_aptitude_template_and_exovirus_substrain.py` | those two choices, and nothing else |
+| `services/ep2_corpus_service.py` | `CATEGORY_MAP` takes all seven words; `REFUSED_CATEGORIES` is empty; `SKILL_PACK_SLOTS` writes the slot the sheet groups on; the corpus's own columns travel as `_corpus_bin` instead of being dropped |
+| `services/ep2_csv_service.py` | `_system_extra` / `_corpus_bin` land in `system`; `adopt_existing_identity`, `MERGE_BY_NAME`, `MERGE_KEEPS_BLANK` |
+| `management/commands/reclassify_ep2_entries.py` | **new** -- a stated rule, report-only without `--apply` |
+| `management/commands/import_ep2_csv.py` | the corpus line prints even when nothing is refused |
+| `management/commands/measure_corpus_coverage.py` | the refusal verdict asks `mapped_category`, not `CATEGORY_CHOICES` |
+| `test_corpus_categories.py` | **new** -- 15 pins |
+| `test_reclassify_ep2_entries.py` | **new** -- 5 pins |
+| `test_corpus_import.py`, `test_corpus_coverage.py` | four pins revised in place, each saying what it used to assert |
+
+**What it did to the dev database.** Five rows moved: `special` 10 -> 5, `exovirus_substrain` 0 -> 5,
+2,906 rows and 6 design packs before and after. The four pack families' 56 `skill_pack` rows are
+untouched, as are the seven `rep` rows keyed by code. **Nothing carries a `system["corpus"]` bin yet**,
+because nothing has been imported through the lane since it learned to carry one.
+
+**What the door refuses, and why it matters.** The corpus import cannot write the corpus's rows into an
+official book pack: `can_edit_design_pack` (`services/design_pack_service.py`) returns False for
+`pack.is_official` for every account, staff included. Section 15.1 is why the corpus is in the tree at
+all -- `0047_move_corpus_entries_under_the_book_packs`, a data migration. So D88 is complete as a lane
+and **the three families are not in the tree**: the seven aptitude templates, the seven rep names, and
+the sub-strain grants still have no route in. That route is section 15's transport (the committed
+fixture and `seed_ep2_data`), a second 0047-style migration, or the official-pack door section 15.4
+leaves for the promotion verb -- and it is the one decision this slice could not take for itself.
+
+**A merge is scoped to one pack, deliberately.** `adopt_existing_identity` filters by design pack. The
+reason is the permission rule, not taste: `entry_id` is globally unique and the writer's update path
+does not touch `design_pack`, so an import into an editable pack could otherwise rewrite a row in an
+official one -- under a permission check that was asked of the wrong pack. Cross-pack merging is
+therefore a door question first and a matching question second.
+
+**Pins.** 20 new (15 + 5) and four revised. Suite **2137** (2116 + 21), parallel 80.0s / serial 802.9s,
+`Throttled` 2, skipped 1, expected failures 1, `makemigrations --check` clean.
+
+**Non-vacuity, three ways.** Unmap the four pack words and 10 pins fail; make `adopt_existing_identity`
+return early and 5 fail, including the pin that runs the move and then the import; drop the carried
+`system` keys and 4 fail.
+
+**One more thing the bin turned up.** The columns the lane was dropping were not only the seven
+families': `ep2e_gear_packs.csv` and `ep2e_ware_packages.csv` carry `contents` and `contents_keys` (a
+pack's members -- the bundle motif's own data), `ep2e_traits.csv` carries `triggers` and
+`lifepath_d100`, and `ep2e_sleights.csv` carries `action`, `duration` and `infection_mod`. All of them
+are carried now, for rows imported from here on; rows already in the tree gain them on their next
+import, which nothing has run.

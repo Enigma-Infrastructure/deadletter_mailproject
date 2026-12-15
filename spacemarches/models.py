@@ -1096,6 +1096,12 @@ class Ep2Entry(models.Model):
     CATEGORY_MODIFIER = "modifier"
     CATEGORY_WEAPON_ACCESSORY = "weapon_accessory"
     CATEGORY_ABILITY = "ability"
+    # The two the corpus's own words needed (D88). An aptitude template is a starting-aptitude
+    # package (7 rows, EP2e pp. 45); a sub-strain is what an async's exsurgent strain grants
+    # (6 rows, EP2e pp. 126-127). Both are core 2e content, and neither fits a category the model
+    # had -- `special` was where the sub-strains sat, which is a bucket and not a kind.
+    CATEGORY_APTITUDE_TEMPLATE = "aptitude_template"
+    CATEGORY_EXOVIRUS_SUBSTRAIN = "exovirus_substrain"
 
     CATEGORY_CHOICES = [
         (CATEGORY_MORPH, "Morph"),
@@ -1116,6 +1122,8 @@ class Ep2Entry(models.Model):
         (CATEGORY_MODIFIER, "Success-Test Modifier"),
         (CATEGORY_WEAPON_ACCESSORY, "Weapon Accessory"),
         (CATEGORY_ABILITY, "Ability"),
+        (CATEGORY_APTITUDE_TEMPLATE, "Aptitude Template"),
+        (CATEGORY_EXOVIRUS_SUBSTRAIN, "Sub-strain"),
     ]
 
     design_pack = models.ForeignKey(
@@ -1130,7 +1138,10 @@ class Ep2Entry(models.Model):
     entry_id = models.CharField(max_length=64, unique=True)
     name = models.CharField(max_length=255)
     entry_type = models.CharField(max_length=64, blank=True, default="")
-    category = models.CharField(max_length=16, choices=CATEGORY_CHOICES)
+    # 32 rather than 16: `aptitude_template` (17) and `exovirus_substrain` (18) are longer than the
+    # longest word the model carried (`weapon_accessory`, 16). Nothing stored changes -- the field is
+    # SQLite TEXT either way -- but a choice that cannot be stored is not a choice (D88).
+    category = models.CharField(max_length=32, choices=CATEGORY_CHOICES)
     description = models.TextField(blank=True, default="")
     reference = models.CharField(max_length=255, blank=True, default="")
     is_storyteller_only = models.BooleanField(default=False)

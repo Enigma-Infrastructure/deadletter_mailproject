@@ -8689,3 +8689,18 @@ and D88's whole job is to get the row in with its keys. The Rep pass. The lifepa
 
 Which of the two sub-strain sets is the sub-strain (`docs/ep2-content-import.md` §17.5.1); the two
 labels (§17.5.2); whether the five rows move by command or by migration (§17.5.3).
+#### 84.6 As built -- D88 (2026-12-16)
+
+Built: the two categories and migration 0049; the lane's map over all seven words with
+`REFUSED_CATEGORIES` empty, the skill-pack slot marker, and the corpus's own columns carried into
+`system["corpus"]` instead of being dropped; the merge onto an existing row by *(category, name, slot)*,
+which is the pin this slice exists for; and `reclassify_ep2_entries`, which moved five `special` rows to
+`exovirus_substrain` in the dev database (`special` 10 -> 5, `exovirus_substrain` 0 -> 5, 2,906 rows and
+6 packs unchanged).
+
+Measured, and left open: the corpus import cannot reach an official book pack at all --
+`can_edit_design_pack` refuses every account for `is_official`, and the corpus is in the tree because of
+`0047`'s data migration -- so the seven aptitude templates, the seven rep names and the sub-strain
+grants are **not** in the tree, and how they arrive is Ari's call (`docs/ep2-content-import.md` §17.6).
+
+Suite **2137** (2116 + 21), parallel 80.0s / serial 802.9s, `Throttled` 2, migrations clean.

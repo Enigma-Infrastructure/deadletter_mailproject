@@ -5,6 +5,10 @@ directory, in the corpus's own column names, and assert what section 11 promises
 is exact, the map is total and named, the door reports what it refused rather than failing on it, a
 dry run writes nothing, a re-run updates in place, and what is imported is reachable by a reader.
 
+D88 revised the map's *contents* (`docs/ep2-content-import.md` §16.2, §17): the seven words section 11
+recorded as refused are mapped now, so the pins here assert the map's behaviour rather than which
+words are in it, and the module that carries D88's own pins is `test_corpus_categories`.
+
 The last pin is the one the lane exists for, and it is not the one section 11 first assumed: the
 corpus's keys are slugs while a sheet's design references are MeshNet uids, so an import does not
 make a design nameable on a sheet (section 10.1 says the join is by *name*, and nothing reads a
@@ -47,7 +51,6 @@ SHARED = (
 )
 #: The categories section 11 records, as the corpus declares them (one per file, fifteen files).
 ACCEPTED = {"gear", "morph", "trait", "sleight", "skill"}
-REFUSED = {"background", "career", "faction", "aptitude-template", "psi-substrain", "rep-network", "interest"}
 
 
 def corpus_file(path: Path, rows: list[str], *, extra: str = "polarity") -> Path:
@@ -79,13 +82,23 @@ def row(key: str, name: str, category: str, **over: str) -> str:
 class CorpusProjectionTests(TestCase):
     """The projection and the map, with no database involved beyond the choices they read."""
 
-    def test_the_projection_keeps_the_lanes_columns_and_drops_the_rest(self):
+    def test_the_projection_keeps_the_lanes_columns_and_carries_the_rest(self):
+        """D88 revised this pin: the corpus's own columns are no longer dropped.
+
+        Section 11 projected the lane's eleven and dropped whatever else the file carried, which is
+        where a sub-strain's grants and a gear pack's contents were being lost (§16.2). They travel
+        now, under one key, and the lane's eleven are still the row's own columns in its own order.
+        """
         header = SHARED.split(",")
         rows = [dict(zip(header, row("grip-pads", "Grip Pads", "gear", entry_type="ware").split(",")))]
         projection = project_file(rows)
 
         self.assertEqual(projection.refused_total, 0)
-        self.assertEqual(list(projection.rows[0]), list(CSV_COLUMNS))
+        self.assertEqual([c for c in projection.rows[0] if not c.startswith("_")], list(CSV_COLUMNS))
+        self.assertEqual(
+            projection.rows[0]["_corpus_bin"],
+            {"long_description": "Longer text.", "source": "EP2e", "page": "1"},
+        )
         # The corpus's own word survives where the model's would lose what the row is.
         self.assertEqual(projection.rows[0]["entry_type"], "ware")
         self.assertEqual(projection.rows[0]["name"], "Grip Pads")
@@ -102,30 +115,34 @@ class CorpusProjectionTests(TestCase):
         self.assertEqual([r["entry_type"] for r in projection.rows], ["disorder", "ware-package"])
 
     def test_the_map_is_total_over_the_fifteen_categories_the_corpus_declares(self):
-        """The decision section 11 records, asserted as the answer rather than as the text."""
-        self.assertEqual(set(CATEGORY_MAP), {"disorder", "ware-package", "gear-pack"})
-        self.assertEqual(set(REFUSED_CATEGORIES), REFUSED)
+        """The decision section 11 records, as D88 revised it: every word lands somewhere.
+
+        Section 11's version of this pin asserted that seven of the fifteen words were refused, which
+        section 16.2 withdrew -- they are core 2e content and the lane maps them now. What the pin is
+        for is unchanged: the map is asserted as behaviour, and a word nobody has heard of is still
+        refused at the door rather than passed through.
+        """
+        self.assertEqual(REFUSED_CATEGORIES, {})
         for category in sorted(ACCEPTED):
             self.assertEqual(mapped_category(category), category)
         for source, target in CATEGORY_MAP.items():
             self.assertEqual(mapped_category(source), target)
-        for category in sorted(REFUSED):
-            self.assertIsNone(mapped_category(category))
-            self.assertTrue(refusal_reason(category))
         # Anything the model does not have and this lane does not map is refused, not passed through.
         self.assertIsNone(mapped_category("a-category-from-the-future"))
+        self.assertTrue(refusal_reason("a-category-from-the-future"))
 
-    def test_a_refused_category_is_counted_with_its_reason_rather_than_dropped(self):
+    def test_a_word_with_no_mapping_is_counted_with_its_reason_rather_than_dropped(self):
+        """D88 emptied the refusal list, so the arm to pin is the one for a word nobody knows."""
         header = SHARED.split(",")
         rows = [
-            dict(zip(header, row("a-background", "A Background", "background").split(","))),
+            dict(zip(header, row("a-thing", "A Thing", "a-category-from-the-future").split(","))),
             dict(zip(header, row("grip-pads", "Grip Pads", "gear").split(","))),
         ]
         projection = project_file(rows)
 
         self.assertEqual([r["name"] for r in projection.rows], ["Grip Pads"])
-        self.assertEqual(projection.refused, {"background": 1})
-        self.assertIn("lifepath", projection.reasons["background"])
+        self.assertEqual(projection.refused, {"a-category-from-the-future": 1})
+        self.assertIn("not a category", projection.reasons["a-category-from-the-future"])
 
     def test_the_corpus_reader_keeps_the_files_that_carry_names(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -177,15 +194,16 @@ class CorpusDoorTests(TestCase):
         )
         return out.getvalue()
 
-    def test_the_door_imports_every_file_and_names_what_it_refused(self):
+    def test_the_door_imports_every_file_including_the_words_it_used_to_refuse(self):
         output = self._run()
 
         names = set(Ep2Entry.objects.filter(design_pack=self.pack).values_list("name", flat=True))
-        self.assertEqual(names, {"Grip Pads", "A Disorder"})
-        self.assertIn("refused", output)
-        self.assertIn("ep2e_backgrounds.csv", output)
-        self.assertIn("background", output)
-        self.assertIn("lifepath", output)
+        self.assertEqual(names, {"Grip Pads", "A Disorder", "A Background"})
+        self.assertIn("0 refused by category", output)
+        # D88: the background arrives as the skill pack the sheet already reads, not as nothing.
+        background = Ep2Entry.objects.get(design_pack=self.pack, name="A Background")
+        self.assertEqual(background.category, "skill_pack")
+        self.assertEqual(background.system["skillPackType"], "background")
 
     def test_a_dry_run_writes_nothing(self):
         out = io.StringIO()
@@ -200,7 +218,7 @@ class CorpusDoorTests(TestCase):
 
         self.assertEqual(Ep2Entry.objects.filter(design_pack=self.pack).count(), 0)
         self.assertIn("Nothing was written", out.getvalue())
-        self.assertIn("refused", out.getvalue())
+        self.assertIn("0 refused by category", out.getvalue())
 
     def test_a_rerun_updates_in_place_rather_than_duplicating(self):
         self._run()
@@ -208,7 +226,7 @@ class CorpusDoorTests(TestCase):
         self._run()
 
         self.assertEqual(Ep2Entry.objects.filter(design_pack=self.pack).count(), after_first)
-        self.assertEqual(after_first, 2)
+        self.assertEqual(after_first, 3)
 
     def test_exactly_one_door_is_required(self):
         with self.assertRaises(CommandError):

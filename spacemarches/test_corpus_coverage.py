@@ -41,15 +41,21 @@ class CorpusMeasurementTests(TestCase):
             report = self.run_measurement(tmp)
         self.assertIn("CORPUS FILES: 1 files, 1 rows", report)
         self.assertIn("DESIGN COVERAGE, by name, of 840 designs: corpus 1 (0%)", report)
-        self.assertIn("ROWS REFUSED BY CATEGORY_CHOICES: 0 of 1", report)
+        self.assertIn("ROWS THE LANE REFUSES: 0 of 1", report)
         self.assertEqual((Ep2Entry.objects.count(), DesignPack.objects.count()), before)
 
-    def test_a_category_the_model_refuses_is_counted_rather_than_stored(self):
+    def test_a_word_the_lane_maps_is_accepted_rather_than_refused(self):
+        """D88 inverted this pin, and the inversion is the finding of §16.2.
+
+        It asserted that `background` was counted as refused. The lane has mapped that word onto
+        `skill_pack` since D76, so what the instrument was reporting was its own question -- it asked
+        `Ep2Entry.CATEGORY_CHOICES` -- and two rows the tree can take were read as a gap.
+        """
         before = Ep2Entry.objects.count()
         with tempfile.TemporaryDirectory() as tmp:
             write_csv(
                 tmp,
-                "lifepath.csv",
+                "backgrounds.csv",
                 [
                     ("a", "Belter", "background", "p1", "background"),
                     ("b", "Scum", "background", "p1", "background"),
@@ -57,9 +63,24 @@ class CorpusMeasurementTests(TestCase):
             )
             write_csv(tmp, "gear.csv", [("c", "boat", "gear", "p1", "item")])
             report = self.run_measurement(tmp)
-        self.assertIn("ROWS REFUSED BY CATEGORY_CHOICES: 2 of 3", report)
-        self.assertIn("REFUSES", report)
+        self.assertIn("ROWS THE LANE REFUSES: 0 of 3", report)
+        self.assertIn("category=background", report)
+        self.assertIn("accepts", report)
         self.assertEqual(Ep2Entry.objects.count(), before)
+
+    def test_a_word_nobody_has_is_still_counted_as_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_csv(
+                tmp,
+                "future.csv",
+                [
+                    ("a", "Thing", "a-category-from-the-future", "p1", "thing"),
+                    ("c", "boat", "gear", "p1", "item"),
+                ],
+            )
+            report = self.run_measurement(tmp)
+        self.assertIn("ROWS THE LANE REFUSES: 1 of 2", report)
+        self.assertIn("REFUSES", report)
 
     def test_a_file_that_mixes_categories_is_reported_as_mixed(self):
         """One category per file is the corpus's shape, not a promise this command assumes."""
@@ -69,21 +90,21 @@ class CorpusMeasurementTests(TestCase):
                 "mixed.csv",
                 [
                     ("a", "boat", "gear", "p1", "item"),
-                    ("b", "Belter", "background", "p1", "background"),
+                    ("b", "Thing", "a-category-from-the-future", "p1", "thing"),
                 ],
             )
             report = self.run_measurement(tmp)
         self.assertIn("MIXED -- partly refused", report)
-        self.assertIn("ROWS REFUSED BY CATEGORY_CHOICES: 1 of 2", report)
+        self.assertIn("ROWS THE LANE REFUSES: 1 of 2", report)
 
     def test_the_named_collections_are_reported_with_their_verdict(self):
         with tempfile.TemporaryDirectory() as tmp:
             write_csv(tmp, "psi.csv", [("a", "Sly", "psi-substrain", "p1", "psi-substrain")])
             report = self.run_measurement(tmp)
-        # subStrains has exactly one candidate source, and the model refuses its category -- which is
-        # the finding, so it belongs in the report rather than in a footnote.
+        # D88 (§16.2): subStrains' one candidate source is a file the lane can take now. Before, the
+        # verdict read REFUSED, which is why the collection was read as having no source at all.
         self.assertIn("subStrains", report)
-        self.assertIn("psi.csv (1 rows, REFUSED)", report)
+        self.assertIn("psi.csv (1 rows, accepted)", report)
 
     def test_a_missing_corpus_directory_is_refused(self):
         with self.assertRaises(CommandError):
