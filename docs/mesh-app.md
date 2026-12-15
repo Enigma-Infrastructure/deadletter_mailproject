@@ -8347,3 +8347,95 @@ have passed with the gate removed. **The walk found it, not the suite** — the 
 the source's owner and the assertion had never asked. The pins now assert on the path the form actually
 posts to, from both ends, and the helper hands back the markup *and* the visible text so a check for a
 sentence cannot be run against a URL and vice versa.
+
+### 82 The link's own seal: D86 brief
+
+§79.4.3 said the relation add form "can't seal a link / lists targets by name only". Both halves are
+true, and the first one is not the shape the note implies.
+
+#### 82.1 What the request assumed that is not true
+
+**Assumed: the model has no clearance on a link, so the form has nowhere to put it.**
+Not so. `DossierRelation` inherits `ClearanceGated` (models.py:1423) and carries the whole vocabulary —
+`clearance_kind`, `required_rep_network`/`required_rep_value`, `secret_puzzle_prompt`/
+`secret_answer_hash`. D81 built the model and the *reading* rule: `relations_for` drops any link whose
+clearance is not `none` unless the viewer may edit the source. The gap is one function wide —
+`add_relation` (service, line ~78) writes `source`, `target`, `kind`, `created_by` and never
+`clearance_kind`, so **every link made through the interface is open**, and there is no update path
+anywhere: a link's clearance can be written once, at birth, and never changed. The slice is therefore
+not "add a field to a form"; it is **"give a link a seal at birth"** — and, because a link can never be
+re-sealed afterwards, the moment of creation is the only moment the storyteller has.
+
+**Assumed: sealing a link hides it from the play layer.**
+Not so, and it matters. The reading rule judges the link against the **source**: a sealed link stays
+visible to the source's owner and to the play layer (`may_edit_relations(rel.source, viewer)`), and is
+dropped for everyone else — **including the record it points at.** So a sealed link is invisible on the
+target's own hub, to the target's own owner. Combined with D85, that means a sealed link cannot be
+removed by the person it points at, and cannot be seen by them either: it becomes the source's private
+claim. That is coherent with D85's rule (the target never owns the link) but it is a policy statement,
+not an accident, and §79.4.3 did not say it out loud.
+
+**Assumed: the target list has nothing to show but names.**
+It has a kind. `CharacterDossier.record_kind` is `character` / `location` / `threat` (D83, D84), and the
+rest of the interface already shows it as a badge. The select shows `character_name` alone, so "The
+Sunken Ward" and "Nadia Vance" are indistinguishable in the one place where the difference decides
+whether the link means anything.
+
+**Assumed: the whole clearance vocabulary is available on a link.**
+Two of the five tiers can be chosen without collecting anything else: `none` and `st_only`. The other
+three need input the add form cannot take — `rep` needs a reputation network and a score, `secret`
+needs a plaintext answer to hash. **D86 offers the two, and the other three are deliberately not built
+here**: a `rep` link with no score is a link nobody but the owner can clear, and a `secret` link needs
+an answer, a hash and a public prompt — three fields and a hashing rule, which is a slice of its own.
+
+#### 82.2 What D86 does
+
+1. **The add form offers a seal**: a third select with "Open (anyone who can read this record)" and
+   "Storyteller only (the record it points at will not see it)". `add_relation` takes `clearance_kind`,
+   validates it against `CLEARANCE_CHOICES` exactly as it validates `kind` — an unknown value falls
+   back to `CLEARANCE_NONE` — and writes it.
+2. **Each candidate target is labelled with its kind**, so the select reads "The Sunken Ward —
+   Location", "Nadia Vance — Character".
+3. **The empty line stops telling a lie.** With a sealed link in the data, the target's hub would read
+   "No links on this record yet." — which is false: there is a link, and the reader is not allowed to see
+   it. The line becomes "No links you can see on this record yet." when the record has links that are
+   hidden from the reader, and stays as it is when there are none at all. The service therefore has to
+   report the hidden count, not just the visible rows.
+4. **The duplicate refusal becomes visible.** Today `dossier_relation_add` catches `ValueError` and
+   redirects with nothing said — the user presses "Add link" and the page looks the same. A link that
+   already exists (the same triple) now says so, on the page the redirect lands on.
+
+#### 82.3 What D86 does not do
+
+- **No editing of an existing link.** A sealed link cannot be unsealed from the interface; the only
+  change available is deleting it and making it again. Deliberate: editing a link's kind, its target or
+  its seal after the fact is a different surface, and the D85 rule (the source's owner owns the link)
+  has to be read into it first.
+- **No `rep` / `secret` / `rep_or_secret` tiers**, for the reason in §82.1.
+- **No reciprocating.** A link stays one-way in the model; a "mirror" would be a second row, and D85
+  already decided what a link says and who owns it.
+- **No change to how a link is read.** D81's rule (the source gates the link, each target gates its own
+  name) is D86's premise, not its subject.
+
+#### 82.4 Acceptance criteria
+
+1. The add form offers a seal whose choices are exactly `none` and `st_only`, and the chosen value
+   reaches the stored row.
+2. A link sealed `st_only` is listed on the source's hub for the source's owner and for the play
+   layer, and is **not** listed on the target's hub for the target's owner.
+3. The target's hub, holding that hidden link, does not claim "No links on this record yet." — it says
+   the links are there but not visible.
+4. The target select labels every candidate with its kind.
+5. Adding a link that already exists says so, and adds nothing.
+6. An unknown clearance value falls back to `none`; the row is open.
+7. Non-vacuity: revert the clearance write and 2 pins fail; revert the kind label and 1 fails; revert
+   the empty-state line and 1 fails; revert the duplicate message and 1 fails.
+
+#### 82.5 The question this slice cannot answer for itself
+
+Should a sealed link stay **invisible** to the record it points at, as D81's reading rule has it, or
+should the target be told that *something* points at them without being told what? The second is
+friendlier to the player and leaks one fact; the first keeps the link the source's private claim. D86
+builds the first, because it is what the code already does and the slice is about the *writing* path.
+Changing it is a reading-rule change and belongs with §79.4.5's question about asking a location for a
+Narrative Voice, in one slice about what a record is told.
