@@ -24,6 +24,8 @@ from .models import (
     OperationSession,
     ProtectionAccessLog,
     ReputationGrant,
+    Sheet,
+    SheetEntry,
     Situation,
     SituationParticipant,
     TestRecord,
@@ -316,3 +318,42 @@ class HexChallengeItemAdmin(admin.ModelAdmin):
     prepopulated_fields = {"slug": ("title",)}
     autocomplete_fields = ("ep2_entry",)
     ordering = ("category__sort_order", "category__name", "difficulty", "title")
+
+
+class SheetEntryInline(admin.TabularInline):
+    """A sheet's lines. The rows **are** the record (D72): editing one edits the sheet.
+
+    Neither of the two other places that hold sheet data is a second copy of this. `Sheet.remainder`
+    keeps the blocks the rows do not carry, and the character's `raw_data` is the document the first
+    save froze as insurance -- so it does not follow an edit made here, deliberately, and that is why
+    this page says so. `manage.py check_sheet_rows` reports a row set whose document no longer reads
+    back the same way.
+    """
+
+    model = SheetEntry
+    extra = 0
+    fields = ("kind", "reference", "entry", "payload", "points", "source", "provenance")
+    readonly_fields = ("provenance",)
+    ordering = ("id",)
+    show_change_link = True
+
+
+@admin.register(Sheet)
+class SheetAdmin(admin.ModelAdmin):
+    list_display = ("id", "dossier", "character", "source", "revision", "lines", "updated_at")
+    list_filter = ("source",)
+    search_fields = ("dossier__character_name", "dossier__slug", "character__character_name")
+    readonly_fields = ("created_at", "updated_at")
+    inlines = [SheetEntryInline]
+
+    @admin.display(description="lines")
+    def lines(self, sheet):
+        return sheet.entries.count()
+
+
+@admin.register(SheetEntry)
+class SheetEntryAdmin(admin.ModelAdmin):
+    list_display = ("id", "sheet", "kind", "reference", "entry", "points", "source")
+    list_filter = ("kind", "source")
+    search_fields = ("reference", "sheet__dossier__character_name")
+    readonly_fields = ("created_at", "updated_at")
