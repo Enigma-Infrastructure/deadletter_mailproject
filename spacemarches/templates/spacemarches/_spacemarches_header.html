@@ -31,7 +31,7 @@
         the hub that carries them, or from the portal's inventory. A link in this row would tell
         a reader they stand on their own, which is the reading this reframe exists to remove.
         {% endcomment %}
-        <a class="sm-nav-link {% if 'dossier' in request.resolver_match.url_name %}is-active{% endif %}" href="{% url 'spacemarches:dossier_list' %}" rel="external">Characters</a>
+        <a class="sm-nav-link {% if 'dossier' in request.resolver_match.url_name %}is-active{% endif %}" href="{% url 'spacemarches:dossier_list' %}" rel="external">Dossiers</a>
         {% if user|runs_the_play_layer %}
           {% comment %}
           This row is the storyteller's reading of the table, and it is asked of the module that

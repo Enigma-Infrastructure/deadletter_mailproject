@@ -7735,3 +7735,90 @@ against that same database, not against the test one:
 **The browser server on :8811 was not restarted** — it runs `--noreload` and still carries the D79 build, so
 the page will not show this slice until it is restarted. Left alone deliberately: another session may be
 using it. The sealed-target placeholder was checked by pin 5 in the test database, not walked in a browser.
+
+## 76. Brief — D82: the kind is shown where the record is (2026-12-15)
+
+### 76.1 What this slice is
+
+D81 gave a dossier a `record_kind` and a way to relate records. **Nothing reads it**: grepping the templates
+for `record_kind` returns only the `<select>` D81 added, and grepping for `get_record_kind_display` returns
+nothing at all. So a location is created correctly and then described as a character on every surface that
+tells the reader what they are looking at. This slice is the missing half of D81, not a correction to it.
+
+### 76.2 What rendering the surfaces showed (dev database, 2026-12-15)
+
+*The Sunken Ward* was made a `location` in §75.8. Rendering its list entry and its hub and stripping the tags
+gave, verbatim:
+
+- the list card: **"No sheet yet — this character has a hub and nothing built in it."**
+  (`dossier_list.html:128`) — a line keyed on `card.sheets`, and no location will ever have a sheet;
+- the page: title "Character Dossiers | Spacemarches", H1 "Character Dossiers & Discord Link", the header nav
+  link "Characters" (`_spacemarches_header.html:34`), the portal button "Characters (N)" (`portal.html:14`);
+- three back-links reading "← All Character Dossiers";
+- the hub: **no kind anywhere** in its first 40 non-empty lines;
+- the record door's field, at `dossier_list.html:80`, is labelled "Character Name / Callsign" — the same
+  label the character door uses at line 55, while the copy immediately above the record door calls the thing
+  a record.
+
+### 76.3 The decision
+
+**The kind goes on the shared identity strip** (`_dossier_identity_strip.html`), which the hub *and* the
+questionnaire console both include. One edit, both surfaces, and it sits beside Control and provenance, which
+are the same kind of fact about a record.
+
+**The character assumption comes out of the copy a location actually hits.** The record door's field is
+labelled **"Title"**; the character door keeps "Character Name / Callsign", because there the name really is
+a character's. The no-sheet card line stops saying "this character" for non-character kinds and keeps it for
+characters. The page title and H1, the nav link, the portal button and the three back-links say **"Dossiers"**
+rather than "Character Dossiers" — a page that holds three kinds of record should not be named for one of
+them.
+
+**`character_name` is still not renamed** (D81's recorded non-goal, 75.4). It remains the display field for
+every kind; only the labels around it stop assuming one.
+
+### 76.4 Not in this slice
+
+- Filtering or grouping the list by kind. A filter is a product decision about how many records a reader
+  should have to scan, and this slice is labels.
+- Anything to do with the questionnaire, the census, or the sheets: those stay character-only instruments,
+  which is what their own copy already says.
+- The Armok content import. Still blocked: the datafiles are not on this box (§75.2), and no guess replaces
+  the path.
+
+### 76.5 Pins (five)
+
+1. The list page's title and H1 say "Dossiers", not "Character Dossiers", and the Discord door is still on it.
+2. The record door labels its field "Title" while the character door still labels its own "Character Name /
+   Callsign" — both asserted, so neither can quietly become the other.
+3. A location's card shows its kind and does **not** say "this character"; a character's card still does.
+4. The identity strip shows the kind, asserted on the hub **and** on the questionnaire console, because that
+   strip is shared by both and a one-surface pin would not notice it leaving one of them.
+5. The back-links read "All Dossiers".
+
+### 76.6 A peer session's file
+
+`portal.html` carries a peer's edit from `7e00d93` and a D80 edit of mine. This slice changes one label in it
+("Characters (N)" → "Dossiers (N)"), anchored on the line itself and in a different tile from either.
+
+### 76.7 As built (2026-12-15)
+
+**Seven templates, six pins, no model or migration change.** The kind now appears on the shared identity
+strip (`_dossier_identity_strip.html`), which is the one place the hub and the questionnaire console both
+include. `dossier_list.html` shows it as a per-card badge, labels the record door's field **"Title"** (the
+character door keeps "Character Name / Callsign"), and its no-sheet line says "this record" for non-character
+kinds while keeping "this character" for characters. The page's title and H1, the header nav link, the census
+button, the portal button and the two back-links say "Dossiers" instead of "Character Dossiers".
+
+**Non-vacuity measured.** Reversing the seven template edits while leaving the new tests in place fails
+**5 of the 6** pins; the sixth is the deliberate guard that a character's card still says "this character".
+
+**Suite: 2069** under `--parallel auto` (skipped=1, expected failures=1): 2063 at D81 plus these six.
+
+**One file here is a peer's neighbourhood.** `portal.html` carries a peer's edit from `7e00d93` and a D80
+edit of mine; this slice changes exactly one label in it, anchored on its own line and in a different tile
+from either. Recorded because a third session's edit landing between a brief and its code has already
+happened once on this checkout (§73.6).
+
+**Not built (76.4):** filtering or grouping the list by kind — a product decision about how many records a
+reader should scan, not a label — and anything to the questionnaire, the census or the sheets, which stay
+character-only instruments.

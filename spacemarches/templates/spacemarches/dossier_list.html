@@ -1,11 +1,11 @@
 {% extends "spacemarches/base_spacemarches.html" %}
-{% block title %}Character Dossiers | Spacemarches{% endblock %}
+{% block title %}Dossiers | Spacemarches{% endblock %}
 
 {% block spacemarches_content %}
 <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 0.75rem;">
   <div>
     <p class="sm-eyebrow">Narrative Tracking</p>
-    <h1>Character Dossiers &amp; Discord Link</h1>
+    <h1>Dossiers &amp; Discord Link</h1>
     <p class="text-muted">
       A character and its dossier are the same record: the hub page, created with the character.
       Start a character here, or open a record with no character behind it &mdash; for a location,
@@ -77,7 +77,7 @@
   <form method="post" action="{% url 'spacemarches:dossier_list' %}" style="margin-top: 0.85rem;">
     {% csrf_token %}
     <div class="form-group">
-      <label for="id_character_name">Character Name / Callsign</label>
+      <label for="id_character_name">Title</label>
       <input id="id_character_name" type="text" name="character_name" required maxlength="160" placeholder="e.g. Dr. Elena Vance // 'Specter'">
     </div>
     <div class="form-group">
@@ -109,6 +109,7 @@
           <a href="{% url 'spacemarches:dossier_hub' slug=card.dossier.slug %}">{{ card.dossier.character_name }}</a>
         </h3>
         <div class="sm-meta-strip">
+          <span><span class="sm-meta-key">Kind</span> {{ card.dossier.get_record_kind_display }}</span>
           <span><span class="sm-meta-key">Voice</span> {{ card.dossier.get_narrative_voice_display }}</span>
           <span><span class="sm-meta-key">Core</span> <span class="sm-meta-val">{{ card.stats.core_answered }}/{{ card.stats.core_total }}</span></span>
           <span><span class="sm-meta-key">Total</span> <span class="sm-meta-val">{{ card.stats.answered_count }}/{{ card.stats.total_questions }} ({{ card.stats.completion_percent }}%)</span></span>
@@ -125,7 +126,11 @@
           </div>
         {% else %}
           <p class="text-muted" style="margin: 0; font-size: 0.82rem;">
-            No sheet yet &mdash; this character has a hub and nothing built in it.
+            {% if card.dossier.record_kind == 'character' %}
+              No sheet yet &mdash; this character has a hub and nothing built in it.
+            {% else %}
+              No sheet yet &mdash; this record has a hub and nothing built in it.
+            {% endif %}
           </p>
         {% endif %}
         <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; margin-top: auto;">
