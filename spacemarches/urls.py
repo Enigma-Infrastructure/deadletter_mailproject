@@ -96,6 +96,21 @@ urlpatterns = [
         views.dossier_sheet_embed,
         name="dossier_sheet_embed",
     ),
+    path(
+        "dossier/<slug:slug>/sheet/<int:sheet_pk>/line/add/",
+        views.dossier_sheet_line_add,
+        name="dossier_sheet_line_add",
+    ),
+    path(
+        "dossier/<slug:slug>/sheet/<int:sheet_pk>/line/<int:line_id>/points/",
+        views.dossier_sheet_line_points,
+        name="dossier_sheet_line_points",
+    ),
+    path(
+        "dossier/<slug:slug>/sheet/<int:sheet_pk>/line/<int:line_id>/remove/",
+        views.dossier_sheet_line_remove,
+        name="dossier_sheet_line_remove",
+    ),
     path("dossier/<slug:slug>/answer/", views.dossier_answer, name="dossier_answer"),
     path("dossier/<slug:slug>/export/", views.dossier_export, name="dossier_export"),
     path("dossier/<slug:slug>/toggle-sensitive/", views.dossier_toggle_sensitive, name="dossier_toggle_sensitive"),

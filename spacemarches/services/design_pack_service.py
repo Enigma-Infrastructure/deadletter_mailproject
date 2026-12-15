@@ -9,7 +9,7 @@ from typing import Any
 from django.db.models import Count, Q, QuerySet
 from django.utils.text import slugify
 
-from spacemarches.models import DesignPack, Ep2Entry
+from spacemarches.models import DesignPack, Ep2Entry, SheetEntry
 from spacemarches.services import roles
 
 # The one voice the "may this user write in this pack" question refuses in.  Every door that asks
@@ -499,4 +499,49 @@ def get_design_packs_with_counts(user, *, include_storyteller: bool = True) -> l
     return [
         serialize_design_pack(pack, entry_count=pack.visible_entry_count)
         for pack in qs
+    ]
+
+
+#: The line kind a design's category implies, where it is obvious. A category with no obvious kind
+#: (a substance, a modifier, a movement) is left to the person choosing.
+KIND_BY_CATEGORY = {
+    Ep2Entry.CATEGORY_SKILL: SheetEntry.KIND_SKILL,
+    Ep2Entry.CATEGORY_KNOW_SKILL: SheetEntry.KIND_SKILL,
+    Ep2Entry.CATEGORY_MORPH: SheetEntry.KIND_MORPH,
+    Ep2Entry.CATEGORY_GEAR: SheetEntry.KIND_GEAR,
+    Ep2Entry.CATEGORY_WEAPON_ACCESSORY: SheetEntry.KIND_GEAR,
+    Ep2Entry.CATEGORY_TRAIT: SheetEntry.KIND_TRAIT,
+    Ep2Entry.CATEGORY_EGO: SheetEntry.KIND_TRAIT,
+    Ep2Entry.CATEGORY_ABILITY: SheetEntry.KIND_TRAIT,
+    Ep2Entry.CATEGORY_SLEIGHT: SheetEntry.KIND_SLEIGHT,
+    Ep2Entry.CATEGORY_REP: SheetEntry.KIND_REP,
+    Ep2Entry.CATEGORY_SKILL_PACK: SheetEntry.KIND_SKILL_PACK,
+}
+
+
+def find_designs(query: str, *, limit: int = 20) -> list[dict[str, Any]]:
+    """The compendium's designs matching one piece of text.
+
+    One field doing name, pack and free search at once, as the user put it: the text is matched
+    against a design's name, its pack and its description, and each result says which pack it came
+    from so two designs with the same name can be told apart. Nothing is created and nothing is
+    changed -- this only finds designs a sheet could name.
+    """
+    text = (query or "").strip()
+    if not text:
+        return []
+    matches = (
+        Ep2Entry.objects.select_related("design_pack")
+        .filter(Q(name__icontains=text) | Q(pack__icontains=text) | Q(description__icontains=text))
+        .order_by("name", "entry_id")[:limit]
+    )
+    return [
+        {
+            "entry_id": entry.entry_id,
+            "name": entry.name,
+            "pack": entry.pack,
+            "category": entry.category,
+            "kind": KIND_BY_CATEGORY.get(entry.category, SheetEntry.KIND_SKILL),
+        }
+        for entry in matches
     ]

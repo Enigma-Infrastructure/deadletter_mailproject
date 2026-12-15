@@ -106,6 +106,97 @@
   {% endif %}
 </div>
 
+{% if clearance.editable and sheet_page_url %}
+  {% comment %}
+  The owner edits the sheet here, and the lines listed are the rows themselves -- D72 made the rows
+  the record, so this page shows the record and says where each line came from. It sits outside the
+  component's mount: the bundle replaces the sheet inside that mount, and nothing here may be inside
+  it.
+  {% endcomment %}
+  <section class="sm-panel" style="margin-top: 0.85rem;" aria-label="Edit this sheet">
+    <p class="sm-eyebrow" style="margin: 0;">Edit this sheet</p>
+    <p class="text-muted" style="margin: 0.2rem 0 0.5rem; font-size: 0.82rem;">
+      These are the sheet's lines. Each one says where it came from; a line you add is marked as added
+      by hand. Adding, changing or removing one leaves every other line exactly as it was.
+    </p>
+
+    <form method="get" style="display: flex; gap: 0.5rem; margin-bottom: 0.6rem; flex-wrap: wrap; align-items: baseline;">
+      <input type="text" name="q" value="{{ design_query }}" autocomplete="off"
+             placeholder="Find a design: its name, its pack, or words in its description"
+             style="flex: 1; min-width: 12rem; padding: 0.35rem 0.45rem;">
+      <button class="btn btn-secondary btn-sm" type="submit">Look it up</button>
+      {% if design_query %}
+        <a class="btn btn-secondary btn-sm" href="{{ sheet_page_url }}">Clear</a>
+      {% endif %}
+    </form>
+
+    {% if design_matches %}
+      <div style="margin-bottom: 0.7rem;">
+        {% for match in design_matches %}
+          <div style="display: flex; gap: 0.5rem; align-items: baseline; justify-content: space-between; padding: 0.25rem 0; border-top: 1px dashed var(--sm-outline-variant); font-size: 0.85rem;">
+            <span>
+              {{ match.name|default:match.entry_id }}
+              <span class="text-muted" style="font-size: 0.78rem;">{{ match.pack }} &middot; {{ match.category }}</span>
+            </span>
+            <form method="post" action="{{ match.add_url }}">
+              {% csrf_token %}
+              <input type="hidden" name="kind" value="{{ match.kind }}">
+              <input type="hidden" name="reference" value="{{ match.entry_id }}">
+              <button class="btn btn-secondary btn-sm" type="submit">Add</button>
+            </form>
+          </div>
+        {% endfor %}
+      </div>
+    {% elif design_query %}
+      <p class="text-muted" style="margin: 0 0 0.6rem; font-size: 0.82rem;">
+        Nothing in the compendium answers to &ldquo;{{ design_query }}&rdquo;.
+      </p>
+    {% endif %}
+
+    <form method="post" action="{{ sheet_line_add_url }}"
+          style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: baseline; margin-bottom: 0.65rem;">
+      {% csrf_token %}
+      <select name="kind" aria-label="What kind of line is this?"
+              style="padding: 0.35rem 0.45rem;">
+        {% for kind in sheet_kinds %}
+          <option value="{{ kind.value }}">{{ kind.label }}</option>
+        {% endfor %}
+      </select>
+      <input type="text" name="name" autocomplete="off"
+             placeholder="Name this line, or pick a design above"
+             style="flex: 1; min-width: 11rem; padding: 0.35rem 0.45rem;">
+      <input type="number" name="points" placeholder="Points" aria-label="Points"
+             style="width: 6rem; padding: 0.35rem 0.45rem;">
+      <button class="btn btn-secondary btn-sm" type="submit">Add a line</button>
+    </form>
+
+    <div>
+      {% for line in editor_lines %}
+        <div style="display: flex; gap: 0.5rem; align-items: baseline; justify-content: space-between; padding: 0.3rem 0; border-top: 1px dashed var(--sm-outline-variant); font-size: 0.86rem;">
+          <span>
+            {{ line.label }}
+            <span class="text-muted" style="font-size: 0.76rem;">{{ line.kind }}{% if line.reference %} &middot; {{ line.reference }}{% endif %} &middot; {{ line.source }}</span>
+          </span>
+          <span style="display: flex; gap: 0.35rem; align-items: baseline;">
+            <form method="post" action="{{ line.points_url }}" style="display: flex; gap: 0.25rem; align-items: baseline;">
+              {% csrf_token %}
+              <input type="number" name="points" value="{% if line.points is not None %}{{ line.points }}{% endif %}"
+                     aria-label="Points for {{ line.label }}" style="width: 5.5rem; padding: 0.25rem 0.35rem;">
+              <button class="btn btn-secondary btn-sm" type="submit">Set</button>
+            </form>
+            <form method="post" action="{{ line.remove_url }}">
+              {% csrf_token %}
+              <button class="btn btn-secondary btn-sm" type="submit">Remove</button>
+            </form>
+          </span>
+        </div>
+      {% empty %}
+        <p class="text-muted" style="margin: 0;">This sheet has no lines yet.</p>
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}
+
 {% if locked_overlays %}
   <section class="sm-panel" style="margin-top: 0.85rem;" aria-label="Sealed sub-sheets">
     <p class="sm-eyebrow" style="margin: 0;">Hidden sub-sheets on this sheet</p>

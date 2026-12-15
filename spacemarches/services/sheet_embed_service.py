@@ -610,11 +610,17 @@ def _hand_row(kind, reference, payload, points, half, container):
     body = {name: value for name, value in given.items() if value is not None and name != "text"}
     if points is not None:
         body["points"] = points
-    if reference and not body:
+    if reference:
         # What a line that names a design is: the document states the design, and the reference is the
-        # design's uid dressed the way the sheet states it. An empty mapping here reads back as a line
-        # nothing can read, which is a different thing and not what a link is.
-        body = {"design": {"uid": reference}}
+        # design's uid the way this sheet states it. An empty mapping here reads back as a line nothing
+        # can read, which is a different thing and not what a link is.
+        #
+        # It rides *with* whatever else the line says. Writing it only for an otherwise-empty body lost
+        # the design from every line that also carried a number: `add_hand_line(kind, reference, points)`
+        # -- which is what the page's lookup-and-points form posts -- produced a row with the points and
+        # no reference at all. Found 2026-12-14 by the sheet page's own add button, not by slice one's
+        # tests, which pinned a reference alone and points alone and never the two together.
+        body = {**body, "design": {"uid": reference}}
     says_more_than_a_name = any(name != "name" for name in body)
     # A mapping is what a line that says more than a name looks like; a bare string is what a custom
     # line in an array looks like, and what the converter reads back as text.
@@ -745,6 +751,46 @@ def remove_hand_line(character, request, viewer, line_id):
         return None
 
     return _hand_write(character, request, viewer, mutate)
+
+
+def sheet_lines(character) -> list[dict[str, Any]]:
+    """The sheet's lines as the editor shows them: what the sheet holds, and where each came from.
+
+    The rows, not a rendering of a document -- D72 made the rows the record, so this is the record
+    read back for a person. Each line says its kind, what it is called, its points, and the source it
+    arrived by, because that last one is a fact D72 put on the row and no page has shown yet.
+    """
+    sheet = sheet_of(character)
+    if sheet is None:
+        return []
+    lines: list[dict[str, Any]] = []
+    for entry in sheet.entries.select_related("entry").all():
+        payload = entry.payload if isinstance(entry.payload, dict) else {}
+        entry_name = entry.entry.name if entry.entry_id and entry.entry else ""
+        if not entry_name and entry.reference:
+            # A hand line names a design by reference and does not attach the entry itself: the link
+            # is resolved on read, so this label resolves it too and shows the name the sheet shows.
+            resolved = resolve_entry(entry.reference)
+            entry_name = resolved.name if resolved is not None else ""
+        label = (
+            entry_name
+            or payload.get("name")
+            or payload.get("text")
+            or entry.reference
+            or "(unnamed)"
+        )
+        lines.append(
+            {
+                "id": entry.pk,
+                "kind": entry.kind,
+                "label": label,
+                "reference": entry.reference,
+                "points": entry.points,
+                "source": entry.source,
+                "linked": bool(entry.entry_id),
+            }
+        )
+    return lines
 
 
 def sheet_embed_payload(character: GeneratedCharacter, request, viewer) -> dict[str, Any]:

@@ -138,6 +138,20 @@ class HandLineTests(TestCase):
         self.assertEqual(code, 0)
         self.assertIn("activeSkill:ep-crb:nobody-home: 1", report)
 
+    def test_a_reference_and_points_together_keep_both(self):
+        """The pair the page's lookup posts, and the pair slice one's tests missed.
+
+        `add_hand_line(kind, reference, points)` used to write the points and drop the reference: the
+        design's uid went into the document only when the line said nothing else, so a linked line with
+        a cost came back unlinked. What the page's add button sends is exactly this pair.
+        """
+        line, _ = self.add(
+            kind=SheetEntry.KIND_SKILL, reference="activeSkill:ep-crb:7O13YYJMcejRbw1T", points=40
+        )
+        self.assertEqual(line.points, 40)
+        self.assertTrue(line.reference)
+        self.assertIsNotNone(resolve_entry(line.reference))
+
     def test_a_reference_that_resolves_is_linked(self):
         """A link, not a spelling: the row the converter makes carries a reference that answers.
 

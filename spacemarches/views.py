@@ -10,7 +10,7 @@ from django.contrib.staticfiles import finders
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, Q
-from django.http import Http404, HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -28,6 +28,8 @@ from .markdown_utils import (
 from .models import (
     ArchiveEntry,
     CharacterDossier,
+    Sheet,
+    SheetEntry,
     DesignPack,
     DiscordLink,
     DossierTimelineEvent,
@@ -104,16 +106,21 @@ from .services.clearance_service import (
 )
 from .services.dossier_hub_service import build_dossier_hub
 from .services.sheet_history_service import rail_counts, sheet_history
-from .services.sheet_entry_service import store_document
+from .services.sheet_entry_service import sheet_of, store_document
 from .services.timeline_graph_service import anchor_family
 from .services.sheet_embed_service import (
     SheetNotEditable,
     SheetNotVisible,
+    add_hand_line,
+    change_hand_line,
+    remove_hand_line,
     save_sheet_document,
     sheet_embed_allowed,
     sheet_embed_payload,
+    sheet_lines,
     sheet_visibility,
 )
+from .services.design_pack_service import find_designs
 from .services.sheet_render_service import render_sheet
 from .bucket_views import handle_bucket_unlock_post, overlay_stubs_for_publication
 from .services.character_sync_service import (
@@ -1923,6 +1930,21 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
             note="Embedded sheet view",
         )
 
+    # The lookup is a query on this page rather than an endpoint of its own: one field matching a
+    # design's name, its pack and its description, and the page renders the matches itself.
+    design_query = (request.GET.get("q") or "").strip()
+    sheet = sheet_of(character)
+    design_matches = (
+        find_designs(design_query)
+        if clearance["is_owner"] and design_query and sheet is not None
+        else []
+    )
+    for match in design_matches:
+        match["add_url"] = reverse(
+            "spacemarches:dossier_sheet_line_add",
+            kwargs={"slug": character.dossier.slug, "sheet_pk": sheet.pk},
+        )
+
     return render(
         request,
         "spacemarches/dossier_sheet_embed.html",
@@ -1954,8 +1976,154 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
             "sheet_embed_assets": _sheet_embed_assets_available(),
             "sheet_read_html": sheet_read_html,
             "dossier_hub_url": _dossier_hub_link(request, character.dossier_id),
+            # The editor, and the lookup that fills it. Both are the owner's: the page already knows
+            # who owns the sheet, and the writers refuse anyone else anyway.
+            "editor_lines": [
+                {
+                    **line,
+                    "points_url": reverse(
+                        "spacemarches:dossier_sheet_line_points",
+                        kwargs={
+                            "slug": character.dossier.slug,
+                            "sheet_pk": sheet.pk,
+                            "line_id": line["id"],
+                        },
+                    ),
+                    "remove_url": reverse(
+                        "spacemarches:dossier_sheet_line_remove",
+                        kwargs={
+                            "slug": character.dossier.slug,
+                            "sheet_pk": sheet.pk,
+                            "line_id": line["id"],
+                        },
+                    ),
+                }
+                for line in (sheet_lines(character) if clearance["is_owner"] else [])
+            ],
+            "design_query": design_query,
+            "design_matches": design_matches,
+            "sheet_kinds": [
+                {"value": value, "label": label} for value, label in SheetEntry.KIND_CHOICES
+            ],
+            "sheet_page_url": _sheet_page_url(sheet),
+            "sheet_line_add_url": (
+                reverse(
+                    "spacemarches:dossier_sheet_line_add",
+                    kwargs={"slug": character.dossier.slug, "sheet_pk": sheet.pk},
+                )
+                if sheet is not None
+                else ""
+            ),
         },
     )
+
+
+def _sheet_for_edit(slug, sheet_pk):
+    """The sheet a hand-written change is aimed at, and the character wearing it.
+
+    Found by the dossier's slug and the sheet's own id -- the pair the page's URL carries -- so a
+    line cannot be written to a sheet the person was not looking at. The owner rule is the writers'
+    (404 for a sheet they may not see, 403 for one they may read and not change); this only finds
+    the sheet.
+    """
+    dossier = get_object_or_404(CharacterDossier, slug=slug)
+    sheet = get_object_or_404(Sheet, pk=sheet_pk, dossier=dossier)
+    character = sheet.character
+    if character is None:
+        raise Http404("That sheet has no character to write for.")
+    return sheet, character
+
+
+def _sheet_page_url(sheet) -> str:
+    """The sheet's own page, or nothing when there is no sheet to link to.
+
+    A character may have no sheet at all -- the embed serves those too, with no document -- and the
+    page's own URL is the one thing that cannot be spelled then. An empty string means "no editor":
+    the add form's action and the lines' actions all come from here.
+    """
+    if sheet is None:
+        return ""
+    return reverse(
+        "spacemarches:dossier_sheet_embed",
+        kwargs={"slug": sheet.dossier.slug, "sheet_pk": sheet.pk},
+    )
+
+
+def _hand_change(request, slug, sheet_pk, change):
+    """Run one hand-written change and answer with the sheet's own page.
+
+    The refusals are the writers' own: a sheet the viewer may not see is a 404, one they may read and
+    not change is a 403, and a line that is not on this sheet is a 404 too. A value the writer will
+    not accept is a message and the page again.
+    """
+    sheet, character = _sheet_for_edit(slug, sheet_pk)
+    try:
+        change(character)
+    except SheetNotVisible as err:
+        raise Http404(str(err))
+    except SheetNotEditable as err:
+        return HttpResponseForbidden(str(err))
+    except SheetEntry.DoesNotExist:
+        raise Http404("That line is not on this sheet.")
+    except ValueError as err:
+        messages.error(request, str(err))
+    return redirect(_sheet_page_url(sheet))
+
+
+@require_http_methods(["POST"])
+def dossier_sheet_line_add(request, slug, sheet_pk):
+    """Add one line to a sheet by hand, from the sheet's own page. Owner only.
+
+    The body is a kind, a name and a number -- or a design id, when the person picked one from the
+    lookup on the same page. What it writes is one row (`add_hand_line`), so the lines nobody touched
+    keep their own source and their own link.
+    """
+    name = (request.POST.get("name") or "").strip()
+    reference = (request.POST.get("reference") or "").strip()
+    points = (request.POST.get("points") or "").strip()
+
+    def change(character):
+        add_hand_line(
+            character,
+            request,
+            request.user,
+            kind=request.POST.get("kind") or "",
+            reference=reference,
+            payload={"name": name} if name else {},
+            points=int(points) if points else None,
+        )
+
+    return _hand_change(request, slug, sheet_pk, change)
+
+
+@require_http_methods(["POST"])
+def dossier_sheet_line_points(request, slug, sheet_pk, line_id):
+    """Change one line's points. Owner only.
+
+    One line, and only that line: the writer holds part of a sheet, so the other lines' sources and
+    links are untouched.
+    """
+    points = (request.POST.get("points") or "").strip()
+
+    def change(character):
+        change_hand_line(
+            character,
+            request,
+            request.user,
+            line_id,
+            fields={"points": int(points) if points else None},
+        )
+
+    return _hand_change(request, slug, sheet_pk, change)
+
+
+@require_http_methods(["POST"])
+def dossier_sheet_line_remove(request, slug, sheet_pk, line_id):
+    """Take one line off a sheet. Owner only."""
+    def change(character):
+        remove_hand_line(character, request, request.user, line_id)
+
+    return _hand_change(request, slug, sheet_pk, change)
 
 
 @login_required
