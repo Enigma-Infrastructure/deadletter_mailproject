@@ -6354,7 +6354,11 @@ one.
 **Two corrections to §60**, recorded there in place rather than edited away. `source` came off the
 comparison list: `document_to_rows` stamps one value on every row it makes, so a sheet whose lines arrived
 by two routes would report a fault that is not one, and the check compares `kind`, `reference`, `payload`,
-`points` and `provenance` instead. And the insurance copy is not the sheet's — it is the *character's*
+`points` and `provenance` instead. **Superseded by §64, and wrong in place here:** the comparison became a
+comparison of *documents* (`rows_to_document(document_to_rows(rebuilt))` against `rebuilt`), because
+comparing row lists reported a fault for a change that appended one line -- a document returns a line
+inside its own collection whatever order the rows were written in. That retires the `source` exclusion
+this paragraph is about, since a document has no `source` in it. And the insurance copy is not the sheet's — it is the *character's*
 `raw_data`, the document the rows replace, which the first run found the hard way: `sheet.raw_data` raised
 `AttributeError`. A sheet with no actor has no copy by construction rather than by loss, so the two are
 counted apart.
@@ -6615,3 +6619,63 @@ two different writes, and the model does not allow them equally.
 Recorded rather than settled here because it belongs to slice two, where the button is drawn. **Slice one is
 the same writer under either reading** — it writes rows and advances the revision — and which state the form
 happened to open holding is not a fact the writer needs.
+
+## 64. D74 slice 1 as built — one line, one row, and the check D73 got slightly wrong (`16b1e2e`, 2026-12-14)
+
+§63 is the brief; this is what landed. Three writers in `sheet_embed_service`, beside the save rather than
+beside `write_sheet` as the brief proposed, because the owner rule, `stamp_sheet_revision` and
+`record_sheet_revision` all live there and `sheet_entry_service` importing them would be a cycle.
+
+**The shape.** `add_hand_line`, `change_hand_line` and `remove_hand_line`, each taking `(character,
+request, viewer)` so the owner rule is the save's own — 404 for a sheet the viewer may not see, 403 for one
+they may read and may not change. Each writes **one row**, advances the revision once for both of its
+spellings (`stamp_sheet_revision`), and records the state with its diff. `store_document` is never called,
+so untouched lines keep their own `source` and their own compendium link because nothing reached them:
+that is the merge rule §59 recorded as deliberately not built, and the pin for it fails against
+`store_document`.
+
+**Correction one: the row is made by the converter, not assembled.** The first attempt built a row's
+provenance field by field and put a dict-container line into a collection this sheet kept as a list. On the
+rebuild, the dict row claimed the collection first and the list rows were then never attached — so the
+sheet's own gear lines disappeared from the rebuilt document, and **D73's check reported a fault before any
+of this was committed**. The row is now whatever `document_to_rows` gives back for a one-line document
+holding the line, so being a row the converter reads back unchanged is true by construction rather than by
+care. Placement comes from the sheet's own lines of that kind — the converter accepts either container for
+any collection and either half, so which is right is a fact about *this* sheet — with a default only for a
+kind it has never held.
+
+**Correction two: D73's check compared row lists, and the stable pair is between documents.** Adding one
+line puts its row at the end of the row list, while the document it belongs in comes back with that line
+inside its own collection. Comparing row lists therefore reported a fault for a sound change.
+`check_sheet_rows` now compares `rows_to_document(document_to_rows(rebuilt))` with `rebuilt` — order-correct
+within each collection, and it retires the `source` exclusion the row comparison needed, because a document
+has no `source` in it. Corrected in §61 in place.
+
+Three smaller things the pins taught, all now in the code's own comments: a line read out of an array keeps
+its name in `payload["text"]` rather than `payload["name"]`; a link needs a design value rather than an
+empty mapping, which otherwise reads back as a line nothing can read; and the reference a hand line ends up
+holding is the compendium's own spelling rather than the one typed, so the link pin asserts that a link
+resolves rather than how it is spelled.
+
+**Pins: eleven**, in `test_sheet_hand_submitted.py`. The one that carries the slice is
+`test_adding_a_line_leaves_every_other_row_alone`: every other row must come back identical, including its
+`source` and its `entry`. With it: the marker advancing once with both spellings agreeing, `check_sheet_rows`
+green afterwards, a custom line creating no `Ep2Entry`, an unresolved reference kept and counted, a
+resolving one linked, a change touching only its line, `source` refused as a field to change, a removal
+leaving the rest alone, a line that is not on the sheet recording nothing, and the two refusals.
+
+**Verified:** full suite 1985 tests OK (skipped=1, expected failures=1); `test_sheet_hand_submitted` 11 tests
+OK; a mutation was not needed here because the check pin and the merge pin both failed on the way in, which
+is the same evidence.
+
+**Deliberately not built:** the form and the design lookup (slice two, where Q1 and Q3 are spent); the
+editor button on a revision's page (the branch-or-rewrite question §63.10 records); budget enforcement; the
+corpus import, which is `import`'s writer; a sheet with no actor.
+
+**Next:** slice two — the editor button on the sheet's own page, per the user's answer, and the lookup field
+that can do name, pack and search. Then the corpus lane's brief, whose `import` source is the last empty one.
+
+*Decided by the user:* the form on the sheet's own page because a revision is tweaked where it is shown; one
+line at a time; a lookup that does name, pack and search. *Decided here:* the writers' placement in
+`sheet_embed_service` rather than beside `write_sheet`; converter-made rows; placement read off the sheet's
+own lines; and D73's check compared as documents.
