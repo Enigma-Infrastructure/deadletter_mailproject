@@ -7449,3 +7449,41 @@ the serial run, and the error count in it — were taken on a moving tree with a
 of them is attributable from here either. **Take the count from the tree, not from the series**: the habits
 already say it, and this is the first time in this lane that a peer commit made the series itself the thing
 that lied. `makemigrations --check` clean.
+
+### 73.7 What the confirmation walk showed (2026-12-15)
+
+Walked on the dev box against the **dev database**, with the dev server restarted so it carried this slice
+(it runs `--noreload`, so the first server kept serving the old code).
+
+- **The door is on the page, and the page reads right.** `/spacemarches/dossier/` renders "Start a character"
+  with its copy, the button "Start this character", and the record disclosure relabelled to "Open a record with
+  no character behind it (a location, a threat, an intake recruit)".
+- **A player with no dossiers posting it** (`newbie`) produced character pk 7 owned by them together with
+  dossier pk 7 (302 → `/spacemarches/dossier/nadia-vance/`), **no `Sheet` row**, and a hub answering 200 whose
+  counts read "1 sheets".
+- **The card leads where it should.** Its primary is "Start the sheet" → `/spacemarches/dossier/nadia-vance/sheet/7/`,
+  and that page answers 200 with the editor in it ("Edit this sheet", and the add form's
+  `.../sheet/7/line/add/` action). For a character with no sheet that page is the editor and nothing else,
+  which is the state D77 designed: the first line written starts the sheet.
+- **The entry reads honestly**: "Nadia Vance | No sheet yet | <the sheet page>".
+
+**How the door was exercised, and why it was not driven by the browser.** The automation's `type` answered
+`not_found` on that page's field across four attempts, including with refs taken from an observation in the
+same cell — so the form was posted through the view with Django's test client **against the same dev
+database**, and the rendering was confirmed in the browser. Recorded because "I could not drive it" and "it
+does not work" are different facts, and this is the first rather than the second.
+
+**Two warts the walk turned up. Both belong to the copy pass, not to this slice.**
+
+1. **Three labels for one destination.** A character with no sheet now reaches its sheet page from the sheets
+   card ("Start the sheet") *and* from two links that were already in the stats section — "Embedded sheet" and
+   "the sheet page is where it is edited", because `views.py:1543` already computed `primary_sheet_embed_url`
+   for the primary character. The card's primary is the one that was missing; the other two are the ones to
+   fold into it.
+2. **`State: unscathed (not in the vocabulary)`** — verbatim, on the front page of a brand-new character
+   (`spacemarches/templates/spacemarches/dossier_hub.html:68`). Not this slice's code, and **not a code bug**:
+   `DEFAULT_CONDITION_SLUG = "unscathed"` (`condition_service.py:51`), the vocabulary lives in
+   `NarrativeCondition` rows, and **the dev database has zero of them** — `seed_narrative_conditions` has never
+   been run on this box, so `resolve_condition` answers `None` for the code's own default and the template
+   prints the parenthetical it prints for any unknown slug. **A deployment that skips that command shows the
+   same line on every character**, which is worth knowing before players see it rather than after.
