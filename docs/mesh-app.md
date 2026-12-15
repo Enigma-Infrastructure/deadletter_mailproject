@@ -7173,3 +7173,128 @@ visitor to whatever `/` is, and with two hosts that is worth deciding deliberate
 1. No `next`, with the session remembering Spacemarches: the visitor lands on the portal, not the desk.
 2. No `next` and no memory: unchanged — `/letters/desk/`.
 3. `next=/spacemarches/dossier/`: the explicit destination still wins, so nothing about the gated path moved.
+
+## 72. The player's path, walked — a gap list with severities (2026-12-15)
+
+### 72.0 How this was walked
+
+A fresh account with no dossiers (`newbie`), on the dev box at :8811 against a production-shaped
+database (2,906 `Ep2Entry`, 6 `DesignPack`, 3 characters, 2 dossiers), driven through the browser. Every
+claim below names the observation or the line of code that produced it, and the severities are about the
+stated goal — *so a player can start* — not about tidy code. Nothing here is inferred from reading alone;
+where something could not be verified on this box it is in §72.6 rather than in the list.
+
+### 72.1 A new player is created without a character, and the sheet lane is addressed by character
+
+**Severity: critical. This is the one gap between "the engine works" and "a player can start".**
+
+The only creation affordance on `/spacemarches/dossier/` is a **collapsed** disclosure labelled *"Open an
+empty record (Discord intake, or a character with no sheet yet)"*, and its own copy
+(`spacemarches/templates/spacemarches/dossier_list.html:47-50`) says:
+
+> This creates a dossier with no character behind it, which is what the Discord intake flow needs for a
+> recruit who has not generated a sheet yet. If you have a character — or want one — start there instead
+> and its hub will already exist.
+
+Measured: creating "Test Recruit" produced a hub at `/spacemarches/dossier/test-recruit/` whose counts read
+"0 sheets · 0 censuses · 0 BIO files · 0 hidden sub-sheets · 0 rail entries".
+
+The sheet lane is addressed by **character** — `Sheet.character` is a OneToOneField, `sheet_of` is the one
+resolver, `_sheet_for_edit` resolves a `GeneratedCharacter`, and D77's URLs name `character.pk`. A record
+with no character therefore has **no address on the sheet page at all**.
+
+And the hub's sheets card, for the owner with no sheet, sends the reader *out*:
+`spacemarches/services/dossier_hub_service.py:395-427` gives `primary_url = sheet_meshnet_url` with the label
+"Open in MeshNet", and the empty note is "No point-buy sheet is linked to this dossier yet." The card's own
+summary describes the sheet as *"held in MeshNet and embedded here as a read-only sheet the server clears for
+each viewer."*
+
+So D77's hand-start lane — a sheet that begins with its first written line — is real, verified, and **has no
+door that a new player can reach**. The 32 links on that hub include no sheet; "Point-Buy Sheets" appears as a
+heading under RECORDS and offers only MeshNet.
+
+Two candidate fixes, both small, and the choice is a design decision rather than a code decision:
+
+**(a) "Initialize Dossier" also creates the character behind it.** One POST path, and it makes the existing
+copy true — "its hub will already exist" would then describe the record being created rather than a promise
+about a flow that is unverified here (§72.6). It also makes every later step (sheet page, hand lines, the
+editor, publication view) reachable from the affordance a player is told to use.
+
+**(b) The sheets card gains an owner-with-no-sheet action**, "Start a sheet by hand", pointing at the sheet
+page. That is the visible half; the invisible half is that a dossier with no character still has nobody to
+address, so (b) alone does not open the door — it needs (a) to have a character to name.
+
+### 72.2 The copy on the only create affordance
+
+**Severity: high. It is the front door's label, and it is behind a collapsed disclosure.**
+
+- The label names two internal cases — "an empty record", "Discord intake" — and neither of them is "start a
+  character".
+- The body's *"start there instead"* names no destination **and is not a link**.
+- The empty state says *"You do not have any character dossiers yet. Create one above to begin."* — pointing a
+  player at an affordance they must first open, without saying which one it is.
+
+All three are text, not behaviour: the cheapest and highest-leverage change on this list.
+
+### 72.3 Nothing tells a stranger that characters exist
+
+**Severity: medium.**
+
+Logged out, `/spacemarches/` is a good pitch: the product line, MeshNet point-buy, compendium counts,
+Declassified Archives, and Register / Log in carrying `?next=/spacemarches/`. Its navigation is Portal,
+Archives, Forums, MeshNet, Compendium, Mesh App, About — **no Characters**. That entry appears in the nav only
+after signing in.
+
+The portal's own sentence for this lane is *"Build complete Eclipse Phase 2e characters directly in MeshNet and
+export HTML sheets, Markdown, or JSON packs without signing in."* So the site teaches the MeshNet-first story
+and never says that the server keeps a character record that a dossier hangs from. A stranger cannot learn the
+lane exists.
+
+### 72.4 One wrong number on the front page
+
+**Severity: medium — it is on the homepage, where a wrong figure is a claim.**
+
+The portal prints `ENTRIES 2869` and `PACKS 109` (observed). The first is right: on the same database,
+`Ep2Entry.objects.filter(is_storyteller_only=False).count()` is exactly **2,869**.
+
+The second is not. It comes from `spacemarches/services/ep2_service.py:299`:
+`base_qs.values("pack").distinct().count()` — the `pack` **field**, which D76 deliberately left as a book
+*section* and did not touch. The same database holds **6** `DesignPack` rows and **112** distinct `pack`
+values, and D76 has just consolidated the corpus into four official book packs.
+
+So the front page advertises 109 "packs" where the model has 6. This is precisely the vocabulary collision
+D76 recorded — `pack` is a section, `DesignPack` is a pack — surfacing on the front page. The fix is a
+**definition**, not an edit: either relabel the figure (a section/source count) or count `DesignPack`. It
+needs a brief because either answer changes what the number means to a reader.
+
+### 72.5 A hand-written line reads as "(unnamed)" until it is linked
+
+**Severity: low, and it is recorded scope rather than an oversight.**
+
+Adding a line by hand on the empty record and typing `Fray` produced a row
+(`kind=skill`, `payload={'name': 'Fray'}`, `provenance={'half': 'pointBuy', 'container': 'dict', 'shape':
+'entry', 'key': 'Fray'}`) and a document holding `pointBuy.skills.Fray = {'name': 'Fray'}`. The server's
+read-out labels it *"Fray (unnamed)"*, because a skill's key is read as a design identity and `Fray` typed by
+hand is not one — linking by name is D74's recorded non-goal and the promotion verb's job.
+
+It is coherent, and a player who typed a real game term and is told it is "unnamed" will read it as a fault.
+Worth a line of copy now, and it closes itself when the promotion verb lands.
+
+### 72.6 What this walk could **not** verify, and why it matters
+
+- **The MeshNet-first flow.** The portal promises "build … without signing in" and the hub's door for an owner
+  with no sheet is "Open in MeshNet", but the seven production `dossier_export` files are unfetched, so the
+  embed's mount is unproven on this box. The `[meshnet-embed] could not mount … reading 'data'` error seen
+  earlier came from a `raw_data` stub I wrote, **not** from a real export, and is recorded as such.
+- **Discord sign-in and the `/link` code.** No Discord application on the dev box.
+
+Consequence for §72.1: option (a) does not depend on either unverified flow, which is the argument for doing
+it first.
+
+### 72.7 Deliberately not on this list
+
+The sheet editor's own behaviour (D77's three bugs, fixed and verified end to end), the login fallback (D77b,
+fixed and pinned), and the standing **deliberately not built** list — budget enforcement, parallel branches,
+per-line editing of a past state, merging two states, the promotion verb, the corpus fixture and seeding
+command — each already has its own record. None of them is a gap in the path a player walks today, which is
+what this list is for.
