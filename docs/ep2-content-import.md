@@ -670,6 +670,10 @@ user's sentence: "migrate it under the book pack" means the id follows the pack.
 read side uses as a *pack label* (`format_pack_label`, and `get_sheet_morph_choices`'s fallback).
 The migration sets that field to the target pack's label and moves the section into the entry's
 `system` payload, where a free-form fact belongs.
+*(Corrected 2026-12-14, marked wrong here rather than edited away: it is not the wrong vocabulary.
+The shipped entries' `pack` field holds the same thing -- `firearm-ammo`, `traits`, `substances`,
+`physical-augmentations` -- so the corpus's values are the app's own and the field is left exactly
+as it is. See section 15.3.)*
 
 **The attribution.** The `corpus` pack's description carries the licence notice, and it has to
 travel: the migration appends the notice to each target pack's description, or the entries lose
@@ -717,3 +721,73 @@ Touching production (`production-readiness` is release-only, and the transport i
 above); re-keying anything the shipped compendium already has; the name-based join (section 12.4),
 which would make the corpus reach a sheet's naming path and is a different slice; and the fifty
 dropped columns (section 10.2's template question).
+
+## 15. The corpus under the book packs, as built (2026-12-14)
+
+> **The user, 2026-12-14.** On the transport: "1 + the framework for user submitted
+> documents/updates/corrections/etc should be sufficient." On the packs: "One pack per book." On the
+> confidential book's rows: "GM Supplements should be public - for the most part, I expect
+> 'storyteller only' will be for *spacemarches* secrets - not 'secrets' for eclipse phase setting.
+> (Which are public secrets in the source material - that we want to provide with no barriers)"
+
+So: one pack per book, the Flexbot rows public, and the transport is a committed fixture and a
+seeding command -- with the submission framework left as the way a user's correction reaches the
+compendium.
+
+### 15.1 What was built
+
+| file | |
+|---|---|
+| `models.py` | two tiers (`mult`, `flexbot`): the tier vocabulary is the app's book vocabulary, and two books had none |
+| `migrations/0046_designpack_corpus_book_tiers.py` | those tiers |
+| `migrations/0047_move_corpus_entries_under_the_book_packs.py` | the move -- by book, re-keyed, the landing pack deleted |
+| `test_corpus_migration.py` | **new** -- nine pins |
+
+### 15.2 What it did to the dev database
+
+743 rows in `ep-crb`, 271 in `ep-copt`, 7 in `ep-mult`, 3 in `ep-flexbot`; the `corpus` pack gone;
+1,024 rows in all, none lost. `resolve_entry("ep-crb:flying-car")` answers "Flying Car".
+
+**The morph choices went from 141 to 146.** The corpus had marked five Character Options
+limited-edition morphs `storyteller_only`, and the migration clears those flags, because
+"storyteller only" in this app means a Spacemarches secret and not a secret in the setting -- the
+setting's secrets are public and are given with no barriers. The five are offered to players now,
+which is the point of the rule rather than a side effect of it.
+
+**The ids follow the pack.** `corpus:flying-car` is now `ep-crb:flying-car`. Nothing referenced
+them -- the dev database holds no sheet -- so this was the cheap moment, as section 14.2 said it
+would be.
+
+### 15.3 Two corrections to section 14, marked in place
+
+**The `pack` field was not the wrong vocabulary.** Section 14.2 said the corpus's `pack` column was
+"a book's section" sitting in a field the read side treats as a pack label, and proposed moving it
+to `system`. Checked against the shipped fixture, the shipped entries' `pack` field holds the same
+thing: `firearm-ammo`, `traits`, `substances`, `physical-augmentations`. The corpus's vocabulary is
+the app's vocabulary. The field is left exactly as it is, and the migration changes nothing about
+it.
+
+**A collision check that could not see half the table.** The migration takes every id outside the
+landing pack as "already taken". `exclude(design_pack=corpus)` does not include rows whose pack is
+null -- SQL's NOT on a null comparison keeps them out of the result -- so an id already held by a
+packless row was not seen as taken, and the moved row would have taken it. The ids are now taken
+from every row except the ones being moved.
+
+### 15.4 Where the submission framework fits
+
+The transport decision leaves the corpus's *corrections* to the user-submission rail (section 52's
+flow, D36a-c), and that rail writes through the CSV lane's writers. **The rail cannot write into an
+official pack**: `can_edit_design_pack` refuses one, which is the same rule that made the landing
+pack necessary in the first place. So a correction to a corpus row, made by a user, lands in a
+custom pack -- and something has to move it into the official pack it belongs to. That is the
+promotion verb, and its subject is settled: **a sheet's custom line gaining an entry**. It is the
+next slice, and this is the requirement it inherits: an official pack needs a door for a user's
+correction, and the rail is already the door for the submission itself.
+
+### 15.5 Pins
+
+Nine, in `test_corpus_migration.py`: every row lands in the pack for its book; the new packs are
+official and public, and the two small books are different tiers; the ids follow the pack and the
+old ids are gone; an id already taken is not stolen; the Storyteller flags are cleared; the `pack`
+field is left alone; the landing pack goes and the notice travels to all four target packs; a row
+with no book stays where it is and keeps the pack alive; and a second run writes nothing.
