@@ -1066,3 +1066,25 @@ pack's members -- the bundle motif's own data), `ep2e_traits.csv` carries `trigg
 `lifepath_d100`, and `ep2e_sleights.csv` carries `action`, `duration` and `infection_mod`. All of them
 are carried now, for rows imported from here on; rows already in the tree gain them on their next
 import, which nothing has run.
+### 17.7 The route, decided (2026-12-16)
+
+Ari's question was how the corpus's rows reach an official book pack, given that the CSV door
+refuses one. Ari's answer, verbatim: **"Open the official-pack door."**
+
+So the route is a **policy change**, not a new transport: `can_edit_design_pack` stops refusing
+`pack.is_official` for the accounts that hold the table, and the corpus import merges into the
+book packs the way it merges into an editable pack -- by `(category, name, slot)`, adopting the
+row's existing id.
+
+What that makes possible, and what it does not:
+
+- The seven aptitude templates, the seven rep names and the sub-strain grants get a route in: the
+  same import that D88 built, run against `ep-crb` under an account that may write there.
+- **It does not put them in the tree by itself.** The route is open; the rows still have to travel.
+  That is a slice of its own -- and it is not this one: D89 is the usability layer (section 85).
+- The door is **pack-scoped by construction**: an import may not reach across packs, because
+  `entry_id` is globally unique and the writer's update path never touches `design_pack`
+  (section 17.6). Opening the door does not open cross-pack merging.
+- The door's blast radius is the whole design-pack surface, not just the corpus: `can_edit_design_pack`
+  gates every edit to an official pack, and widening it changes who may rename a book pack's rows.
+  Which accounts get the key is part of the same decision, and it is not taken here.

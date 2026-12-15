@@ -8704,3 +8704,82 @@ Measured, and left open: the corpus import cannot reach an official book pack at
 grants are **not** in the tree, and how they arrive is Ari's call (`docs/ep2-content-import.md` §17.6).
 
 Suite **2137** (2116 + 21), parallel 80.0s / serial 802.9s, `Throttled` 2, migrations clean.
+## 85. Brief -- D89: the usability layer, read by the person using it (2026-12-16)
+
+### 85.1 The ask
+
+Three items from the walk, in one slice, because all three are the same question asked of the
+product: **what does this page say, and who is it saying it to?**
+
+- **section 79.4.4** -- "0 BIO files" is jargon in a count row. Pure copy.
+- **section 79.4.5** -- a location and a threat are asked for a Narrative Voice. "A question for the
+  user, not a defect."
+- **the roster** -- Ari, 2026-12-15, at section 80.8, verbatim: **"Decide when we see it."** The
+  decision was deferred from D84 and nothing has moved since.
+
+### 85.2 What is true today, measured
+
+**The chip.** `dossier_hub.html:73` renders `{{ hub.counts.sections }} BIO files`. The same word
+appears twice more: `dossier_bucket.html:89` reads "BIO & dossier writeups", `dossier_bucket.html:133`
+reads "No sections yet -- add a BIO block below", and `_bucket_publication.html:4` reads "Core >
+Dossier > BIO & Writeups". So "BIO" is the house term and it is not the problem. **"files" is**: the
+count is of `DossierSection` rows -- sections, blocks, writeups -- and nothing on this side of the
+product is a file. `_bucket_publication.html:42` says "No BIO files have been published here yet.",
+which is the same false noun in an empty state.
+
+**The voice.** Five surfaces show or ask for it:
+
+| where | what it says |
+|---|---|
+| `dossier_list.html:59-61` | the character door asks "Narrative Voice" |
+| `dossier_list.html:84-86` | the record door asks it too -- for a location and a threat as well |
+| `dossier_hub.html:58` | every hub says "Voice: {{ dossier.get_narrative_voice_display }}" |
+| `_dossier_list_card.html:10` | every owner card says "Voice" |
+| `dossier_list.html:155` | every roster card says "Voice" |
+
+The vocabulary is two sets for two values: `CharacterDossier.NARRATIVE_VOICE_CHOICES` reads "First-person
+agent log" / "Omniscient institutional dossier", while `EclipsePhaseCensus.NARRATIVE_VOICE_CHOICES`
+reads "First-person (as character)" / "Omniscient narrative". And on the dev database **all six records
+are `FIRST_PERSON`**, including The Sunken Ward (a location) and The Hollow Choir (a threat): the
+field's default is the character's default, so nothing ever chose a location's voice.
+
+**The roster.** The gate is `roles.is_admin` -- `is_staff` or `is_superuser`. The set is every dossier
+the viewer does not own, unowned included, ordered by `updated_at`. Three measured facts:
+
+1. **The GM does not see it.** The card is titled "GM / Admin Roster", and the table's staff is
+   `is_st` (`roles.is_storyteller`), which is **not** admin. `roles.runs_the_play_layer(user)` -- ST or
+   admin -- is the predicate the play layer already uses, and the roster is not using it.
+2. **It cannot be scoped to a pack**, because there is no pack to scope it by: `CharacterDossier` has
+   no pack field, `Sheet` has `dossier` and `character`, and the only pack foreign key in the mesh is
+   `Ep2Entry.design_pack` (a sheet's rows). A pack-scoped roster is a new relation, not a filter --
+   and The Sunken Ward has no character and no sheet, so it would be excluded by the join.
+3. **It cannot be verified on this box.** No account here is staff or ST (`ari_check`, `newbie`,
+   `walker`: all `is_staff=False`, `is_superuser=False`, `is_st=False`), which is why D84's as-built
+   said the roster "could not be seen".
+
+### 85.3 What the ask assumes that is not true
+
+1. That "BIO" is the jargon. It is the house term; the noun that misleads is "files".
+2. That a location's voice was chosen and is wrong. It was never chosen -- it is a default, and the
+   hub presents it as a decision the record made.
+3. That the roster is the GM's list. It is the site admin's list, and the GM is not an admin.
+4. That "who sees it" is one boolean. It is two: *which accounts* (staff, ST, or both) and *whose
+   records* (everyone else's site-wide, or one pack's). The second needs a relation that does not exist.
+5. That the voice's two vocabularies are one. They are two, in two models, and a copy change that
+   touched only the dossier would widen the gap.
+
+### 85.4 What this needs from you
+
+Three decisions, in the order the work lands:
+
+- **The chip's noun**: "sections", "writeups", "blocks", or "BIO files" left alone.
+- **The voice on a record with no character**: ask it for every kind, ask it only for characters, or
+  ask it with kind-appropriate words.
+- **The roster**: who sees it, and whose records.
+
+### 85.5 What I would build, pending those three
+
+The copy and the roster's *gate* are small and reversible. The roster's *scope* (one pack) is not
+small: it needs a link from a record to the pack it was built for, which is a model change and a
+migration, and it is a **separate slice** from deciding who sees the roster -- so this slice decides
+the gate and leaves the scope to its own decision unless you say otherwise.
