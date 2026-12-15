@@ -6718,6 +6718,11 @@ already chosen.
 * **Two fields where one would have been ambiguous.** The add form takes a *name* and, separately, an
   optional *design id*. One field would have had to guess, and a guess between "a name I am giving this
   line" and "the id of a design it is" is exactly the kind of ambiguity that becomes a wrong row later.
+
+  > **Correction 2026-12-14 (§66):** as built, the disambiguation is a *division of labour* rather than two
+  > fields in one form. The add form has a `name` field and a points field; a design's id is filled in by
+  > the lookup's **Add** button, which posts `reference` directly. What was rejected -- one field guessing
+  > between a name and an id -- is still rejected, and no form field asks a person to type a uid.
 * **Owner only, by the rule that exists.** The writers already raise 404 for a sheet the viewer may not see
   and 403 for one they may read and not change; the views map those to responses and do not restate the
   rule. The page hides the editor from anyone who is not the owner.
@@ -6760,3 +6765,76 @@ sequence of states; a fork is a new state reached from an earlier one, not a sec
 The vendored bundle's editor (it is MeshNet's, and the bundle cannot be rebuilt from this machine); a
 JavaScript editor; budget enforcement; creating or promoting compendium entries; parallel branches; the
 corpus import; and a line's half being a choice (it follows the sheet's, as §63.6 decided).
+
+
+## 66. D74 slice 2 as built — the editor on the sheet's page, and the lookup (2026-12-14, D74)
+
+§65 is the brief. This is what landed, and the two faults that building it found. Commit `6f493a6`.
+
+### 66.1 The surfaces
+
+The sheet's own page (`dossier_sheet_embed`) now carries an editor for the owner, **outside the component's
+mount** so it is there whether or not the bundle hydrates:
+
+* three POST endpoints, each reaching one writer of §64 and nothing else -- `sheet_line_add` →
+  `add_hand_line`, `sheet_line_points` → `change_hand_line`, `sheet_line_remove` → `remove_hand_line` --
+  under the page's own path (`.../sheet/<pk>/line/...`), with the refusals the writers already raise mapped
+  straight through: a line that is not on this sheet is a 404, a viewer who may read and not change is a
+  403, and a value the writer will not take is a message and the page again;
+* the **lookup**, which is not an endpoint: a query on the sheet's own page, matched by
+  `design_pack_service.find_designs` against a design's name, its pack and its description in one query, and
+  each match offers an **Add** button posting the design's own `entry_id` as the reference with the kind its
+  category implies (`KIND_BY_CATEGORY` -- partial by design: a substance, a modifier or a movement has no
+  obvious kind, and the person chooses from the form's own select);
+* the editor lists **the rows** (`sheet_embed_service.sheet_lines`) -- each line's kind, its label, its
+  points and its `source`, which is the first surface where a person can see where a line came from -- and
+  resolves a reference for its label through `resolve_entry`, the way the sheet's own readout resolves it,
+  because a hand line writes the reference and does not attach the entry itself.
+
+No JavaScript of ours: the forms post and redirect, and the one script on that page is the vendored
+bundle's. Everything the editor needs is in the owner's context (`editor_lines`, `design_matches`,
+`sheet_kinds`, the three URLs), and `_sheet_page_url` returns nothing for a character that has no sheet --
+which is what keeps the no-document embed of §57 working.
+
+### 66.2 The fault in slice one's writer
+
+**`add_hand_line(kind, reference, points)` wrote the points and dropped the reference.** The design's uid
+went into the document only for an otherwise-empty body (`if reference and not body:`), so any linked line
+that also carried a number came back with `reference=''` -- no link, and a line the compendium cannot answer
+for. That is exactly the pair the lookup's own Add button posts, so slice two would have shipped it broken.
+
+Found by the page's own add form on `test_sheet_editor`'s first run, **not** by slice one's tests: §64
+pinned a reference alone and points alone, and never the two together. The fix makes the design ride with
+whatever else the line says (`body = {**body, "design": {"uid": reference}}`), and the pin is
+`test_a_reference_and_points_together_keep_both` in `test_sheet_hand_submitted.py`.
+
+### 66.3 The gates are not the same gate
+
+§65.4 expected "no editor in the page" for a stranger. What is true is stronger: a stranger gets **no page
+at all** (404), because the page's own gate is visibility (`sheet_embed_allowed`), which is narrower than
+ownership. Ownership gates the editor; a reader who may see the sheet and not change it is refused by the
+writers with a `SheetNotEditable` → 403, as §64 pinned. The pin asserts the page's 404 for a stranger, and
+the POST's alongside it.
+
+### 66.4 One process note
+
+A line-numbered edit to the template hit the wrong block: the editor's opener and the bundle's own csrf
+block both begin `{% if clearance.editable %}`, and rewriting the line number removed the csrf token the
+component needs. Only the bundle's own test caught it (`test_the_owner_is_told_where_to_save_and_what_to_
+send`). **Anchors with surrounding text, not line numbers** -- the discipline the doc patches have used all
+along, and the reason they assert a match count of one.
+
+### 66.5 What is still not built
+
+Slice 2b: the editor on a **revision's** page, which §63.10 settled as **branch, not rewrite** -- the form
+opens holding that revision's document and the save is a new revision, because `changes` is what makes the
+previous state recoverable and rewriting one makes the next state's account a lie. It is a different *save*
+(a wholesale write of a whole sheet from a state, so every line's source is restamped correctly) rather than
+a different page, which is why it is its own slice.
+
+Also not built, and not invented: parallel branches as a model (the timeline is a sequence of states, and a
+fork is a new state reached from an earlier one); budget enforcement; creating or promoting compendium
+entries; and the corpus import.
+
+Verified: 1997 tests OK (skipped=1, expected failures=1); `makemigrations --check` clean;
+`test_sheet_editor` 10; `test_sheet_hand_submitted` 13.
