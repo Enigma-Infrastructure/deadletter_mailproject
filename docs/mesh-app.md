@@ -7822,3 +7822,54 @@ happened once on this checkout (§73.6).
 **Not built (76.4):** filtering or grouping the list by kind — a product decision about how many records a
 reader should scan, not a label — and anything to the questionnaire, the census or the sheets, which stay
 character-only instruments.
+
+## 77. Brief and as-built — D83: the hub's copy stops assuming a character (2026-12-15)
+
+### 77.1 What this slice is
+
+D82 put the kind on the page. The hub's copy still called every record a character. Rendering a location's
+hub — the record §75.8 created — and grepping it found **thirteen** strings: eight in
+`spacemarches/services/dossier_hub_service.py` (the questionnaire summary, the census action label and its
+empty note, the lifepath summary, its action label and its empty note, the rail summary, and the sheets
+summary) and five in `dossier_hub.html` (the "Explorations of this character" eyebrow, the holding-cell
+paragraph, the hardcoded "Start a census for this character" button, the planned-interview paragraph, and
+"Where this character has been").
+
+### 77.2 The decision, and the signal it turns on
+
+One statement decides all thirteen: whether the record **is a character**, read from `record_kind` — not
+from whether a `GeneratedCharacter` row exists yet.
+
+**The first version of this slice asked after the character row, and an existing pin caught it.**
+`test_dossier_lifepath.test_a_character_with_no_walkthrough_says_so` builds a bare
+`CharacterDossier.objects.create(...)`: default kind, no character row, and a name that says what it is
+about. Under the row-based rule its copy changed to "this record" and the pin failed. The pin was right and
+the rule was wrong: the kind is the declared identity D81 and D82 established, and the row is one fact about
+it. So a record made by the model reads as a character from the moment it exists, and a location or a threat
+never does. The pin was left exactly as it was, and a new one records the distinction.
+
+### 77.3 What changed
+
+`_questionnaire_instrument`, `_census_instrument`, `_lifepath_instrument`, `_rail_instrument` and
+`_sheet_instrument` each take `is_character_record: bool = True` — defaulted, so no caller outside the hub
+moves — and `build_dossier_hub` passes it. The hub template reads one context noun, `record_noun`
+("character" / "record"), for its five strings. The instruments stay **on offer** for a location: they are
+per-record, and hiding them would be a product decision rather than a copy fix.
+
+### 77.4 Acceptance, measured on the dev database
+
+A location's hub now carries **0** occurrences of "this character", 0 of "the character stays", 0 of "same
+character" and 0 of "character's path", with "this record" rendering 9 times. A character's hub keeps 8
+occurrences of "this character". The tests agree with the render: 5 new pins, every existing pin untouched.
+
+### 77.5 As built
+
+Five pins in `spacemarches/test_hub_copy_for_a_record.py`, including the one that documents the signal.
+Suite **2074** under `--parallel auto` (skipped=1, expected failures=1): 2069 at D82 plus five.
+
+### 77.6 Not in this slice
+
+The strings that are about a *sheet* rather than about a record stay as they are — `dossier_hub.html:17`'s
+JSON placeholder copy ("MeshNet renders the character's numbers here…"), which only appears when a sheet
+exists, and a sheet belongs to a character. Hiding the character instruments from a non-character record,
+and filtering the list by kind, remain unbuilt.

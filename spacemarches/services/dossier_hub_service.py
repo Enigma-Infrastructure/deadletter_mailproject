@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from spacemarches.models import GeneratedCharacter, LifepathSession
+from spacemarches.models import CharacterDossier, GeneratedCharacter, LifepathSession
 from spacemarches.services.census_service import compute_census_stats
 from spacemarches.services.clearance_service import clearance_state
 from spacemarches.services.condition_service import character_state
@@ -76,7 +76,10 @@ def _census_entries(censuses, *, census_url) -> list[dict[str, Any]]:
     return entries
 
 
-def _questionnaire_instrument(*, stats: dict[str, Any], url: str, export_url: str) -> dict[str, Any]:
+def _questionnaire_instrument(
+    *, stats: dict[str, Any], url: str, export_url: str, is_character_record: bool = True
+) -> dict[str, Any]:
+    whom = "who this character is" if is_character_record else "what this record is"
     answered = stats.get("answered_count") or 0
     core_answered = stats.get("core_answered") or 0
     core_total = stats.get("core_total") or 0
@@ -94,7 +97,7 @@ def _questionnaire_instrument(*, stats: dict[str, Any], url: str, export_url: st
         "kind": "Questionnaire",
         "label": "Profile Questionnaire",
         "summary": (
-            "The intake interview: the questions that narrativize who this character is, "
+            f"The intake interview: the questions that narrativize {whom}, "
             "answered question by question with a temporal tag per entry."
         ),
         "state": f"{state} · {answered}/{total} answers ({pct}%)",
@@ -115,7 +118,9 @@ def _census_instrument(
     census_url,
     start_url: str,
     is_owner: bool,
+    is_character_record: bool = True,
 ) -> dict[str, Any]:
+    subject = "this character" if is_character_record else "this record"
     entries = _census_entries(censuses, census_url=census_url)
     if entries:
         state = f"{len(entries)} on file"
@@ -136,13 +141,13 @@ def _census_instrument(
         "primary_url": entries[0]["url"] if entries else (start_url if is_owner else ""),
         "primary_label": "Open census" if entries else ("Start a census" if is_owner else ""),
         "actions": (
-            [{"label": "New census for this character", "url": start_url}]
+            [{"label": f"New census for {subject}", "url": start_url}]
             if is_owner and entries
             else []
         ),
         "entries": entries,
         "entry_label": "Censuses on file",
-        "empty_note": "No census has been started for this character yet.",
+        "empty_note": f"No census has been started for {subject} yet.",
         "start_url": start_url,
         "can_start": is_owner,
     }
@@ -178,7 +183,9 @@ def _lifepath_instrument(
     session_url,
     start_url: str,
     is_owner: bool,
+    is_character_record: bool = True,
 ) -> dict[str, Any]:
+    subject = "this character" if is_character_record else "this record"
     """The character's Life-Path walkthrough(s).
 
     A walkthrough is a scenario path: it is where the character's chronology was
@@ -207,7 +214,7 @@ def _lifepath_instrument(
         "kind": "Scenario path",
         "label": "Life Path",
         "summary": (
-            "The fifteen-step EP2e walkthrough that rolled this character's chronology: "
+            f"The fifteen-step EP2e walkthrough that rolled {subject}'s chronology: "
             "youth, the Fall, career, and the events that feed the narrative rail."
         ),
         "state": state,
@@ -215,7 +222,7 @@ def _lifepath_instrument(
         "primary_url": entries[0]["url"] if entries else (start_url if is_owner else ""),
         "primary_label": "Open walkthrough" if entries else ("Start a walkthrough" if is_owner else ""),
         "actions": (
-            [{"label": "New walkthrough for this character", "url": start_url}]
+            [{"label": f"New walkthrough for {subject}", "url": start_url}]
             if is_owner and entries
             else []
         ),
@@ -226,7 +233,7 @@ def _lifepath_instrument(
         ),
         "entries": entries,
         "entry_label": "Walkthroughs on file",
-        "empty_note": "No Life-Path walkthrough has been run for this character yet.",
+        "empty_note": f"No Life-Path walkthrough has been run for {subject} yet.",
         "start_url": start_url,
         "can_start": is_owner,
     }
@@ -240,7 +247,10 @@ def _rail_instrument(
     review_url: str,
     console_url: str,
     is_owner: bool,
+    is_character_record: bool = True,
 ) -> dict[str, Any]:
+    owner = "The character's" if is_character_record else "The record's"
+    their = "their" if is_character_record else "its"
     by_kind: dict[str, int] = {}
     for event in events:
         by_kind[event.kind] = by_kind.get(event.kind, 0) + 1
@@ -263,7 +273,7 @@ def _rail_instrument(
         "kind": "Scenario path",
         "label": "Narrative Rail",
         "summary": (
-            "The character's path through their scenarios: mission logs, debriefs and "
+            f"{owner} path through {their} scenarios: mission logs, debriefs and "
             "throughlines, including branches where a scenario forked."
         ),
         "state": state,
@@ -385,6 +395,7 @@ def _sheet_instrument(
     primary_sheet=None,
     primary_has_sheet: bool = False,
     primary_visible: bool = True,
+    is_character_record: bool = True,
 ) -> dict[str, Any]:
     entries = _sheet_entries(sheet_states, sheet_url=sheet_url)
     if not sheets:
@@ -436,6 +447,9 @@ def _sheet_instrument(
         "summary": (
             "The mechanical side of the same character, held in MeshNet and embedded here "
             "as a read-only sheet the server clears for each viewer."
+            if is_character_record
+            else "Sheets belong to characters, and no character stands behind this "
+            "record yet."
         ),
         "state": state,
         "tone": tone,
@@ -475,6 +489,11 @@ def build_dossier_hub(
     """
     viewer = request.user if request.user.is_authenticated else None
     is_owner = console["is_owner_view"]
+    # The signal is the record's declared kind, not whether a character row exists yet: a
+    # dossier whose kind is "character" is described as one from the moment it is made, and a
+    # location or a threat never is. The instruments stay on offer either way -- they are
+    # per-record -- and only their copy changes (D83).
+    is_character_record = dossier.record_kind == CharacterDossier.RECORD_CHARACTER
 
     sections = list(dossier.sections.all())
     overlays = list(dossier.secret_overlays.select_related("character").all())
@@ -489,12 +508,14 @@ def build_dossier_hub(
             stats=stats,
             url=urls["questionnaire"],
             export_url=urls["export"],
+            is_character_record=is_character_record,
         ),
         _census_instrument(
             censuses=console["linked_censuses"],
             census_url=urls["census"],
             start_url=urls["census_start"],
             is_owner=console["can_start_census"],
+            is_character_record=is_character_record,
         ),
         _rail_instrument(
             events=events,
@@ -503,12 +524,14 @@ def build_dossier_hub(
             review_url=urls["review"],
             console_url=urls["console"],
             is_owner=is_owner,
+            is_character_record=is_character_record,
         ),
         _lifepath_instrument(
             sessions=console["linked_lifepath_sessions"],
             session_url=urls["lifepath_session"],
             start_url=urls["lifepath_start"],
             is_owner=is_owner,
+            is_character_record=is_character_record,
         ),
         _sheet_instrument(
             sheets=console["linked_characters"],
@@ -520,6 +543,7 @@ def build_dossier_hub(
             primary_sheet=console.get("primary_sheet"),
             primary_has_sheet=console.get("primary_has_sheet", False),
             primary_visible=console.get("primary_visible", True),
+            is_character_record=is_character_record,
         ),
         _records_instrument(
             sections=sections,

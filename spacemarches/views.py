@@ -1544,6 +1544,12 @@ def _dossier_console_context(request, dossier: CharacterDossier, *, by_id: bool)
         "relation_targets": relation_targets_for(dossier, request, request.user),
         "relation_kind_choices": RELATION_KIND_CHOICES,
         "can_edit_relations": may_edit_relations(dossier, request.user),
+        # The hub's copy says "character" for a character and "record" otherwise (D83).
+        "record_noun": (
+            "character"
+            if dossier.record_kind == CharacterDossier.RECORD_CHARACTER
+            else "record"
+        ),
         "primary_visible": bool(primary_state) and primary_state["visible"],
         "sheet_context": sheet_ctx,
         "pending_sheet_changes": pending_sheet_changes,

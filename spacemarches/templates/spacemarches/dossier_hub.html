@@ -146,11 +146,11 @@
 {% endif %}
 
 <section class="sm-panel" style="margin: 0.9rem 0;" aria-label="Dossier explorations">
-  <p class="sm-eyebrow" style="margin: 0;">Explorations of this character</p>
+  <p class="sm-eyebrow" style="margin: 0;">Explorations of this {{ record_noun }}</p>
   <h2 style="margin: 0.1rem 0 0.45rem; font-size: 1.05rem;">What this dossier holds</h2>
   <p class="text-muted" style="margin: 0 0 0.7rem; font-size: 0.85rem;">
     The dossier is the holding cell. Each entry below is an extension of it &mdash; its own
-    page, its own lock, its own progress &mdash; so the character stays the single
+    page, its own lock, its own progress &mdash; so the {{ record_noun }} stays the single
     authoritative source instead of being re-declared in each instrument.
   </p>
 
@@ -206,7 +206,7 @@
 
           {% if instrument.can_start and not instrument.entries %}
             <p style="margin: 0.5rem 0 0;">
-              <a class="btn btn-sm" href="{{ instrument.start_url }}">Start a census for this character</a>
+              <a class="btn btn-sm" href="{{ instrument.start_url }}">Start a census for this {{ record_noun }}</a>
             </p>
           {% endif %}
         </article>
@@ -217,7 +217,7 @@
   <details style="margin-top: 0.9rem;">
     <summary style="cursor: pointer; font-size: 0.85rem; font-weight: 600;">More instruments planned</summary>
     <p class="text-muted" style="margin: 0.5rem 0 0; font-size: 0.82rem;">
-      A scenario-path interview &mdash; a branching instrument that walks this character
+      A scenario-path interview &mdash; a branching instrument that walks this {{ record_noun }}
       through decisions rather than asking about them &mdash; slots in here as one more
       entry in the hub registry, alongside the questionnaire and the census. The rail
       already records where those paths forked; this is where a path would be authored.
@@ -234,7 +234,7 @@
   {% endcomment %}
   <section class="sm-panel" style="margin: 0.9rem 0;" aria-label="Play layer appearances">
     <p class="sm-eyebrow" style="margin: 0;">The play layer</p>
-    <h2 style="margin: 0.1rem 0 0.45rem; font-size: 1.05rem;">Where this character has been</h2>
+    <h2 style="margin: 0.1rem 0 0.45rem; font-size: 1.05rem;">Where this {{ record_noun }} has been</h2>
     <ul style="margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.3rem;">
       {% for appearance in situation_appearances %}
         <li>
