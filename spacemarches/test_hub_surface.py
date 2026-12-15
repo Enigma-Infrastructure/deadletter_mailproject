@@ -260,7 +260,11 @@ class DossierListFramingTests(HubSurfaceTestCase):
         character = self.character()
         self.client.force_login(self.owner)
         response = self.client.get(reverse("spacemarches:dossier_list"))
-        self.assertContains(response, "Every character brings one")
+        # D80: the old sentence ended "so there is nothing to create here first",
+        # which D79 made false by putting two creation forms on this page. The hub
+        # claim survives in new words; the retired clause has its own pin in
+        # test_copy_pass, so it cannot come back unnoticed.
+        self.assertContains(response, "the hub page, created with the character")
         self.assertContains(response, character.dossier.character_name)
         self.assertContains(
             response, reverse("spacemarches:dossier_hub", kwargs={"slug": character.dossier.slug})

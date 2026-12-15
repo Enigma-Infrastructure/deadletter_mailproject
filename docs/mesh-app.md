@@ -7576,3 +7576,34 @@ checkout, a commit landing between a brief and its code has already happened onc
 4. The hub's header sheet button is absent for a character with no sheet, and present with the same label for
    a character that has one.
 5. Signed out, the portal's MeshNet tile carries the sentence — and the tile still does not promise an import.
+
+### 74.7 As built (2026-12-15)
+
+**Four templates, six pins.** `dossier_list.html` now opens with "the hub page, created with the character"
+and two doors ("Start a character here", "a record with no character behind it"), and its empty state says
+"Start a character above". `portal.html` labels the tile "Sections" while keeping
+`ep2_summary.pack_count` — the number is the answer, only the word changed — and its public MeshNet tile adds
+one sentence about what signing in keeps. `compendium_list.html` calls the same count "sections" in its
+summary line (its two controls were already labelled "Section / Pack" and "Design Pack"). `dossier_hub.html`
+gates the header button on `primary_has_sheet and primary_sheet_embed_url`, so a character with no sheet
+gets one labelled door, the card's "Start the sheet".
+
+**Non-vacuity was measured, not assumed.** Reversing all four template edits while leaving the new tests in
+place fails **5 of the 6** pins. The sixth is `test_a_character_with_a_sheet_keeps_the_header_button` — the
+deliberate guard that the state with a sheet did not move.
+
+**One existing pin failed, and it was right.** `test_hub_surface.DossierListFramingTests.
+test_the_page_says_a_character_brings_its_hub` asserted "Every character brings one", the exact sentence the
+brief retired because it ended "so there is nothing to create here first" (which D79 made false). Updated in
+place, with the reason in a comment; the retired clause now has its own pin in `test_copy_pass.py` so it
+cannot come back unnoticed. That is the second time in two slices an existing pin has caught copy changing
+on purpose — D79's `test_the_empty_record_path_survives_for_discord_intake` was the first. The brief listed
+five pins; the hub pin was split into two tests so each state has its own failure message.
+
+**Suite: 2056** under `--parallel auto` (skipped=1, expected failures=1). 2050 at D79 plus these 6. The count
+was taken from the tree that ran, not from a series.
+
+**Unbuilt, deliberately (74.4):** a record kind for locations/threats (model change and migration), any
+change to the documented `(unnamed)` placeholder, and a public nav entry to characters. The portal file also
+carries a peer session's edit from `7e00d93`; this slice's two anchors are in different tiles, and no
+conflict occurred.

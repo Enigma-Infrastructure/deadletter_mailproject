@@ -78,7 +78,7 @@
     <div style="display: flex; gap: 0.4rem; flex-wrap: wrap; justify-content: flex-end;">
       {% if is_owner_view %}<a class="btn btn-sm" href="{{ urls.console }}">Bucket console</a>{% endif %}
       <a class="btn btn-secondary btn-sm" href="{{ urls.review }}" target="_blank" rel="noopener">Public review</a>
-      {% if primary_sheet_embed_url %}
+      {% if primary_has_sheet and primary_sheet_embed_url %}
         <a class="btn btn-secondary btn-sm" href="{{ primary_sheet_embed_url }}">Embedded sheet</a>
       {% endif %}
     </div>

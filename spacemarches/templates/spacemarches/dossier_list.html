@@ -7,9 +7,10 @@
     <p class="sm-eyebrow">Narrative Tracking</p>
     <h1>Character Dossiers &amp; Discord Link</h1>
     <p class="text-muted">
-      A character and its dossier are the same record: the hub page. Every character brings one
-      with it &mdash; from a point-buy sheet, a life path, or an anonymous draft you claim on
-      login &mdash; so there is nothing to create here first.
+      A character and its dossier are the same record: the hub page, created with the character.
+      Start a character here, or open a record with no character behind it &mdash; for a location,
+      a threat, or an intake recruit. A sheet begins with the first line you write on the
+      character's sheet page.
     </p>
   </div>
   <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
@@ -127,7 +128,7 @@
     {% endfor %}
   </div>
 {% else %}
-  <p class="text-muted">You do not have any character dossiers yet. Create one above to begin.</p>
+  <p class="text-muted">You do not have any character dossiers yet. Start a character above, or open a record with no character behind it.</p>
 {% endif %}
 
 {% if is_admin %}
