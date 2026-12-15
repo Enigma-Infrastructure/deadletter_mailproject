@@ -832,6 +832,8 @@ CSVs or seeded from the fixture (76 rows, seven packs). Neither is in the link l
 
 ### 16.1 Corrected the same day, twice over
 
+> **Three of the claims below were withdrawn by their author on 2026-12-16 — §16.2 names each one. They are kept as written, because the assumption, not the arithmetic, is what went wrong.**
+
 Ari scoped the lifepath question on 2026-12-16, verbatim:
 
 > Lifepath material will get it's own pass (as lifepath comes from Character options, not core 2e - core 2e
@@ -849,11 +851,15 @@ own `entry_type`, so a mapped row still says what it is. Verified against the de
 ware-package rows are present as `gear`, all 17 gear-pack rows as `gear`, and the 20 disorder names as
 `trait`. So **72 of §16's 148 are already imported, and no category needs widening for core 2e.**
 
+*Withdrawn 2026-12-16 (§16.2): two categories do — `aptitude_template` and `psi_substrain`.*
+
 **The seven refused words are refused on purpose.** `ep2_corpus_service.REFUSED_CATEGORIES` names each one
 with its reason: the four lifepath words (`background`, `career`, `faction`, `aptitude-template`) as "lifepath
 material, never a sheet line", and the three the §10.2 vocabulary question left open (`psi-substrain`,
 `rep-network`, `interest`) as that question. §10.2 had already said that widening `CATEGORY_CHOICES` for them
 "would make lifepath material into sheet lines" — the answer was in the lane before I asked it again.
+
+*Withdrawn 2026-12-16 (§16.2): all seven words are core 2e content. The four are already in as `skill_pack` rows the sheet reads, and the reasons recorded in `REFUSED_CATEGORIES` are untrue of the rows.*
 
 **The "76 rows with no destination" was not a valid join.** It came from comparing each CSV's `source_book`
 column with `Ep2Entry.pack`, and several of those files carry an empty or category-shaped `source_book`, so
@@ -867,6 +873,8 @@ designs; the three collections with no shipped rows). The two decisions do not: 
 for core 2e**, and the lifepath material is deferred to its own pass, sourced from Character options rather
 than the core book. The lane that will do it should start from `REFUSED_CATEGORIES`, which already says what
 each word is and why it is not a sheet line.
+
+*Withdrawn 2026-12-16 (§16.2): it should not. That dict says something untrue of all seven words; the lifepath pass starts from the lifepath tables, which are Character options material.*
 
 ### 16.2 Three claims of 16.1 withdrawn by their author (2026-12-16)
 
