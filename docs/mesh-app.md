@@ -8063,3 +8063,91 @@ Discord app. Nothing in this walk touched it.
 
 Dossier pk 9, **The Hollow Choir**, `threat`, owner `newbie`, no character and no sheet — the third kind,
 for the next walk or the next slice to use. Its voice was corrected to `FIRST_PERSON` in place.
+
+## 80. Brief — D84: the dossier list, read by kind (2026-12-15)
+
+### 80.1 The ask, and what prompted it
+
+§79.4.1. With five records across three kinds the list is already a flat newest-first column — Threat,
+Location, Character, Character — and the kind is on every card (D82), so the information is there; what is
+missing is a way to read *by* it. §76.7 recorded grouping and filtering as **deliberately not built**: "a
+product decision, not a label". This section is where that decision gets made.
+
+### 80.2 What is true today, measured
+
+- `dossier_list` (`spacemarches/views.py:1186`) — the GET is
+  `CharacterDossier.objects.filter(user=request.user).order_by("-updated_at")` (lines 1236–1240): every
+  record the owner has, ordered by **`updated_at`**, with no pagination, no filter, no grouping, and no
+  mention of `record_kind` in the query at all.
+- An admin additionally gets `gm_dossier_cards` (line 1253): every *other* dossier — unowned, or another
+  user's — in the same order, rendered as "GM / Admin Roster (N)" (`dossier_list.html:148`).
+- The template is 175 lines: the Discord link panel and two create forms, then "Your Active Dossiers
+  ({{ dossier_cards|length }})" (line 103), the card loop, then the roster.
+- Kind reaches the page only per card: `{{ card.dossier.get_record_kind_display }}` (line 112), plus the
+  no-sheet line that branches on it (line 129). `record_kind_choices` is in the context and drives the
+  record door's select; the POST reads it at `views.py:1222`.
+- Three kinds, a fixed enum. `record_kind` is not indexed, and the query is already narrowed to one owner,
+  so either shape below is cheap at these sizes.
+
+### 80.3 What the ask assumes that is not true
+
+1. **It is not a browsing list.** It is the owner's workspace: the create forms, the Discord link panel and
+   the GM roster all live on it. Whatever is built must not make it read like a public directory.
+2. **There is no public dossier list to browse.** This page is the list, it is `@login_required`, and it is
+   scoped to the owner. The closest thing to a directory is the admin roster, and it is admin-only.
+3. **"Newest first" is `updated_at`, not creation.** A lens has to keep that ordering inside itself, or the
+   storyteller loses the record they just touched.
+4. **Kind may not be the axis a storyteller wants** for locations and threats — clearance, or what points
+   at them, may matter more. Kind is the axis that is *already labelled and already populated*, which is
+   why it is the cheap one and the right first cut.
+5. **The heading's number is `|length` of what is shown.** The moment a lens exists, a heading that still
+   says "Your Active Dossiers (5)" over three cards is the §78 defect again — copy disagreeing with the
+   page it sits on.
+
+### 80.4 Three ways to build it
+
+**A — a kind lens.** One mechanism: `?kind=character|location|threat`; absent or unknown means all. A tab
+strip above the list, `.filter(record_kind=...)` on the queryset, the heading naming the lens and its count
+("Your Active Dossiers — 3 locations of 5"), and an empty lens offering the door that creates one of that
+kind. *Pros:* survives a populated pack; linkable and bookmarkable; one mechanism covers both lists; the
+empty state becomes somewhere to work. *Cons:* one click to see everything at once; a vague tab can make
+records look missing, so the active lens has to be unmistakable.
+
+**B — grouping on the page.** "Your Active Dossiers" becomes up to three sections with their own counts.
+*Pros:* the census at a glance, no clicks, no URL state. *Cons:* past a dozen records the last group is
+twenty-five cards down; empty kinds have to be shown or hidden, which is another decision; and the GM
+roster doubles it.
+
+**C — both.** Tabs that select a kind and sections inside it: two mechanisms saying the same thing, and two
+things to keep honest. Only if A proves insufficient.
+
+**Recommended: A.** It is the one that survives the volume the population work is about to create, and its
+real cost is copy — the heading, the tabs, the empty state — which is where this project keeps finding its
+defects. B is the right answer only if the census matters more than the reading.
+
+### 80.5 Acceptance criteria, whichever is chosen
+
+1. The set shown is exactly the owner's records of the chosen kind, ordered `-updated_at`; an absent or
+   unknown lens shows all of them. *Pin:* the query result per kind, with ordering asserted through
+   `updated_at` rather than insertion order.
+2. The heading states the lens and the number shown, and that number equals the cards rendered. *Pin:* the
+   heading against `len(resp.context["dossier_cards"])` — asserting the answer, not the template's text.
+3. An empty lens says so **and** carries the door that creates a record of that kind — the D79 rule that an
+   empty state owns its own action.
+4. The GM roster's behaviour is decided rather than implicit: the lens applies to it too, or it is exempt
+   and says so.
+5. Non-vacuity measured: make the mechanism ignore `kind` and pins 1–3 must fail.
+6. No model change is expected (a view and a template), so `makemigrations --check` stays clean.
+
+### 80.6 Out of scope
+
+A public or browsable dossier directory. Sorting or clearing by anything else — clearance, relations, last
+touched: §79.4.2 and §79.4.3 own the relation side. Pagination: at the sizes an owner has, a lens is the
+cheaper first cut, and a list that outgrows one page is its own slice. Renaming the URL, the enum, or the
+page title.
+
+### 80.7 What this needs from you
+
+Two decisions. **A, B or C** — and for A or B, whether the lens also applies to the GM / Admin roster.
+(Recommended yes, one mechanism: a storyteller with two hundred records has the larger problem, and an
+exempt list would have to say why it is exempt.)
