@@ -1,0 +1,9 @@
+{% comment %}D85: the remove control, offered only where it will work -- the linking record's owner
+or the play layer. The two direction groups share it so the rule cannot drift between them.
+{% endcomment %}
+{% if item.may_remove %}
+  <form method="post" action="{% url 'spacemarches:dossier_relation_remove' slug=dossier.slug relation_pk=item.relation.pk %}" style="display:inline;">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-sm">Remove</button>
+  </form>
+{% endif %}

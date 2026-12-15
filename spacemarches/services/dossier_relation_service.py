@@ -54,6 +54,9 @@ def relations_for(dossier, request, viewer) -> list[dict]:
                     if readable
                     else ""
                 ),
+                # D85: the linking record's owner owns the link, so the control is offered per row
+                # rather than once per page -- and never to the end it merely points at.
+                "may_remove": may_edit_relations(rel.source, viewer),
             }
         )
     return items
@@ -78,8 +81,11 @@ def add_relation(*, source, target, kind="", user=None) -> DossierRelation:
 
 
 def remove_relation(*, dossier, relation, viewer) -> None:
-    if not may_edit_relations(dossier, viewer):
-        raise PermissionError("Only the record's owner or the play layer may remove a link.")
+    """D85: the *linking* record's owner, or the play layer. A link is a claim the source authored,
+    so the end it points at may not delete it -- their remedy is the link's clearance, the record's
+    protection, or the play layer."""
+    if not may_edit_relations(relation.source, viewer):
+        raise PermissionError("Only the linking record's owner or the play layer may remove a link.")
     if relation.source_id != dossier.pk and relation.target_id != dossier.pk:
         raise ValueError("That link does not belong to this record.")
     relation.delete()

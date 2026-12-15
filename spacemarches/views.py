@@ -1544,6 +1544,9 @@ def _dossier_console_context(request, dossier: CharacterDossier, *, by_id: bool)
         else {"has_pending": False, "count": 0, "items": [], "suggested_name": ""}
     )
 
+    # D85: the rows carry their direction already; the panel reads them as two groups so the
+    # template never has to work out which end of a sentence it is looking at.
+    relation_rows = relations_for(dossier, request, request.user)
     return {
         "urls": _dossier_urls(dossier, request, by_id=by_id),
         "is_owner_view": is_owner_view,
@@ -1553,7 +1556,9 @@ def _dossier_console_context(request, dossier: CharacterDossier, *, by_id: bool)
         # `sheet_states`: whether a `Sheet` row exists, and whether this viewer may read it
         # (the embed service's opinion, not the hub's).
         "primary_has_sheet": bool(primary_state) and primary_state["has_sheet"],
-        "relations": relations_for(dossier, request, request.user),
+        "relations": relation_rows,
+        "outgoing_relations": [row for row in relation_rows if row["outgoing"]],
+        "incoming_relations": [row for row in relation_rows if not row["outgoing"]],
         "relation_targets": relation_targets_for(dossier, request, request.user),
         "relation_kind_choices": RELATION_KIND_CHOICES,
         "can_edit_relations": may_edit_relations(dossier, request.user),

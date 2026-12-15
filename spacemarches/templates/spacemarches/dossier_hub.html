@@ -299,20 +299,35 @@
     <p class="sm-eyebrow" style="margin: 0;">The record's neighbourhood</p>
     <h2 style="margin: 0.1rem 0 0.45rem; font-size: 1.05rem;">Relations</h2>
     {% if relations %}
-      <ul style="margin: 0 0 0.6rem; padding-left: 1.2rem;">
-        {% for item in relations %}
-          <li>
-            {% if item.outgoing %}{{ dossier.character_name }} {{ item.kind_label }}{% else %}{{ item.kind_label }} {{ dossier.character_name }}{% endif %}
-            {% if item.readable %}<a href="{{ item.other_url }}">{{ item.other_name }}</a>{% else %}<span class="text-muted">{{ item.other_name }}</span>{% endif %}
-            {% if can_edit_relations %}
-              <form method="post" action="{% url 'spacemarches:dossier_relation_remove' slug=dossier.slug relation_pk=item.relation.pk %}" style="display:inline;">
-                {% csrf_token %}
-                <button type="submit" class="btn btn-sm">Remove</button>
-              </form>
-            {% endif %}
-          </li>
-        {% endfor %}
-      </ul>
+      {% comment %}
+      D85: one arrow per row, and this page's own end is elided to "this record", so the sentence
+      cannot be read backwards. The groups are labelled because a mixed list made the reader work out
+      which way each row ran, which is how the target's page came to state the opposite.
+      {% endcomment %}
+      {% if outgoing_relations %}
+        <p class="sm-meta-key" style="margin: 0 0 0.2rem;">This record points at</p>
+        <ul style="margin: 0 0 0.6rem; padding-left: 1.2rem;">
+          {% for item in outgoing_relations %}
+            <li>
+              <span class="text-muted">this record</span> &rarr; {{ item.kind_label }} &rarr;
+              {% if item.readable %}<a href="{{ item.other_url }}">{{ item.other_name }}</a>{% else %}<span class="text-muted">{{ item.other_name }}</span>{% endif %}
+              {% include "spacemarches/_dossier_relation_remove.html" with item=item %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+      {% if incoming_relations %}
+        <p class="sm-meta-key" style="margin: 0 0 0.2rem;">Points at this record</p>
+        <ul style="margin: 0 0 0.6rem; padding-left: 1.2rem;">
+          {% for item in incoming_relations %}
+            <li>
+              {% if item.readable %}<a href="{{ item.other_url }}">{{ item.other_name }}</a>{% else %}<span class="text-muted">{{ item.other_name }}</span>{% endif %}
+              &rarr; {{ item.kind_label }} &rarr; <span class="text-muted">this record</span>
+              {% include "spacemarches/_dossier_relation_remove.html" with item=item %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
     {% else %}
       <p class="text-muted" style="margin: 0 0 0.6rem; font-size: 0.85rem;">No links on this record yet.</p>
     {% endif %}

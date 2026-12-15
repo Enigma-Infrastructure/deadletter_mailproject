@@ -8308,3 +8308,42 @@ unreadable source is still "a record you cannot read" with no link and no title.
 The link's clearance *form* (§79.4.3 — the model carries the vocabulary, the add form still makes
 `none`), the target select showing each candidate's kind, and any reciprocal or mirrored relation: a
 link stays one-way in the model, and both ends reading it is a view of one arrow, not two arrows.
+
+### 81.7 As built
+
+**The service** (`spacemarches/services/dossier_relation_service.py`) — every row now carries
+`may_remove`, computed as `may_edit_relations(rel.source, viewer)`, and `remove_relation` checks the
+**linking** record's owner or the play layer rather than the page's record. The docstring says why: a link
+is a claim the source authored, so the end it points at may not delete it, and that end's remedy is the
+link's clearance, the record's protection, or the play layer.
+
+**The view** (`_dossier_console_context`) — `relations_for` is called once into `relation_rows`, and the
+panel is handed `outgoing_relations` and `incoming_relations` split from it, so the template never has to
+work out which end of a sentence it is looking at. `relations` is unchanged for the existing pins.
+
+**The panel** (`dossier_hub.html`) — rows read `source → kind → target` with this page's end elided to
+"this record", grouped under "This record points at" and "Points at this record", each group rendered only
+when it has rows. The remove control moved to `_dossier_relation_remove.html`, gated on `item.may_remove`,
+so the two groups share one gate and cannot drift apart.
+
+**Measured on the dev database**, whose one link is The Sunken Ward → Located in → Nadia Vance:
+
+| page | reads | control | retired fragment |
+|---|---|---|---|
+| The Sunken Ward (source) | "This record points at — this record → Located in → Nadia Vance" | offered | absent |
+| Nadia Vance (target) | "Points at this record — The Sunken Ward → Located in → this record" | not offered | absent |
+
+**Suite 2098** (2091 at D84 plus 7 pins — the seventh added after the first measurement, because the walk found a gap the first six did not cover). Non-vacuity measured four ways: revert the panel's rendering and
+3 pins fail; revert the removal check to the page's record and 1 fails; force `may_remove` true for every
+viewer and the target's absence pin fails; force it false and the two presence pins fail.
+
+**Two mistakes of mine, and the one that matters.** The first is mechanical: a patch written with index
+arithmetic against the wrong anchor moved the assignment into `dossier_list`, where `dossier` is not even a
+name — repaired by restoring the pre-patch `views.py` and using two exact anchors instead. The second is
+the instructive one. **The first version of the absence pin was vacuous twice over**: it searched the
+rendered page for `relation_pk=`, which is a URL *parameter name* and appears in no Django path, and it
+searched the *tag-stripped* text, where no URL survives at all. It passed on both ends of a link, and would
+have passed with the gate removed. **The walk found it, not the suite** — the page rendered the control for
+the source's owner and the assertion had never asked. The pins now assert on the path the form actually
+posts to, from both ends, and the helper hands back the markup *and* the visible text so a check for a
+sentence cannot be run against a URL and vice versa.
