@@ -6679,3 +6679,84 @@ that can do name, pack and search. Then the corpus lane's brief, whose `import` 
 line at a time; a lookup that does name, pack and search. *Decided here:* the writers' placement in
 `sheet_embed_service` rather than beside `write_sheet`; converter-made rows; placement read off the sheet's
 own lines; and D73's check compared as documents.
+
+## 65. Brief — D74 slice 2: the editor on the sheet's page, and the lookup (2026-12-14, D74)
+
+§63.9 named slice two: the form on the sheet's page plus the design lookup, which is where Q1 and Q3 are
+spent. This is what that means, and what it deliberately does not include.
+
+### 65.1 The surfaces
+
+The sheet's own page is `dossier_sheet_embed` (`urls.py:95` → `views.py:1886`), which already carries the
+component's mount, the server-rendered sheet, and -- for the owner -- `clearance.editable`. The editor goes
+**after** the mount, in its own section, so it is present whether or not the bundle hydrates: the component
+replaces the sheet inside its mount, and nothing here may be inside it.
+
+Three POST endpoints, beside it in `urls.py`, all of them reaching the writers of slice one and nothing
+else:
+
+| endpoint | does | lands |
+|---|---|---|
+| `sheet_line_add` | `add_hand_line` | one new row, `source=hand_submitted` |
+| `sheet_line_points` | `change_hand_line` | that line's points, and only that line |
+| `sheet_line_remove` | `remove_hand_line` | that line, gone |
+
+And the **lookup**, which is not an endpoint: it is a `?q=` query on the sheet's own page, so the page
+renders the matches itself. One field, doing name, pack and free search at once, as the user put it: *"A
+lookup field - that can do name/pack/search"*. It matches `Ep2Entry` by name, by pack, and by description,
+and each match offers an **add** button that posts the design's own id as the reference, with the kind
+already chosen.
+
+### 65.2 The decisions
+
+* **No JavaScript.** The page's forms post and redirect; the lookup is a GET on the same page. The one
+  script on this page is the vendored bundle's, and it is MeshNet's, not ours.
+* **The editor lists the rows, not the document.** D72 made the rows the record, so the editor shows what
+  the sheet *holds* -- each line's kind, its name or its reference, its points, and the source it arrived
+  by -- rather than a rendering of a document. A line whose source is `lifepath` says so; that is the first
+  place a person sees the per-line source D72 put there.
+* **Two fields where one would have been ambiguous.** The add form takes a *name* and, separately, an
+  optional *design id*. One field would have had to guess, and a guess between "a name I am giving this
+  line" and "the id of a design it is" is exactly the kind of ambiguity that becomes a wrong row later.
+* **Owner only, by the rule that exists.** The writers already raise 404 for a sheet the viewer may not see
+  and 403 for one they may read and not change; the views map those to responses and do not restate the
+  rule. The page hides the editor from anyone who is not the owner.
+* **CSRF as everywhere else**: a token in every form, Django's default.
+* **The add form's kind is a choice, not a guess.** The lookup offers the kind a design's category implies
+  where that is obvious, and the person can change it.
+
+### 65.3 What slice 2b has to settle, and why it is not here
+
+The user's reason for the sheet's own page was the timeline: *"each fork/parallel sheet on the timeline be
+directly adjusted/tweaked"*. The timeline's page is `character_sheet_revision` (`urls.py:165`), and what a
+tweak there means was recorded in §63.10: **branch from the state, not rewrite it** -- the form opens
+holding that revision's document, and the save is a new revision, because a revision's `changes` is what
+makes the previous state recoverable and rewriting one makes the next state's account a lie.
+
+That is slice 2b, and it is separate because it is a *different save*: a fork writes a whole sheet from a
+state (a wholesale write, so every line's source is restamped -- correct, since every line is being
+replaced) where a hand write touches one line. Two different writes, two different shapes of pin.
+
+What is **not** in slice 2, and will not be invented: parallel branches as a model. The timeline is a
+sequence of states; a fork is a new state reached from an earlier one, not a second live sheet.
+
+### 65.4 What will pin it
+
+1. **The page shows the editor to the owner and hides it from everyone else.**
+2. **Adding a line through the endpoint adds one row** and the page then lists it, with `hand_submitted` as
+   its source.
+3. **Changing points through the endpoint changes that line only** -- slice one's merge pin, reached through
+   a URL this time.
+4. **Removing a line through the endpoint removes that line only.**
+5. **A design picked from the lookup arrives as a link**, with the compendium's entry attached, and the
+   lookup's own query does not create anything.
+6. **The lookup finds by name, by pack and by free text** -- three queries, one field.
+7. **A stranger is refused**: 404 for a sheet they may not see, 403 for one they may read, and no editor
+   in the page for either.
+8. **The rows check stays green** after each of the three actions.
+
+### 65.5 Non-goals
+
+The vendored bundle's editor (it is MeshNet's, and the bundle cannot be rebuilt from this machine); a
+JavaScript editor; budget enforcement; creating or promoting compendium entries; parallel branches; the
+corpus import; and a line's half being a choice (it follows the sheet's, as §63.6 decided).
