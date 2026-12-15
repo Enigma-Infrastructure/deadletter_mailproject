@@ -7003,3 +7003,100 @@ Storyteller, not by the staff flag.
 Parallel branches as a model; per-line editing of a past state (a revision is a snapshot, and the action
 lands you on the live sheet, where §66's editor is); merging two states; and any change to how a revision
 renders.
+
+## 70. Brief — D77: the editor addresses the character, not the sheet (2026-12-15, D77)
+
+A walkthrough of the player's path on the dev database — signing in, listing dossiers, opening a
+sheet, editing it — found two things. One is in front of the player; the other has been behind the
+tests since D74 slice 2 was written.
+
+### 70.1 The empty record has no editor
+
+A character with a dossier and no sheet gets a page with nothing on it to write into. Measured in a
+browser on the dev database (2026-12-15), on a character with a dossier and no document: the page
+renders the navigation and the server's read-out, and then stops. The kind select, the name field and
+the Add button are all absent — three lookups for them by accessible role and name returned nothing —
+and the only text where the editor should be is "No aptitudes or skills are recorded on this document
+yet."
+
+The cause is the addressing. Every URL in the editor is built from the **sheet's** primary key:
+
+- `sheet_line_add_url` — the add form's action;
+- each line's `points_url` and `remove_url`;
+- `sheet_page_url` — which is also the gate, because the template wraps the whole block in
+  `{% if clearance.editable and sheet_page_url %}`, and `_sheet_page_url(None)` returns `""` on
+  purpose ("the page's own URL is the one thing that cannot be spelled then").
+
+Without a sheet there is no URL to post to, so there is no editor to render. The writer refuses for
+the same reason: `_hand_write` raises `ValueError("this character has no sheet yet: there is nothing
+to add a line to")`. And the `?q=` lookup is gated the same way in the view, on `sheet is not None`,
+so looking a design up is dark on an empty record too.
+
+This is the case the product advertises. The dossier list's own disclosure reads *"Open an empty
+record (Discord intake, or a character with no sheet yet)"* — and a Discord recruit arrives exactly
+that way, because the intake creates the dossier before anyone claims the character.
+
+### 70.2 The post-write redirect is correct only by coincidence
+
+`_sheet_page_url(sheet)` builds the `dossier_sheet_embed` page with `sheet_pk=sheet.pk`, and that
+view resolves `get_object_or_404(GeneratedCharacter, pk=sheet_pk, dossier_id=pk)`. The pk is
+**written** as a sheet's and **read** as a character's.
+
+Measured on the dev database (2026-12-15): one sheet, pk 5, whose character is also pk 5, and the
+target view resolves character 5 in that dossier — true. `[(5, 5)]`.
+
+A sheet row comes into being when a document is stored, which is after its character row exists, so
+the two sequences are offset by whatever was created in between and land on the same number only by
+luck. When they differ, `_hand_change`'s `redirect(_sheet_page_url(sheet))` — the answer to *every*
+successful add, points change and remove — points at a page that is not there.
+
+Why the suite did not catch it: `test_sheet_editor.py` builds that page with
+`reverse(..., {"sheet_pk": self.sheet.pk})` and creates the character and its sheet first in the test
+database, so the two pks coincide there as well. The pin that catches it is one where they differ
+(70.4).
+
+The collision is older than this slice: the page family has read a character's pk out of a parameter
+called `sheet_pk` since it was written. D77 extends that convention instead of adding a third one.
+
+### 70.3 The decision
+
+**One addressing convention for the whole family: the character.** A sheet is derivable from its
+character — `Sheet.character` is a `OneToOneField` and `sheet_of(character)` is the one resolver —
+which is already how the page family addresses it. So:
+
+- the three line routes take the character's pk, as the page route already does;
+- `_sheet_page_url` takes a character and builds the page from it;
+- the first hand-written line **starts the sheet**, with the hand-submitted source, an empty remainder
+  and revision 0. The ownership rule is unchanged, and stays one implementation shared by `write_sheet`
+  and the hand writer both (`owning_dossier`): a sheet belongs to a dossier (BD1), and a character
+  with no dossier is refused rather than given a sheet with no owner, because the row would be
+  unowned and unreachable;
+- the editor renders for the owner whenever the sheet is editable — sheet or no sheet — and the
+  lookup stops asking for a sheet, because looking a design up is about the compendium and never was
+  about the sheet.
+
+**The wart is recorded, not renamed here.** The path segment stays `sheet/<int:sheet_pk>/` and now
+carries a character's pk in the editor family too, which is what the page family has always done with
+it. One sweep can rename both families together; the middle of a bug fix is the wrong place to do it.
+
+### 70.4 Pins (five)
+
+1. A character with a dossier and no sheet: the page renders the editor, and the add form's action
+   addresses the character.
+2. A POST to add on a sheetless character starts the sheet — source `hand_submitted`, empty
+   remainder, revision 0 — and lands one row.
+3. **The answer to a write resolves when the sheet's pk differs from the character's.** Built by
+   creating two characters and giving the second one a sheet, so the sheet's pk is the first
+   character's: the pin asserts the page it redirects to is there. This is the pin that fails today.
+4. The `?q=` lookup answers with no sheet.
+5. A character with no dossier is still refused by the writer, and `store_document` still keeps its
+   document in `raw_data` until it has one.
+
+### 70.5 Not in this slice
+
+Renaming the `sheet_pk` parameter. Giving a sheet with no character — a location's or a polity's
+(BD1 allows one) — an embed page of its own: this family is character-keyed and stays so until there
+is a page to key it to. The vendored bundle failing to mount on a document it cannot read
+(`[meshnet-embed] could not mount … reading 'data'`) is the bundle's own payload contract and needs a
+real production document to judge, which this database does not have. And linking a hand-written line
+to a compendium design of the same name remains the promotion verb's business (D74).
