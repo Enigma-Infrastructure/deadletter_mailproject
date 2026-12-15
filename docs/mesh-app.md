@@ -6587,3 +6587,31 @@ location's); per-participant rendering.
 **The writer and the merge rule, with no UI**: `add_line`, `update_line`, `remove_line`, the marker handling,
 the notes `write_sheet` returns, and pins 1-3 and 5-6. **Slice two** is the form on the sheet's page plus the
 design lookup, which is where Q1 and Q3 are spent.
+
+### 63.10 The decisions (2026-12-14, D74)
+
+The user's answers, verbatim, and what they settle.
+
+* **Q1, where the form lives** — *"Err - I bet on the sheet's own page as an editor button is the best
+  option. As that allows each fork/parallel sheet on the timeline be directly adjusted/tweaked"*. So an
+  **editor button on the sheet's own page** rather than an editor URL of its own, and the reason is the
+  timeline: the same affordance should be reachable for each state the timeline shows, not only for the sheet
+  as it now stands.
+* **Q2, what one interaction writes** — one line at a time.
+* **Q3, how a design is found** — a lookup by name, widened by the user's note: *"A lookup field - that can do
+  name/pack/search"*. One field with three ways in: the design's name, its pack, and free search.
+
+**The one thing Q1 implies that slice two has to settle.** An editor button on a *revision's* page can mean
+two different writes, and the model does not allow them equally.
+
+* **Branch from the state.** The form opens holding that revision's document, the person tweaks it, and the
+  save is a *new* revision. The history stays readable, the old state keeps its own terms, and what the person
+  sees is what they are editing. This is what `SheetRevision`'s docstring asks for: "a state has to be
+  readable on its own terms years later".
+* **Rewrite the state.** The stored revision's document is edited in place. Rejected, and not on taste:
+  `changes` is the diff that makes the *previous* state recoverable (`sheet_embed_service.py:454`), so
+  rewriting one state makes the next state's account of what happened a lie.
+
+Recorded rather than settled here because it belongs to slice two, where the button is drawn. **Slice one is
+the same writer under either reading** — it writes rows and advances the revision — and which state the form
+happened to open holding is not a fact the writer needs.
