@@ -406,6 +406,28 @@ record with real rows, or a declaration that points at vendored pack content; **
 character, per narrative, per site, or ambient; **(c)** what "adjacent data sources" means for search —
 a declared ordering, or a tag/kind match. *Decides: user.*
 
+**Amended 2026-12-16, measured -- and the direction it argues for.** The naming half of Q19 is now a
+number. The sheet's namer reads `fixtures/meshnet-pack-designs.json` (839 bare Foundry keys) through
+`_lookup_design_name_by_key`; the table holds **2,906** rows; **exactly 840** of them are nameable,
+and those 840 are exactly the rows whose `source` is `meshnet`. The other **2,066** are invisible to
+it -- **1,042** seeded book rows (`bubz-ep2e`) and **1,024** corpus rows (`custom`, the compendium
+import). The sheet can therefore name what MeshNet's export listed and **nothing else, including none
+of our own curation**; a design added from the catalogue lookup whose trailing key is not one of the
+839 renders as `Gear (unnamed ...cook)` with no points. The lookup's own docstring -- *"this only
+finds designs a sheet could name"* -- is false, and its author wrote that by hand.
+
+That measurement is what decides the shape of option **(a)**, which is the option this document has
+been pointing at all along. Rebuilding the bundled fixture from the table would make the *export* the
+master and our rows a copy of it, which is the dependency Q19 exists to remove; reading the table at
+name time puts the authority in our rows and leaves MeshNet as a **format** -- the document contract
+and the vendored component stay the sheet's wire and its editor, and importing a pack is a border
+crossing rather than a prerequisite for a name. The errata case settles the same question from the
+other side (`docs/ep2-content-import.md` section 18.3): a design printed in two books with a different
+final line needs rows we can edit, and a generated fixture cannot carry a correction without being
+regenerated.
+
+*Decides: user.*
+
 **Q8 — The play document.** The whole situation (a `SoloSimulspaceExportedModel`-shaped document
 with a revision marker) is not stored; only the situation row, its cast and its tests are. This is
 the join between this layer and `sheet-lifecycle-model.md`. *Decides: user.*

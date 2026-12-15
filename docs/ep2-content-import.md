@@ -1088,3 +1088,119 @@ What that makes possible, and what it does not:
 - The door's blast radius is the whole design-pack surface, not just the corpus: `can_edit_design_pack`
   gates every edit to an official pack, and widening it changes who may rename a book pack's rows.
   Which accounts get the key is part of the same decision, and it is not taken here.
+
+## 18. Brief -- the official-pack door and the errata case (D90, 2026-12-16)
+
+The route was decided in section 17.7; this is the build. Ari gave the reason with it: *"Especially
+since I'm discovering moments in the compendium where we will need nuance/corrections/errata
+functionality."* -- and an example, which section 18.3 measures. The naming question he raised in the
+same breath is answered where it belongs, in the 2026-12-16 amendment to `docs/play-layer.md` Q19.
+
+### 18.1 What the door is today (measured 2026-12-16)
+
+`can_edit_design_pack` (`design_pack_service.py:182`) has three states, not two:
+
+```
+if pack.slug == DesignPack.TIER_SPACEMARCHES:   # "spacemarches"
+    return bool(user.is_staff)
+if pack.is_official:
+    return False                                # the door section 17.7 is about
+return pack.owner_id == user.id or bool(user.is_staff)
+```
+
+- The project's own pack (`spacemarches`) is **already open to staff**, so "an official pack nobody
+  may edit" is not the whole story.
+- Every other official pack refuses everyone, staff included.
+- An unofficial pack belongs to its owner, or to staff.
+
+The guard sits **before** the write in both write paths: `create_or_update_custom_entry` calls
+`ensure_can_edit_design_pack` and only then `persist_custom_entry` (`design_pack_service.py:370`), and
+`ep2_csv_service` asks the same question at `:425` and `:439`. The code's answer is consistent. A
+third route is not guarded: `Ep2EntryAdmin` (`admin.py:237`) lets a **staff** account edit any row in
+any official pack, because Django's admin never asks this question.
+
+### 18.2 What the ask assumes that is not true
+
+The ask assumes the official packs are where the corpus is going. They are already where it is. All
+**2,906** rows in the dev database sit in an official pack -- six `DesignPack` rows exist and **all
+six are `is_official=True`**:
+
+| source | rows | what it is |
+|---|---|---|
+| `meshnet` | 840 | the vendored pack export (`seed_meshnet_data`) -- the sheet's only naming oracle |
+| `bubz-ep2e` | 1,042 | the vendored book fixture (`seed_ep2_data`) |
+| `custom` | 1,024 | **the corpus, and our own curation** |
+
+The 1,024 custom rows were written inside a **0.7-second window on 2026-12-15 03:56**, carry
+`created_by = ari_check` -- an account that is **neither staff nor a Storyteller** -- and their
+`entry_id`s begin `ep-crb:` 743, `ep-copt:` 271, `ep-mult:` 7, `ep-flexbot:` 3. Their packs were
+created at different times (`ep-crb` and `ep-copt` on 2026-12-13, `ep-mult` and `ep-flexbot` on
+2026-12-15 04:10, *after* that write), so rows were re-parented by a later step and how they entered
+is no longer reconstructible from the code alone.
+
+**What follows for D90.** The door is a **policy about the interface's edit path**, not an integrity
+boundary. Opening it changes who may curate; it cannot let in what is already in.
+
+### 18.3 The errata case, measured
+
+Ari's example: the Character Options mental ware **Hypermesh Link** ends differently in *Multiplicity
+& Synthesis*:
+
+- CO: *"Hypermesh links act as a VPN (EP2) and function over the mesh (thought lag will disconnect you
+  from the group mind)."*
+- M&S: *"Forks of the same ego in the same hypermesh automatically merge in real-time (no tests
+  necessary) as long as they remain linked."*
+
+In the tree today:
+
+- **The table holds one row.** `ep-copt:hypermesh-link`, `source=custom`, `is_custom=True`,
+  `entry_type=ware`, `category=gear`, `reference="Eclipse Phase Character Options p. 128"`, and
+  `description` is a one-line summary -- *"Group mind-state, +1 Insight, can use Insight to borrow
+  skills."* The long text is not there; `system` carries the structured halves only (`acquisition`,
+  `category`, `complexity`, `wareCodes`, `wareType`).
+- **The corpus holds the CO printing.** `ep2e_gear.csv` (544 rows, 59 columns) has it at page 128 with
+  a **1,830-character** `long_description` that ends in the CO line above.
+- **The M&S line has no home.** `ep-mult` exists as a pack with **7 rows**, all sleights (`Conjoin`,
+  `Possess`, `Remote Targeting`, `Swarm Aid`, `Swarm Mind`, `Swarm Power`, `Synchroneity`, all at
+  p. 14), and every one of their `description` fields is **empty**.
+- **Two printings is a shape this catalog already has.** **20 names appear in more than one book
+  pack** -- `courier`, `memory artifact`, `mimic` and `rover` in both `ep-copt` and `ep-crb`, and
+  fourteen more pairing `ep-crb` with `ep-crb-storyteller` -- and the lookup tells them apart by
+  naming each result's pack.
+
+So the missing piece is not a place to put it: the precedent is **a row per printing**, and an errata
+line is one more difference between two rows. What is missing is (a) the door to write the second row,
+and (b) a way for a row to say *which printing* it is beyond a `reference` string a human typed --
+for a reader, for the lookup, and for whatever decides which printing the table in play uses.
+
+### 18.4 What this needs from you
+
+1. **Who holds the key.** Staff only; staff and Storytellers; or a per-pack curator. The alternative
+   the code already contains is `owner` -- and all six packs have `owner = None`, so a per-owner rule
+   has nobody to name until packs have owners.
+2. **The blast radius.** `can_edit_design_pack` gates every edit to an official pack -- renaming a
+   book row, changing its category, its points, its storyteller-only flag -- not only the corpus's
+   imports.
+3. **The errata shape.** A row per printing (the precedent, and it needs no model change), or one row
+   carrying per-source text (a new shape on `Ep2Entry`, or a child table).
+
+### 18.5 What I would build, pending those three
+
+With (1) answered as staff and Storytellers and (2) accepted as the blast radius, the change is small
+and stays inside the existing vocabulary: widen the `is_official` branch to the same rule the
+`spacemarches` branch already uses, keep `owner` as the third state, and make the *report* the point
+-- the import and the create/update path should say which pack, which account and what changed,
+because the door's risk is a silent rewrite of a book row. The pins are the ones section 17.6's merge
+rules already put in place, plus one per account class asking the question directly.
+
+With (3) answered as a row per printing, D90 is the door alone: the second row is data, and the corpus
+holds the text for one printing while Ari holds the other. With (3) answered as per-source text, D90
+grows a model change and a migration, and the sheet's own reading of "which printing applies" becomes
+part of the question -- because a sheet that names `ep-copt:hypermesh-link` has no way to say "the M&S
+line applies at this table".
+
+**The naming seam points the same way.** The sheet's namer can name exactly the 840 `meshnet` rows and
+none of the 1,042 seeded book rows or the 1,024 corpus rows, so the site cannot name our own curation
+(`docs/play-layer.md` Q19, amended 2026-12-16). Both questions resolve the same way: the rows in our
+table become the authority for what a design is called and what it says, and the vendored MeshNet
+export goes back to being what it is good at -- a pack format to import from and export to.
