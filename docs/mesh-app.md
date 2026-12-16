@@ -10567,3 +10567,77 @@ decision this lane still owes, and it is now concrete rather than abstract.
 Dev DB left holding the walk's evidence: Editor Probe, dossier pk 60, sheet pk 56, 4 lines, 6
 revisions, owned by `st_probe`. No code, fixture, bundle, service or production branch was touched,
 and nothing was pushed. The suite was not run: no source file changed.
+
+## 104. Brief -- D98: the editor's line list names the design the table already has (2026-12-16)
+
+### 104.1 What the walk found
+
+§103.3: the editor's own line list is a fourth naming surface, and for a line added from our own
+lookup it draws the **uid**. Row 4034 -- `entry_id` NULL, reference `ep-crb:activeSkill:a0JqaPCfT0B5KYDp`,
+label the reference -- while the summary pane on the same page names the same row **"Athletics"** at
+read time.
+
+### 104.2 Why, read from the code rather than guessed
+
+`dossier_sheet_line_add` posts the picked design as `reference` and no name (`views.py:2180`,
+`payload={}`). `_store_hand_row` then sets `line.entry = resolve_entry(row["reference"])`
+(`sheet_embed_service.py:692`), and `sheet_lines` (`sheet_embed_service.py:784`) shows the stored name,
+else re-resolves the reference, else **falls back to the reference itself**. So a line whose reference
+does not resolve cannot be named by any surface that reads the row -- while the summary's "Athletics"
+comes from a *different* resolver, D90/D91's uid namer, which asks our table by uid.
+
+`resolve_entry` -> `_candidate_keys` (`sheet_entry_service.py:467`) tries exactly two spellings of a
+reference: its **last** segment, and its **last two** joined. Our table's own id for such a row is
+`pack:type:key` (`ep-crb:activeSkill:a0JqaPCfT0B5KYDp`); a document's uid is `type:pack:key`
+(`activeSkill:ep-crb:a0JqaPCfT0B5KYDp`). A three-part reference, two candidates, and neither is
+either. The verbatim reference is never tried either, so even a reference that **is** the entry_id
+fails -- measured: `ep-crb:activeSkill:khr3C0kH7SAhmmco` names the row "Research" and resolves to
+nothing.
+
+### 104.3 The measurement
+
+Every distinct reference on the dev DB's sheets -- **222** of them, **211** of them three-part:
+
+| rule | resolves | gained | lost to ambiguity |
+|---|---|---|---|
+| today (`_candidate_keys`) | **77** | -- | -- |
+| + the reference verbatim, + `parts[1]:parts[0]:parts[2]` for a three-part one | **196** | **119** | **0** |
+
+Zero lost is the point: the added spellings are exact spellings of the *same* uid rather than
+near-matches, so "exactly one answer or nothing" is untouched. The **26** that still do not resolve are
+honest absences: the six aptitude codes (`cog`, `int`, `ref`, `sav`, `som`, `wil`), four rows whose key
+names no design we hold (`tech:ep-crb:ep-crb-futura` and three siblings), and three probe values
+earlier walks wrote (`skillPack:ep-crb:bg`, `sleight:ep-crb:y`,
+`knowSkill:ep-crb:notARealDesignKey`).
+
+### 104.4 The change
+
+`_candidate_keys` gains two spellings and keeps its rule. Nothing else moves: `resolve_entries` stays
+the one place the rule lives, the docstring's "exact or nothing" stands, and no fallback that matches
+*almost* a key comes back.
+
+### 104.5 The pins -- they ask the surfaces, not the resolver
+
+`spacemarches/test_line_resolution.py`:
+
+1. A hand line added with the exact reference our own lookup posts (`ep-crb:activeSkill:<key>`) -- the
+   **row** links (`entry_id` set) *and* `sheet_lines` labels it with the design's name rather than the
+   reference. Assert the line list, because that is the surface D91 never asked.
+2. A document's uid shape (`activeSkill:ep-crb:<key>`) links the same row.
+3. Ambiguity still refuses: a reference whose spellings answer to two different rows resolves to
+   nothing -- the rule the docstring defends, pinned so the widening cannot erode it.
+4. Non-vacuity: remove the two spellings and re-run; the count of failures is recorded, and the file is
+   restored by copy (never `git checkout`).
+
+Only the modules that touch resolution are run, per Ari's standing instruction.
+
+### 104.6 Deliberately not in this slice
+
+- **The backfill.** The 119 newly-resolvable references name rows already written without a link.
+  `sheet_lines` resolves on read, so no page changes; the FK stays NULL until a line is rewritten. A
+  `relink` verb in `resummarise_characters`' shape is the follow-on, and it is a decision rather than a
+  consequence of this rule.
+- **The fallback itself.** When a reference names nothing, the line list still shows the reference.
+  §103.3 records it; a placeholder instead is a display policy this slice does not take.
+- **§103's other findings** -- the duplicate labels, an aptitude template arriving as a skill line, and
+  the empty-points revision -- each stand on their own.
