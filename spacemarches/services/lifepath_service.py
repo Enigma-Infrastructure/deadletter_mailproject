@@ -1478,6 +1478,18 @@ def finalize_and_export_session(
     sheet = compute_final_sheet(state)
     effective_user = user if (user is not None and getattr(user, "is_authenticated", False)) else session.user
 
+    # D96 (2026-12-16): background and career are two-level lifepath tables. The pack the
+    # corpus names is the parent group (Freelancer, Scientist); the rolled sub-table entry
+    # (Self-Reliant, Field Scientist) is the detail inside it. The bridge resolves only the
+    # group, so hand that to pointBuy while leaving the rolled sub in lifePath.sheet and in
+    # the human-readable summary. Sessions with no group keep the old label as a fallback.
+    skill_pack_labels = (
+        ("background", state.get("background_group") or state.get("background_sub")),
+        ("career", state.get("career_group") or state.get("career_sub")),
+        ("interest", state.get("interest")),
+        ("faction", state.get("faction")),
+    )
+
     gen_char = session.generated_character
     # Build MeshNet-compatible raw_data + full lifePath payload
     raw_data: dict[str, Any] = {
@@ -1517,12 +1529,7 @@ def finalize_and_export_session(
             },
             "skillPacks": {
                 k: {"customName": v}
-                for k, v in (
-                    ("background", state.get("background_sub")),
-                    ("career", state.get("career_sub")),
-                    ("interest", state.get("interest")),
-                    ("faction", state.get("faction")),
-                )
+                for k, v in skill_pack_labels
                 if v
             },
         },

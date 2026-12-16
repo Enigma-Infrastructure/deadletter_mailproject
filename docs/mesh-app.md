@@ -9941,3 +9941,62 @@ Two things this brief does **not** decide:
 No code, pins, suite run, re-seed, re-finalize, client-bundle change or live walk. The browser
 pane exposed no tab in this session (`getTab` timed out), so a surface walk is not available and a
 pin alone must not be mistaken for one. Nothing pushed; `production-readiness` untouched.
+
+## 95. D96 -- the lifepath bridge resolves the pack, not the rolled detail: as-built (2026-12-16)
+
+94 chose the level; this is the slice. One behavior changed in one file, plus a new pin module.
+
+### 95.1 The change
+
+`finalize_and_export_session` (`lifepath_service.py:1470`) now builds one `skill_pack_labels`
+tuple for the point-buy half: `background` and `career` take `state["background_group"]` /
+`career_group` first, falling back to the old `*_sub` value for a session that never carried a
+group; `interest` and `faction` are unchanged, because their rolled title is already the pack
+name. The bridge (`_find_skill_pack_option`, `character_sync_service.py:916`) and
+`normalize_life_path_raw_data` were not touched.
+
+The rolled detail is not lost. `lifePath.sheet` still holds `Freelancer — Self-Reliant` and
+`Scientist — Field Scientist`, and the stored `summary.skill_packs` still reads `Self-Reliant`
+and `Field Scientist` -- that is the player-facing record of what was rolled. What changed is the
+*pack identity* handed to the client: for the walk's character state it would now be
+`skillPack:ep-crb:Svfo2Tm1kwBhQuRN` (Freelancer) and
+`skillPack:ep-crb:fqd83y1tGIajMFf1` (Scientist), beside the existing Async and Hypercorp uids.
+
+### 95.2 The pins
+
+`spacemarches/test_lifepath_pack_bridge.py`, **3**, each on the payload a client is handed
+(`serialize_generated_character(..., include_raw=True)["raw_data"]`) or on the stored document:
+
+- all four slots reach the client as design uids, compared against the choices the bridge calls;
+- the stored `lifePath` carries no `unmatched_packs` -- success is the key's **absence**, because
+  `normalize_life_path_raw_data` drops empty audit keys -- and the two-level sheet text survives;
+- a hand-edited session with `background_group=""` and `career_group=""` keeps its old labels and
+  is still reported unmatched, so no character silently gains a pack it never rolled.
+
+**Non-vacuity: two failures.** Reverting the two group lookups to the subs in a Temp copy made
+the four-slot pin fail with two missing uids and the audit pin fail with
+`{'unmatched_packs': {'background': 'Self-Reliant', 'career': 'Field Scientist'}}`. Restored from
+the copy; `py_compile` clean.
+
+### 95.3 Verified
+
+Full suite on this tree, both shapes, counts taken from each run's own output:
+
+- `manage.py test --parallel auto` -- **2210 tests, OK** (skipped=1, expected failures=1), 115.701s.
+- `manage.py test` (serial, frozen tree) -- **2210 tests, OK** (skipped=1, expected failures=1),
+  813.524s.
+
+### 95.4 Not done, and why
+
+- **No live walk.** The browser pane exposed no tab this session (`getTab` timed out), so the
+  client-rendered names were not re-checked on a surface. The pins ask the payload, which is as
+  far as evidence goes here; 91.4's warning about a pin passing while the component draws nothing
+  still applies to the separate D93.1 gap.
+- **Character 58 and revision 1 were not re-finalized.** They keep `unmatched_packs` as the D95
+  walk's evidence. No backfill command was added; an existing lifepath character reaches the new
+  behavior only when its session is finalized again.
+- **D93.1 untouched.** `packs` remains empty for lifepath characters, so the hub's `???` for the
+  four lifepath names is unchanged. This slice resolves a design identity; it does not embed one.
+- **Regional / the seven non-pack faction rows, the sub-strain bundle, the Rep pass and the
+  errata** are not in scope. No fixture, DB seed, bundle or production branch was touched;
+  nothing was pushed.
