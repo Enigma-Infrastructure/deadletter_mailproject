@@ -9682,3 +9682,73 @@ trap. The customs remain blocked on Ari's content, not on this finding.
 - Measured the fixture (16/16 slots, 48 uids, no embedded skillPack design) and the dev DB
   (48/48 rows with the right `skillPackType`) read-only, through the project venv.
 - Appended this section and the dated correction to 90.5. Nothing else in the checkout moved.
+## 91. D95 -- the lifepath pass: brief
+
+Ari: *"Lifepath would be ideal - since we have all the pieces for that for a refresh/pass."*
+
+### 91.1 What the request assumed, and what is true
+
+The request assumes the pieces are in place. They are. The assumption that does not hold is the
+other one -- that the material has to be *made*. It does not.
+
+| the piece | measured |
+|---|---|
+| the fixture | `spacemarches/fixtures/ep2e_lifepath_tables.json`, 899,624 bytes, **74 tables / 1,617 entries** |
+| the seeder | `seed_lifepath_data` -- `--fixture`, `--dry-run`, `--create-only`, `--overwrite-custom`; preserves `is_custom` |
+| the services | `lifepath_service.py` 1,693 lines, `lifepath_parser.py` 1,539, `lifepath_import.py` 270, `discord_lifepath.py` |
+| the surface | `lifepath_views.py` 523 lines, **10 routes** under `/spacemarches/lifepath/` -- index, start, wizard, roll, choice, skip, reroll, gear-packs, overflow, finalize, export |
+| the pins | **84** across six modules -- `test_lifepath.py` 19, `test_lifepath_bypass.py` 17, `test_dossier_lifepath.py` 16, `test_lifepath_overflow.py` 13, `test_lifepath_web.py` 11, `test_lifepath_fixes.py` 8 |
+| the deploy | `docs/ec2-deployment-guide.md:80` runs `seed_lifepath_data --create-only` |
+| **this dev box** | `LifepathTable` / `LifepathEntry` / `LifepathSession` = **0 / 0 / 0** |
+
+So the pass is not a conversion. It is a load, a walk and a reconciliation. And the dev box is the
+empty one: the guide seeds production, and nothing has ever seeded this checkout.
+
+### 91.2 The shape of the fixture
+
+```
+package     7   starting-flex, aptitude-template, native-tongue, background-path,
+                career-path, interest, faction
+subtable   26   background-colonist .. background-uplift (10), advanced-age,
+                career-academic, career-covert-op, career-enforcer, ..
+event       9   youth-event, age, pre-fall-event, fall-event, post-fall-event,
+                firewall-event, gatecrashing-event, crime-event, story-event
+gear_pack   2   gear-pack-campaign, gear-pack-profession
+reference  30   random-motivations, morph-type, morph-{biomorphs,pod-biomorphs,
+                uplift-biomorphs,synthmorphs,infomorphs,flexbot-modules,axles},
+                sleight-type, watts-macleod-strains, psi-{chi,gamma}-sleights, disorders
+```
+
+`sort_order` runs 10 to 740, and every table's `step_number` is `null` -- the fixture carries the
+order, not the step, so which step a table belongs to is the wizard's business.
+
+### 91.3 What the pass is
+
+1. **Load it.** `seed_lifepath_data` on the dev box, then once more with `--create-only`: on a
+   loaded database it must report nothing to do, which is the idempotency the deploy depends on.
+2. **Measure what landed** -- 74 / 1,617, by category, and that the two tables the wizard names by
+   slug (`gear-pack-campaign`, `gear-pack-profession`) are present and `is_active`.
+3. **Walk the surface** as a player, signed in as a non-staff account: `/spacemarches/lifepath/`,
+   start, Steps 1-15, finalize, export. This checkout has never done it, so the walk is the first
+   evidence the wizard runs on the shipped fixture and not only on tables the suite builds.
+4. **Reconcile the two representations.** The lifepath material is in the tree twice: these 74
+   tables, and the corpus's `ep2e_{backgrounds,careers,interests,factions,gear_packs}.csv`, which
+   D88 already brought in as **56 `skill_pack` rows** carrying `system.skillPackType`. The pass
+   measures whether they agree -- a `background-freelancer` subtable against the corpus's
+   `Freelancer` -- and records which one a character is built from.
+5. **Record** the as-built in 92, with counts taken from the commands that ran.
+
+### 91.4 What the pass is not
+
+- Not a converter. Nothing new is parsed.
+- Not a rename of the corpus rows.
+- Not a change to the wizard, the services or the pins. If the walk finds something broken it is
+  recorded, and taken as its own slice.
+- Not production. Nothing is pushed, and `production-readiness` is not touched.
+
+### 91.5 The question this pass answers
+
+The premade characters carry their lifepath as *names on `skill_pack` rows* -- `Background:
+Freelancer`, read from the sheet's own document. A lifepath-built character will carry it as *a
+session and its rolls*. Whether those are one fact in two tables or two facts is what step 4
+measures, and it is the same question D93.1 would have answered from the other side.
