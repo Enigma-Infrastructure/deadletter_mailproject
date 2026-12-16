@@ -10166,3 +10166,83 @@ slot; its `name` equals the table name as a `plain` object. This is the shape 96
   browser walk once, then ran both full-suite passes without editing the tree.
 - Appended this section, then committed only the fixture, its pin module and this record to
   `main`. No other path was staged; nothing was pushed.
+
+## 98. D93.1's surface question, closed from source (2026-12-16)
+
+This heartbeat continues the D93 / D93.1 / D95 / D96 thread. The browser pane exposed no
+tab again (`getTab` and `newTab` timed out with code 23; `listTabs` returned `[]`), so no
+live walk was possible. This section closes the *hydration* half of 96.5 from the vendored
+resolver: the chain from a slot's uid to a detail row's text is fully determined by source,
+and the text D93.1 embeds satisfies every gate on it. Nothing changed in the checkout except
+this record -- no code, fixture, seed, dev-DB row or bundle was touched. Nothing was pushed;
+`production-readiness` untouched.
+
+### 98.1 The chain, symbol by symbol
+
+Read from `spacemarches/static/spacemarches/meshnet-embed/meshnet-stats.js` (offsets from this
+tree; the bundle is 2,314,373 bytes on 27 lines, so it is minified):
+
+- `EK.fromString` (~305,741): `fromString(e){let t=e.indexOf(`:`),n=e.lastIndexOf(`:`)+1;
+  return EK.build({designKey:e.slice(n),packId:e.slice(t+1,n-1),type:e.slice(0,t)})}`.
+  The fixture's `skillPack:ep-crb:Svfo2Tm1kwBhQuRN` therefore parses to
+  `{type:"skillPack", packId:"ep-crb", designKey:"Svfo2Tm1kwBhQuRN"}`.
+- `R9.getResolvedDesign` (~1,985,646): `byPack.get(e.packId)?.get(e.designKey)`, accepted only
+  when `?.type === e.type`; `byPack` is built (~1,985,450) keyed by pack id then design key.
+- `l0`, the skill-pack instance (~450,291): `get skillPackType(){return this.design.skillPackType}`.
+  The four `skillPacks` getters (~454,416) wrap `t.skillPacks.nodes[slot]` in `l0.create` and
+  return it only when `skillPackType === slot` (Background / Career / Interest / Faction).
+- `extractEgoDesignData` (~460,254) builds `details` with `[Xi.Background]: t?.design.name`
+  and likewise for the other three slots.
+- `resolve.plain` (fn `a`, 96.2) returns `t?.value` literally for a `plain` object and
+  translates only `msgPlain`; the detail renderer draws a row when that value is non-empty
+  (91.2).
+
+### 98.2 The payload satisfies every gate
+
+On `dante`, `pointBuy.skillPacks.background.design.uid` is
+`skillPack:ep-crb:Svfo2Tm1kwBhQuRN`, and
+`document.packs.ep-crb.designs.skillPack.Svfo2Tm1kwBhQuRN` is
+`{"name":{"type":"plain","value":"Freelancer"},"skillPackType":"background","type":"skillPack"}`
+(97.2 measured this on all sixteen). So:
+
+| gate | source | D93.1's payload |
+|---|---|---|
+| uid parses to a design identifier | `EK.fromString` | `type:skillPack`, `pack:ep-crb`, `designKey:<hash>` |
+| design found by pack + key, type matches | `getResolvedDesign` | embedded at `designs.skillPack[<hash>]`, `type:"skillPack"` |
+| instance answers the slot | `l0` / `skillPacks` getter | `skillPackType === slot` |
+| name resolves to literal text | `resolve.plain` | `{"type":"plain","value":<table name>}`, non-empty |
+
+The four detail rows' input is therefore non-empty plain text from our table, by construction.
+This is the hydration question 96.5 left open, answered from source: the resolver's keys and
+D93.1's embed keys are the same three segments of the same uid, and the name form is the one
+the resolver reads literally.
+
+### 98.3 What this proves, and what it does not
+
+- It proves the *resolution chain*, not a *draw*. 90.2 observed the client bundle resolve
+  designs from the same type-nested payload (the aptitude badge and cost on the skill rows),
+  so the nested-by-type `designs` object is flattened into the flat `M.Collection` the pack
+  model expects (`DesignPack.designs`, ~443,441); D93.1's `skillPack` entry sits in that same
+  object and is treated the same way. No new design shape is introduced.
+- It does not replace a walk. A screenshot of the four detail rows on a premade's hub is
+  still the only surface evidence, and it remains unavailable here (the instrument trap,
+  six recorded cases: a pin answers the payload, not the component). No surface claim is
+  made from this section alone.
+- Ari's fix choice (90.5: fix our fixture / change the vendored bundle / go on to the
+  customs) is still not taken. D93.1 implemented option one for review; this section says
+  what that option's chain looks like in the bundle, not that the option is accepted.
+  Character 58's `unmatched_packs`, Regional, the sub-strain bundle, the Rep pass and the
+  errata are untouched.
+
+### 98.4 Work record for this heartbeat
+
+- Tree clean at `cfb06a5` (main, 105 ahead of `origin/main` at `1a6dc91`, nothing pushed).
+  Only the dev server started 20:34 the previous evening (PIDs 19652/25524, one MSYS nohup
+  launch); no fresh `manage.py`, so no peer session was mid-slice.
+- Confirmed the browser is unavailable: `getTab` timed out (code 23), `listTabs` returned
+  `[]`, `newTab` timed out (code 23). The walk first attempted in 91.4 is still open.
+- Read-only dev-DB check: 16 premades, 16/16 with embedded skillPack designs, 64/64 lifepath
+  slots with an embedded design, one revision each -- the fixture change is already live on
+  the dev database, so no backfill or re-seed was needed.
+- Read the vendored resolver chain (98.1) and the fixture's payload shape (98.2). Appended
+  this section; nothing else in the checkout moved.
