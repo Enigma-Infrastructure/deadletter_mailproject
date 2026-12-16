@@ -128,26 +128,27 @@ def _value(value: Any) -> str:
     return str(value)
 
 
-def _design_name(uid: Any) -> str:
+def _design_name(uid: Any, names: dict[str, str] | None = None) -> str:
     """The name of a design reference, or "" when this server cannot name it.
 
     D90 (2026-12-16): the uid goes to the resolver whole, not only its key, so this and the sheet
     answer from one place rather than two.
 
-    **What the rail does not have yet.** The resolver can answer from our table, but the table's
-    index is not handed to the rail -- its naming runs through seven `_rule_*` functions, and D90
-    wired the sheet's read path only. So a rail summary still names from the bundled export alone.
-    Recorded in `docs/ep2-content-import.md` section 18.8 rather than left to be discovered.
+    D91 (2026-12-16): ``names`` is the table's index, handed down from the caller that has a
+    database to read it from. Before this the rail named from the bundled export alone, so a
+    corpus row read as "a trait" on the sheet and as "an unnamed trait" in the rail -- two surfaces
+    of one character disagreeing about the same design. The index is threaded down the seven rules
+    rather than fetched here, so this module stays free of the database.
     """
-    return design_name_by_uid(str(uid)) or ""
+    return design_name_by_uid(str(uid), names=names) or ""
 
 
-def _subject(uid: Any, collection: str) -> str:
+def _subject(uid: Any, collection: str, names: dict[str, str] | None = None) -> str:
     """What to call one collection entry: its name, or an honest description of it."""
-    return _design_name(uid) or f"a {_COLLECTIONS.get(collection, 'entry')}"
+    return _design_name(uid, names) or f"a {_COLLECTIONS.get(collection, 'entry')}"
 
 
-def _describe_path(path: str) -> str:
+def _describe_path(path: str, names: dict[str, str] | None = None) -> str:
     """A path in the schema's own words, for a change no rule read."""
     if path in _SIMPLE_PATHS:
         return _SIMPLE_PATHS[path]
@@ -161,13 +162,13 @@ def _describe_path(path: str) -> str:
             # the key it arrived as. A design key printed raw is the uid-in-the-reader's-face this
             # module exists to avoid, and an unnamed aptitude is not a reason to make an exception.
             return _APTITUDES.get(str(match.group("uid")).lower(), "an aptitude")
-        return f"{_subject(match.group('uid'), collection)} ({_COLLECTIONS.get(collection, collection)})"
+        return f"{_subject(match.group('uid'), collection, names)} ({_COLLECTIONS.get(collection, collection)})"
     if path.startswith("lifePath."):
         return f"the source record ({path.split('.', 1)[1]})"
     return path or "the whole document"
 
 
-def describe_change(change: dict[str, Any]) -> str:
+def describe_change(change: dict[str, Any], names: dict[str, str] | None = None) -> str:
     """One delta as a fact: ``Fray: 30 -> 40``.
 
     Public because the rail shows unclassified changes to a reader, and a second implementation of
@@ -176,7 +177,7 @@ def describe_change(change: dict[str, Any]) -> str:
     op = change.get("op")
     if op == "truncated":
         return "the report was too large to store in full"
-    subject = _describe_path(str(change.get("path") or ""))
+    subject = _describe_path(str(change.get("path") or ""), names)
     if op == "added":
         return f"{subject}: gained {_value(change.get('after'))}"
     if op == "removed":
@@ -215,7 +216,7 @@ def _uid_of(change: dict) -> str:
 # ---------------------------------------------------------------------------------------------
 
 
-def _rule_mind_wiped(changes, document):
+def _rule_mind_wiped(changes, document, names=None):
     """Every ego trait gone, with none left standing: the model's word for it is a mind-wipe."""
     traits = _under(changes, "pointBuy.egoTraits")
     if not traits or any(c.get("op") != "removed" for c in traits):
@@ -229,49 +230,49 @@ def _rule_mind_wiped(changes, document):
     if point_buy.get("egoTraits"):
         # Something is still there, so this was an edit and not a wipe. Say what was lost.
         return [], changes
-    names = ", ".join(_subject(_uid_of(c), "egoTraits") for c in traits)
+    listed = ", ".join(_subject(_uid_of(c), "egoTraits", names) for c in traits)
     return [
         SheetEvent(
             key="mind_wiped",
             label="mind-wiped",
-            detail=f"Mind-wiped — every ego trait gone ({names}).",
+            detail=f"Mind-wiped — every ego trait gone ({listed}).",
             changes=tuple(traits),
         )
     ], _without(changes, traits)
 
 
-def _rule_sleeved_in(changes, document):
+def _rule_sleeved_in(changes, document, names=None):
     """A morph arrived: the model's own word for that is being sleeved into it."""
     added = [c for c in _under(changes, "pointBuy.morphs") if c.get("op") == "added"]
     if not added:
         return [], changes
-    names = ", ".join(_subject(_uid_of(c), "morphs") for c in added)
+    listed = ", ".join(_subject(_uid_of(c), "morphs", names) for c in added)
     return [
         SheetEvent(
             key="sleeved_in",
             label="sleeved in",
-            detail=f"Sleeved into {names}.",
+            detail=f"Sleeved into {listed}.",
             changes=tuple(added),
         )
     ], _without(changes, added)
 
 
-def _rule_left_a_morph(changes, document):
+def _rule_left_a_morph(changes, document, names=None):
     removed = [c for c in _under(changes, "pointBuy.morphs") if c.get("op") == "removed"]
     if not removed:
         return [], changes
-    names = ", ".join(_subject(_uid_of(c), "morphs") for c in removed)
+    listed = ", ".join(_subject(_uid_of(c), "morphs", names) for c in removed)
     return [
         SheetEvent(
             key="left_morph",
             label="unsleeved",
-            detail=f"Left {names}.",
+            detail=f"Left {listed}.",
             changes=tuple(removed),
         )
     ], _without(changes, removed)
 
 
-def _rule_skills(changes, document):
+def _rule_skills(changes, document, names=None):
     """A skill's rating moved, or the skill itself arrived or left.
 
     All three belong here rather than in the catch-all: spending rez on a new skill is the most
@@ -285,7 +286,7 @@ def _rule_skills(changes, document):
     claimed = []
     for change in _under(changes, "pointBuy.skills"):
         op = change.get("op")
-        name = _subject(_uid_of(change), "skills")
+        name = _subject(_uid_of(change), "skills", names)
         if op == "added":
             event = SheetEvent(
                 key="skill_gained",
@@ -320,7 +321,7 @@ def _rule_skills(changes, document):
     return events, _without(changes, claimed)
 
 
-def _rule_aptitudes(changes, document):
+def _rule_aptitudes(changes, document, names=None):
     moved = [c for c in _under(changes, "pointBuy.aptitudes") if c.get("op") == "changed"]
     events = []
     for change in moved:
@@ -337,7 +338,7 @@ def _rule_aptitudes(changes, document):
     return events, _without(changes, moved)
 
 
-def _rule_collection_entries(changes, document):
+def _rule_collection_entries(changes, document, names=None):
     """Every other collection entry, one event per change, named where a name is available."""
     events = []
     claimed = []
@@ -351,7 +352,7 @@ def _rule_collection_entries(changes, document):
         if op not in {"added", "removed", "changed"}:
             continue
         noun = _COLLECTIONS[collection]
-        subject = _subject(_uid_of(change), collection)
+        subject = _subject(_uid_of(change), collection, names)
         if op == "added":
             detail = f"Gained {subject} ({noun})."
             label = "gained"
@@ -376,24 +377,32 @@ _RULES = (
 )
 
 
-def events_for(changes: Iterable[dict[str, Any]] | None, *, document: Any = None) -> list[SheetEvent]:
+def events_for(
+    changes: Iterable[dict[str, Any]] | None,
+    *,
+    document: Any = None,
+    names: dict[str, str] | None = None,
+) -> list[SheetEvent]:
     """A change report as events, most meaningful first, with every delta accounted for.
 
     ``document`` is the state the changes arrived at. The deltas alone cannot tell an emptied
     collection from an edited one -- both are "entries removed" -- so the rules that need to know
     read the state itself, which every snapshot has by definition. A rule that needs the state
     declines when it is not given one, rather than guessing.
+
+    ``names`` is the table's index of design ids to names (D91). It is handed down, not fetched:
+    this module asks no question of the database, and the caller that has one hands the answer in.
     """
     pending = [c for c in (changes or []) if isinstance(c, dict)]
     events: list[SheetEvent] = []
     for rule in _RULES:
-        read, pending = rule(pending, document)
+        read, pending = rule(pending, document, names)
         events.extend(read)
     events.extend(
         SheetEvent(
             key=f"fact_{change.get('op') or 'changed'}",
             label="changed" if change.get("op") == "changed" else str(change.get("op") or "changed"),
-            detail=describe_change(change),
+            detail=describe_change(change, names),
             changes=(change,),
             kind=FACT,
         )

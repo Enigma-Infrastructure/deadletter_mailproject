@@ -8986,8 +8986,8 @@ Three naming paths, and D90 wired exactly one:
 | path | reaches | reads the table? |
 |---|---|---|
 | `sheet_render_service._design_name` (`:151`) | the sheet read view, the embed, the revision page | **yes** -- D90; `views.py:2023` and `:2328` pass `table_design_names()` |
-| `sheet_event_service._design_name` (`:131`) | the rail's summaries (`views.py:110` -> `sheet_history_service` -> `events_for` -> seven `_rule_*` -> `_subject`) | no -- the bundle's key only |
-| `character_sync_service.extract_point_buy_summary` (`:338`) -> `_extract_design_label` (`:280`) | the **export** (`:797` HTML and the markdown one), the hub's stats strip, `serialize_generated_character` (`:727`), the cross-domain sync (`character_cross_sync.py:184`), the Discord embeds | no -- the document's packs and `customName` only |
+| `sheet_event_service._design_name` (`:131`) | the rail's summaries (`views.py:110` -> `sheet_history_service` -> `events_for` -> seven `_rule_*` -> `_subject`) | ~~no -- the bundle's key only~~ **yes, as of D91** (section 86.6): the index is threaded down the six rules and the fact reader |
+| `character_sync_service.extract_point_buy_summary` (`:338`) -> `_extract_design_label` (`:280`) | the **export** (`:797` HTML and the markdown one), the hub's stats strip, `serialize_generated_character` (`:727`), the cross-domain sync (`character_cross_sync.py:184`), the Discord embeds | ~~no -- the document's packs and `customName` only~~ **yes, as of D91** (section 86.6): the summary asks the table, and an entry it cannot name is kept rather than dropped |
 
 The third is the one that fails **silently**. Its five collections are built as
 `if label: morphs.append(label)` (`:374`, `:382`, `:390`, `:398`, `:407`), so an entry nothing can
@@ -9043,6 +9043,79 @@ The items not taken in this pass, recorded so they stay decisions rather than ov
 scoped to one pack (needs a record -> pack relation; D70 first); which `EclipsePhaseCensus` model
 lives; the embed page for a character-less sheet; `LOGOUT_REDIRECT_URL`; the promotion verb (blocked
 on the seven read-only items); `CURATE THIS NODE`'s fog gate (D52, the hex-bingo lane).
+
+### 86.6 As built -- D91 (2026-12-16)
+
+Ari, 2026-12-16: *"Lets move forward with d91"*. All three naming paths read our table now, and the
+third one no longer fails silently.
+
+**What was built**
+
+- **One display resolver, three surfaces.** `character_sync_service.design_display_name(entry,
+  packs, uid, *, names=None)` is the order the sheet already used: the document's own name first
+  (`customName`), then our table, then nothing. `sheet_render_service._design_name` calls it, and so
+  do the summary's five collections. A uid is never returned as a name -- when nothing can name the
+  design the resolver says so by saying nothing.
+- **The rail carries the index.** `sheet_history(..., names=...)` hands it to `_state_line`, which
+  hands it to `events_for(changes, *, document, names)`, which hands it to the six rules and to the
+  fact reader. The rail module still asks no question of the database.
+- **The summary keeps what it cannot name.** Its five collections were built `if label:` -- an entry
+  nothing could name was *absent* from the summary, not unnamed. They are built now through
+  `_display_or_placeholder`, which falls back to the sheet's own placeholder words.
+- **The placeholder moved down, so both surfaces can say it.** `DESIGN_TYPE_LABELS`, `_humanize`
+  and `_placeholder_name` now live in `character_sync_service` and are re-exported by
+  `sheet_render_service`, which imports that module -- the reverse import would have been a cycle.
+- **The writer names at save time.** `save_generated_character`, `save_unclaimed_character` and the
+  cross-domain sync pass `table_design_names()` when they build the summary, so a character saved
+  from now on carries names the sheet also shows.
+- **`resummarise_characters`** rebuilds the summaries of characters saved before this slice: report
+  by default, `--apply` to write, `--character <pk>` for one -- the `reclassify_ep2_entries`
+  pattern. On dev it found **2** characters to rewrite (both were stubs) and wrote them.
+
+**The pins** -- `spacemarches/test_naming_paths.py`, **18** of them, each asking a *surface* rather
+than the resolver behind it: the resolver's order (4), the summary's keeping and naming (3), the
+rail's summary string (2), the stored summary and the two exports (3), the review page (2), the
+backfill (4).
+
+**Non-vacuity, five reverts** (each reverted, the pins counted, the tree restored): the resolver
+stops asking the table -> **7** failures; the writer stops naming at save time -> **4**; the rail
+stops carrying the index -> **1** (the rail's own pin, and only it); the summary drops what it
+cannot name -> **2**; the backfill's write path -> **2**.
+
+**The walk** (dev, :8812 -- as `walkthrough`, then as a Storyteller)
+
+- the sheet names the table's rows: "Freeq", "Autocook", and a new "Research" line added through
+  the catalogue lookup;
+- **the rail names what it describes.** The new save's line reads "Gained Research (skill)." where
+  before this slice it would have read "Gained a skill.";
+- the review page reads "Morphs: Alpiner" for a character written through the site's own writer;
+- the hub reads "State: Unscathed" -- the dev database had **no** `NarrativeCondition` rows, so every
+  record read "unscathed (not in the vocabulary)"; `seed_narrative_conditions --create-only` put
+  **14** rows in;
+- as a Storyteller: the **GM / Admin Roster** opens and lists **8** records site-wide (each with
+  "Open hub / Edit" and "Export MD"), and another player's *published* record shows its rail.
+
+**What the walk found that the pins did not say**
+
+- **The rail only names what the change's path carries.** A save that changes a *list* (gear) is
+  recorded as one change to the whole collection (`pointBuy.gear`), so the rail reports a fact and
+  names nothing. A save that changes a *keyed* collection (skills, morphs, traits) is recorded per
+  entry (`pointBuy.skills.<uid>`), and that is where the naming appears. The rail's naming is real
+  but narrower than the sheet's.
+- **A private sheet stays private from the table.** The Storyteller's view of a record carried no
+  rail until the sheet was published (`public_view`), while the hub said "Admin View" throughout.
+  That is `sheet_visibility`'s rule, not a gap in this slice.
+
+**Not built, deliberately**
+
+- The export paths still prefer the stored summary over a recomputed one, so a character saved
+  before this slice keeps its old labels until it is re-saved or the backfill runs. The backfill is
+  the answer; a display path that recomputed every time would be a second writer.
+- The corpus's rows still carry no **cost** -- `Ep2Entry` has no cost field -- so a sheet cannot
+  total a gear line from our table yet.
+- The Point-Buy cloud roster (the site's own `/spacemarches/characters/`) still lists *your* sheets.
+  The **GM / Admin Roster** on the dossier list is the site-wide one, and that is what the Storyteller
+  walk saw.
 
 ## 87. Brief -- D93: the premade characters, and the join they do not carry (2026-12-16)
 

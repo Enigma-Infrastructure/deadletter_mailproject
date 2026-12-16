@@ -1290,10 +1290,16 @@ name them" sentence is gone.
 
 ### 18.8 What D90 did not build
 
-- **The rail's summaries still name from the bundled export alone.** Their naming runs through
+- ~~**The rail's summaries still name from the bundled export alone.** Their naming runs through
   seven `_rule_*` functions in `sheet_event_service`, so the index would have to be threaded
   through all of them; neither the walk nor any page in play has needed it. The sheet's read path
-  -- the surface the walk measured -- takes the index.
+  -- the surface the walk measured -- takes the index.~~ **Closed by D91 (2026-12-16).** The index
+  is threaded down the six rules and the fact reader (`sheet_event_service.events_for(changes, *,
+  document, names)`), and `sheet_history` takes `names` and hands it down. The walk then read
+  "Gained Research (skill)." where it would have read "Gained a skill." See `docs/mesh-app.md`
+  section 86.6. **The third path -- the summary the export and the review page read -- failed
+  silently** (an entry it could not name was *absent*, not unnamed) and was closed in the same
+  slice; section 86.2's table is corrected in place.
 - **The door's blast radius is unchanged and unmeasured.** Every edit to a book pack is now open to
   staff and Storytellers, not only the corpus's imports, and `Ep2EntryAdmin` (admin.py:237) edits
   any official pack's row without asking this question at all.

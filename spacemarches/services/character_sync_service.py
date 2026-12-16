@@ -335,8 +335,16 @@ def _extract_design_label(entry: Any, packs: dict[str, Any]) -> str:
     return direct
 
 
-def extract_point_buy_summary(raw_data: dict[str, Any]) -> dict[str, Any]:
-    """Build a safe, lightweight display summary from a MeshNet Point-Buy v2 JSON payload."""
+def extract_point_buy_summary(
+    raw_data: dict[str, Any], *, names: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """Build a safe, lightweight display summary from a MeshNet Point-Buy v2 JSON payload.
+
+    ``names`` is the table's index of design ids to names (D91), for a caller that has a database:
+    with it, a collection entry this site holds a row for is named rather than dropped. Omitting it
+    is not an error -- the document's own packs still name what they can, and an entry nothing can
+    name keeps the sheet's placeholder instead of vanishing from the summary.
+    """
     if not isinstance(raw_data, dict):
         return {}
 
@@ -371,7 +379,7 @@ def extract_point_buy_summary(raw_data: dict[str, Any]) -> dict[str, Any]:
     raw_packs = pb.get("skillPacks")
     if isinstance(raw_packs, dict):
         for slot_key in ("background", "career", "interest", "faction"):
-            label = _extract_design_label(raw_packs.get(slot_key), packs)
+            label = _display_or_placeholder(raw_packs.get(slot_key), packs, names)
             if label:
                 skill_packs[slot_key] = label
 
@@ -379,7 +387,7 @@ def extract_point_buy_summary(raw_data: dict[str, Any]) -> dict[str, Any]:
     raw_morphs = pb.get("morphs")
     if isinstance(raw_morphs, dict):
         for entry in raw_morphs.values():
-            label = _extract_design_label(entry, packs)
+            label = _display_or_placeholder(entry, packs, names)
             if label:
                 morphs.append(label)
 
@@ -387,7 +395,7 @@ def extract_point_buy_summary(raw_data: dict[str, Any]) -> dict[str, Any]:
     raw_traits = pb.get("egoTraits")
     if isinstance(raw_traits, dict):
         for entry in raw_traits.values():
-            label = _extract_design_label(entry, packs)
+            label = _display_or_placeholder(entry, packs, names)
             if label:
                 traits.append(label)
 
@@ -395,7 +403,7 @@ def extract_point_buy_summary(raw_data: dict[str, Any]) -> dict[str, Any]:
     raw_sleights = pb.get("sleights")
     if isinstance(raw_sleights, dict):
         for entry in raw_sleights.values():
-            label = _extract_design_label(entry, packs)
+            label = _display_or_placeholder(entry, packs, names)
             if label:
                 sleights.append(label)
 
@@ -404,7 +412,7 @@ def extract_point_buy_summary(raw_data: dict[str, Any]) -> dict[str, Any]:
     if isinstance(raw_reps, dict):
         for entry in raw_reps.values():
             if isinstance(entry, dict):
-                rep_label = _extract_design_label(entry, packs) or "Rep"
+                rep_label = _display_or_placeholder(entry, packs, names) or "Rep"
                 pts = entry.get("score") if entry.get("score") is not None else entry.get("points")
                 if isinstance(pts, (int, float)):
                     reputations[rep_label] = int(pts)
@@ -515,7 +523,9 @@ def save_generated_character(
 
     if norm_source == GeneratedCharacter.SOURCE_POINT_BUY_V2:
         payload = ensure_valid_point_buy_payload(payload, character_name=character_name)
-    summary = extract_point_buy_summary(payload)
+    # D91: the summary is written here and stored, so the table's names go in at write time -- a
+    # character saved from now on carries names the sheet can also show, not placeholders.
+    summary = extract_point_buy_summary(payload, names=table_design_names())
     # A name arriving from a MeshNet client is a tagged string ("i_rain-kannon"), and this is
     # where it stops being one: the body's own `character_name` is trusted for its text and
     # nothing else (D71). The stored document keeps its tags - it has to stay importable.
@@ -723,8 +733,17 @@ def serialize_generated_character(character: GeneratedCharacter, *, include_raw:
 
 
 def export_generated_character_markdown(character: GeneratedCharacter) -> str:
-    """Render a generated EP2E character sheet into clean portable Markdown."""
-    summary = character.summary if isinstance(character.summary, dict) else extract_point_buy_summary(character.raw_data)
+    """Render a generated EP2E character sheet into clean portable Markdown.
+
+    The stored summary is preferred, deliberately: it is what the character was saved with. D91
+    names the collections when there is no stored one to read, and the backfill command
+    (``resummarise_characters``) is what refreshes a summary written before D91.
+    """
+    summary = (
+        character.summary
+        if isinstance(character.summary, dict)
+        else extract_point_buy_summary(character.raw_data, names=table_design_names())
+    )
     lines: list[str] = [
         f"# {character.character_name}",
         "",
@@ -793,8 +812,16 @@ def export_generated_character_markdown(character: GeneratedCharacter) -> str:
 
 
 def export_generated_character_html(character: GeneratedCharacter) -> str:
-    """Render a standalone printable HTML character sheet for a GeneratedCharacter."""
-    summary = character.summary if isinstance(character.summary, dict) else extract_point_buy_summary(character.raw_data)
+    """Render a standalone printable HTML character sheet for a GeneratedCharacter.
+
+    Same rule as the Markdown export: the stored summary first, and the table's names when there is
+    nothing stored (D91).
+    """
+    summary = (
+        character.summary
+        if isinstance(character.summary, dict)
+        else extract_point_buy_summary(character.raw_data, names=table_design_names())
+    )
     name = escape(character.character_name)
     concept = escape(summary.get("concept") or "")
     ego_type = escape(summary.get("ego_type") or "")
@@ -1080,6 +1107,98 @@ def _lookup_design_name_by_uid(uid: str, *, names: dict[str, str] | None = None)
         if name:
             return _unwrap_tagged_text(name)
     return ""
+
+
+def _uid_from_entry(entry: Any) -> str:
+    """The design's uid inside one entry, in the shapes a document uses. "" when there is none."""
+    if not isinstance(entry, dict):
+        return ""
+    design = entry.get("design") if isinstance(entry.get("design"), dict) else entry
+    if not isinstance(design, dict):
+        return ""
+    uid = design.get("uid") or design.get("id")
+    return uid.strip() if isinstance(uid, str) else ""
+
+
+def design_display_name(
+    entry: Any, packs: dict[str, Any], uid: str = "", *, names: dict[str, str] | None = None
+) -> str:
+    """What to call one design where a person will read it: its own label, then the table, then "".
+
+    One implementation for three surfaces (D91): the sheet's renderer, the rail's summaries, and the
+    summary the export and the hub read. Measured before this slice, only the first of the three
+    asked the table -- so a corpus row was named on the sheet and unnamed everywhere else, and in
+    the summary it was not even unnamed: the collections dropped what they could not label, and a
+    line could be on the sheet and absent from the export with nothing saying anything was missing.
+
+    A uid is never returned as a name. When nothing can name the design this says so by saying
+    nothing, and the caller decides what a reader sees instead (`_placeholder_name`).
+    """
+    resolved = uid or _uid_from_entry(entry)
+    label = _extract_design_label(entry, packs)
+    if label and not (resolved and label == _format_uid_label(resolved)):
+        return label
+    return _lookup_design_name_by_uid(resolved, names=names)
+
+
+def _display_or_placeholder(
+    entry: Any, packs: dict[str, Any], names: dict[str, str] | None = None
+) -> str:
+    """A summary line's words: the design's name, or the honest placeholder the sheet uses.
+
+    The summary keeps an entry it cannot name rather than dropping it (D91): a morph on the sheet
+    and missing from the export is a worse answer than a line that says it could not be named.
+    """
+    if not isinstance(entry, dict):
+        return ""
+    return design_display_name(entry, packs, names=names) or _placeholder_name(
+        _uid_from_entry(entry)
+    )
+
+
+#: Design-type token -> the words a placeholder uses for it. Only the kinds that appear on a
+#: sheet as a *named thing*; anything else is humanised from the token itself.
+DESIGN_TYPE_LABELS = {
+    "activeSkill": "Active skill",
+    "knowSkill": "Know skill",
+    "skillPack": "Skill pack",
+    "rep": "Reputation",
+    "morph": "Morph",
+    "trait": "Trait",
+    "sleight": "Sleight",
+    "gear": "Gear",
+    "exovirusSubStrain": "Sub-strain",
+    "motivation": "Motivation",
+}
+
+
+def _humanize(token) -> str:
+    """``exovirusSubStrain`` -> ``Exovirus sub strain``. For placeholder words only."""
+    text = str(token or "").strip()
+    if not text:
+        return ""
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", text)
+    return spaced.replace("_", " ").replace("-", " ").strip().capitalize()
+
+
+def _placeholder_name(uid: str) -> str:
+    """What to call a design we cannot name, so a reader never mistakes it for a real name.
+
+    Moved here from `sheet_render_service` in D91, which re-exports it, so that the summary can say
+    *unnamed* in the same words the sheet does. The renderer imports this module; the reverse would
+    be a cycle, and one vocabulary across the surfaces is the whole point.
+    """
+    parts = [part for part in str(uid or "").split(":") if part]
+    kind = DESIGN_TYPE_LABELS.get(parts[0] if parts else "")
+    kind = kind or _humanize(parts[0] if parts else "") or "Design"
+    # A tail is an identity only when the uid carries a key that is not the type itself. A uid that
+    # is nothing *but* the type -- which is how a skill with no design chosen arrives -- used to have
+    # the type's own last four characters shown as if they were a key, so `activeSkill` printed as
+    # "Active skill (unnamed ...kill)" and `rep` as "Reputation (unnamed ...rep)". That reads like a
+    # word broken in half, not like an identity. Reported on a real sheet; see `docs/play-layer.md`.
+    tail = parts[-1] if len(parts) > 1 and parts[-1] != parts[0] else ""
+    short = tail[-4:] if len(tail) > 4 else tail
+    return f"{kind} (unnamed \u2026{short})" if short else f"{kind} (unnamed)"
 
 
 # --- One resolver, four public names -------------------------------------------------------
@@ -1802,7 +1921,7 @@ def update_sheet_profile_fields(
     )
     raw_data["spacemarchesSync"] = sync_meta
 
-    summary = extract_point_buy_summary(raw_data)
+    summary = extract_point_buy_summary(raw_data, names=table_design_names())
     summary["character_name"] = new_char_name
     if not summary.get("character_name"):
         summary["character_name"] = character.character_name
@@ -1862,7 +1981,7 @@ def save_unclaimed_character(
 
     if norm_source == GeneratedCharacter.SOURCE_POINT_BUY_V2:
         payload = ensure_valid_point_buy_payload(payload, character_name=character_name)
-    summary = extract_point_buy_summary(payload)
+    summary = extract_point_buy_summary(payload, names=table_design_names())
     # A name arriving from a MeshNet client is a tagged string ("i_rain-kannon"), and this is
     # where it stops being one: the body's own `character_name` is trusted for its text and
     # nothing else (D71). The stored document keeps its tags - it has to stay importable.

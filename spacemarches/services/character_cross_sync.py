@@ -7,7 +7,7 @@ from typing import Any
 from django.utils.dateparse import parse_datetime
 
 from spacemarches.models import CharacterDossier, EclipsePhaseCensus, GeneratedCharacter
-from spacemarches.services.character_sync_service import extract_point_buy_summary
+from spacemarches.services.character_sync_service import extract_point_buy_summary, table_design_names
 
 # Semantic 1:1 / close-overlap mapping between EclipsePhaseCensus IDs and CharacterDossier IDs.
 # Mapped strictly by prompt meaning (the two schemas diverge on several question numbers).
@@ -181,7 +181,8 @@ def build_sheet_prompt_context(character: GeneratedCharacter | None) -> dict[str
     if character is None:
         return None
     raw_data = character.raw_data if isinstance(character.raw_data, dict) else {}
-    computed = extract_point_buy_summary(raw_data) if raw_data else {}
+    # D91: the table's names, so an inline reminder names a corpus design the way the sheet does.
+    computed = extract_point_buy_summary(raw_data, names=table_design_names()) if raw_data else {}
     stored = character.summary if isinstance(character.summary, dict) else {}
 
     def _pick(key: str, default: Any = "") -> Any:

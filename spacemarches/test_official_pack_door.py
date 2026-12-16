@@ -11,11 +11,13 @@ docs/ep2-content-import.md section 18.6):
 The pins below ask both questions where they are answered, rather than through a page, because a
 page can pass a check for a string it never contains (D85).
 
-**What is not wired.** The sheet's read path takes the table's index (`views._render_sheet_embed` and
-the revision page both pass `table_design_names()`). The rail's summaries do not yet: their naming
-runs through seven `_rule_*` functions, so the index would have to be threaded through all of them,
-and neither the walk nor any page in play has needed it. Recorded in section 18.6 rather than left
-for a reader to discover.
+**What was not wired (D90; D91 closed it).** The sheet's read path takes the table's index
+(`views._render_sheet_embed` and the revision page both pass `table_design_names()`). The rail's
+summaries did not: their naming runs through seven `_rule_*` functions, so the index would have to
+be threaded through all of them. **D91 (2026-12-16) threaded it** -- `sheet_history` takes `names`
+and hands it down to the rules -- and closed the third path at the same time, the summary the export
+and the review page read. The paragraph is kept because the shape of the seam is the thing worth
+recording: a naming path is closed when the *surface* says the name, not when the resolver does.
 """
 from __future__ import annotations
 

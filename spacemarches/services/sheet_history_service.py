@@ -104,8 +104,10 @@ class RailLine:
         return self.occurred_on
 
 
-def _state_line(state, *, note: dict | None, url: str, note_url: str = "") -> RailLine:
-    events = events_for(state.changes, document=state.document)
+def _state_line(
+    state, *, note: dict | None, url: str, note_url: str = "", names: dict[str, str] | None = None
+) -> RailLine:
+    events = events_for(state.changes, document=state.document, names=names)
     saved_by = getattr(state.saved_by, "username", "") or ""
     return RailLine(
         kind=STATE,
@@ -186,6 +188,7 @@ def sheet_history(
     nodes: Iterable[dict[str, Any]] = (),
     state_url: Callable[[int], str] | None = None,
     node_url: Callable[[int], str] | None = None,
+    names: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """One character's rail: the dated fiction, then the saves nobody has dated yet.
 
@@ -198,6 +201,10 @@ def sheet_history(
     looked at; without them the lines simply carry no link.
     """
     node_list = [dict(node) for node in (nodes or []) if isinstance(node, dict)]
+    # D91: `names` is the table's index of design ids to names, handed in by the caller that has a
+    # database. This service asks no question of the database itself, and the rail's own naming
+    # runs through six rules and a fact reader -- so the answer travels down rather than being
+    # fetched at each level.
 
     # The rail reads **every retained state, whole** -- this is the one unbounded read on the page,
     # and it is named rather than hidden. It cannot be narrowed to the fields the lines end up
@@ -251,6 +258,7 @@ def sheet_history(
                 if node_url and state.revision in notes and notes[state.revision].get("id")
                 else ""
             ),
+            names=names,
         )
         for state in states
     ]

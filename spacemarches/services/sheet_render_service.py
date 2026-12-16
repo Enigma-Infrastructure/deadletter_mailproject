@@ -37,16 +37,13 @@ reach a template from outside, so a fragment name arriving over the wire can nev
 template this module does not already know by name.
 """
 
-import re
-
 from django.template.loader import render_to_string
 from django.utils.safestring import mark_safe
 
 from spacemarches.markdown_utils import render_markdown_inline_safe
 from spacemarches.services.character_sync_service import (
-    design_label,
-    design_name_by_uid,
-    format_uid_label,
+    _placeholder_name,
+    design_display_name,
     plain_text,
 )
 from spacemarches.services.sheet_stat_service import (
@@ -70,21 +67,6 @@ SHEET_FRAGMENTS = {
     "skills": "spacemarches/sheet/_skills.html",
     "reputations": "spacemarches/sheet/_reputations.html",
     "readouts": "spacemarches/sheet/_readouts.html",
-}
-
-#: Design-type token -> the words a placeholder uses for it. Only the kinds that appear on a
-#: sheet as a *named thing*; anything else is humanised from the token itself.
-DESIGN_TYPE_LABELS = {
-    "activeSkill": "Active skill",
-    "knowSkill": "Know skill",
-    "skillPack": "Skill pack",
-    "rep": "Reputation",
-    "morph": "Morph",
-    "trait": "Trait",
-    "sleight": "Sleight",
-    "gear": "Gear",
-    "exovirusSubStrain": "Sub-strain",
-    "motivation": "Motivation",
 }
 
 #: Readout sections, in sheet order: (source field in the document, heading).
@@ -126,15 +108,6 @@ def _number(value):
     return int(value)
 
 
-def _humanize(token) -> str:
-    """``exovirusSubStrain`` -> ``Exovirus sub strain``. For placeholder words only."""
-    text = str(token or "").strip()
-    if not text:
-        return ""
-    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", text)
-    return spaced.replace("_", " ").replace("-", " ").strip().capitalize()
-
-
 def _uid_of(entry, fallback: str = "") -> str:
     """The design uid an entry points at, whether it is wrapped in ``design`` or not."""
     if not isinstance(entry, dict):
@@ -166,26 +139,13 @@ def _design_name(entry, packs: dict, uid: str = "", names: dict | None = None) -
     ``names`` is the table's own index, handed in by whoever has a database to read it from. This
     function stays a pure function of the document, the packs and that index -- which is why the
     pins that render a sheet without a database still run.
+
+    **2026-12-16 (D91).** The order of those three now lives in `character_sync_service`
+    (`design_display_name`), because the rail's summaries and the summary the export reads have to
+    answer the same way this does -- and they could not, while the rule was written here and the
+    renderer imported them. This stays the renderer's own door to it.
     """
-    label = design_label(entry, packs)
-    if label and not (uid and label == format_uid_label(uid)):
-        return label
-    return design_name_by_uid(uid, names=names)
-
-
-def _placeholder_name(uid: str) -> str:
-    """What to call a design we cannot name, so a reader never mistakes it for a real name."""
-    parts = [part for part in str(uid or "").split(":") if part]
-    kind = DESIGN_TYPE_LABELS.get(parts[0] if parts else "")
-    kind = kind or _humanize(parts[0] if parts else "") or "Design"
-    # A tail is an identity only when the uid carries a key that is not the type itself. A uid that
-    # is nothing *but* the type -- which is how a skill with no design chosen arrives -- used to have
-    # the type's own last four characters shown as if they were a key, so `activeSkill` printed as
-    # "Active skill (unnamed ...kill)" and `rep` as "Reputation (unnamed ...rep)". That reads like a
-    # word broken in half, not like an identity. Reported on a real sheet; see `docs/play-layer.md`.
-    tail = parts[-1] if len(parts) > 1 and parts[-1] != parts[0] else ""
-    short = tail[-4:] if len(tail) > 4 else tail
-    return f"{kind} (unnamed \u2026{short})" if short else f"{kind} (unnamed)"
+    return design_display_name(entry, packs, uid, names=names)
 
 
 def _named_row(entry, packs: dict, fallback_uid: str = "", names: dict | None = None) -> dict:

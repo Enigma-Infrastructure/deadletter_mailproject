@@ -1695,6 +1695,9 @@ def _character_rail(request, character, *, dossier: CharacterDossier | None = No
             if dossier is not None
             else None
         ),
+        # D91: the rail names the designs it describes from the same table the sheet reads, so a
+        # corpus row is called the same thing on both surfaces of one character.
+        names=table_design_names(),
     )
     return {"lines": history, "counts": rail_counts(history), "character": character}
 
