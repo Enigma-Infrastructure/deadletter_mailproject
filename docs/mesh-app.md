@@ -9522,6 +9522,9 @@ server template. The server's fallback is the other block shape -- the key/value
 shows (`CHARACTER_NAME`, `APTITUDES`, ...), which is what a reader sees when they are not the owner
 and the sheet is not published.
 
+It is one block on one page. `#meshnet-stats` is mounted on the hub and nowhere else, so Dante's
+sheet page loads the same bundle and still shows the server's own list.
+
 Per skill row the client renders three things: the name, a linked-aptitude badge and a number --
 `???`, `COG`, `75`. The ego-traits row is three anchors, all `???`.
 
