@@ -9233,6 +9233,130 @@ keys, flex, the morph, the four lifepath names -- all of which map directly), **
 ambiguity the name join leaves -- 135 of 165 item names -- is broken by the PDF's pack and cost,
 never by a guess, and whatever is left over is reported.
 
+## 88. Pass close-out -- the first user-facing pass (2026-12-16)
+
+Ari, 2026-12-16: *"Lets wrap up the first pass on the user facing site, and that way we can properly
+test/pin when we start populating content. Once content is in, we can create some characters
+(starting with the EP pregenerated characters) and then customs."*
+
+This is the close-out of that pass: where the tree stands, what the pass delivered, what was left
+out on purpose, and what the next slice is. It is a checkpoint, not a history -- the history is in
+sections 81 to 87 and in `docs/ep2-content-import.md` sections 16 to 20.
+
+### 88.1 What the pass delivered
+
+Four lanes, ten slices, twenty-four commits since D84 (`22a40ac`):
+
+| lane | slices | what it closed |
+|---|---|---|
+| the link lane | D85, D86, D87 | a relation states which way it runs; it takes its seal at birth; a sealed link shows as an **anonymous tag** at the end it points at |
+| the content lane | D88, D92, D92.1 | the seven refused words are imported; three corpus families land in the book pack; a dry run answers the question the import answers |
+| the usability lane | D89, D89.1 | the count row says "writeups" and pluralises correctly; a voice is a log detail, not a field; the GM / Admin Roster is site-wide |
+| the naming lane | D90, D91 | all three naming paths read our table; the summary keeps what it cannot name |
+
+The through-line: **a surface that will render content must be able to name it, and must be pinned,
+before the content lands.** D91 finished that; D92 and D92.1 then proved it on real corpus rows,
+and the walk proved it on the page.
+
+### 88.2 The tree, as measured at the close
+
+- `main` at **`68cc901`** (the tree this record describes), tree clean, **93 commits ahead of
+  `origin/main`** before this record -- **94 with it** -- and **nothing pushed**.
+- `origin/main` and `origin/production-readiness` are both **`1a6dc91`** (2026-12-14) -- the tree
+  before D67. **None of this pass is on the server.**
+- The suite at this commit: `manage.py test --parallel auto` -- **2197 tests, OK** (skipped=1,
+  expected failures=1), 93.954s, exit 0.
+- The serial run, from the same frozen tree: **2197 tests, OK** (skipped=1, expected failures=1),
+  850.489s.
+- The count series is not a source; the number above is from that run's own output. 2091 (D84) ->
+  2153 (D89) -> 2155 (D89.1) -> 2191 (D91) -> 2195 (D92) -> 2197 (D92.1).
+
+### 88.3 Ready, by surface
+
+"Ready for use" splits by surface, and the split is the point of this section.
+
+- **The player path (web): ready in this tree, and walked.** Sign in -> the roster -> create a
+  character -> the hub -> the sheet page -> the point-buy editor -> the catalogue lookup answers ->
+  adding a line lands on the sheet with its identity. The lookup answers the corpus's three families
+  now (section 20.7's walk): `Actioneer aptitude-templates . aptitude_template`,
+  `CivicNet rep-networks . rep`, `The Swarm psi-substrains . exovirus_substrain`.
+- **Discord: not walkable on this box.** Sign-in and the intake embeds cannot be exercised here.
+  The naming path they use changed in D91 and is pinned; it is not walked.
+- **Production: 93 commits behind, and untouched.** `production-readiness` was never branched for
+  working. The seven read-only verification items before any promotion are still open: the
+  `enigma_deadletter` queries; `[ -x /home/enigma/app/backup.sh ]`; creating a local
+  `production-readiness` from the remote; reading 0041's rename report in `journalctl`; running
+  `dedupe_character_sheets` report-only; and taking the seven `dossier_export` files.
+
+### 88.4 The seams a person reads
+
+What the walks found that the pins could not, and what a later reader will hit:
+
+- **Two id spaces, one row.** A corpus row that adopts an existing identity carries *that row's*
+  `system` -- the export's uid-keyed options and the corpus's key-keyed grants now share a row.
+  (`ep2_csv_service.adopt_existing_identity` -> `_merge_system`.)
+- **A corpus row is labelled with its corpus family pack** in the lookup -- `aptitude-templates`,
+  `rep-networks`, `psi-substrains` -- while an export-seeded row shows `ep-crb`. The row's `pack`
+  column keeps the corpus's word; its Django pack is `ep-crb`.
+- **The catalogue lookup is owner-only.** A non-owner sees the publication view and no lookup at
+  all. (Curi's owner is `walker`, not `walkthrough` -- check `GeneratedCharacter.user` before
+  walking an owner-only surface.)
+- **The rail names only what the change's path carries.** A *list* change (`pointBuy.gear`) is one
+  fact and names nothing; a *keyed* collection (`pointBuy.skills.<uid>`) is per entry.
+- **A private sheet stays private from the table.** Publish it (`public_view=True`) and the
+  Storyteller's rail appears; that is `sheet_visibility`'s rule, not a gap.
+
+### 88.5 Deliberately not built -- decisions, not gaps
+
+Parallel branches; per-line editing of a past state; merging two states; budget enforcement; a
+sheet with no actor; renaming `sheet_pk`/`character_name`; a clearance form for the `rep`/`secret`
+tiers; editing or re-sealing an existing link; a dossier-to-`Ep2Entry` edge; situation and timeline
+tracking; cross-pack merging; the roster's *scope*; a second vocabulary for the voice; the Discord
+bot's voice lines.
+
+### 88.6 Not yet built -- the queue, in order
+
+- **D93, the premade characters** (section 87): the converter, the fixture, the seed command, the
+  resolve-and-report step. **This is the next slice.**
+- **The characters themselves** -- EP pregenerated first, then customs (Ari's order, 2026-12-16).
+- **D94, errata as a timeline step** (section 19): the brief is written and waits on Ari's three
+  answers -- whose errata; rewrite-in-row or read-time; text only or every field.
+- **The sub-strain as a recursive bundle**: its free sleight and negative traits are in
+  `system["corpus"]` and nothing reads them yet.
+- **The Rep pass**: reconcile the seven code-keyed `rep` rows with the seven corpus-named ones. Its
+  input is concrete -- `find_designs("CivicNet")` returns both.
+- **The lifepath pass**, sourced from Character options (the lifepath *tables*).
+- **The corpus's points land nowhere**: `Ep2Entry` has no cost field and the CSV carries
+  `gear_points`. This needs a decision before the corpus can be costed.
+- Adjacent, and not touched: D70 (user-to-pack join); the EP backbone N1-N4; the duplicate
+  `EclipsePhaseCensus` models; `discord_bingo.py` not passing `window_hours`; `CURATE THIS NODE` not
+  fog-gated (D52); `LOGOUT_REDIRECT_URL = "/"`; the promotion verb; and `AGENTS.md:388`'s stale
+  fixture figures (it says 1,042 seeded entries and 55 packs; measured: 2,906 before D92, 2,921
+  after, in 6 packs).
+
+### 88.7 What the pass taught the way of working
+
+Four rules that outlive it, each paid for by a wrong number or a green suite:
+
+1. **An instrument's verdict is not the system's behaviour** -- six times now. `measure_corpus_coverage`
+   refused 148 rows the lane imported; the count row said "0 censuss"; the pack count was a stale
+   note; and D92's `--dry-run` answered a different question than the apply.
+2. **A dry run must answer the question the import answers.** The rule was already the lane's
+   (`953c56d`, 2026-12-09); D92 broke it and D92.1 restored it with one line.
+3. **A pin that asserts the resolver is not a pin that asserts the surface** -- and a pin that
+   asserts the wrong *occurrence* of a string is worse than no pin. Both the plural bug (D89.1) and
+   the row-count bug (D92) were found by looking, not by running.
+4. **Another session shares this checkout.** File mtimes, not `git status`, say whether it is
+   mid-slice; two sessions on one slice collide on the file, the dev database and the pin module.
+
+### 88.8 The next slice
+
+D93, in the shape section 87 already fixes: the 16 Foundry actors become a committed fixture with
+per-line provenance, the **PDF is the authority for items and costs**, the resolve-then-report step
+never guesses (ambiguity is broken by the PDF's pack and cost, and what is left is reported), and
+the seed is `--create-only` aware and re-runnable on any database. Then the characters: EP
+pregenerated first, then customs.
+
 Two things this changes about 87.4: the converter needs a **PDF reader in the pipeline** (only for
 the 16 premades, once), and the fixture it produces should carry, per line, **which source it came
 from** -- the actor or the PDF -- so a later reader can tell what the VTT knew from what the book
