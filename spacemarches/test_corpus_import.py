@@ -220,6 +220,75 @@ class CorpusDoorTests(TestCase):
         self.assertIn("Nothing was written", out.getvalue())
         self.assertIn("0 refused by category", out.getvalue())
 
+    def test_a_dry_run_reports_the_split_the_import_makes(self):
+        """D92.1 (2026-12-16): the report adopts identity at the point the apply does.
+
+        The sub-strain here is the shape D92 created and D88 made possible: an entry the tree
+        already has under an id the corpus's key cannot derive (`...:exovirusSubstrain:...`), which
+        `adopt_existing_identity` is the only thing that recognises as the row being imported. Run
+        before that adoption, the report counted the row by the id its key *would* have made -- an
+        id no row carries -- and called it new, where the apply called it updated. On the run that
+        landed D92 the same corpus read "5 new, 15 updated" from the dry run against the apply's
+        "15 new, 5 updated". A report is an instrument, and it was answering a different question.
+        """
+        Ep2Entry.objects.create(
+            design_pack=self.pack,
+            source="meshnet",
+            pack="ep-crb",
+            entry_id=f"{self.pack.slug}:exovirusSubstrain:uid0",
+            name="The Architect",
+            entry_type="exovirusSubstrain",
+            category="exovirus_substrain",
+            system={"freeSleightOptions": {"uid0": "Enhanced Creativity"}},
+        )
+        corpus_file(
+            self.directory / "ep2e_psi_substrains.csv",
+            [row("the-architect", "The Architect", "psi-substrain")],
+            extra="free_sleight_keys",
+        )
+
+        dry = self._run(dry_run=True)
+
+        # `_corpus()` writes three files, all new; the sub-strain is the one row that updates.
+        self.assertIn("3 new, 1 updated", dry)
+        seeded = Ep2Entry.objects.get(design_pack=self.pack, name="The Architect")
+        self.assertEqual(seeded.entry_id, f"{self.pack.slug}:exovirusSubstrain:uid0")
+        # The report wrote nothing, so the corpus's grants are not on the row yet.
+        self.assertNotIn("corpus", seeded.system)
+
+        applied = self._run()
+
+        self.assertIn("Imported 3 new, 1 updated", applied)
+        self.assertEqual(Ep2Entry.objects.filter(design_pack=self.pack).count(), 4)
+
+    def test_create_only_refuses_the_rows_the_apply_would_update(self):
+        """The same adoption, and the promise `--create-only` makes in its own help text.
+
+        The flag says "refuse rows whose key already exists instead of updating them". Asked before
+        the adoption, it could not see that a name-matched row's entry exists, so it let the file
+        through -- and the apply, which does adopt, updated the row `--create-only` had promised to
+        refuse. Prepared wrong, refused wrong.
+        """
+        Ep2Entry.objects.create(
+            design_pack=self.pack,
+            entry_id=f"{self.pack.slug}:exovirusSubstrain:uid0",
+            name="The Architect",
+            category="exovirus_substrain",
+            entry_type="exovirusSubstrain",
+            system={},
+        )
+        corpus_file(
+            self.directory / "ep2e_psi_substrains.csv",
+            [row("the-architect", "The Architect", "psi-substrain")],
+            extra="free_sleight_keys",
+        )
+
+        with self.assertRaises(CommandError):
+            self._run(create_only=True)
+
+        # The whole file is refused, so none of its three new rows were written either.
+        self.assertEqual(Ep2Entry.objects.filter(design_pack=self.pack).count(), 1)
+
     def test_a_rerun_updates_in_place_rather_than_duplicating(self):
         self._run()
         after_first = Ep2Entry.objects.filter(design_pack=self.pack).count()

@@ -1391,7 +1391,10 @@ was opened for.
 - **The command's shape is already right.** `import_ep2_csv --file <csv> --pack ep-crb --user
   <username>`, with `--dry-run` to report and write nothing. `--user` is whose permissions are used
   (`ensure_can_edit_design_pack`), so D90's door is what decides whether the run succeeds -- it does
-  for a staff or ST account.
+  for a staff or ST account. **Corrected 2026-12-16, by the run itself: `--file` does not fit these
+  files.** A raw corpus CSV carries fifteen-plus columns and `parse_csv` refuses every column
+  outside the lane's eleven (section 11's whole-file rule), so the run goes through
+  `--corpus <dir>`, which projects before it validates. See 20.6.
 - **The merge rules D88 left are the ones this needs.** `MERGE_BY_NAME` covers `skill_pack` and
   `exovirus_substrain`: the five existing sub-strains are **adopted** by name, keeping their ids
   (section 17.7: "adopting the row's existing id"). The seven aptitude templates and the seven rep
@@ -1509,3 +1512,43 @@ not fixed: the command's `--dry-run` path validates before `adopt_existing_ident
 it now reports `5 new, 15 updated` where the apply reported `15 new, 5 updated` -- inverted, and
 writing nothing. Its numbers are not the apply path's numbers. That is the instrument, not this
 slice's data.
+
+### 20.7 As built -- D92.1, the dry run answers the question the import answers (2026-12-16)
+
+D92 landed the data and flagged one thing it did not fix. This is that thing, and it was worse than
+a cosmetic mismatch: on the tree as D92 left it, the report and the apply gave the same corpus **two
+different answers**, five rows apart.
+
+**What was wrong.** `import_rows` adopts identity first (D88), and that adoption is the only thing
+that knows a name-matched row belongs to an entry the tree already has -- `ep-crb:the-architect` is
+not a row, `ep-crb:exovirusSubstrain:lsNJB6...` is. The command's report path called `validate_rows`
+without adopting, so the five merged sub-strains were counted by the id their key *would* have made,
+which no row carries, and reported as **new** where the apply reported them **updated**. Re-run on
+this tree, `--dry-run` said `5 new, 15 updated` against the apply's `15 new, 5 updated`. The same
+hold applies to `--create-only`, which would have refused the wrong five for the same reason.
+
+**The fix.** One line at the same point the apply does it, before the report validates:
+`adopt_existing_identity(pack, rows)`. The lane already held the rule -- 2026-12-09, `953c56d`, *"A
+dry run must answer the question the import answers"* -- and this is the corpus door's instance of
+it. A report is an instrument, and an instrument that answers a different question is the first trap
+in this project's list, not the last.
+
+**The pins, two** -- both in `spacemarches/test_corpus_import.py::CorpusDoorTests`, both seeding an
+entry under an export-shaped id no key can derive and a corpus file whose row matches it by name:
+
+- `test_a_dry_run_reports_the_split_the_import_makes` -- asserts the report wrote nothing (the
+  seeded row carries no `system["corpus"]` until the apply), that the report says `3 new, 1
+  updated`, and that the apply says the same.
+- `test_create_only_refuses_the_rows_the_apply_would_update` -- the flag's own promise, which the
+  same missing adoption also broke: it let the file through and the apply then *updated* the row
+  `--create-only` had promised to refuse.
+
+**Non-vacuity: two failures.** Remove the one adoption line and already-imported rows it points at
+become invisible again: the report pin fails with `'3 new, 1 updated' not found in "...OK: 4 rows
+would import ... (4 new, 0 updated)..."` -- the inversion, reproduced in miniature -- and the
+`--create-only` pin fails with `CommandError not raised`. Restore the line and both pass.
+
+**Verified on this tree:** the lane's modules green (14 and 17 tests); full suite `manage.py test
+--parallel auto` -- **2197 tests, OK** (skipped=1, expected failures=1), 99.047s; the serial run the
+same -- **2197 tests, OK**, 621.043s. No data moved: this slice changes what the command *reports*,
+and which rows it *refuses*, not which rows it writes.

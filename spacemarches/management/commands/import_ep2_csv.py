@@ -17,6 +17,7 @@ from django.contrib.auth import get_user_model
 from spacemarches.models import DesignPack, Ep2Entry
 from spacemarches.services.design_pack_service import ensure_can_edit_design_pack
 from spacemarches.services.ep2_corpus_service import project_corpus, read_corpus
+from spacemarches.services.ep2_csv_service import adopt_existing_identity
 from spacemarches.services.ep2_csv_service import (
     CsvError,
     CsvImportRefused,
@@ -105,6 +106,17 @@ class Command(BaseCommand):
 
         if options["dry_run"] or options["create_only"]:
             # report path: same validation, no writes
+            #
+            # D92.1 (2026-12-16): the identity adoption the apply does, at the same point it does
+            # it. The report used to validate before adopting, so a name-adopted row -- a
+            # sub-strain seeded from the export, whose entry the corpus's key cannot derive an id
+            # for -- was counted by the id its key *would* have made, an id no row carries, and
+            # reported as new where the apply reported it updated. On the run that landed D92 that
+            # read "5 new, 15 updated" against the apply's "15 new, 5 updated": the same corpus,
+            # two answers. A dry run must answer the question the import answers (2026-12-09), and
+            # --create-only must refuse exactly the rows the apply would update rather than
+            # creating alongside them.
+            adopt_existing_identity(pack, rows)
             prepared, errors = validate_rows(pack, rows)
             existing = set(
                 Ep2Entry.objects.filter(
