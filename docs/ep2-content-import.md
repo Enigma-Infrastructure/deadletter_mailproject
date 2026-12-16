@@ -1569,3 +1569,111 @@ family pack** -- `aptitude-templates`, `rep-networks`, `psi-substrains` -- while
 the export shows `ep-crb`. The row's `pack` column keeps the corpus's word and its Django pack is
 `ep-crb`. That is the same two-space seam section 16 measured for ids, appearing in the one place a
 person actually reads it.
+
+## 21. Brief -- the sub-strain as a recursive bundle (2026-12-16)
+
+This is a brief and a heartbeat work record. No code, fixture, seeder, dev-DB row, bundle or
+branch changed; the tree stayed clean at `80621c7` and nothing was pushed. The recurring
+heartbeat asked to continue thread `02000498-e48b-45d2-9522-4c00359a5a25`; as in section 100
+that thread is not present here and no goal is set, so this section records scoped preparation
+for the next content slice, not a resumed slice.
+
+### 21.1 The goal, as Ari stated it
+
+A sub-strain should behave *"Like a recursive bundle (re: our design motif)"*: when a sheet
+carries one, it grants one free sleight out of the strain's options and requires one negative
+trait out of its options. The grants already landed as data in `system["corpus"]` (D88, D92);
+nothing reads them. This brief is the analysis the slice needs before code, because the request
+assumes the grant keys are usable ids and they are not.
+
+### 21.2 What the measurement says (dev DB, read-only, 6 rows)
+
+All six `exovirus_substrain` rows carry the same eight `system["corpus"]` fields:
+`long_description`, `source`, `page`, `free_sleight_options`, `free_sleight_keys`,
+`negative_trait_options`, `negative_trait_keys`, `negative_trait_disorder_keys`.
+Five (`The Architect`, `The Beast`, `The Haunter`, `The Stranger`, `The Xenomorph`) are the
+`source="meshnet"` export rows, still carrying the export's own `freeSleightOptions` /
+`negativeTraitOptions` beside the corpus keys -- the two-id-space merge of D92. The sixth,
+`The Swarm` (`ep-crb:the-swarm`, `source="custom"`), carries corpus keys only and names a single
+sleight and a leveled trait.
+
+Resolved each grant through `design_pack_service.find_designs`, the same catalogue lookup a
+person uses on the sheet page:
+
+- **The human sleight names resolve, but not to one row.** All 18 `free_sleight_options`
+  strings return hits. A typical one (`Grok`) returns **4**: the sub-strain's own row
+  (`psi-sub-strains`, category `special`, matched through its `long_description`), the correct
+  `psi-chi-sleights` sleight, the `ep-crb` book sleight, and a duplicate. `Nightmare` returns 9,
+  including a `scorchers` gear row. A picker built on a bare `find_designs(name)` would offer
+  the strain itself as a free sleight.
+- **The sleight keys mostly resolve to nothing.** Of 16 `free_sleight_keys`, **12 return 0**
+  (`enhanced-creativity`, `high-pain-threshold`, `burst-of-adrenaline`, `psychic-stab`,
+  `implant-skill`, `superior-kinesics`, `basilisk-stare`, `heightened-awareness`,
+  `infectious-mind`, `nightmare-psi-gamma-sleight`, `somatic-control`, `swarm-mind`). The four
+  that resolve (`grok`, `subliminal`, `eco-empathy`, `xeno-empathy`) do so as substrings of the
+  human names, not as ids. These are Foundry slugs from the export, not our `entry_id` space
+  (section 16's seam, again).
+- **The negative-trait side has no usable key at all.** `negative_trait_keys` is the generic
+  word repeated (`mental-disorder` up to 3 times per strain, `addiction`, `enhanced-behavior`):
+  `mental-disorder` hits **20** rows (the `limit`), `addiction` 11, `enhanced-behavior` 0. The
+  bracketed display form (`Mental Disorder [Bipolar Disorder]`) returns 0. The specific
+  `negative_trait_disorder_keys` slugs return 0 in 9 of 13 cases (`bipolar-disorder`,
+  `attention-deficit-hyperactivity-disorder-adhd`, `post-traumatic-stress-disorder-ptsd`,
+  `cosmic-anxiety-disorder`, `disassociative-personality-disorder`,
+  `alien-behavior-disorder`, `body-dysmorphia`, `conversion-disorder`, `enhanced-behavior`);
+  `insomnia`, `paramnesia`, `paranoia`, `atavism` hit, again by name.
+
+So neither column is an id. `*_keys` are export slugs; `*_options` are display text that
+resolves ambiguously through `icontains` on name, pack and description. A bundle expander must
+choose a resolution rule before it can resolve anything, and "the key" is not that rule.
+
+### 21.3 The decisions this leaves to Ari
+
+Not taken here. Each is a real fork, not a detail:
+
+1. **Where does expansion happen?** At seed time (materialize the chosen sleight and trait as
+   sheet lines, like D93's premades), at editor time (a picker on the point-buy surface), or at
+   render time (show a pending choice on the server's sheet page)? The first two change data;
+   the third changes display only and stays clear of the client's `???` problem (99.2).
+2. **Which key space, and how are ambiguous hits broken?** The 4-hit sleight result is the
+   immediate case: exact name and category, prefer `ep-crb`, a chosen pack, or a per-line
+   provenance choice as D93 did? What happens to the 9-of-13 disorder slugs that resolve to
+   nothing -- a custom line under D87's resolve-and-report rule, or a reported refusal?
+3. **What does "recursive" mean against the design motif?** One level (strain -> one sleight
+   and one trait), or transitive (a granted design that itself grants, and so on)? One level is
+   implementable from the data in hand; transitive needs a grant field on a design, which
+   `Ep2Entry` does not have.
+4. **What does "requires a negative trait" enforce?** A validation that blocks the sheet until
+   one is chosen, a prompt that records the choice, or a flag the Storyteller reads? The sheet
+   has no such constraint today.
+
+### 21.4 Proposed increments, once those answers land
+
+- **A. Resolver, not a guess.** A function from `(strain, chosen option)` to one `Ep2Entry`,
+  with the disambiguation rule of 21.3.2 made explicit and returning a resolve-and-report result,
+  never a first-hit guess. Pins assert the chosen row, not that `find_designs` returned something.
+- **B. The sheet surface.** Whichever of seed-time, editor-time or render-time Ari picks. The
+  pin must assert the **surface** -- the sheet shows the granted sleight by its table name beside
+  the strain -- because a pin on the resolver alone is the trap recorded in 88.7.3 and 99.2.
+- **C. The constraint.** The enforcement of 21.3.4, with its own pin: remove the check and the
+  sheet saves without the required trait.
+- **D. Recursion**, only if 21.3.3 says transitive; it needs a grant field first and is its own
+  slice.
+
+Non-vacuity for each: copy the file to Temp, patch one line, run the module, restore -- never
+`git checkout` (FACT.md).
+
+### 21.5 Deliberately not in this brief
+
+Character 58's `unmatched_packs`, the 592 of 738 unlinked sheet rows, Regional and the seven
+non-pack faction rows, the Rep pass, the errata (section 19), the corpus's cost field, the two
+client bundles and the vendored `???` fix (90.5 / 99.2), and any dev-DB re-seed. All stay as
+recorded in 89.7, 97.3 and 100.1. Nothing here changes a shipped row or a player surface.
+
+### 21.6 Work record for this heartbeat
+
+Read-only measurement of the six sub-strain rows and their grant resolution through
+`find_designs`; read the resolver source to confirm what it matches on; confirmed the tree was
+clean at `80621c7` with no fresh mtimes and no peer slice; appended this section and staged only
+`docs/ep2-content-import.md`. The two Temp scripts are scratch, not deliverables. No suite run
+was needed because no executable code changed.
