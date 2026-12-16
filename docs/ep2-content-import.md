@@ -1311,10 +1311,13 @@ name them" sentence is gone.
   table grows, this is the first thing to cache -- and the second thing to narrow, by asking for the
   ids the document actually carries.
 
-## 19. Brief -- errata as a timeline step on an item (D92, 2026-12-16)
+## 19. Brief -- errata as a timeline step on an item (D94, 2026-12-16)
 
 *Numbered D91 until 2026-12-16, when Ari chose to close the user-facing first pass first and that
 slice took D91: `docs/mesh-app.md` section 86. The brief is unchanged; only its number moved.*
+*Numbered D92 until 2026-12-16, when the corpus's three families took that number (section 20) --
+the errata waits on three answers from Ari (19.4) and the families do not. The brief is unchanged;
+only its number moved.*
 
 ### 19.1 The ask
 
@@ -1364,3 +1367,94 @@ like a timeline step for those items."*
 A general revision system for every column: errata steps are for the text a book printed, and a
 row's *identity* -- renaming it, merging two printings into one -- is the identity lane's problem,
 not this one.
+
+## 20. Brief -- the corpus's three families reach the book pack (D92, 2026-12-16)
+
+Ari's route, one paragraph: *"Open the official-pack door."* (section 17.7). The door is open -- D90
+opened it to "Staff and Storytellers" (`roles.runs_the_play_layer`). The route was decided to be
+**a policy change, not a new transport**: "the same import that D88 built, run against `ep-crb`
+under an account that may write there". **This slice runs it**, for the three families the route
+was opened for.
+
+### 20.1 What the tree holds today (measured 2026-12-16)
+
+| family | corpus rows | rows in our table | where they land |
+|---|---|---|---|
+| aptitude templates | **7** | **0** | `ep-crb` (EP2e p. 45) |
+| rep networks | **7** | **0** named rows (the seven code-keyed `rep` rows are a different thing) | `ep-crb` (EP2e p. 307) |
+| psi sub-strains | **6** | **5** -- The Architect, The Beast, The Haunter, The Stranger, The Xenomorph | `ep-crb` (EP2e p. 273) |
+
+- **The lane already maps all three words.** `CATEGORY_MAP` carries `aptitude-template` ->
+  `aptitude_template`, `psi-substrain` -> `exovirus_substrain` and `rep-network` -> `rep` (D88). The
+  lane knows where each of the three lands; it was never *run* against the book pack, because the
+  door was closed.
+- **The command's shape is already right.** `import_ep2_csv --file <csv> --pack ep-crb --user
+  <username>`, with `--dry-run` to report and write nothing. `--user` is whose permissions are used
+  (`ensure_can_edit_design_pack`), so D90's door is what decides whether the run succeeds -- it does
+  for a staff or ST account.
+- **The merge rules D88 left are the ones this needs.** `MERGE_BY_NAME` covers `skill_pack` and
+  `exovirus_substrain`: the five existing sub-strains are **adopted** by name, keeping their ids
+  (section 17.7: "adopting the row's existing id"). The seven aptitude templates and the seven rep
+  networks are **new** -- nothing of those names exists.
+- **The five existing sub-strains carry the export's shape, not the corpus's.** Their `system` holds
+  `freeSleightOptions` and `negativeTraitOptions` as the *export* wrote them -- keyed by uid. The
+  corpus's same two things are keyed by the corpus's own keys. **Two id spaces in one row** (see
+  20.2, 1).
+- **The seven code-keyed `rep` rows** (`@-rep` ... `x-rep`) are untouched since D88, by decision.
+  The corpus's seven arrive *beside* them, not in place of them (D88: "rep networks arrive as 7
+  separate rows to be reconciled in the Rep pass").
+
+### 20.2 What the slice has to answer
+
+1. **The corpus's grants and the export's options are two id spaces in the same row.** The
+   Architect's row would carry the corpus's `free_sleight_keys` and `negative_trait_keys` (corpus
+   keys) *and* the export's `freeSleightOptions` and `negativeTraitOptions` (uid-keyed). A merge
+   that writes columns wholesale drops one of them -- section 17.6's `MERGE_KEEPS_BLANK` is the
+   precedent, and the two shapes have to be kept apart rather than one overwriting the other.
+2. **A new row in a pack whose siblings were seeded from the export: which id?** The five existing
+   sub-strains read `ep-crb:exovirusSubstrain:<hash>`; the corpus lane writes `<pack>:<slug>`. The
+   Swarm has no sibling id to inherit, and it should not pretend to be an export id -- the lookup
+   reads the table by exact id, so the id only has to be findable and honest.
+3. **One category, two `entry_type`s.** The corpus's rep rows land in the category `rep` with their
+   own `entry_type` (`rep-network`), beside the seven code-keyed rows whose `entry_type` is `rep`.
+   That is D88's rule -- "each keeps its own `entry_type`, so nothing about what the row *is* is lost
+   by the mapping" -- and it is correct, but the reconciliation of the two kinds is the Rep pass, not
+   this slice.
+4. **What the sheet does with an aptitude template is not this slice's question.** The seven are a
+   catalogue (EP2e p. 45). This slice puts them where the catalogue can name them; it does not wire
+   a template to a character.
+
+### 20.3 What this pins
+
+The pins are on the **table** and on the **surfaces** -- D91's lesson, that a pin on the resolver is
+not a pin on what a reader sees:
+
+- seven rows named "Actioneer", "Extrovert", "Facilitator", "Factotum", "Inquirer", "Survivor",
+  "Thrill Seeker", each carrying its reference ("Eclipse Phase Second Edition p. 45") and its text;
+- the five existing sub-strains keep their ids and gain the corpus's columns without losing the
+  export's;
+- "The Swarm" arrives -- the sixth;
+- seven rep rows with names ("CivicNet", "ExploreNet", "Fame", "Guanxi", "Research Network
+  Affiliates", "The Circle-A List", "The Eye") and the seven code-keyed rows still there;
+- **the sheet's catalogue lookup answers "Actioneer" and "CivicNet"** -- the surface, not the
+  resolver.
+
+### 20.4 What this does not do
+
+- **The Rep pass.** Reconciling the code-keyed rows with the corpus's named ones is a slice of its
+  own -- Ari's words: *"integrating into the site, more than onto the character sheet."* This slice
+  only puts the seven named rows beside the seven coded ones.
+- **The sub-strain as a recursive bundle.** The grants land as data (`system["corpus"]`); what the
+  sheet *does* with them -- the free sleight it grants, the negative traits it demands -- is a
+  separate slice (Ari: *"Like a recursive bundle (re: our design motif)"*).
+- **The lifepath pass**, which is sourced from Character Options' tables.
+- **The corpus's points.** `Ep2Entry` has no cost field; the CSV's `gear_points` still lands
+  nowhere. That needs a decision of its own.
+- **The errata** (section 19), untouched, still waiting on 19.4's three answers.
+
+### 20.5 What this needs from you
+
+Nothing that blocks it. Every decision here is already taken: the route (17.7), the door (D90), the
+two kinds' categories (D88), the rep rows' arrival (D88). One thing to know rather than decide:
+the run needs an account that holds the key, and on the dev box that is any staff or ST account --
+`st_probe` was made for the walk that accompanied D91 and qualifies.
