@@ -9043,3 +9043,86 @@ The items not taken in this pass, recorded so they stay decisions rather than ov
 scoped to one pack (needs a record -> pack relation; D70 first); which `EclipsePhaseCensus` model
 lives; the embed page for a character-less sheet; `LOGOUT_REDIRECT_URL`; the promotion verb (blocked
 on the seven read-only items); `CURATE THIS NODE`'s fog gate (D52, the hex-bingo lane).
+
+## 87. Brief -- D93: the premade characters, and the join they do not carry (2026-12-16)
+
+### 87.1 The source, measured
+
+Ari, 2026-12-16: *"Foundry system ep2e packs is likely the best candidate for formatted files"*,
+and *"https://eclipsephase.github.io/en/05/00-sample-characters.html <- has the pdf files for the
+characters"*.
+
+The page lists **16** sample characters -- Dante, Hex, Qi, Sava, Chi, Killjoy, Njál, Zahiri, Astika,
+Jinx, Shrike, Whisper, Amaru Timoti, Berk, Elis, Pivo -- each with its own PDF. The Foundry system
+the project's own `ep2_entries.json` already came from (`github.com/Bubz43/ep2e`, referenced eight
+times in this repo's docs) ships **the same 16** as plain-JSON actor documents in
+`src/packs/premade-characters/`, one file each. Checked out at commit `88474c5` (2026-04-15) for this
+measurement. So the formatted files are the source and the PDFs are the check: one roster, one
+machine-readable, one printed.
+
+### 87.2 What one actor holds (Dante, measured)
+
+Directly usable, and it lines up with the document shape the sheet already reads:
+
+- `system.aptitudes` -- `{cog: 25, int: 15, ref: 15, sav: 10, som: 10, wil: 15}`, the same six keys
+  and the same 0-30 scale the point-buy half uses.
+- `system.skills` -- keyed by skill key (`athletics`, `fray`, `guns`, ...), each `{points,
+  specialization}`. Across all 16 premades only **17** distinct skill keys are used, all active.
+- `system.motivations` -- `[{cause, stance, goals}]`.
+- `system.reps` -- keyed by exactly the seven code keys our `rep` rows already use (`@Rep`, `cRep`,
+  `fRep`, `gRep`, `iRep`, `rRep`, `xRep`), each `{score, track}`.
+- `system.characterDetails` -- `background`, `career`, `interest`, `faction` as **names**
+  ("Freelancer", "Genehacker", "Venusian", "Forensics Specialist"), plus age, gender, aliases,
+  languages.
+- `system.flex`, and the morph itself under `flags.ep2e.biological|synthetic|infomorph` with its
+  name.
+- `items[]` -- 27 for Dante, 400 across the 16: traits, wares, software, armor, firearms, services,
+  each with `name`, `type` and its own `system.reference`/`source`.
+
+### 87.3 The join they do not carry -- the finding that matters
+
+**The embedded items carry no pointer back to the pack.** Measured across all 16 actors: of **400**
+embedded items, **3** carry a `compendiumSource` or `sourceId`; the rest have `_stats` with nulls and
+empty `flags`. Their `_id`s are Foundry-local, so **0 of Dante's 27 items match any design id** --
+neither the 839 bundled keys nor the table's 2,906 ids. A naive import would therefore land every
+item *unnamed*, which is the failure the wrap-up pass exists to prevent.
+
+The join available is the **name**, and it is not unique:
+
+| | distinct | found by name | ambiguous | not found |
+|---|---|---|---|---|
+| items | 165 | 137 | **135** | 28 |
+| morphs | 16 | 16 | **16** | 0 |
+| lifepath names | 48 | 46 | 5 | 2 |
+
+(`Jammer` alone hits **11** rows; `Anonymizer`, `Access Jacks`, `Adaptability` and others hit 3; every
+morph name hits 2, because the same morph prints in two book packs.) The two misses in the lifepath
+names are `Indeture` -- a typo in the source for *Indenture* -- and `Lunar`.
+
+Two of the 28 unresolved item names are not designs at all but the book's **parameterised traits**
+written out: `Addiction: Grin`, `Enemy (Cognite)`, `Allies (Scum Tribe)`, `Enhanced Behavior:
+Aggressiveness`. A trait with a parameter is a trait plus a value, and the value has to be split off
+before the name means anything.
+
+### 87.4 What I would build
+
+1. **The fixture.** The 16 actors converted once into our document shape, committed as
+   `spacemarches/fixtures/ep2e_premade_characters.json`, with an `ATTRIBUTION.md` entry naming the
+   source repo and commit -- the pattern `ep2_entries.json` and `meshnet-pack-designs.json` already
+   set. The converter stays out of the tree, as theirs did; how it was made is recorded instead.
+2. **The seed.** `manage.py seed_premade_characters`, idempotent, `--create-only` aware: one
+   `GeneratedCharacter` + one `Sheet` per premade, written through the same path a player's
+   character takes, so what the seed proves is the path and not a second one.
+3. **A report, not a guess.** The conversion reports every name it could not resolve, and resolves
+   by *name + type + the item's own reference*, never by name alone -- with the ambiguous set printed
+   so the tie-breaks are reviewable. Precedent: `measure_corpus_coverage`, `reclassify_ep2_entries`.
+4. **The pins**: one per surface that renders them (section 86), plus a pin that the seed is
+   idempotent, and a pin that the report's counts are what the fixture holds.
+
+### 87.5 What this needs from Ari
+
+- **An item we cannot resolve**: skip it and report it, or import it as a custom line carrying its
+  own name? My default: **import it as a custom line**, because a premade is meant to be usable and a
+  missing line is worse than an unrecognised one -- and the sheet already has a custom-line shape.
+- **Are the premades seed data or curated records?** My default: **seed data**, re-runnable on any
+  database with `--create-only`, so a fresh dev box gets the same 16.
