@@ -465,15 +465,35 @@ def resolve_entry(reference: str):
 
 
 def _candidate_keys(reference: str) -> list[str]:
-    """The spellings one reference may have in the compendium: its bare key, and ``pack:key``.
+    """The spellings one reference may have in the compendium.
 
-    A document's uid reads ``type:pack:key`` while `Ep2Entry.entry_id` is usually the bare key and
-    sometimes ``pack:key``, so both are tried and both have to be unambiguous.
+    Four of them, and the last two are D98. A document's uid reads ``type:pack:key`` while
+    `Ep2Entry.entry_id` is usually the bare key and sometimes ``pack:key`` (D90's two id spaces), so
+    the bare key and ``pack:key`` have always been tried. Two of the spellings actually on our sheets
+    resolved to nothing, though, and both were **three-part**:
+
+    * the reference **verbatim**, which is what our own table's id looks like when the document states
+      it that way (``ep-crb:activeSkill:a0JqaPCfT0B5KYDp``);
+    * the same three parts **swapped**, ``parts[1]:parts[0]:parts[2]`` -- the document writes
+      ``type:pack:key`` and our table writes ``pack:type:key`` for the same design.
+
+    Measured over all 222 distinct references on this box's sheets (211 of them three-part, §104):
+    **77 resolved** under the old two spellings, **196** with these four, 119 gained and none lost to a
+    new ambiguity; the 26 that still do not resolve are honest absences (the six aptitude codes, four
+    keys that name no design, and three probe values).
+
+    Everything tries unambiguously or not at all: `resolve_entries` still requires exactly one entry
+    to answer across the whole candidate set, so a fourth spelling can add a link but never a guess.
     """
     parts = [part for part in reference.split(":") if part]
     candidates = {parts[-1]}
     if len(parts) >= 2:
         candidates.add(f"{parts[-2]}:{parts[-1]}")
+    if len(parts) >= 4:  # a 3-part id is not a 4-part one, and only the first three are a design's
+        parts = parts[:3]
+    if len(parts) == 3:
+        candidates.add(":".join(parts))
+        candidates.add(f"{parts[1]}:{parts[0]}:{parts[2]}")
     return sorted(candidates)
 
 

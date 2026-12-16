@@ -10933,3 +10933,61 @@ D98 (the two id spellings) -> D100 (the async box) -> D101 (no culling), because
 surfaces and the walk keeps finding broken surfaces for want of a name: a collection shown but unnamable
 would make the "everything appears" pin lie. If Ari wants the rule landed first, D101 stands alone -- it
 touches the summary and the read, not the resolver -- and the order reverses with no rework.
+
+## 109. D98 as built -- the editor's line list names the design the table already has (2026-12-16)
+
+Implementing §104. Two spellings added to `_candidate_keys` (`sheet_entry_service.py`): the reference
+**verbatim**, and the three parts **swapped** (`parts[1]:parts[0]:parts[2]`) -- the document writes
+`type:pack:key` and our table writes `pack:type:key` for the same design.
+
+### 109.1 Measured with the shipped rule, not with a model of it
+
+`resolve_entries` over every distinct reference on this box's sheets, **after** the change:
+
+```
+distinct references: 222 | three-part: 211
+resolve with the shipped rule: 196 | still unresolved: 26
+```
+
+-- the 77 -> 196 the brief predicted, on the code rather than on the instrument. The 26 survivors are
+the honest absences §104 named: the six aptitude codes (`cog`, `int`, `ref`, `sav`, `som`, `wil`),
+`skillPack:ep-crb:bg`, `knowSkill:ep-crb:notARealDesignKey`, `sleight:ep-crb:y`, and a handful of keys
+that name no design at all (`tech:ep-crb:ep-crb-agent`, `morph:ep-crb:7O13YYJMcejRbw1T`,
+`digitalForm:ep-crb:ep-crb-agent`).
+
+### 109.2 On the surface, and it is the walk's own row
+
+Editor Probe's sheet, read back as its owner on :8812:
+
+```
+Athletics   skill · ep-crb:activeSkill:a0JqaPCfT0B5KYDp · hand_submitted
+```
+
+-- the walk's row 4034, which showed a bare uid in §103. The reference is still printed *as* the
+reference on the line; what changed is that the **name** is now the table's name, on the line and in
+the removal form's label (`aria-label="Points for Athletics"`).
+
+### 109.3 The pins
+
+`spacemarches/test_line_resolution.py`, **7**, asking the line list and the stored row rather than the
+resolver: the document's spelling, our spelling, the bare key (a table row whose id *is* the key), the
+link recorded when a line is written now, two entries answering two spellings resolving to **nothing**,
+a reference naming nothing still showing itself, and a stranger still refused.
+
+**Non-vacuity, by copy:** with the two spellings removed again, **3 pins fail** -- the two line-list
+pins and the write-path pin -- and the file is restored byte-identical (md5 `6e61768007`).
+
+**Suites:** the 7 new + `test_sheet_hand_submitted`, `test_sheet_editor`, `test_naming_paths`,
+`test_sheet_identity`, `test_sheet_document_schema` = **79 green**.
+
+### 109.4 What this does not change, written down so nobody reads it as a fault
+
+- **`linked` is the stored FK, not a resolution.** A hand-written row carries no `entry_id`, so its
+  line reads `linked: false` while its label resolves. That is the shape the walk found; the label is
+  what was broken, and the pins assert the label.
+- **A fourth spelling can add a link, never a guess.** `resolve_entries` still requires exactly one
+  entry across the whole candidate set, and the ambiguity pin holds it: two rows answering two
+  spellings resolve to nothing.
+- **The 26 unresolved references are not a backlog item by themselves.** Six are aptitude codes (not
+  designs), three are this box's own probe values, and the rest name designs that were never imported.
+  A backfill verb would relink the 592 rows that *do* have a design — a separate, later verb.
