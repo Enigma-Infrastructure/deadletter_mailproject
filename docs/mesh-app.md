@@ -11072,3 +11072,94 @@ entry while taking a new one.
   no gain.
 - **A backfill.** Whisper's box is still in the *record* as a design with no row; the first write to
   that sheet turns it into a line, which is the same lazy shape D95's lifepath pass used.
+
+## 111. D101 as built -- no culling (2026-12-16)
+
+Implementing §108, on Ari's rule:
+
+> *"All sheets of a character need to show all information (culling is not good - unless explicitly in
+> 'secrets')."*
+
+### 111.1 What was being culled, measured
+
+`extract_point_buy_summary` is the one document -> display summary every non-sheet-page surface reads
+(the Markdown and HTML exports, the hub card, the review page, the roster rows). It was dropping:
+
+- **`gear` entirely.** Dante carries **15** gear rows and the export named **none** of them -- a
+  1,315-character export of a character with an armour vest, a pistol, tools and a dino pet.
+- **the async box entirely** (`substrains`), and **the skill list**, replaced by `skill_count`.
+- **five collections, mid-list**: `morphs[:10]`, `traits[:20]`, `sleights[:20]`, `languages[:15]`,
+  `motivations[:10]`, plus a `concept[:240]` and a `description[:600]`.
+
+And the sheet's own read (`_readouts`) showed only the collections its one list named -- which is how
+`substrains` came to be invisible (D100), and how `expertTraining`, real character data the premades
+hold, stayed invisible.
+
+### 111.2 The change
+
+| surface | before | now |
+|---|---|---|
+| `extract_point_buy_summary` | no gear, no async box, a skill count | gear, substrains, the skill list beside the count, and **no caps** |
+| `export_generated_character_markdown` | no Gear, no Skills, no Async Powers | all three (§111.3) |
+| `export_generated_character_html` | same | same |
+| `character_review.html` | morphs, traits, sleights, languages, motivations | plus Async Powers, Skills, Gear, Packs; the count only when there is no list |
+| `sheet_view`'s readout | the collections one list named | **anything else the document carries, under its own name** |
+
+The one exclusion list is now explicit and commented: `PROCESS_FIELDS` (`currentStep`, `config`,
+`packs`, `dependencyPacks`, `type`, `revision`, the stamps) is the builder's state rather than the
+character's, and `ALREADY_SHOWN` (aptitudes, skills, reputations, flex, identity) is what another
+panel of the **same view** already prints. Everything else shows. A page that wants a short view
+clamps it in the template, where a reader can see there is more -- the record keeps all of it.
+
+### 111.3 The exports fill, they do not replace
+
+Both exports preferred the **stored** summary -- *"it is what the character was saved with"* -- so
+fixing the summary alone changes nothing for a character saved before today: filling only what is
+**missing** does. `summary_for_export(character)` starts from the stored summary, asks the record
+(`live_document_of`, which D72 made the record; then `raw_data`) for what the summary does not hold,
+and takes nothing else. Every saved value stays exactly as it was saved. `resummarise_characters
+--apply` -- the verb from D91 -- writes a fresh one; it was run on this box and re-summarised **20**
+characters.
+
+### 111.4 The walk, on :8812
+
+Dante (character 42), as `st_probe`:
+
+- `/spacemarches/characters/42/export/`: `Gear Anonymizer Archive Armor Vest (Light) Dino Pet Fokus
+  Fake Ego ID Medichines ...` and `Skills Athletics Fray Guns Interface Kinesics ...` -- both were
+  absent this morning.
+- `/spacemarches/character/42/review/`: `Gear: Anonymizer, Archive, Armor Vest (Light), ...` and
+  `Skills: 10`, `Packs: Background: Freelancer · Career: Genehacker · ...`. (The review page and the
+  hub cards read the **stored** summary, so they needed the re-summarise as well -- 111.3.)
+- Whisper's sheet page: `Async Powers` / `The Xenomorph` (D100).
+
+### 111.5 The pins
+
+`spacemarches/test_no_culling.py`, **8**, each asking a surface:
+
+1. the export names gear; 2. the export keeps the skill list and not only its count; 3. nothing is
+truncated (25 morphs, 20 languages, 15 motivations, a 900-character concept, all of them);
+4. the async box is in the export; 5. a stored summary written before this slice is **filled and not
+replaced**; 6. a character with no record still exports; 7. a collection no list names is shown under
+its own name; 8. the process keys are the whole of what is left out.
+
+**Non-vacuity, by copy:** the three collections removed from the summary's return, the morph cap
+restored and the catch-all disabled -> **5 failures and 1 error**; both files restored byte-identical
+(md5 `7a376e04ea` / `68b9f98459`), module green again.
+
+**Suites:** **309 green** across the twenty-one modules this touches -- the three sheet-surface
+modules, the export (both formats), the render and render-equivalence modules, the review pages (both
+kinds), the hub rail and hub surface, the usability layer, the naming paths, the rows check, the
+editor, the premades, the line resolution, the hand-submitted editor, the generated characters, the
+sheet stats, the document schema and the lifepath bridge.
+
+### 111.6 Deliberately not changed, and the one thing to decide
+
+- **The roster and dossier *cards*** still print `Morph` and nothing else (`character_roster.html`,
+  `dossier_detail.html`, `dossier_review.html`). The five **sheet surfaces** -- the sheet page, the
+  review page, both exports, and the readout -- show everything. A card is a list of characters rather
+  than a sheet, so it was left alone and is flagged here for a decision rather than quietly changed.
+- **`PROCESS_FIELDS`** is one judgement call: `config` and `currentStep` are the builder's, and
+  `expertTraining` was left **in** (it is a character option, so it shows under its own name). If any
+  of those should be visible, the list is in one place and §111.2 names it.
+- **The summaries of the 592 unlinked rows** are unrelated and still unlinked (D98's backfill verb).

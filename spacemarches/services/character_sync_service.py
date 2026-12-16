@@ -407,6 +407,34 @@ def extract_point_buy_summary(
             if label:
                 sleights.append(label)
 
+    # D101, Ari: *"All sheets of a character need to show all information (culling is not good --
+    # unless explicitly in 'secrets')."* Gear and the async box were **absent** from this summary
+    # entirely, and the skill list was replaced by its count, so the export, the review page and the
+    # hub card showed a character with 15 gear rows and ten skills as though it had neither.
+    gear: list[str] = []
+    raw_gear = pb.get("gear")
+    if isinstance(raw_gear, dict):
+        for entry in raw_gear.values():
+            label = _display_or_placeholder(entry, packs, names)
+            if label:
+                gear.append(label)
+
+    substrains: list[str] = []
+    raw_substrains = pb.get("substrains") or pb.get("subStrains")
+    if isinstance(raw_substrains, dict):
+        for entry in raw_substrains.values():
+            label = _display_or_placeholder(entry, packs, names)
+            if label:
+                substrains.append(label)
+
+    skills: list[str] = []
+    raw_skills_named = pb.get("skills")
+    if isinstance(raw_skills_named, dict):
+        for entry in raw_skills_named.values():
+            label = _display_or_placeholder(entry, packs, names)
+            if label:
+                skills.append(label)
+
     reputations: dict[str, int] = {}
     raw_reps = pb.get("reputations")
     if isinstance(raw_reps, dict):
@@ -446,24 +474,34 @@ def extract_point_buy_summary(
     flex_points = pb.get("flexPoints")
     flex = int(flex_points) if isinstance(flex_points, (int, float)) else 0
 
+    # No caps. Every collection is stored whole (D101): the slices here were `morphs[:10]`,
+    # `traits[:20]`, `sleights[:20]`, `languages[:15]`, `motivations[:10]`, and a name or a concept long
+    # enough was cut mid-word -- silent truncation is culling with nothing on the screen to say so. A
+    # surface that wants a short view clamps it in the template, where a reader can see that more is
+    # there and open it; the record keeps everything.
     return {
-        "character_name": character_name[:160],
-        "full_name": full_name[:160],
-        "concept": concept[:240],
-        "ego_type": ego_type[:80],
-        "gender": gender[:80],
-        "description": description[:600],
-        "muse_name": muse_name[:120],
+        "character_name": character_name,
+        "full_name": full_name,
+        "concept": concept,
+        "ego_type": ego_type,
+        "gender": gender,
+        "description": description,
+        "muse_name": muse_name,
         "aptitudes": aptitudes,
         "flex": flex,
         "skill_packs": skill_packs,
-        "morphs": morphs[:10],
-        "traits": traits[:20],
-        "sleights": sleights[:20],
+        "morphs": morphs,
+        "traits": traits,
+        "sleights": sleights,
+        "substrains": substrains,
+        "gear": gear,
+        "skills": skills,
         "reputations": reputations,
-        "languages": languages[:15],
-        "motivations": motivations[:10],
-        "skill_count": skill_count,
+        "languages": languages,
+        "motivations": motivations,
+        # Kept beside the list rather than instead of it: a stored summary written before D101 has the
+        # count and no list, and a surface reading it must not start saying "0 skills".
+        "skill_count": skill_count or len(skills),
     }
 
 
@@ -732,6 +770,32 @@ def serialize_generated_character(character: GeneratedCharacter, *, include_raw:
     return data
 
 
+def summary_for_export(character: GeneratedCharacter) -> dict[str, Any]:
+    """The summary an export reads: what was stored, with anything it does not hold filled in.
+
+    D101. The stored summary is what the character was **saved with** -- that is why both exports
+    preferred it -- but a summary written before this slice holds no gear, no skill list and no async
+    box, so an export of a character with fifteen gear rows and ten skills read as though it had
+    neither. Only what is **missing** is filled here, from the record (the rows, which D72 made the
+    record; then ``raw_data``), so every saved value stays exactly as it was saved and no collection
+    can be invisible in an export again. `resummarise_characters --apply` writes a fresh one.
+    """
+    # Imported here rather than at the top: `sheet_entry_service` imports `sheet_render_service`, which
+    # imports this module, so a module-level import would close the loop.
+    from spacemarches.services.sheet_entry_service import live_document_of
+
+    stored = character.summary if isinstance(character.summary, dict) else {}
+    record = live_document_of(character) or character.raw_data
+    fresh = extract_point_buy_summary(record, names=table_design_names())
+    if not stored:
+        return fresh
+    filled = dict(stored)
+    for key, value in fresh.items():
+        if not filled.get(key) and value:
+            filled[key] = value
+    return filled
+
+
 def export_generated_character_markdown(character: GeneratedCharacter) -> str:
     """Render a generated EP2E character sheet into clean portable Markdown.
 
@@ -739,11 +803,7 @@ def export_generated_character_markdown(character: GeneratedCharacter) -> str:
     names the collections when there is no stored one to read, and the backfill command
     (``resummarise_characters``) is what refreshes a summary written before D91.
     """
-    summary = (
-        character.summary
-        if isinstance(character.summary, dict)
-        else extract_point_buy_summary(character.raw_data, names=table_design_names())
-    )
+    summary = summary_for_export(character)
     lines: list[str] = [
         f"# {character.character_name}",
         "",
@@ -796,6 +856,24 @@ def export_generated_character_markdown(character: GeneratedCharacter) -> str:
     if sleights:
         lines.extend(["", "## Psi Sleights", *[f"- {s}" for s in sleights]])
 
+    substrains = summary.get("substrains") or []
+    if substrains:
+        lines.extend(["", "## Async Powers", *[f"- {s}" for s in substrains]])
+
+    # D101: gear and the skill list were not here at all, so an export of a character with fifteen gear
+    # rows and ten skills read as though it had neither.
+    gear = summary.get("gear") or []
+    if gear:
+        lines.extend(["", "## Gear", *[f"- {g}" for g in gear]])
+
+    skills = summary.get("skills") or []
+    if skills:
+        lines.extend(["", "## Skills", *[f"- {s}" for s in skills]])
+    elif summary.get("skill_count"):
+        # A summary stored before D101 holds the count and no list: say what is known rather than
+        # nothing, and never "0".
+        lines.extend(["", "## Skills", f"- {summary['skill_count']} recorded"])
+
     languages = summary.get("languages") or []
     if languages:
         lines.extend(["", "## Languages", *[f"- {lang}" for lang in languages]])
@@ -817,11 +895,7 @@ def export_generated_character_html(character: GeneratedCharacter) -> str:
     Same rule as the Markdown export: the stored summary first, and the table's names when there is
     nothing stored (D91).
     """
-    summary = (
-        character.summary
-        if isinstance(character.summary, dict)
-        else extract_point_buy_summary(character.raw_data, names=table_design_names())
-    )
+    summary = summary_for_export(character)
     name = escape(character.character_name)
     concept = escape(summary.get("concept") or "")
     ego_type = escape(summary.get("ego_type") or "")
@@ -832,6 +906,13 @@ def export_generated_character_html(character: GeneratedCharacter) -> str:
     morphs = summary.get("morphs") or []
     traits = summary.get("traits") or []
     sleights = summary.get("sleights") or []
+    # D101: the same three collections the markdown export gained, so the two exports cannot disagree
+    # about what a character has.
+    substrains = summary.get("substrains") or []
+    gear_items = summary.get("gear") or []
+    skills_items = summary.get("skills") or (
+        [f"{summary['skill_count']} recorded"] if summary.get("skill_count") else []
+    )
     reps = summary.get("reputations") or {}
     languages = summary.get("languages") or []
     motivations = summary.get("motivations") or []
@@ -897,6 +978,9 @@ def export_generated_character_html(character: GeneratedCharacter) -> str:
       {_list_block("Reputations", reps_items)}
       {_list_block("Ego Traits", traits)}
       {_list_block("Psi Sleights", sleights)}
+      {_list_block("Async Powers", substrains)}
+      {_list_block("Gear", gear_items)}
+      {_list_block("Skills", skills_items)}
       {_list_block("Languages", languages)}
       {_list_block("Motivations", motivations)}
     </div>

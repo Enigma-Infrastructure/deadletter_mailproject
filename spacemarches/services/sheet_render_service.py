@@ -77,6 +77,34 @@ SHEET_FRAGMENTS = {
 #: map, so the two cannot drift apart.
 FIELD_ALIASES: dict[str, str] = {"substrains": "subStrains", "subStrains": "substrains"}
 
+#: Fields this readout does **not** repeat because another part of the same view already states them:
+#: the numbers panel reads the aptitudes, the skills section reads the skills, and the identity stripe
+#: reads the name, concept, ego type and the rest. D101.
+ALREADY_SHOWN = frozenset(
+    {
+        "aptitudes",
+        "skills",
+        "reputations",
+        "flexPoints",
+        "name",
+        "fullName",
+        "concept",
+        "egoType",
+        "gender",
+        "description",
+        "museName",
+    }
+)
+
+#: The builder's own state rather than the character's: which step the wizard is on, the block the
+#: component is configured with, the block of design packs it hydrates from, and the revision stamps.
+#: This -- plus `ALREADY_SHOWN` above -- is the **whole** of what a sheet read leaves out, and it is
+#: deliberate and written down (D101, §111): everything else the document carries is shown, under its
+#: own name if no list names it, because "the page does not show X" must not be found by walking again.
+PROCESS_FIELDS = frozenset(
+    {"currentStep", "config", "packs", "dependencyPacks", "type", "revision", "createdAt", "revisedAt"}
+)
+
 #: Readout sections, in sheet order: (source field in the document, heading).
 #: The document's design collections. **One list, two readers**: this module renders a section per
 #: entry, and `sheet_entry_service` reads the same list into rows, so a collection cannot be readable
@@ -267,6 +295,7 @@ def _skill_rows(point_buy: dict, packs: dict, names: dict | None = None) -> list
 def _readouts(point_buy: dict, sheet: dict, packs: dict, names: dict | None = None) -> list[dict]:
     """The titled lists of things on the sheet: what it has, in the sheet's own words."""
     sections: list[dict] = []
+    shown: set[str] = set()
     for field, heading in READOUT_FIELDS:
         container = None
         for name in (field, FIELD_ALIASES.get(field, "")):
@@ -274,6 +303,7 @@ def _readouts(point_buy: dict, sheet: dict, packs: dict, names: dict | None = No
                 continue
             container = point_buy.get(name) or sheet.get(name)
             if isinstance(container, (dict, list, tuple)) and container:
+                shown.add(name)
                 break
             container = None
         if not container:
@@ -312,6 +342,21 @@ def _readouts(point_buy: dict, sheet: dict, packs: dict, names: dict | None = No
             rows.append({"name": cause, "named": True, "points": None, "placeholder": ""})
         if rows:
             sections.append({"heading": "Motivations", "rows": rows})
+
+    # D101: whatever else the document carries is shown under its own name, so a collection no list
+    # here knows about cannot be invisible. `substrains` was that collection until this same slice,
+    # and `expertTraining` -- real character data the premades hold -- still was.
+    own_section = {"languages", "motivations", "skillPacks"}
+    for key in sorted(set(point_buy) | set(sheet)):
+        if key in shown or key in own_section or key in ALREADY_SHOWN or key in PROCESS_FIELDS:
+            continue
+        container = point_buy[key] if key in point_buy else sheet.get(key)
+        if not isinstance(container, (dict, list, tuple)) or not container:
+            continue
+        rows = _design_rows(container, packs, names=names)
+        if rows:
+            shown.add(key)
+            sections.append({"heading": key, "rows": rows})
 
     packs_used = point_buy.get("skillPacks")
     if isinstance(packs_used, dict):
