@@ -1572,6 +1572,8 @@ person actually reads it.
 
 ## 21. Brief -- the sub-strain as a recursive bundle (2026-12-16)
 
+**Corrected 2026-12-16 in §22:** 21.2's “neither grant column is an id” holds for the corpus columns only. The export option dicts on the same five rows carry `design.uid` values that resolve to 31 of 31 rows, including the two whose display names are wrong. The identity question is settled for those five; expansion, recursion and enforcement are still open.
+
 This is a brief and a heartbeat work record. No code, fixture, seeder, dev-DB row, bundle or
 branch changed; the tree stayed clean at `80621c7` and nothing was pushed. The recurring
 heartbeat asked to continue thread `02000498-e48b-45d2-9522-4c00359a5a25`; as in section 100
@@ -1677,3 +1679,79 @@ Read-only measurement of the six sub-strain rows and their grant resolution thro
 clean at `80621c7` with no fresh mtimes and no peer slice; appended this section and staged only
 `docs/ep2-content-import.md`. The two Temp scripts are scratch, not deliverables. No suite run
 was needed because no executable code changed.
+
+## 22. D97 -- a sub-strain's grants resolve through the export uid (2026-12-16)
+
+### 22.1 Correction to 21.2: the row does carry an id
+
+Section 21.2 concluded that "neither grant column is an id". That is true of the two **corpus**
+columns it measured: of 48 `free_sleight_keys` / `negative_trait_keys` /
+`negative_trait_disorder_keys` values on the six rows, **0** are an `entry_id`, and 0 disorder slugs
+are an exact `system.key` or `system.foundryKey`. It is not true of the row. The brief did not open
+the export option dicts that D92's merge carried beside the corpus keys. Each is a dict keyed by
+ordinal (`k000000000000000`, ...), and each value holds a `design.uid`: for The Architect's third
+sleight option, `gammaSleight:ep-crb:Us1swce1yvuWAzRA`. In our id order -- pack first, Foundry type
+second (§16's seam) -- that is `ep-crb:gammaSleight:Us1swce1yvuWAzRA`, a row in the table.
+
+Measured on the dev DB, 2026-12-16, read-only:
+
+- **31 of 31** export options on the five seeded strains resolve to a row: 15 sleights, 16 traits.
+  Every strain's export option count equals its corpus option count, and the ordinals align.
+- In two cases the corpus display name disagrees with the row the uid names: `Implant Skill`
+  resolves to **Implant Memory** (`ep-crb:gammaSleight:Us1swce1yvuWAzRA`), and
+  `Mental Disorder [Alien Behavioral Disorder]` resolves to **Alien Behavior Disorder**
+  (`ep-crb:trait:uAGVn5fULU5kKWpR`). A name-first rule would pass the other 29 and still be wrong
+  here.
+- **The Swarm** has **no export dict**. Its `Swarm Mind` has one exact row,
+  `ep-mult:swarm-mind` in `psi-chi-sleights`; its `Enhanced Behavior [Swarm Unity]=2` has no row at
+  all, so it cannot be named from the table.
+
+So §21.3.2's ambiguity is real for the corpus columns and for The Swarm, but it is not the whole
+grant. The immediate 4-hit `Grok` case is a property of the **lookup**, not of the identity: exact
+name plus category still returns 3 rows for 15 of the 16 sleights, and `find_designs` must not be
+used as the resolver.
+
+### 22.2 The slice: increment A, identity only
+
+New `spacemarches/services/strain_grant_service.py`. `resolve_grant(strain, kind, option)` returns
+a `GrantResolution(status, entry, reason)`: the export uid at the chosen option's ordinal wins;
+only a strain with no export option dict falls back to an exact name, and only one exact hit is
+accepted. A mismatched export/corpus option count is reported rather than zip-truncated; a bad
+uid, wrong category, unknown option or ambiguous name is reported with no entry. Bracketed trait
+names (`Mental Disorder [Bipolar Disorder]`) and level suffixes (`[Swarm Unity]=2`) are reduced to
+the name on the corpus side. Nothing writes; there is no `icontains` path in this module.
+
+**Deliberately still open, per 21.3:** where expansion happens (seed, editor or render), what
+`recursive` means (one level or transitive -- transitive needs a grant field `Ep2Entry` lacks), and
+what "requires a negative trait" enforces. This slice chooses none of those, creates no sheet line,
+and changes no surface. An unresolved grant is a report for the next slice to decide what to do
+with, not a custom row and not a refusal.
+
+### 22.3 Pins and non-vacuity
+
+`spacemarches/test_strain_grant_resolution.py`, **7 pins**, each on the row the resolver returns:
+the name collision (`Implant Skill` -> `Implant Memory`, with the decoy present); the bracketed
+trait uid; The Swarm's unique-name fallback; `Swarm Unity` with only a substring decoy; an
+ambiguous exact name; disagreeing option lists; and an option the strain does not offer.
+
+**Non-vacuity: 2 failures.** With the resolver copied to Temp and its uid branch disabled, the
+collision pin fails (`False is not true`) and the bracketed trait pin fails (`None != Bipolar
+Disorder`); the file was restored byte-for-byte (7,110 bytes) and the module went green again.
+No `git checkout` was used.
+
+### 22.4 Verified
+
+- Pins: `manage.py test spacemarches.test_strain_grant_resolution` -- **7 tests, OK**.
+- Full suite at this tree, from a frozen tree with no edits during either pass:
+  `manage.py test --parallel auto` -- **2220 tests, OK** (skipped=1, expected failures=1),
+  104.969s; `manage.py test` (serial) -- **2220 tests, OK**, 806.138s. Baseline was 2213 (§101.2).
+
+No dev-DB row, revision, fixture, bundle or branch was changed; nothing was pushed.
+
+### 22.5 Work record for this heartbeat
+
+The heartbeat asked to continue thread `02000498-e48b-45d2-9522-4c00359a5a25`; cross-session
+discovery/messaging is still forbidden without an interactive turn, so the work happened here.
+Three read-only scripts in Temp measured §22.1 and are scratch, not deliverables. The two new files
+were written LF and normalised to CRLF before the suite and the commit. Sections 101 and 22 are the
+only documentation changes; staging is explicit (never `git add -A`).

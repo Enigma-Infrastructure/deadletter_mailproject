@@ -10361,3 +10361,34 @@ discovery ran once per pass against the same tree.
 Ran `manage.py check` (0 issues), then the two suite passes above. Appended this section and
 committed only `docs/mesh-app.md` to `main`. Nothing was pushed; `production-readiness` was
 not touched; no data moved.
+
+## 101. Heartbeat checkpoint -- the suite baseline at 8db23dc (2026-12-16)
+
+### 101.1 What this heartbeat was, and what it was not
+
+The heartbeat again asked to continue thread `02000498-e48b-45d2-9522-4c00359a5a25`. The session
+tools return `SESSION_TOOL_FORBIDDEN` for cross-session discovery and messages without an
+interactive user turn, so the work continued in this checkout rather than in another session. The
+tree was clean at `8db23dc` (§21 committed 15:05:40, clock 16:03); no file had a fresh mtime and
+the only Python processes were the two `runserver 8812 --noreload` PIDs from 2026-12-15 20:34, not a
+test run. `manage.py check` reported 0 issues. No production branch, push, dev-DB row, fixture or
+bundle was touched here.
+
+The browser was not retried: `getTab` had timed out in 97.4, 99.3 and 100.1, and no walk is claimed.
+
+### 101.2 The suite, measured from the frozen tree
+
+Both passes ran at `8db23dc` with no edits to the tree during or between them:
+
+- `manage.py test --parallel auto` -- **2213 tests, OK** (skipped=1, expected failures=1), 98.033s.
+- `manage.py test` (serial) -- **2213 tests, OK** (skipped=1, expected failures=1), 900.990s.
+
+The count is the same as §100's at `370f0d6`: §21 was a brief-only commit, and D93.1's test was
+already present (uncommitted) when §100 ran. This is the baseline against which D97's seven pins
+are measured in `docs/ep2-content-import.md` §22.4 -- 2220, both passes green.
+
+### 101.3 Work record
+
+Ran `check`, the two suite passes above, and read-only grant measurements on the dev DB. The
+D97 resolver and its pins landed after those passes; their own suite run is recorded in §22.4.
+Nothing here changed a player surface, and nothing was pushed.
