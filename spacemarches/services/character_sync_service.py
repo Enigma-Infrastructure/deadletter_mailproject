@@ -1028,17 +1028,61 @@ def _lookup_design_name_by_key(key: str) -> str:
 
     Was defined twice; the second definition silently shadowed the first, which also fell back to
     an ``Ep2Entry`` row whose ``entry_id`` ends in ``":<key>"``. That fallback is gone rather
-    than resurrected: ``Ep2Entry.entry_id`` is mostly a bare key with no type prefix (738 of 1791
-    rows are ``ep-crb:<key>`` and the rest are not), so the query would match almost nothing
-    while scanning the table, and a name silently sourced from a partly-matching lookup is worse
-    than an honest "cannot name this". Naming a design outside the bundled set is a data-source
-    question, and `docs/play-layer.md` Q19 holds that decision.
+    than resurrected: a name silently sourced from an *ends-with* match over the whole table is
+    worse than an honest "cannot name this".
+
+    **Corrected 2026-12-16 (D90).** The rest of the old docstring -- "738 of 1791 rows", and
+    "naming a design outside the bundled set is a data-source question, and Q19 holds that
+    decision" -- is now doubly wrong: the table is 2,906 rows and 1,481 of them begin ``ep-crb:``,
+    and Q19's naming half was **decided** on 2026-12-16: the table is the authority for what a
+    design is called. This function stays the bundle's own reader (the export's names, first
+    word); ``_lookup_design_name_by_uid`` below is the resolver that consults both.
     """
     row = _load_meshnet_design_lookup().get(key) or {}
     return _unwrap_tagged_text(row.get("name"))
 
 
-# --- One resolver, three public names -------------------------------------------------------
+def table_design_names() -> dict[str, str]:
+    """Every name the table holds, by ``entry_id`` -- one query, for a caller that renders a sheet.
+
+    D90 (2026-12-16). The renderer is a pure function of the document and what it is handed -- a pin
+    names that property, and the pins that render without a database were the ones this change broke
+    first -- so the table is read *here* and passed in, rather than queried from inside a name
+    lookup. Ids are compared exactly: this dict is keyed by the real ``entry_id``, and nothing in
+    the way it is used is a suffix or a substring scan over the table.
+    """
+    return {
+        str(entry_id): str(name)
+        for entry_id, name in Ep2Entry.objects.values_list("entry_id", "name")
+        if entry_id and name
+    }
+
+
+def _lookup_design_name_by_uid(uid: str, *, names: dict[str, str] | None = None) -> str:
+    """The name of the design a document names by uid, or "" when nothing it was handed can name it.
+
+    Two sources, in this order, and the second one is ours: the bundled packs by key (the export's
+    names, unchanged, so nothing that named a design yesterday names it differently today), then
+    the index the caller passed -- the table's own, from ``table_design_names``. That second source
+    is what makes a corpus row, a curated row and an imported row nameable at all: before D90 a
+    sheet could name exactly the 840 rows MeshNet's export listed and none of the other 2,066.
+    """
+    text = str(uid or "").strip()
+    if not text:
+        return ""
+    bundled = _lookup_design_name_by_key(text.rsplit(":", 1)[-1])
+    if bundled:
+        return bundled
+    if not names:
+        return ""
+    for candidate in (text, text.rsplit(":", 1)[-1]):
+        name = names.get(candidate)
+        if name:
+            return _unwrap_tagged_text(name)
+    return ""
+
+
+# --- One resolver, four public names -------------------------------------------------------
 # The summary, the sheet renderer and anything that reads a document later all have to turn a
 # design reference into words the same way, or two surfaces of one sheet will disagree about what
 # the same skill is called. These are the public names of that one implementation.
@@ -1046,6 +1090,9 @@ design_label = _extract_design_label
 format_uid_label = _format_uid_label
 plain_text = _unwrap_tagged_text
 design_name_by_key = _lookup_design_name_by_key
+# D90: the name of a design a document names by uid. Callers that hold the uid want this one;
+# `design_name_by_key` answers only what the bundled export knows, and says "" for everything else.
+design_name_by_uid = _lookup_design_name_by_uid
 
 
 def _find_skill_design(name: str, *, prefer_know: bool = False):

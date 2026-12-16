@@ -1204,3 +1204,152 @@ none of the 1,042 seeded book rows or the 1,024 corpus rows, so the site cannot 
 (`docs/play-layer.md` Q19, amended 2026-12-16). Both questions resolve the same way: the rows in our
 table become the authority for what a design is called and what it says, and the vendored MeshNet
 export goes back to being what it is good at -- a pack format to import from and export to.
+
+### 18.6 The decision (2026-12-16)
+
+Ari answered all three, and the third answer is a shape rather than a choice between the two offered:
+
+1. **The naming seam** -- *"Read the table at name time"*. Our rows become the authority for what a
+   design is called and what it says; the vendored MeshNet export goes back to being an import and
+   export format. Built in D90: `_lookup_design_name_by_uid` asks the bundled packs by key first (so
+   nothing that named a design yesterday names it differently today) and then the table **by exact
+   `entry_id`**, never by a suffix or a substring -- refusing *that* was right, and treating the
+   export as the end of the list was not.
+2. **Who holds the door** -- *"Staff and Storytellers"*: `roles.runs_the_play_layer`, the same rule
+   the rest of the play layer asks, so there is one definition of who runs the table rather than two.
+   The project's own pack (`spacemarches`) stays staff-only -- its own state, pinned in D90 so that
+   stays a decision rather than an oversight.
+3. **The errata shape** -- neither of the two offered. Verbatim: *"Hmm - I expect will see user
+   behaviour like "Look EP2e is at errata 1.6- here's the changed items." And we should treat that
+   like a timeline step for those items (and then, for matching keys in different packs - we can show
+   a single page with the different versions/alterations."* So an errata is a **named, versioned
+   event that steps a set of items**, and the same design across packs is **one page** showing the
+   versions. That is its own slice; section 19 briefs it as D91, and D90 does not attempt it.
+
+**What D90 changed.** `can_edit_design_pack`'s official branch answers `roles.runs_the_play_layer`
+instead of `False`; `character_sync_service` gained `_lookup_design_name_in_the_table` and the public
+`design_name_by_uid`; the sheet's renderer and the rail's summaries both resolve through it; and one
+pin in `test_ep2_csv_import.py` was revised in place, because it asserted the rule that has just been
+replaced (`test_official_pack_is_refused_even_for_staff`). New pins: `test_official_pack_door.py`
+(twelve), two of them importable-by pins in the CSV file.
+
+### 18.7 As built -- D90 (2026-12-16)
+
+Two halves, one commit, no migration: the door's third state, and the namer's second source.
+
+**The door.** `design_pack_service.can_edit_design_pack` still has three states, and the third is
+now `roles.runs_the_play_layer(user)` -- staff or Storyteller -- for every `is_official` pack.
+Ari's words were *"Staff and Storytellers"*, and the whole of section 18.2's warning still stands:
+this is a policy about the interface's edit path, not an integrity boundary. All 2,906 rows already
+sit in official packs, and `Ep2EntryAdmin` is a second route that never asks the question at all.
+
+**The namer.** `character_sync_service` gained `table_design_names()` -- one query, the table's
+`entry_id` to name -- and `design_name_by_uid(uid, names=...)`, which asks the bundled export by key
+first and the table second. The match is exact: the index is keyed by the real `entry_id`, and
+nothing in the way it is used is a suffix or a substring scan over the table.
+
+**The shape that took the most work: the renderer stays pure.** The first attempt called the table
+from inside the name lookup, and twenty-eight pins failed -- not because they were wrong, but
+because `sheet_render_service` is a pure function of the document *by decision*, and its pins run
+as `SimpleTestCase` with no database at all. The fix was to read the table once in the caller
+(`views._render_sheet_embed` and the revision page, both of which pass `table_design_names()`) and
+hand the index down through `sheet_view` -> `_named_row` -> `_design_name`. The purity is now
+pinned rather than assumed: `test_without_the_index_the_sheet_still_says_it_cannot_name_it`.
+
+**A pin that asserted the answer and still missed the bug.** The first pins asked the *resolver*
+(`_design_name(...)` with an index) and were green while the sheet still said "cannot name them":
+the index stopped at `_named_row` and never reached the lookup. The walk found it -- the page still
+read "V w9 om za wgo vj jyzo (unnamed)" and "Ep crb (unnamed ...cook)" -- and the fix was a second
+class of pins that ask the *sheet* (`TheSheetReadsTheTableTests`): a document rendered with the
+index names the row, the same document without it still says so honestly, and the gap sentence goes
+away with the names. A pin that asserts the answer beats a pin that asserts the text of the thing
+computing it; the first class here did the latter by accident.
+
+**Two existing pins revised in place, both dated.**
+- `test_official_pack_is_refused_even_for_staff` became
+  `test_official_pack_is_refused_to_a_player`: the rule it pinned ("nobody may write an official
+  pack") is now "an account that does not run the play layer may not", and the property it carried
+  -- a *player* is still refused -- is still there.
+- `test_dry_run_refuses_a_pack_the_caller_may_not_write` now uses a player instead of staff, for
+  the same reason. What it carries -- one answer, not two -- is unchanged.
+
+**Non-vacuity, three halves, each reverted and confirmed:**
+- the door branch back to `False` -> 2 door pins fail, 2 import pins error;
+- the namer back to bundle-only -> 2 naming pins fail;
+- the index's forwarding through `_named_row` removed -> 2 chain pins fail.
+
+**The suite.** 2169 -> **2173** (`--parallel auto`, 132.0s, OK: skipped 1, expected failures 1);
+`makemigrations --check` clean. The new pins are in `spacemarches/test_official_pack_door.py`
+(16 in the file).
+
+**Proven live**, on :8812 as `walkthrough`, on Dr. Elena Vance's sheet: the two rows the walk had
+found as placeholders now read **"Freeq"** and **"Autocook"**, and the sheet's "this server cannot
+name them" sentence is gone.
+
+### 18.8 What D90 did not build
+
+- **The rail's summaries still name from the bundled export alone.** Their naming runs through
+  seven `_rule_*` functions in `sheet_event_service`, so the index would have to be threaded
+  through all of them; neither the walk nor any page in play has needed it. The sheet's read path
+  -- the surface the walk measured -- takes the index.
+- **The door's blast radius is unchanged and unmeasured.** Every edit to a book pack is now open to
+  staff and Storytellers, not only the corpus's imports, and `Ep2EntryAdmin` (admin.py:237) edits
+  any official pack's row without asking this question at all.
+- **No migration, no data change.** The 2,906 rows, the 106 packs and their ownership are exactly
+  as they were; this slice changed who may ask to change them, and where a name comes from.
+- **The index is not cached.** Every sheet page reads the table's 2,906 names once, because the
+  renderer may not hold a database and the caller does not know which designs the document names
+  until the renderer has read it. A page that does not draw a sheet does not pay for it. When the
+  table grows, this is the first thing to cache -- and the second thing to narrow, by asking for the
+  ids the document actually carries.
+
+## 19. Brief -- errata as a timeline step on an item (D91, 2026-12-16)
+
+### 19.1 The ask
+
+Ari's paragraph in 18.6, and his example: the Character Options mental ware **Hypermesh Link** ends
+with the CO line in one printing and the M&S line in the other (section 18.3). *"We should treat that
+like a timeline step for those items."*
+
+### 19.2 What the tree holds today
+
+- **One row per design, one `description`, one `reference`.** There is no place for a version: a row
+  is the printing it was imported from, and nothing says which printing that was beyond a `reference`
+  string a human typed.
+- **No history.** `updated_at` says when a row was last written and nothing about what it said
+  before, so a correction made today is indistinguishable from the original text tomorrow.
+- **The corpus is a snapshot, not a source of change.** Its rows carry `system["corpus"]` (the extra
+  columns the schema has no home for) and nothing about errata; the CO text for Hypermesh Link is
+  1,830 characters in `ep2e_gear.csv` and ends in the line the errata would move.
+- **The pattern this needs already exists one layer over.** A sheet's rail is a sequence of named
+  steps over retained states, with each step saying what changed (`SheetRevision`, the `KIND_*`
+  anchors, the rail's own summaries). An errata is that shape applied to a design instead of a sheet
+  -- which is why Ari called it a timeline step rather than a field.
+
+### 19.3 What the shape has to answer
+
+1. **An errata is an identity, not an edit.** It is named and versioned ("EP2e errata 1.6"), it has a
+   date and a source, and it carries **steps**: which item, which field, from what, to what.
+2. **An item's text becomes the row plus the steps applied up to a point** -- and the point is a
+   choice, exactly as a state on a rail is. That is what makes "the table reads the 1.6 text" a
+   decision rather than a rewrite.
+3. **Matching keys across packs are one page.** The page has to know what "the same design" means
+   across packs; the 20 colliding *names* in 18.3 are name collisions (a `courier` in `ep-copt` is
+   not the `courier` in `ep-crb`), so the key, not the name, is the candidate.
+4. **A sheet has to be able to say which point applies at its table.** Otherwise a sheet naming
+   `ep-copt:hypermesh-link` cannot say that the M&S line is what happens here.
+
+### 19.4 What this needs from you
+
+- **Whose errata is it** -- the book's (a publisher's numbered errata, curated faithfully) or ours (a
+  house ruling that amends a book row)? The two have different owners and different authority.
+- **Rewrite or read-time** -- does applying an errata write the new text into the row (keeping the old
+  as a step), or leave the row as printed and compute the effective text when a sheet reads it?
+- **What a step covers** -- text first (this slice), or every field (a category, a cost, a
+  storyteller-only flag)?
+
+### 19.5 What I would not build
+
+A general revision system for every column: errata steps are for the text a book printed, and a
+row's *identity* -- renaming it, merging two printings into one -- is the identity lane's problem,
+not this one.

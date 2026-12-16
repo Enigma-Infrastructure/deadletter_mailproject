@@ -426,7 +426,18 @@ other side (`docs/ep2-content-import.md` section 18.3): a design printed in two 
 final line needs rows we can edit, and a generated fixture cannot carry a correction without being
 regenerated.
 
-*Decides: user.*
+**Decided 2026-12-16 by Ari: "Read the table at name time."** Built in D90: the resolver asks
+the bundled packs by key first, then the table by exact `entry_id` (`design_name_by_uid` in
+`character_sync_service`), and the sheet's renderer reads the table through it.
+The bundled export keeps the first word for what it lists, so nothing that named a design
+yesterday names it differently today; what changed is that the list is no longer the end of the
+answer. See `docs/ep2-content-import.md` section 18.6.
+
+**Corrected in place, 2026-12-16 (D90 as built).** This paragraph said "the sheet's renderer and
+the rail's summaries both go through it". The rail's summaries do go through the same resolver,
+but they do not yet carry the table's index: its naming runs through seven `_rule_*` functions,
+and D90 wired the sheet's read path -- the surface the walk measured -- and no further. The rail
+is bundle-only until that is threaded; see `docs/ep2-content-import.md` section 18.8.
 
 **Q8 — The play document.** The whole situation (a `SoloSimulspaceExportedModel`-shaped document
 with a revision marker) is not stored; only the situation row, its cast and its tests are. This is

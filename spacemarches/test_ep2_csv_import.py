@@ -250,13 +250,43 @@ class CsvServiceTests(CsvImportTestCase):
                 import_csv(self.owner, self.pack, text)
         self.assertEqual(self.count(), 0)
 
-    def test_official_pack_is_refused_even_for_staff(self):
-        staff = User.objects.create_user(username="csvstaff", password="pw", is_staff=True)
+    def test_official_pack_is_refused_to_a_player(self):
+        """Revised in place by D90 (2026-12-16).
+
+        This pin was `test_official_pack_is_refused_even_for_staff`, and it said the opposite of
+        what Ari decided (docs/ep2-content-import.md section 18.6): the book packs are open to
+        **staff and Storytellers**, which is `roles.runs_the_play_layer`. So the refusal is real but
+        it is no longer the whole rule -- the two pins below say who may pass through.
+        """
         ensure_canonical_design_packs()
         official = DesignPack.objects.get(slug="ep-crb")
         with self.assertRaises(PermissionError):
-            import_csv(staff, official, csv_file(HEADER, ROW_OK))
+            import_csv(self.other, official, csv_file(HEADER, ROW_OK))
         self.assertFalse(Ep2Entry.objects.filter(design_pack=official).exists())
+
+    def test_official_pack_is_importable_by_staff(self):
+        """D90: the door is open to the play layer -- staff, here."""
+        staff = User.objects.create_user(username="csvstaff", password="pw", is_staff=True)
+        ensure_canonical_design_packs()
+        official = DesignPack.objects.get(slug="ep-crb")
+
+        result = import_csv(staff, official, csv_file(HEADER, ROW_OK))
+
+        self.assertEqual((result.created, result.updated, result.rows), (1, 0, 1))
+        self.assertTrue(Ep2Entry.objects.filter(design_pack=official).exists())
+
+    def test_official_pack_is_importable_by_a_storyteller(self):
+        """D90: and to a Storyteller, who is not staff and carries no superuser flag."""
+        storyteller = User.objects.create_user(
+            username="csvst", password="pw", is_st=True
+        )
+        ensure_canonical_design_packs()
+        official = DesignPack.objects.get(slug="ep-crb")
+
+        result = import_csv(storyteller, official, csv_file(HEADER, ROW_OK))
+
+        self.assertEqual((result.created, result.updated, result.rows), (1, 0, 1))
+        self.assertTrue(Ep2Entry.objects.filter(design_pack=official).exists())
 
 
 class ImportCsvCommandTests(CsvImportTestCase):
@@ -293,11 +323,16 @@ class ImportCsvCommandTests(CsvImportTestCase):
         """A --dry-run answers the question the real import answers.
 
         Found by reading the dry run against its own promise (2026-12-09): the
-        report path validated rows and never asked who was asking, so an official
-        pack -- which nobody may write to, staff included -- reported "rows would
-        import" and the apply path then refused the same file.
+        report path validated rows and never asked who was asking, so a pack the
+        caller may not write to reported "rows would import" and the apply path then
+        refused the same file.
+
+        Revised in place by D90 (2026-12-16): the caller was `staff`, because an official pack
+        refused *everyone* then. It now refuses only accounts that do not run the play layer
+        (docs/ep2-content-import.md section 18.6), so the caller here is a player. The property
+        this pin carries -- one answer, not two -- is unchanged.
         """
-        staff = User.objects.create_user(username="csvstaff", password="pw", is_staff=True)
+        player = User.objects.create_user(username="csvplayer", password="pw")
         ensure_canonical_design_packs()
         official = DesignPack.objects.get(slug="ep-crb")
         path = self.temp_csv(csv_file(HEADER, ROW_OK))
@@ -307,7 +342,7 @@ class ImportCsvCommandTests(CsvImportTestCase):
                 "import_ep2_csv",
                 file=str(path),
                 pack=official.slug,
-                user=staff.username,
+                user=player.username,
                 stdout=io.StringIO(),
                 **extra,
             )

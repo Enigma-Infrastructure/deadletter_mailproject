@@ -180,13 +180,29 @@ def visible_ep2_entries_qs(
 
 
 def can_edit_design_pack(user, pack: DesignPack) -> bool:
-    """Return True if user is permitted to create/modify entries inside this DesignPack."""
+    """Return True if user is permitted to create/modify entries inside this DesignPack.
+
+    Three states, and the third is new in D90 (2026-12-16). The project's own pack is open to
+    staff; a book pack (``is_official``) now answers with the same rule the rest of the play layer
+    uses -- ``roles.runs_the_play_layer``, which is staff or Storyteller -- because Ari's decision
+    was *"Staff and Storytellers"* and the alternative was a second definition of who runs the
+    table (docs/ep2-content-import.md section 18.6). Anything else belongs to its owner, or to
+    staff.
+
+    What this is not: an integrity boundary. All 2,906 rows in the table already sit in official
+    packs, 1,024 of them written by an account that is neither staff nor a Storyteller, so this
+    widens **who may curate**, and it cannot let in what is already in. The blast radius is every
+    edit to a book pack -- a rename, a category, a storyteller-only flag -- not only the corpus's
+    imports, and `Ep2EntryAdmin` is a second route that never asks this question at all.
+    """
     if not user or not getattr(user, "is_authenticated", False):
         return False
     if pack.slug == DesignPack.TIER_SPACEMARCHES:
         return bool(getattr(user, "is_staff", False))
     if pack.is_official:
-        return False
+        # D90: was `return False` -- every account, staff included. The book packs are the play
+        # layer's to curate, and `runs_the_play_layer` is that question's one definition.
+        return roles.runs_the_play_layer(user)
     return pack.owner_id == user.id or bool(getattr(user, "is_staff", False))
 
 
@@ -526,6 +542,12 @@ def find_designs(query: str, *, limit: int = 20) -> list[dict[str, Any]]:
     against a design's name, its pack and its description, and each result says which pack it came
     from so two designs with the same name can be told apart. Nothing is created and nothing is
     changed -- this only finds designs a sheet could name.
+
+    **True again as of D90 (2026-12-16).** Between D88 and D90 that sentence was false: this queried
+    the table, which holds 2,906 rows, while the sheet's namer read the 839 bundled Foundry keys, so
+    2,066 of the results -- all of the corpus, and every non-book pack -- arrived on a sheet as an
+    unnamed placeholder. The namer now consults the table as well (`design_name_by_uid`), so a result
+    from here is a design a sheet can name.
     """
     text = (query or "").strip()
     if not text:

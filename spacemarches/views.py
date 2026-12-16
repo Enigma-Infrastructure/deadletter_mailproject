@@ -136,6 +136,7 @@ from .services.character_sync_service import (
     save_generated_character,
     save_unclaimed_character,
     serialize_generated_character,
+    table_design_names,
     update_sheet_profile_fields,
 )
 from .services.dossier_service import (
@@ -2015,7 +2016,14 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
     # document, so this fallback cannot drift from what the bundle draws -- and where the
     # bundle's own editor is the one showing it, the fragment is replaced rather than doubled.
     document = payload.get("document") or {}
-    sheet_read_html = mark_safe(render_sheet(document, character=character)) if document else ""
+    # D90: the table's names go in with the document, so a line this site holds a row for is named
+    # on the sheet rather than shown as a placeholder (docs/play-layer.md Q19). One query here, and
+    # the renderer itself stays a pure function of what it is handed.
+    sheet_read_html = (
+        mark_safe(render_sheet(document, character=character, names=table_design_names()))
+        if document
+        else ""
+    )
 
     clearance = payload["clearance"]
     if clearance["protection"] == GeneratedCharacter.PROTECTION_ST_ONLY and not clearance["is_owner"]:
@@ -2316,7 +2324,14 @@ def character_sheet_revision(request, pk: int, revision: int):
         {
             "character": character,
             "sheet_revision": recorded,
-            "sheet_read_html": mark_safe(render_sheet(document, character=character, revision=recorded)),
+            "sheet_read_html": mark_safe(
+                render_sheet(
+                    document,
+                    character=character,
+                    revision=recorded,
+                    names=table_design_names(),
+                )
+            ),
             "document_marker": marker,
             "marker_mismatch": marker is not None and marker != revision,
             "revision_count": len(numbers),

@@ -32,7 +32,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Iterable, Sequence
 
-from spacemarches.services.character_sync_service import design_name_by_key
+from spacemarches.services.character_sync_service import design_name_by_uid
 
 #: A rule read the change and said what it means.
 MEANING = "meaning"
@@ -129,9 +129,17 @@ def _value(value: Any) -> str:
 
 
 def _design_name(uid: Any) -> str:
-    """The name of a design reference, or "" when this server cannot name it."""
-    key = str(uid).rsplit(":", 1)[-1]
-    return design_name_by_key(key) or ""
+    """The name of a design reference, or "" when this server cannot name it.
+
+    D90 (2026-12-16): the uid goes to the resolver whole, not only its key, so this and the sheet
+    answer from one place rather than two.
+
+    **What the rail does not have yet.** The resolver can answer from our table, but the table's
+    index is not handed to the rail -- its naming runs through seven `_rule_*` functions, and D90
+    wired the sheet's read path only. So a rail summary still names from the bundled export alone.
+    Recorded in `docs/ep2-content-import.md` section 18.8 rather than left to be discovered.
+    """
+    return design_name_by_uid(str(uid)) or ""
 
 
 def _subject(uid: Any, collection: str) -> str:

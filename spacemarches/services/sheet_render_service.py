@@ -45,7 +45,7 @@ from django.utils.safestring import mark_safe
 from spacemarches.markdown_utils import render_markdown_inline_safe
 from spacemarches.services.character_sync_service import (
     design_label,
-    design_name_by_key,
+    design_name_by_uid,
     format_uid_label,
     plain_text,
 )
@@ -148,23 +148,29 @@ def _uid_of(entry, fallback: str = "") -> str:
     return fallback
 
 
-def _design_name(entry, packs: dict, uid: str = "") -> str:
+def _design_name(entry, packs: dict, uid: str = "", names: dict | None = None) -> str:
     """The design's own name, or ``""`` when nothing we hold can name it.
 
     The document's packs first (a custom name, and the names the document came with), then the
-    designs shipped with this server -- and the key is tried as well as the entry, because a
-    document may key a collection by identity without repeating that identity on the entry, so the
-    key can be the only evidence of which design this is.
+    designs shipped with this server, and then -- as of D90 -- our own table.
 
-    Deliberately *not* the resolver's uid fallback: a uid in the name column is a wrong answer
-    that looks right, and Q9 would rather the sheet say it cannot name a thing than invent one.
+    **Corrected 2026-12-16 (D90).** This used to say it was "deliberately *not* the resolver's uid
+    fallback". The half of that which still holds: a uid is never rendered as a name -- when
+    nothing can name a design, `_placeholder_name` says so in words. What has changed is the end
+    of the list, and the guard that went with it: a uid with no colon in it was refused outright,
+    which is why a line stored under a bare id ("vW9OmZaWgoVjJyzo") and a corpus id
+    ("ep-crb:autocook") both showed as placeholders on the sheet. The resolver now asks our table
+    as well as the bundled export, so a design this site holds a row for is named rather than
+    refused (Q19, decided 2026-12-16).
+
+    ``names`` is the table's own index, handed in by whoever has a database to read it from. This
+    function stays a pure function of the document, the packs and that index -- which is why the
+    pins that render a sheet without a database still run.
     """
     label = design_label(entry, packs)
     if label and not (uid and label == format_uid_label(uid)):
         return label
-    if ":" not in uid:
-        return ""
-    return design_name_by_key(uid.rsplit(":", 1)[-1])
+    return design_name_by_uid(uid, names=names)
 
 
 def _placeholder_name(uid: str) -> str:
@@ -182,13 +188,13 @@ def _placeholder_name(uid: str) -> str:
     return f"{kind} (unnamed \u2026{short})" if short else f"{kind} (unnamed)"
 
 
-def _named_row(entry, packs: dict, fallback_uid: str = "") -> dict:
+def _named_row(entry, packs: dict, fallback_uid: str = "", names: dict | None = None) -> dict:
     """One design on the sheet: its name when we can read one, a placeholder when we cannot.
 
     ``fallback_uid`` is the collection key, used only when the entry does not name itself.
     """
     uid = _uid_of(entry, fallback=fallback_uid)
-    name = _design_name(entry, packs, uid)
+    name = _design_name(entry, packs, uid, names)
     return {
         "name": name,
         "named": bool(name),
@@ -198,7 +204,7 @@ def _named_row(entry, packs: dict, fallback_uid: str = "") -> dict:
     }
 
 
-def _design_rows(container, packs: dict) -> list[dict]:
+def _design_rows(container, packs: dict, names: dict | None = None) -> list[dict]:
     """One row per design in a collection, named where we can name it.
 
     Anything unrecognised in there is skipped rather than reported: an unfamiliar shape is not
@@ -217,7 +223,7 @@ def _design_rows(container, packs: dict) -> list[dict]:
     for key, entry in items:
         fallback = key if isinstance(key, str) and ":" in key else ""
         if isinstance(entry, dict):
-            row = _named_row(entry, packs, fallback_uid=fallback)
+            row = _named_row(entry, packs, fallback_uid=fallback, names=names)
             row["points"] = _number(entry.get("points", entry.get("score")))
             rows.append(row)
         elif isinstance(entry, str) and entry.strip():
@@ -233,7 +239,7 @@ def _row_label(row) -> str:
     return str(row.get("name") or row.get("placeholder") or "")
 
 
-def _skill_rows(point_buy: dict, packs: dict) -> list[dict]:
+def _skill_rows(point_buy: dict, packs: dict, names: dict | None = None) -> list[dict]:
     """Every skill on the document, named ones and identity-keyed ones alike.
 
     The two shapes are not equal and are not shown as if they were: a skill stated as a name and
@@ -262,7 +268,7 @@ def _skill_rows(point_buy: dict, packs: dict) -> list[dict]:
         elif isinstance(value, dict):
             # The collection key is the skill's identity in this shape, so it stands in when the
             # entry itself does not carry one: the key is often all there is.
-            row = _named_row(value, packs, fallback_uid=str(identity_key))
+            row = _named_row(value, packs, fallback_uid=str(identity_key), names=names)
             row["points"] = _number(value.get("points", value.get("score")))
             row["keyed"] = True
             rows.append(row)
@@ -276,7 +282,7 @@ def _skill_rows(point_buy: dict, packs: dict) -> list[dict]:
     return rows
 
 
-def _readouts(point_buy: dict, sheet: dict, packs: dict) -> list[dict]:
+def _readouts(point_buy: dict, sheet: dict, packs: dict, names: dict | None = None) -> list[dict]:
     """The titled lists of things on the sheet: what it has, in the sheet's own words."""
     sections: list[dict] = []
     for field, heading in READOUT_FIELDS:
@@ -285,7 +291,7 @@ def _readouts(point_buy: dict, sheet: dict, packs: dict) -> list[dict]:
             container = sheet.get(field)
         if not isinstance(container, (dict, list, tuple)) or not container:
             continue
-        rows = _design_rows(container, packs)
+        rows = _design_rows(container, packs, names=names)
         if rows:
             sections.append({"heading": heading, "rows": rows})
 
@@ -335,7 +341,7 @@ def _readouts(point_buy: dict, sheet: dict, packs: dict) -> list[dict]:
     return sections
 
 
-def _reputation_rows(point_buy: dict, packs: dict) -> list[dict]:
+def _reputation_rows(point_buy: dict, packs: dict, names: dict | None = None) -> list[dict]:
     """Reputation scores, highest first: the sheet's standing with each network."""
     reputations = point_buy.get("reputations")
     if not isinstance(reputations, dict):
@@ -344,7 +350,7 @@ def _reputation_rows(point_buy: dict, packs: dict) -> list[dict]:
     for entry in reputations.values():
         if not isinstance(entry, dict):
             continue
-        row = _named_row(entry, packs)
+        row = _named_row(entry, packs, names=names)
         row["points"] = _number(entry.get("score", entry.get("points")))
         row["tracked"] = bool(entry.get("isTracked"))
         rows.append(row)
@@ -369,12 +375,16 @@ def _description(point_buy: dict) -> tuple[str, bool]:
     return mark_safe(render_markdown_inline_safe(text)), True  # noqa: S308 (sanitised above)
 
 
-def sheet_view(document, *, character=None, revision=None) -> dict:
+def sheet_view(document, *, character=None, revision=None, names: dict | None = None) -> dict:
     """Everything the templates need to draw one sheet, and nothing they would have to decide.
 
     The view model is deliberately flat and mostly pre-formatted: the templates do not resolve
     names, apply rules or judge tolerance, so there is one implementation of each and it is
     testable without going through a page.
+
+    ``names`` is the table's index of design ids to names (D90), for a caller that has a database
+    and wants our own rows named on the sheet. Omitting it is not an error: the document and the
+    bundled export still name everything they can, and what is left says so honestly.
     """
     raw = raw_document(document)
     point_buy, sheet = _halves(raw)
@@ -400,8 +410,8 @@ def sheet_view(document, *, character=None, revision=None) -> dict:
         if key in points or key in checks
     ]
 
-    skills = _skill_rows(point_buy, packs)
-    readouts = _readouts(point_buy, sheet, packs)
+    skills = _skill_rows(point_buy, packs, names=names)
+    readouts = _readouts(point_buy, sheet, packs, names=names)
     unnamed = sum(1 for row in skills if not row["named"]) + sum(
         1 for section in readouts for row in section["rows"] if not row["named"]
     )
@@ -468,19 +478,19 @@ def sheet_view(document, *, character=None, revision=None) -> dict:
         "derived": derived_stats(raw),
         "skills": skills,
         "unnamed_skills": sum(1 for row in skills if not row["named"]),
-        "reputations": _reputation_rows(point_buy, packs),
+        "reputations": _reputation_rows(point_buy, packs, names=names),
         "readouts": readouts,
         "flex": _number(point_buy.get("flexPoints")),
         "gaps": gaps,
     }
 
 
-def render_sheet(document, *, character=None, revision=None) -> str:
+def render_sheet(document, *, character=None, revision=None, names: dict | None = None) -> str:
     """The whole sheet, as the server renders it: the fragment named ``sheet``."""
-    return render_fragment("sheet", document, character=character, revision=revision)
+    return render_fragment("sheet", document, character=character, revision=revision, names=names)
 
 
-def render_fragment(name: str, document, *, character=None, revision=None) -> str:
+def render_fragment(name: str, document, *, character=None, revision=None, names: dict | None = None) -> str:
     """One named fragment of a sheet, rendered from one document.
 
     ``name`` comes from ``SHEET_FRAGMENTS`` and nowhere else -- a fragment name travels over the
@@ -490,7 +500,7 @@ def render_fragment(name: str, document, *, character=None, revision=None) -> st
     template = SHEET_FRAGMENTS.get(str(name or "").strip())
     if template is None:
         raise KeyError(f"Unknown sheet fragment: {name!r}. Known: {', '.join(fragments())}")
-    view = sheet_view(document, character=character, revision=revision)
+    view = sheet_view(document, character=character, revision=revision, names=names)
     return render_to_string(
         template,
         {"view": view, "sheet_character": character, "sheet_revision": revision},
