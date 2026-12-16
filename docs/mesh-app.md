@@ -9876,3 +9876,68 @@ tables, because no name the bridge is given, at either level, equals a corpus pa
 - On the dev box: `LifepathSession` pk 1 and the character it finalized (pk 58, "Lifepath Probe",
   one revision) stay as the walk's evidence. 74 tables / 1,617 entries stay loaded.
 - The pass is closed. Nothing was pushed, and `production-readiness` was not touched.
+
+## 94. Brief -- D96: the lifepath bridge chooses the wrong level (2026-12-16)
+
+This is the heartbeat continuation of the D95 thread. Section 93.6 left the two-level bridge
+recorded and explicitly not fixed: "a fix has to choose a level and a name form on purpose, and
+that is its own brief." This is that brief. No code, fixture, seed, database row or branch changed.
+The tree stayed at `e35a2e7` (main), clean, nothing pushed.
+
+### 94.1 What section 93 assumed, and what the measurement says
+
+93.4 measured *what the bridge is handed* and 93.5 concluded that the fix is not a one-liner.
+Both are right, and both looked one level too low. The lifepath session already carries the level
+the corpus names, in `state["background_group"]` and `state["career_group"]`; the finalize path
+simply does not hand it to the bridge.
+
+Measured on this dev DB, through the choices the bridge actually calls
+(`get_sheet_skill_pack_choices()`, `spacemarches/services/character_sync_service.py:49`):
+
+| name handed to `_find_skill_pack_option` | background | career |
+|---|---|---|
+| subtable `.name` (`Table 4.3: Freelancer Sub-Background`) | **0 of 10** | **0 of 14** |
+| subtable slug tail (`freelancer`, `covert op`) | 10 of 10 | 13 of 14 |
+| **parent row title / state group** (`Freelancer`, `Scientist`) | **10 of 10** | **14 of 14** |
+
+The parent rows of `background-path` / `career-path` carry the group twice -- in their `title`
+and in `effects.flags.background_group` / `career_group` -- and both spellings resolve. The two
+`*Re-roll #2*` rows in `career-path` have neither and are not distinct careers. Every resolved
+uid is the export's hash-keyed `skillPack:ep-crb:<hash>`; the 56 seeded `skill_pack` rows are
+those export rows, so no corpus id-space conversion is involved.
+
+The walk's character (pk 58) shows the seam directly. Its state has `background_group =
+"Freelancer"`, `background_sub = "Self-Reliant"`, `career_group = "Scientist"`, `career_sub =
+"Field Scientist"`. `lifePath.sheet` prints both levels (`Freelancer -- Self-Reliant`); the
+point-buy half is handed only the sub, so `unmatched_packs` read `{"background": "Self-Reliant",
+"career": "Field Scientist"}` and two slots were dropped. `get_sheet_skill_pack_choices()`
+resolves Freelancer and Scientist to `skillPack:ep-crb:Svfo2Tm1kwBhQuRN` and
+`skillPack:ep-crb:fqd83y1tGIajMFf1`.
+
+### 94.2 The slice this suggests -- not built
+
+At `finalize_and_export_session` (`lifepath_service.py:1470`), hand the bridge the group for
+`background` and `career` (falling back to the sub for old or hand-edited sessions with no group);
+leave `interest` and `faction` as they are, since their rolled title *is* the pack name. The
+sub stays in `lifePath.sheet` and in `summary.concept`, so the player does not lose the detail the
+wizard rolled. `normalize_life_path_raw_data` then writes the design uid exactly as it does today
+for the two shallow slots.
+
+Pins belong on the payload handed to the client -- `serialize_generated_character(...,
+include_raw=True)["raw_data"]["pointBuy"]["skillPacks"]` -- not on `_find_skill_pack_option`:
+four slots with the expected uids, no `unmatched_packs` in the stored document, and the two-level
+sheet text still present in `lifePath.sheet`. Non-vacuity: revert the two group lookups and the
+two missing-slot pins must fail.
+
+Two things this brief does **not** decide:
+
+- The D93.1 embedded-design gap (91.4) is a different seam. A lifepath character resolves its
+  pack identity with this change; `document.packs` is still empty, so the hub's `???` stays.
+- Existing character 58 and its revision are evidence, not a target. There is no backfill in
+  scope; re-finalizing a session is a separate call with its own consequences.
+
+### 94.3 Deliberately not built here
+
+No code, pins, suite run, re-seed, re-finalize, client-bundle change or live walk. The browser
+pane exposed no tab in this session (`getTab` timed out), so a surface walk is not available and a
+pin alone must not be mistaken for one. Nothing pushed; `production-readiness` untouched.
