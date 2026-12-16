@@ -69,11 +69,33 @@ SHEET_FRAGMENTS = {
     "readouts": "spacemarches/sheet/_readouts.html",
 }
 
+#: A collection the record and the wire name differently: the export writes `substrains` and the
+#: component's own schema writes `subStrains` (`sheet_embed_service._POINT_BUY_KEYS_TO_MESHNET` is the
+#: same pair, the other way round). One box, two names, so a reader has to answer to either. D100's
+#: walk is why: the page's read is handed the *remapped* document and the list asked for the stored
+#: spelling, so an async's box showed on no page at all. A pin asserts this agrees with the serving
+#: map, so the two cannot drift apart.
+FIELD_ALIASES: dict[str, str] = {"substrains": "subStrains", "subStrains": "substrains"}
+
 #: Readout sections, in sheet order: (source field in the document, heading).
+#: The document's design collections. **One list, two readers**: this module renders a section per
+#: entry, and `sheet_entry_service` reads the same list into rows, so a collection cannot be readable
+#: on one side and invisible on the other. A collection missing from here is not shown *and* not
+#: stored as lines -- which is exactly what `substrains` was until D100, when an async's box showed on
+#: no page and could not be written as a line either.
+#:
+#: Three collections are deliberately not here and are read by their own code below, because they are
+#: not one homogeneous list: `languages` (bare strings), `motivations` (a cause and a stance) and
+#: `skillPacks` (four named slots). They *are* shown; the list above is only the design collections
+#: that share one shape. (§108.1 said the sheet's read had no key for skill packs -- that was measured
+#: off the view model's top-level keys rather than off the sections, and it is wrong in place.)
 READOUT_FIELDS = (
     ("morphs", "Morphs"),
     ("egoTraits", "Traits"),
     ("sleights", "Sleights"),
+    # D100, Ari's word for it: a sub-strain maps into an async power box -- `pointBuy.substrains`, the
+    # box the Foundry documents already carry.
+    ("substrains", "Async Powers"),
     ("gear", "Gear"),
 )
 
@@ -246,10 +268,15 @@ def _readouts(point_buy: dict, sheet: dict, packs: dict, names: dict | None = No
     """The titled lists of things on the sheet: what it has, in the sheet's own words."""
     sections: list[dict] = []
     for field, heading in READOUT_FIELDS:
-        container = point_buy.get(field)
-        if not isinstance(container, (dict, list, tuple)) or not container:
-            container = sheet.get(field)
-        if not isinstance(container, (dict, list, tuple)) or not container:
+        container = None
+        for name in (field, FIELD_ALIASES.get(field, "")):
+            if not name:
+                continue
+            container = point_buy.get(name) or sheet.get(name)
+            if isinstance(container, (dict, list, tuple)) and container:
+                break
+            container = None
+        if not container:
             continue
         rows = _design_rows(container, packs, names=names)
         if rows:

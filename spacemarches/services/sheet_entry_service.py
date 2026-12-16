@@ -31,6 +31,7 @@ from django.db import transaction
 
 from spacemarches.models import Ep2Entry, GeneratedCharacter, Sheet, SheetEntry
 from spacemarches.services.sheet_render_service import (
+    FIELD_ALIASES,
     READOUT_FIELDS,
     _halves,
     _number,
@@ -50,6 +51,8 @@ LINE_FIELDS = {
     SheetEntry.KIND_MOTIVATION: "motivations",
     SheetEntry.KIND_REP: "reputations",
     SheetEntry.KIND_SKILL_PACK: "skillPacks",
+    # D100: the async box, in the half the documents keep it in (`pointBuy.substrains`).
+    SheetEntry.KIND_SUBSTRAIN: "substrains",
 }
 
 #: The kinds the renderer reads from the point-buy half and from nowhere else. Mirrors
@@ -195,12 +198,12 @@ def _readouts(
     point_buy: dict, sheet: dict, *, source: str, point_buy_half: str = HALF_POINT_BUY
 ) -> tuple[list[dict], list[str], list]:
     """The four readout collections, read through the same fallback chain the renderer uses."""
-    kind_for_field = {
-        "morphs": SheetEntry.KIND_MORPH,
-        "egoTraits": SheetEntry.KIND_TRAIT,
-        "sleights": SheetEntry.KIND_SLEIGHT,
-        "gear": SheetEntry.KIND_GEAR,
-    }
+    # The field->kind direction, **derived** rather than written twice. It used to be a second
+    # literal map beside `READOUT_FIELDS`, so adding a collection to the renderer without adding it
+    # here raised `KeyError` on a document that held one -- which is what D100 hit with `substrains`,
+    # after `READOUT_FIELDS` had already grown a fifth entry. `LINE_FIELDS` is the one table that
+    # knows both directions, so the inverse cannot drift from it.
+    kind_for_field = {field: kind for kind, field in LINE_FIELDS.items()}
     rows: list[dict] = []
     notes: list[str] = []
     read: list[tuple[str, str]] = []
@@ -226,10 +229,13 @@ def _chain(point_buy: dict, sheet: dict, field: str, *, point_buy_half: str = HA
     by the renderer as a point-buy half made of the document itself, so its collections are at the
     root, and a row that said ``pointBuy`` about one would point at a half that is not there.
     """
-    for half, holder in ((point_buy_half, point_buy), (HALF_SHEET, sheet)):
-        container = holder.get(field)
-        if isinstance(container, (dict, list, tuple)) and container:
-            return half, container
+    for name in (field, FIELD_ALIASES.get(field, "")):
+        if not name:
+            continue
+        for half, holder in ((point_buy_half, point_buy), (HALF_SHEET, sheet)):
+            container = holder.get(name)
+            if isinstance(container, (dict, list, tuple)) and container:
+                return half, container
     return None, None
 
 

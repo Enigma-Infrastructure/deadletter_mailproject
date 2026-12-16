@@ -306,6 +306,9 @@ class SheetEntry(models.Model):
     KIND_MOTIVATION = "motivation"
     KIND_REP = "rep"
     KIND_SKILL_PACK = "skill_pack"
+    # D100: the async box. A sub-strain is one design in `pointBuy.substrains` -- the same keyed shape a
+    # sleight or a morph has, and the box the documents already carry (18 of the 22 sheets on this box).
+    KIND_SUBSTRAIN = "substrain"
     KIND_CHOICES = [
         (KIND_APTITUDE, "Aptitude"),
         (KIND_SKILL, "Skill"),
@@ -317,6 +320,7 @@ class SheetEntry(models.Model):
         (KIND_MOTIVATION, "Motivation"),
         (KIND_REP, "Reputation"),
         (KIND_SKILL_PACK, "Skill pack"),
+        (KIND_SUBSTRAIN, "Sub-strain"),
     ]
 
     SOURCE_LIFEPATH = "lifepath"

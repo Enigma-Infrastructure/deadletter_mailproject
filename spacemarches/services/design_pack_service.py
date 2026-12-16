@@ -537,6 +537,10 @@ KIND_BY_CATEGORY = {
     # six numbers (Ari, 2026-12-16: "If they're landing in the wrong spot, they can't provide their
     # matching Attributes").
     Ep2Entry.CATEGORY_APTITUDE_TEMPLATE: SheetEntry.KIND_APTITUDE,
+    # D100, Ari: "Substrain needs to map into a Async power box (RE: EP2e foundry)." The box is
+    # `pointBuy.substrains`, and a sub-strain is one design in it -- so it lands as a `substrain` line
+    # and never among the skills, which is where the same missing entry sent it.
+    Ep2Entry.CATEGORY_EXOVIRUS_SUBSTRAIN: SheetEntry.KIND_SUBSTRAIN,
 }
 
 

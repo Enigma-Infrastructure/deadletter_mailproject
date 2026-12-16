@@ -10881,6 +10881,8 @@ finding "the page does not show X" one collection at a time. The two lists below
 | surface | reads the document | does not show |
 |---|---|---|
 | the **sheet's own read** (`sheet_view` -> identify + numbers + `READOUT_FIELDS` + reputations + skills) | aptitudes, skills, reputations, morphs, egoTraits, sleights, gear, languages, motivations, flex, approach | **`skillPacks`** (the view model has no key for it), **`substrains`**, and the process keys `currentStep` / `config` / `expertTraining` |
+
+**Corrected 2026-12-16, same day, by D100's own work.** That row was measured off the view model's *top-level keys* rather than off the sections it renders, and it is wrong about `skillPacks`: `_readouts` builds a "Skill packs" section of its own for the four named slots, so packs are shown and always were. `substrains` was the one genuine absence -- the list both the renderer and the converter read did not have it, which is exactly what D100 added (§110). The *summary* row below was measured on the export itself and stands. The lesson is the standing one: an instrument's verdict is not the system's behaviour, and the instrument here was the view model's keys.
 | the **summary** (`extract_point_buy_summary` -> the hub's card, the review page and the export) | morphs, traits, sleights, skill packs, languages, motivations, reputations, aptitudes, identity, and skills **as a count** | **`gear`** (measured: Dante carries 15 gear rows and a 1,315-character export names **none** of them), **`substrains`**, and the skill list itself -- `skill_count` where the sheet holds 10 skills |
 
 Two honest qualifications. `currentStep`, `config` and `expertTraining` are *process* state rather than
@@ -10991,3 +10993,82 @@ pins and the write-path pin -- and the file is restored byte-identical (md5 `6e6
 - **The 26 unresolved references are not a backlog item by themselves.** Six are aptitude codes (not
   designs), three are this box's own probe values, and the rest name designs that were never imported.
   A backfill verb would relink the 592 rows that *do* have a design — a separate, later verb.
+
+## 110. D100 as built -- a sub-strain maps into the async box (2026-12-16)
+
+Implementing §107, on Ari's instruction: *"Substrain needs to map into a Async power box (RE: EP2e
+foundry)."*
+
+### 110.1 The box, and the two names it has
+
+`pointBuy.substrains` in the record, `pointBuy.subStrains` on the wire -- the pair is already in the
+code (`sheet_embed_service._POINT_BUY_KEYS_TO_MESHNET = {"substrains": "subStrains"}`, and `subStrains`
+is one of the collection keys the component requires present). **The walk is what found it**: the page
+is rendered from the *remapped* document, so a read that asked for the record's spelling looked into a
+document that no longer had that key, and an async's box showed on **no page at all**. So a second
+constant now names the same pair (`sheet_render_service.FIELD_ALIASES`), both the converter's `_chain`
+and the renderer's read try the field and its alias, and a pin asserts the two maps agree so they
+cannot drift.
+
+### 110.2 What was wrong, and it was three things
+
+1. **Not a line.** `document_to_rows` produced zero rows for the box: it was left in the remainder, so
+   the editor could not add one and the line list could not name one.
+2. **The wrong kind.** `KIND_BY_CATEGORY` had no entry for `CATEGORY_EXOVIRUS_SUBSTRAIN`, so a
+   sub-strain picked from the lookup arrived as a **skill** line -- D99's bug, one category over. It
+   was still wrong in the tree until this slice (§106.6 said so).
+3. **A second list.** `sheet_entry_service._readouts` carried its own literal field->kind map beside
+   `READOUT_FIELDS`, so adding the collection to the renderer's list raised `KeyError: 'substrains'`
+   on any document that held one. That map is now **derived** from `LINE_FIELDS`, so the two
+   directions come from one table and cannot drift.
+
+### 110.3 The change
+
+| file | what it now does |
+|---|---|
+| `models.py` + migration `0050` | `SheetEntry.KIND_SUBSTRAIN = "substrain"` ("Sub-strain") |
+| `sheet_entry_service.py` | `LINE_FIELDS[KIND_SUBSTRAIN] = "substrains"`; the field->kind map derived from it; `_chain` answers to either spelling |
+| `sheet_render_service.py` | `READOUT_FIELDS` gains `("substrains", "Async Powers")` -- **one list, two readers**: the renderer renders a section per entry and the converter reads the same list into rows |
+| `design_pack_service.py` | `CATEGORY_EXOVIRUS_SUBSTRAIN -> KIND_SUBSTRAIN`, so the lookup never sends one to the skills |
+| `character_sync_service.py` | `table_design_names()` also keys the document's own spelling of a three-part id (the D98 seam, on the renderer's index): exact still, and an alias that would name two designs is dropped |
+
+### 110.4 The walk, on :8812, as the sheet's owner
+
+Whisper (character 53, dossier `whisper`), whose document carries
+`exovirusSubstrain:ep-crb:mzNLyQNo0TsHPt11`:
+
+```
+<h4>Async Powers</h4><ul><li>The Xenomorph</li></ul><h4>Gear</h4>...
+```
+
+-- the box, under its own heading, **named from our table** (`ep-crb:exovirusSubstrain:mzNLyQNo0TsHPt11`
+-> "The Xenomorph"). Before this slice the box appeared nowhere, and the name the walk first saw came
+from the bundled export rather than from our rows.
+
+### 110.5 The pins
+
+`spacemarches/test_substrain_box.py`, **9**: the box becomes a line; the box comes back byte-identical;
+a collection nothing knows still survives in the remainder; the lookup calls a sub-strain a sub-strain;
+the two names for the box agree with the serving map; the read answers for the **wire** document as
+well as the record; the sheet reads the box under its own heading; a line written from the lookup lands
+in the box and is named on it; and a box stored the old way (in the remainder, pre-D100) keeps its
+entry while taking a new one.
+
+**Non-vacuity, by copy:** the box off `READOUT_FIELDS` -> **4 pins fail**; the map entry removed ->
+**1 fails**; both files restored byte-identical (md5 `9ce6c74ffd` / `3128da4afd`).
+
+**Suites:** 221 across the fifteen modules this touches (`test_substrain_box`, `test_naming_paths`,
+`test_sheet_render`, `test_sheet_embed`, `test_premade_skillpack_embed`, `test_sheet_stats`,
+`test_sheet_export`, `test_meshnet_native`, `test_sheet_document_schema`, `test_sheet_rows_check`,
+`test_corpus_three_families`, `test_official_pack_door`, `test_premade_characters`,
+`test_line_resolution`, `test_sheet_editor`) -- green.
+
+### 110.6 Deliberately not in this slice
+
+- **The grants.** A sub-strain's free sleight and required negative traits are D97's subject and §21's
+  brief; the box carries the design and nothing applies it.
+- **`POINT_BUY_ONLY`.** Left alone deliberately: the box only ever appears in the point-buy half, and
+  the renderer reads either half, so adding the kind to that set would constrain the lifepath half for
+  no gain.
+- **A backfill.** Whisper's box is still in the *record* as a design with no row; the first write to
+  that sheet turns it into a line, which is the same lazy shape D95's lifepath pass used.

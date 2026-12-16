@@ -1077,12 +1077,36 @@ def table_design_names() -> dict[str, str]:
     first -- so the table is read *here* and passed in, rather than queried from inside a name
     lookup. Ids are compared exactly: this dict is keyed by the real ``entry_id``, and nothing in
     the way it is used is a suffix or a substring scan over the table.
+
+    **D100** adds the document's own spelling of a three-part id as a second key, and it is the same
+    seam D98 closed in the resolver: the table writes ``pack:type:key`` and a document states
+    ``type:pack:key`` for one design, so a corpus sub-strain stated the document's way was nameable
+    from the bundled export and from nothing we hold -- which is how the walk's async box read "The
+    Xenomorph" for a design our table calls something else. Still exact, and still no scanning: the
+    alias is the flipped three parts and nothing else, and an alias that would name **two** designs
+    (or collide with a real id) is dropped rather than guessed at, which is the rule `resolve_entry`
+    keeps.
     """
-    return {
-        str(entry_id): str(name)
-        for entry_id, name in Ep2Entry.objects.values_list("entry_id", "name")
-        if entry_id and name
-    }
+    names: dict[str, str] = {}
+    aliases: dict[str, str] = {}
+    ambiguous: set[str] = set()
+    for entry_id, name in Ep2Entry.objects.values_list("entry_id", "name"):
+        if not entry_id or not name:
+            continue
+        entry_id, name = str(entry_id), str(name)
+        names[entry_id] = name
+        parts = entry_id.split(":")
+        if len(parts) != 3:
+            continue
+        alias = f"{parts[1]}:{parts[0]}:{parts[2]}"
+        if alias in aliases or alias in names:
+            ambiguous.add(alias)
+        else:
+            aliases[alias] = name
+    for alias, name in aliases.items():
+        if alias not in ambiguous:
+            names.setdefault(alias, name)
+    return names
 
 
 def _lookup_design_name_by_uid(uid: str, *, names: dict[str, str] | None = None) -> str:
