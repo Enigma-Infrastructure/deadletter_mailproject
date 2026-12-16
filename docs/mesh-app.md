@@ -10102,3 +10102,67 @@ each, so a walk has to restore one revision per premade afterwards as 90.6 did.
   `skill_pack` rows with `skillPackType` and `name`; 56 such rows) read-only, through the
   project venv.
 - Appended this section. Nothing else in the checkout moved.
+
+## 97. D93.1 -- the four lifepath names get embedded designs: as-built (2026-12-16)
+
+Section 96 settled the text-object form; this heartbeat applied it to the fixture. It is the
+"fix our fixture" option of 90.5, taken under the autonomous-mode instruction and left for
+Ari's review -- it was not an approved product decision. No code, seeder, dev-DB row or bundle
+changed; only the two files named below. Nothing was pushed; `production-readiness` untouched.
+
+### 97.1 The change
+
+`spacemarches/fixtures/ep2e_premade_characters.json` gains 544 lines and loses none: for each
+of the 16 premades, four `skillPack` designs are embedded under
+`document.packs.ep-crb.designs.skillPack`, keyed by the third segment of the slot's
+`skillPack:ep-crb:<hash>` uid (48 distinct keys, 64 designs total). Each design carries
+`type:"skillPack"`, the slot's `skillPackType`, and
+`name:{"type":"plain","value":<Ep2Entry.name>}` from our table row
+`ep-crb:skillPack:<key>`. No other fixture content moved, and the surrounding designs' bare
+string names were left alone (96.3).
+
+`spacemarches/test_premade_skillpack_embed.py` adds three pins on the payload the hub hands
+the component (`response.context["stats_embed"]["document"]`), not on the fixture file: every
+slot's uid has a design in the same embedded pack; the design's `skillPackType` matches the
+slot; its `name` equals the table name as a `plain` object. This is the shape 96.4 specified.
+
+### 97.2 Verified
+
+- Read-only cross-check against the dev table: 16 premades, 64/64 slots with an embedded
+  design, 48 distinct uids, 0 missing table rows, 0 type/slot mismatches, 0 name-form
+  mismatches; 56 `skill_pack` rows in the table.
+- The three pins: OK in 3.612s.
+- Non-vacuity: dropping one embedded design from the first premade makes all three pins fail
+  (`KeyError` on the absent key plus two `assertIn`/lookup failures). The fixture was then
+  restored byte-for-byte from a Temp backup; no `git checkout` was used.
+- Full suite from the frozen tree at `f5bf6c5`: **2213 tests** OK -- parallel 95.926s and
+  serial 819.837s, both with skipped=1, expected failures=1. The count is the new run's own
+  output (2210 at D96 plus these three pins), not a note.
+- CRLF preserved: fixture 21,882 CRLF / 0 lone LF; the new test was written LF and normalised
+  on this box to 108 CRLF / 0 lone LF before the suite. `py_compile` clean, `git diff --check`
+  clean.
+
+### 97.3 Still open, deliberately not done
+
+- **The walk.** `browser.getTab` timed out again (code 23), so the surface question survives:
+  a pin proves the payload carries the text object, not that the component hydrates
+  `skillPacks.<slot>.design.name` and draws the four rows (96.5, instrument trap). No live
+  browser claim is made here.
+- **The dev database was not re-seeded.** The fixture change reaches future
+  `seed_premade_characters` runs only; a re-seed here would rewrite all 16 premades and add a
+  revision each (96.4). No dev-DB row, revision or walk evidence was churned.
+- **The fix choice remains Ari's.** This slice implements option one so the form can be
+  reviewed; the other two options (vendored bundle, moving on to the customs) are not decided
+  by a green pin. Character 58's `unmatched_packs`, Regional, the sub-strain bundle, the Rep
+  pass and the errata remain untouched.
+
+### 97.4 Work record for this heartbeat
+
+- Found the fixture and the new test already dirty, mtimes 06:35:52 and 06:34:31 -0500
+  against a 10:03 clock -- hours stale, not a live peer slice (only the two dev-server PIDs
+  from the previous evening were running). Took ownership of that work rather than discarding
+  or duplicating it.
+- Verified its scope and byte shape, ran the pins and the non-vacuity revert, attempted the
+  browser walk once, then ran both full-suite passes without editing the tree.
+- Appended this section, then committed only the fixture, its pin module and this record to
+  `main`. No other path was staged; nothing was pushed.

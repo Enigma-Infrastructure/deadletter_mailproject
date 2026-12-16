@@ -852,6 +852,40 @@
          "softwareType": "app",
          "type": "software"
         }
+       },
+       "skillPack": {
+        "Svfo2Tm1kwBhQuRN": {
+         "name": {
+          "type": "plain",
+          "value": "Freelancer"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "sf1VaPURzG8NBqE0": {
+         "name": {
+          "type": "plain",
+          "value": "Genehacker"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "ppDTc4e6gXxSkELl": {
+         "name": {
+          "type": "plain",
+          "value": "Forensics Specialist"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "XjjDLCrsGCFHqAJF": {
+         "name": {
+          "type": "plain",
+          "value": "Venusian"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
+        }
        }
       }
      }
@@ -2833,6 +2867,40 @@
          },
          "units": 5
         }
+       },
+       "skillPack": {
+        "d1s6u9pG70MlSO9P": {
+         "name": {
+          "type": "plain",
+          "value": "Lost"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "0ei0LcXGRz1eaKHo": {
+         "name": {
+          "type": "plain",
+          "value": "Face"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "8qqnoLF1ekIKp1ky": {
+         "name": {
+          "type": "plain",
+          "value": "Async"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "zPGY99GVljzW3CmF": {
+         "name": {
+          "type": "plain",
+          "value": "Lunar/Orbital"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
+        }
        }
       }
      }
@@ -4150,6 +4218,40 @@
           "isRestricted": false
          }
         }
+       },
+       "skillPack": {
+        "v51EgiXJGH02liVu": {
+         "name": {
+          "type": "plain",
+          "value": "Indenture"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "YvfBmLA1j9d0YIR9": {
+         "name": {
+          "type": "plain",
+          "value": "Hacker"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "XJLFSHoAKY0PiOol": {
+         "name": {
+          "type": "plain",
+          "value": "Artist/Icon"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "RgmcWbLfyVgdJFjV": {
+         "name": {
+          "type": "plain",
+          "value": "Barsoomian"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
+        }
        }
       }
      }
@@ -5275,6 +5377,40 @@
          },
          "softwareType": "app",
          "type": "software"
+        }
+       },
+       "skillPack": {
+        "1j8A45u7QK8t3WKv": {
+         "name": {
+          "type": "plain",
+          "value": "Colonist"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "EljeVnJLJtefE9aY": {
+         "name": {
+          "type": "plain",
+          "value": "Covert Operative"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "5DxGUQjUqzv7vlAt": {
+         "name": {
+          "type": "plain",
+          "value": "Fighter"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "AAgDwMrQqkNK5tPM": {
+         "name": {
+          "type": "plain",
+          "value": "Hypercorp"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
         }
        }
       }
@@ -6696,6 +6832,40 @@
          "softwareType": "app",
          "type": "software"
         }
+       },
+       "skillPack": {
+        "dJg4h0qJdgze07Ep": {
+         "name": {
+          "type": "plain",
+          "value": "Hyperelite"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "e1J3Je0deynMTJU1": {
+         "name": {
+          "type": "plain",
+          "value": "Mindhacker"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "cCi0UxPR1p902ux1": {
+         "name": {
+          "type": "plain",
+          "value": "Networker"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "V7QrFbY3AxLGPQTt": {
+         "name": {
+          "type": "plain",
+          "value": "Socialite"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
+        }
        }
       }
      }
@@ -7946,6 +8116,40 @@
           "isRestricted": false
          },
          "units": 5
+        }
+       },
+       "skillPack": {
+        "MQ8l0ZZOSIz9SThq": {
+         "name": {
+          "type": "plain",
+          "value": "Underclass"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "BNZjokk47Zquu6V0": {
+         "name": {
+          "type": "plain",
+          "value": "Investigator"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "iwdSI1ADj6OqgDxK": {
+         "name": {
+          "type": "plain",
+          "value": "Jack-of-All-Trades"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "o5uyqu81YM17HO7G": {
+         "name": {
+          "type": "plain",
+          "value": "Anarchist"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
         }
        }
       }
@@ -9297,6 +9501,40 @@
           "isRestricted": false
          }
         }
+       },
+       "skillPack": {
+        "DIoM7DZlycL3txR5": {
+         "name": {
+          "type": "plain",
+          "value": "Uplift"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "YvfBmLA1j9d0YIR9": {
+         "name": {
+          "type": "plain",
+          "value": "Hacker"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "1pLTsX1oXYoAuPk1": {
+         "name": {
+          "type": "plain",
+          "value": "Rogue"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "Rtg9jqVWsMR4F3zo": {
+         "name": {
+          "type": "plain",
+          "value": "Titanian"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
+        }
        }
       }
      }
@@ -10575,6 +10813,40 @@
          "softwareType": "app",
          "type": "software"
         }
+       },
+       "skillPack": {
+        "k1bRbeejvSV0H2Gz": {
+         "name": {
+          "type": "plain",
+          "value": "Isolate"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "mXSMpWoMHNqGPvtl": {
+         "name": {
+          "type": "plain",
+          "value": "Soldier"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "iRx8mcD60fNa9JPw": {
+         "name": {
+          "type": "plain",
+          "value": "Paramedic"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "E9GLwW0z0fKLJSyd": {
+         "name": {
+          "type": "plain",
+          "value": "Brinker"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
+        }
        }
       }
      }
@@ -11670,6 +11942,40 @@
           "complexity": "minor",
           "isRestricted": false
          }
+        }
+       },
+       "skillPack": {
+        "k1bRbeejvSV0H2Gz": {
+         "name": {
+          "type": "plain",
+          "value": "Isolate"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "fqd83y1tGIajMFf1": {
+         "name": {
+          "type": "plain",
+          "value": "Scientist"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "POl8YF81JOO1E9of": {
+         "name": {
+          "type": "plain",
+          "value": "Pilot"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "AAgDwMrQqkNK5tPM": {
+         "name": {
+          "type": "plain",
+          "value": "Hypercorp"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
         }
        }
       }
@@ -12787,6 +13093,40 @@
          },
          "softwareType": "tacnet",
          "type": "software"
+        }
+       },
+       "skillPack": {
+        "DIoM7DZlycL3txR5": {
+         "name": {
+          "type": "plain",
+          "value": "Uplift"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "trFVenW8SshNG5at": {
+         "name": {
+          "type": "plain",
+          "value": "Explorer"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "aShbvxjPiXaNIv6Q": {
+         "name": {
+          "type": "plain",
+          "value": "Survivalist"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "olJD5oPj0zRyIZOs": {
+         "name": {
+          "type": "plain",
+          "value": "Mercurial"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
         }
        }
       }
@@ -14042,6 +14382,40 @@
          },
          "softwareType": "tacnet",
          "type": "software"
+        }
+       },
+       "skillPack": {
+        "0a56YMIui1iSNcM3": {
+         "name": {
+          "type": "plain",
+          "value": "Enclaver"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "mXSMpWoMHNqGPvtl": {
+         "name": {
+          "type": "plain",
+          "value": "Soldier"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "ciADS36k05AnlL90": {
+         "name": {
+          "type": "plain",
+          "value": "Jammer"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "0dgDDGM4a8AEk5RZ": {
+         "name": {
+          "type": "plain",
+          "value": "Extropian"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
         }
        }
       }
@@ -15649,6 +16023,40 @@
          "softwareType": "tacnet",
          "type": "software"
         }
+       },
+       "skillPack": {
+        "1j8A45u7QK8t3WKv": {
+         "name": {
+          "type": "plain",
+          "value": "Colonist"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "trFVenW8SshNG5at": {
+         "name": {
+          "type": "plain",
+          "value": "Explorer"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "8qqnoLF1ekIKp1ky": {
+         "name": {
+          "type": "plain",
+          "value": "Async"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "T1f3VnW0bgNWQpQL": {
+         "name": {
+          "type": "plain",
+          "value": "Argonaut"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
+        }
        }
       }
      }
@@ -17006,6 +17414,40 @@
          "softwareType": "app",
          "type": "software"
         }
+       },
+       "skillPack": {
+        "MQ8l0ZZOSIz9SThq": {
+         "name": {
+          "type": "plain",
+          "value": "Underclass"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "EljeVnJLJtefE9aY": {
+         "name": {
+          "type": "plain",
+          "value": "Covert Operative"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "cCi0UxPR1p902ux1": {
+         "name": {
+          "type": "plain",
+          "value": "Networker"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "VrZ8WtX7TEcisXje": {
+         "name": {
+          "type": "plain",
+          "value": "Criminal"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
+        }
        }
       }
      }
@@ -18355,6 +18797,40 @@
          "softwareType": "app",
          "type": "software"
         }
+       },
+       "skillPack": {
+        "bMIXFQSsCr5ctVUy": {
+         "name": {
+          "type": "plain",
+          "value": "Infolife"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "iJ3hbGiCSnr4n5b7": {
+         "name": {
+          "type": "plain",
+          "value": "Enforcer"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "ciADS36k05AnlL90": {
+         "name": {
+          "type": "plain",
+          "value": "Jammer"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "VrZ8WtX7TEcisXje": {
+         "name": {
+          "type": "plain",
+          "value": "Criminal"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
+        }
        }
       }
      }
@@ -19556,6 +20032,40 @@
          },
          "units": 5
         }
+       },
+       "skillPack": {
+        "v51EgiXJGH02liVu": {
+         "name": {
+          "type": "plain",
+          "value": "Indenture"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "SSvVn0BEaPcTdyP0": {
+         "name": {
+          "type": "plain",
+          "value": "Techie"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "iwdSI1ADj6OqgDxK": {
+         "name": {
+          "type": "plain",
+          "value": "Jack-of-All-Trades"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "gK7PCW8Yt0BorzJx": {
+         "name": {
+          "type": "plain",
+          "value": "Scum"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
+        }
        }
       }
      }
@@ -20733,6 +21243,40 @@
          },
          "softwareType": "app",
          "type": "software"
+        }
+       },
+       "skillPack": {
+        "DIoM7DZlycL3txR5": {
+         "name": {
+          "type": "plain",
+          "value": "Uplift"
+         },
+         "skillPackType": "background",
+         "type": "skillPack"
+        },
+        "tDgSqMP1TRcpaLc1": {
+         "name": {
+          "type": "plain",
+          "value": "Scavenger"
+         },
+         "skillPackType": "career",
+         "type": "skillPack"
+        },
+        "Zu165DwaZiVnUGHA": {
+         "name": {
+          "type": "plain",
+          "value": "Spacer"
+         },
+         "skillPackType": "interest",
+         "type": "skillPack"
+        },
+        "dSKoCMxuKv4WugPL": {
+         "name": {
+          "type": "plain",
+          "value": "Reclaimer"
+         },
+         "skillPackType": "faction",
+         "type": "skillPack"
         }
        }
       }
