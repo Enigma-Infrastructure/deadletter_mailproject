@@ -10392,3 +10392,89 @@ are measured in `docs/ep2-content-import.md` §22.4 -- 2220, both passes green.
 Ran `check`, the two suite passes above, and read-only grant measurements on the dev DB. The
 D97 resolver and its pins landed after those passes; their own suite run is recorded in §22.4.
 Nothing here changed a player surface, and nothing was pushed.
+
+## 102. D93.1's surface question, closed on a surface (2026-12-16)
+
+§98 closed it from source and §99 went further: the client does not read our embedded designs. What
+was missing was a live negative. Every heartbeat run of 2026-12-16 records the browser as
+unavailable -- `getTab` timed out in §97.4, §99.3 and §100.1, and §101.1 did not retry it. This
+session had a browser, and ran five probe rounds against the live hub.
+
+### 102.1 The mount is owner-only, and that sets the probe identity
+
+`_stats_embed_payload` (`views.py:1941`) hydrates only when `clearance["is_owner"]`
+(`views.py:1957`). A non-owner gets the hub with no `#meshnet-stats` mount at all and the server's own
+rendered fields instead, so the seam cannot be read as `walkthrough` -- that account owns the record
+but not the sheet. Everything below was read as `st_probe` (Dante's owner) on
+`/spacemarches/dossier/dante/`.
+
+Baseline readout, and the readout after every probe: **13 `???`** (10 skills, 3 ego traits),
+`Background:` empty, `Motivations +,+,+`, `Languages` empty.
+
+### 102.2 Five probes, five nulls
+
+1. **A name on the reference.** `pointBuy.skillPacks.<slot>.design.name`, set on the row's own
+   reference.
+2. **An embedded `skillPack` design.** `{"name": {"type": "plain", "value": "Freelancer"}}`, then the
+   `msgPlain` form `{"type": "msgPlain", "value": "<catalog id>"}`, under `packs.ep-crb.designs`.
+3. **The bundle's own string form.** `"plain-Freelancer"` and `"msgPlain-m_CxpoDo"`, in the same
+   place.
+4. **A synthetic control.** One embedded `activeSkill` design's `name` set to a plain `CONTROL`, in
+   the object form and then the string form. The skills row still read `???`.
+5. **The key space.** `pointBuy.packDepIds = ["ep-crb"]`, plus two references retargeted into the
+   bundle's own i18n keys as measured in §90.2 -- `activeSkill:ep-crb:myzggQ` (Athletics) and
+   `trait:ep-crb:BOFI1o` (Adaptability).
+
+The payload provably carried every one of them. Read back out of the DOM's
+`#meshnet-stats-payload`: `document.packs.ep-crb.designs.skillPack.Svfo2Tm1kwBhQuRN.name` was
+`{"type": "plain", "value": "Freelancer"}`; `document.dependencyPacks[0].designs` held both; and
+`pointBuy.skillPacks.background` was `{"design": {"uid": "skillPack:ep-crb:Svfo2Tm1kwBhQuRN"},
+"skills": {}}`. **The writes arrived and the render did not move.**
+
+Probe 4 is what makes the other four mean something. A payload change that *should* have moved the
+readout did not, so the nulls speak about the component rather than about the writes.
+
+### 102.3 The store a probe must write
+
+The first probe returned null for the wrong reason. It wrote `SheetRevision.document`, which **no
+reader reads**; the hub's payload comes from `sheet_embed_payload` (`sheet_embed_service.py:826`) ->
+`live_document_of` (`sheet_entry_service.py:578`), which re-derives the point-buy half from the
+`SheetEntry` rows and falls back to `raw_data`. A `pointBuy` key written into `Sheet.remainder` is
+overwritten by that rebuild. This is the seventh form of the standing trap (**an instrument's verdict
+is not the system's behaviour**): a probe that writes a store no reader reads returns a null that says
+nothing. The control in probe 4 is the fix, and it is the reason the fourth round is quoted here and
+the first is not.
+
+### 102.4 The decision, taken
+
+Ari, 2026-12-16, on §90.5/§99.2: **go on.** The hub's stats block stays a known seam -- it is
+read-only decoration on the owner's own view, and every name the *server* renders is correct (§90.1;
+the rail, the review page and the hub have read our table since D90/D91). The other two paths are not
+foreclosed: change the vendored bundle (byte-fingerprinted against
+`spacemarches/fixtures/meshnet_document_contract.json`, so a real change with a real re-fingerprint),
+or ship our pack under an id the bundle does not already own. Neither is started. Revisit before
+promotion.
+
+### 102.5 §91.3 is wrong, and this is the measurement
+
+§91.3 said "not one of the sixteen ... has a `skillPack` key". Measured on the committed fixture
+`spacemarches/fixtures/ep2e_premade_characters.json`: **64 `skillPack` designs** -- one per filled
+slot, on all 16 characters, each
+
+    {"name": {"type": "plain", "value": "<row name>"}, "skillPackType": "<slot>", "type": "skillPack"}
+
+keyed by the uid's third segment (`Svfo2Tm1kwBhQuRN` = Freelancer/background) and carrying
+`skillPackType`. 16 characters, 64 slot references, 48 distinct uids, every one resolving to an
+`Ep2Entry` row. The bucket is keyed by the design's own type, which is how the first read of the
+fixture's maps missed it.
+
+So "embed them" was never the missing piece: the fixture already embeds them, the component ignores
+them, and §99 reaches the same conclusion from the bundle's source (`.packs` occurs 0 times in
+2,314,373 bytes). §91.4's suggested slice is superseded in part.
+
+### 102.6 Work record
+
+Five probe rounds against the live hub; every probe's write was folded back and Dante re-seeded, so
+the dev DB is as D93 left it -- one revision (revision 4), 48 rows, no `packDepIds`, the original
+uids. Appended this section and committed only `docs/mesh-app.md` to `main`. No bundle, fixture, test
+module, service or production branch was touched; nothing was pushed.
