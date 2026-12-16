@@ -9535,6 +9535,10 @@ reloaded after each:
 | `Athletics` | the plain English |
 | `i_Adaptability` | the server's `_tagged_text` form |
 
+The plain form was tried on both kinds -- `Athletics` on the skills, and `Adaptability`,
+`Psi Defense`, `Resources` on the traits -- and both render `???`. Five name forms, two design
+types, and not one of them renders.
+
 So the client's naming does not consult the embedded design's `name` in any form we can produce.
 It *did* find the design: the aptitude badge and the cost are rendered from it, and the document's
 own skill entry (`{"design": {"uid": ...}, "points": 75, "type": "activeSkill"}`) carries neither.
