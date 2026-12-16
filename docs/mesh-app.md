@@ -9682,11 +9682,13 @@ trap. The customs remain blocked on Ari's content, not on this finding.
 - Measured the fixture (16/16 slots, 48 uids, no embedded skillPack design) and the dev DB
   (48/48 rows with the right `skillPackType`) read-only, through the project venv.
 - Appended this section and the dated correction to 90.5. Nothing else in the checkout moved.
-## 91. D95 -- the lifepath pass: brief
+## 92. D95 -- the lifepath pass: brief
+
+> Renumbered from 91 on 2026-12-16: 91 above is the D93.1 brief. This brief was committed as "91 D95" in `d8c1f75` before the collision was noticed. The as-built is 93.
 
 Ari: *"Lifepath would be ideal - since we have all the pieces for that for a refresh/pass."*
 
-### 91.1 What the request assumed, and what is true
+### 92.1 What the request assumed, and what is true
 
 The request assumes the pieces are in place. They are. The assumption that does not hold is the
 other one -- that the material has to be *made*. It does not.
@@ -9704,7 +9706,7 @@ other one -- that the material has to be *made*. It does not.
 So the pass is not a conversion. It is a load, a walk and a reconciliation. And the dev box is the
 empty one: the guide seeds production, and nothing has ever seeded this checkout.
 
-### 91.2 The shape of the fixture
+### 92.2 The shape of the fixture
 
 ```
 package     7   starting-flex, aptitude-template, native-tongue, background-path,
@@ -9722,7 +9724,7 @@ reference  30   random-motivations, morph-type, morph-{biomorphs,pod-biomorphs,
 `sort_order` runs 10 to 740, and every table's `step_number` is `null` -- the fixture carries the
 order, not the step, so which step a table belongs to is the wizard's business.
 
-### 91.3 What the pass is
+### 92.3 What the pass is
 
 1. **Load it.** `seed_lifepath_data` on the dev box, then once more with `--create-only`: on a
    loaded database it must report nothing to do, which is the idempotency the deploy depends on.
@@ -9736,9 +9738,9 @@ order, not the step, so which step a table belongs to is the wizard's business.
    D88 already brought in as **56 `skill_pack` rows** carrying `system.skillPackType`. The pass
    measures whether they agree -- a `background-freelancer` subtable against the corpus's
    `Freelancer` -- and records which one a character is built from.
-5. **Record** the as-built in 92, with counts taken from the commands that ran.
+5. **Record** the as-built in 93, with counts taken from the commands that ran.
 
-### 91.4 What the pass is not
+### 92.4 What the pass is not
 
 - Not a converter. Nothing new is parsed.
 - Not a rename of the corpus rows.
@@ -9746,9 +9748,131 @@ order, not the step, so which step a table belongs to is the wizard's business.
   recorded, and taken as its own slice.
 - Not production. Nothing is pushed, and `production-readiness` is not touched.
 
-### 91.5 The question this pass answers
+### 92.5 The question this pass answers
 
 The premade characters carry their lifepath as *names on `skill_pack` rows* -- `Background:
 Freelancer`, read from the sheet's own document. A lifepath-built character will carry it as *a
 session and its rolls*. Whether those are one fact in two tables or two facts is what step 4
 measures, and it is the same question D93.1 would have answered from the other side.
+
+## 93. D95 -- the lifepath pass: as-built (2026-12-16)
+
+The pass ran as 92 said it would: a load, a walk, and a reconciliation. No code changed, and
+every number below comes from the command that produced it.
+
+### 93.1 The load
+
+`manage.py seed_lifepath_data` on this dev box, which held 0 tables -- production already runs it
+(`docs/ec2-deployment-guide.md` step 4), so this box was the empty one, and
+`ensure_lifepath_seeded()` (`lifepath_service.py:183`) self-seeds from the fixture the moment a
+wizard is opened. The 0 was a lazily-healed state, not a gap.
+
+- dry run first: 74 tables / 1,617 entries.
+- the load: tables (74 created, 0 updated, 0 custom-skipped), entries (1,617 created, 0 updated,
+  0 custom-skipped).
+- the idempotency re-run with `--create-only`: tables (0 created, 74 kept, 0 custom-skipped),
+  entries (0 created, 1,617 kept, 0 custom-skipped).
+
+What landed: `LifepathTable` 74, `LifepathEntry` 1,617. By category -- reference 30, subtable 26,
+event 9, package 7, gear_pack 2. 74 of 74 tables `is_active`, 0 `is_custom`; 1,497 of the 1,617
+entries carry `effects`, 52 carry `next_table_slug`. Every `step_number` is null; the order the
+wizard walks is `sort_order` (10-740).
+
+Nothing in D95 is a behaviour, so the suite is a check that the load disturbed no surface, not a
+check of new work. The six lifepath modules only, per Ari's standing instruction: **84 tests, OK,
+37.105s** (parallel).
+
+### 93.2 The walk
+
+Signed in as `walkthrough`; `/spacemarches/lifepath/` on the shipped fixture; session "Lifepath
+Probe" (pk 1) walked from step 2 to step 15, 25 entries left in its roll log. What the walk
+showed working, on a surface:
+
+- **Chained tables.** Step 6 rolled `advanced-age` and its 1d100=92 brought "In your 80s"; the
+  age became **83 (80s)** and stayed, in the sheet and in the finished document.
+- **A choice** at step 13 (Campaign Event: Firewall / Gatecrashing / Crime / Skip) and an
+  **optional** step 14 (Story Event, skippable).
+- **The 80 cap.** Step 15 opened with `Research -- 85 pts, capped at 80 - 5 pts over` and "Over
+  80: 1 skill(s), 0 rep network(s) above the cap", with the roll-over dropdown (`Target field for
+  Research overflow`) and two gear-pack selects, the profession one labelled **"Scientist
+  recommended"** off the career. `Save Gear & Motivations` then `Finalize & Save to Roster` wrote
+  the character: "Life Path saved as 'Lifepath Probe'. It's in your Character Roster." The roster
+  at `/spacemarches/characters/` shows it **Completed**, source **Life-Path**, `Freelancer --
+  Self-Reliant - Scientist -- Field Scientist`, FACTION Hypercorp, INTEREST Async, MORPH
+  Hypergibbon, aptitudes COG 15 / INT 15 / REF 20 / SAV 10 / SOM 20 / WIL 10.
+
+### 93.3 The document the walk produced
+
+`GeneratedCharacter` pk 58, `source_system="life_path"`, `status="completed"`, owner
+`walkthrough`. Top keys `type, createdAt, packs, pointBuy, lifePath`.
+
+- **`packs` is empty** -- the same state as every character before D93. The hub's `???` is
+  unchanged by this pass, and 92.2 stands: the component names the four slots from
+  `this.skillPacks.<slot>?.design.name`, and this document offers it no embedded design to name
+  from. A lifepath character hub would show the same empty rows.
+- `lifePath` holds `session_id, sheet, history, unmatched_packs, morphs, traits, sleights`. The
+  lifepath's facts are in `lifePath.sheet`: `background "Freelancer -- Self-Reliant"`, `career
+  "Scientist -- Field Scientist"`, `interest "Async"`, `faction "Hypercorp"`, `languages
+  ["Cantonese/Yue"]`, `gear` (every line carrying its `pack_source`), `motivations ["+Education",
+  "-Hypercorps", "+Self-Reliance"]`, `morph`, `age_label "83 (80s)"`, beside the overflow
+  machinery (`skill_overflows`, `rep_overflows`, `skill_debt`, `know_debt`, `rep_debt`). The
+  wizard's own sheet is this block; the point-buy half is derived from it.
+- **`pointBuy` carries no `background`, `career`, `interest` or `faction` key at all**, and its
+  `languages` is `[]` while `lifePath.sheet` holds both languages. What it does carry is skills
+  20, reputations 4, motivations 3, and `skillPacks` **2 of 4**. So 90.4's reading was right and
+  its first option was wrong for a second reason: the four names are not in *either* document
+  at point-buy level. They are `lifePath.sheet` fields, and the component reads neither.
+
+### 93.4 The reconciliation -- one fact, four slots, two depths
+
+92.5 asked whether the lifepath tables and the corpus's 56 `skill_pack` rows are one fact in two
+tables or two facts. Measured: one fact, at two depths.
+
+| slot | lifepath material | corpus `skill_pack` rows | names that agree |
+|---|---|---|---|
+| background | `background-path` (d10, 10 rows), each chaining one of 10 `background-*` sub-tables | 10 | **0 of 10** by the table's `name` (`Table 4.3: Freelancer Sub-Background`); **10 of 10** by the slug tail |
+| career | `career-path` (d10_pair, 16 rows), each chaining one of 14 `career-*` sub-tables | 14 | **0 of 14** by name; **13 of 14** by slug tail (`career-covert-op` vs "Covert Operative") |
+| interest | the `interest` table, d10_pair, 18 rows (16 + a re-roll control) | 16 | **16 of 16**, exact row titles |
+| faction | the `faction` table, d100, 22 rows | 16 | **15 of 16** -- `Regional` has no row; 7 rows are not packs |
+
+**The two-level slots are exactly the ones that fail.** The bridge is
+`_find_skill_pack_option(slot, selection)` (`character_sync_service.py:916`), an exact three-way
+equality against that slot's own options, and the lifepath hands it **the rolled row's title**
+for all four slots. On `interest` and `faction` the row title *is* the pack name, so 16/16 and
+15/16 resolve. On `background` and `career` the roll lands on an entry *inside* the sub-table, so
+the title -- "Self-Reliant", "Field Scientist" -- is not a pack name, and **no sub-table's own
+name matches either**. The walk measured both halves of that: `lifePath.unmatched_packs
+{"background": "Self-Reliant", "career": "Field Scientist"}`, and `pointBuy.skillPacks` carrying
+only `interest` and `faction`.
+
+So: **one fact, four slots, and the lifepath path resolves the two shallow ones.** This is not a
+walk accident. A background or career pack cannot resolve for *any* character drawn from these
+tables, because no name the bridge is given, at either level, equals a corpus pack name.
+
+### 93.5 What this costs, and what it does not
+
+- **Not points.** The roll's grants arrive -- the walk's 20 active skills, the 4 reputations, the
+  3 motivations, the gear lines all landed. The resolved pack is written as `{"design": {"uid":
+  ...}, "skills": {}}` (`character_sync_service.py:1324`), so a pack's part in the point-buy half
+  is an identity, not a grant. What the two unmatched slots lose is that identity: a name and a
+  reference. Whether the corpus pack would carry anything else is not measured here.
+- **Not visible to the player.** `unmatched_packs` records it in the document, and the wizard's
+  sheet prints `BACKGROUND Freelancer -- Self-Reliant` as if whole. Nothing on the surface says a
+  pack was dropped.
+- **Not the same seam as 90/92, and not fixed by the slice 91.4 describes.** 90 is the component
+  failing to name a design it was never given; this is the lifepath failing to choose a design at
+  all. D93.1 would embed the 48 premade designs and would leave this untouched.
+- **Not the one-line fix it looks like.** "Let the bridge try the sub-table's name too" would
+  change nothing as measured: the sub-table's `name` field is a book label (`Table 4.3: Freelancer
+  Sub-Background`), not a pack name. The slug tail is what agrees (23 of 24, the 24th being
+  `covert-op` against "Covert Operative"). A fix has to choose a level and a name form on purpose,
+  and that is its own brief.
+
+### 93.6 Recorded, and left alone
+
+- Not fixed: the two-level bridge, the missing `Regional` faction pack, and the empty `packs`
+  half. Each is recorded here and needs its own brief before it is a slice.
+- Not touched: the wizard, `lifepath_service`, the pins, the fixture, the vendored bundle.
+- On the dev box: `LifepathSession` pk 1 and the character it finalized (pk 58, "Lifepath Probe",
+  one revision) stay as the walk's evidence. 74 tables / 1,617 entries stay loaded.
+- The pass is closed. Nothing was pushed, and `production-readiness` was not touched.
