@@ -1552,3 +1552,20 @@ would import ... (4 new, 0 updated)..."` -- the inversion, reproduced in miniatu
 --parallel auto` -- **2197 tests, OK** (skipped=1, expected failures=1), 99.047s; the serial run the
 same -- **2197 tests, OK**, 621.043s. No data moved: this slice changes what the command *reports*,
 and which rows it *refuses*, not which rows it writes.
+
+**The walk** (dev :8812, as the sheet's owner -- `walkthrough` on character 9). The lookup is a
+query on the sheet's own page (`?q=`, `views.py:2045`) and it is owner-only, so the publication view
+of someone else's sheet shows no lookup at all -- the first thing the walk established, on Curi,
+whose owner is `walker`. As the owner, all three families answer:
+
+- `q=Actioneer` -> `Actioneer aptitude-templates · aptitude_template`.
+- `q=CivicNet` -> **two**: `CivicNet rep-networks · rep` and `c-rep ep-crb · rep` -- the pair 20.6
+  recorded, and what the Rep pass inherits.
+- `q=The Swarm` -> `The Swarm psi-substrains · exovirus_substrain`, beside `Nanodetector
+  nanotech-gear · gear` and `Swarmanoid synthmorphs · morph`.
+
+One thing the walk shows that the pins cannot: **a corpus row's label in the lookup is the corpus's
+family pack** -- `aptitude-templates`, `rep-networks`, `psi-substrains` -- while a row seeded from
+the export shows `ep-crb`. The row's `pack` column keeps the corpus's word and its Django pack is
+`ep-crb`. That is the same two-space seam section 16 measured for ids, appearing in the one place a
+person actually reads it.
