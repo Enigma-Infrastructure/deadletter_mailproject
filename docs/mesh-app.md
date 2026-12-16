@@ -10310,3 +10310,19 @@ component ignores.
   seeder, dev-DB row or bundle was touched; nothing was pushed; `production-readiness`
   untouched. The browser pane remained unavailable (getTab/newTab code 23, listTabs
   empty), so no walk was attempted again.
+
+### 99.4 Addendum -- the editor bundle does not read our packs either
+
+The finding is not limited to the hub's stats component. `meshnet-embed.js` (the sheet
+editor, loaded on `dossier_sheet_embed.html:12`) also has **0** `.packs` accesses in its
+2,696,247 bytes. It reads `pointBuy.packDepIds` and resolves each id through
+`ctx.getDesignPack` (~1,457,893) against the same bundled scope; the `dependencyPacks`
+key it knows is an **export** shape, built by `y8e` (~2,693,341) from the scope's own
+packs when saving. Our `packs` / `dependencyPacks` is an artifact the client writes,
+not an input it reads back. So D93.1's 64 embedded designs are dead on both client
+surfaces, and no bundle in this tree consults them.
+
+This makes 99.2's conclusion about the fix choice firmer: neither surface a player
+uses will show a name from our embedded design. It does not change what the *server*
+renders (90.1's "Background: Freelancer" on the sheet page is server-side and
+unaffected). No code or DB change; appended after the section was committed.
