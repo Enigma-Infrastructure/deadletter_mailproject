@@ -9591,9 +9591,94 @@ Not taken here. The choices:
    read the record on the server's.
 3. Neither, and go on to content -- the customs.
 
+**Correction, 2026-12-16 (91.2).** Option 1 calls the missing thing a field in the fixture's point-buy half. The vendored component's `PointBuy` schema has no `background`, `career`, `interest` or `faction` key, so adding four scalars there would be ignored. It builds those four `details` values from `skillPacks.<slot>.design.name` instead. The gap is a missing embedded skill-pack design, not a missing scalar; the shape of D93.1 changes with it.
+
 ### 90.6 What the walk cost
 
 The four name forms were probes against Dante's stored document. The seed rewrote it back from the
 fixture (`1 rewritten`) and the re-seed's extra revision was deleted, so the sixteen premades hold
 one revision each again. Suite from `2782805`: `2207 tests`, `OK (skipped=1, expected failures=1)`,
 parallel 91.126s and serial 834.318s.
+## 91. Brief -- D93.1 is a missing embedded design, not a missing point-buy field (2026-12-16)
+
+This is the heartbeat continuation of the D93 thread. It is a brief and a work record: no code,
+fixture, seed, database row or branch changed. Nothing was pushed, and `production-readiness` was
+not touched. The tree stayed at `9ff5f2a` (main, 98 ahead of `origin/main`, clean).
+
+### 91.1 What section 90 concluded
+
+The walk (90.4) found the hub's client-rendered `Background:` value empty, with the server's own
+`Background: Freelancer` line correct beside it. Section 90.5 offered three next moves, the first
+of which was to carry the four lifepath fields in the fixture's point-buy half. That option names
+the wrong half, and taking it would write four keys the component never reads.
+
+### 91.2 What the component actually reads
+
+Three places in `spacemarches/static/spacemarches/meshnet-embed/meshnet-stats.js` settle it:
+
+- The `PointBuy` model lists `aptitudes`, `aptitudeTemplate`, `concept`, `config`, `currentStep`,
+  `description`, `egoTraits`, `egoType`, `expertTraining`, `flexPoints`, `fullName`, `gear`,
+  `gender`, `languages`, `morphs`, `motivations`, `museKnowSkillDesign`, `museName`, `name`,
+  `packDepIds`, `reputations`, `skillPacks`, `skills`, `sleights` and `subStrains`. No lifepath
+  scalar is among them.
+- `extractEgoDesignData()` builds `details` as `{fullName, concept, gender}` from the point-buy
+  scalars plus `{background, career, interest, faction}` from
+  `this.skillPacks.<slot>?.design.name`. The skill-pack record is the source of all four names.
+- The detail renderer walks the `egoDetail` enum (`Fr(Xi)`) and draws a row only when
+  `resolve.plain(details[key])` is non-empty. An absent design means an absent value, not the
+  `???` that the design-name renderer falls back to; the two symptoms in 90.2 and 90.4 are
+  different failures with one cause.
+
+`resolve.plain` reads a text object's `.value`; a bare JavaScript string has none and returns the
+fallback. That is why the four raw-string name probes in 90.2 could not rescue a name even when
+the bare hash was in the bundle's own catalog. A name in this document has to be a text object
+(`plain`, or `msgPlain` with a catalog id), not a bare string.
+
+### 91.3 What is already in our tree, measured
+
+- All sixteen premades fill all four slots: 64 slot references and **48 distinct**
+  `skillPack:ep-crb:<hash>` uids (background 10, career 12, interest 12, faction 14).
+- All **48** resolve to `Ep2Entry` rows, each with `system.skillPackType` set to the matching
+  slot and a human `name` (Freelancer, Genehacker, Forensics Specialist, Venusian, ...).
+- The bundle's English catalog carries the id in every one of the 48 rows' `system.name` (`m_`
+  prefix). No hash is missing; the knowledge is in our table and in the vendored catalog.
+- Not one of the sixteen `document.packs.ep-crb.designs` maps has a `skillPack` key. The maps
+  hold tech, activeSkill, trait, service, armorMod, chemical, software and, on two characters
+  each, gammaSleight / chiSleight / exovirusSubstrain, and one digitalForm. The four
+  lifepath designs are referenced but never embedded, which is exactly what the component asks
+  for before it can name them.
+
+### 91.4 The slice this suggests -- not built
+
+A D93.1 would embed the 48 distinct designs, keyed by the third segment of the point-buy uid (the
+same rule 89.4 established for the morph's embed key), under
+`document.packs.ep-crb.designs.skillPack`, with `type: "skillPack"`, the row's `skillPackType`,
+and a text-object `name`. Which text object renders (`plain` with the row's `name`, or `msgPlain`
+with the catalog hash from `system.name`) is an open question: a live walk is needed, because a
+pin can pass on the payload while the component still draws nothing. The decision in 90.5 between
+fixing our fixture, changing the vendored bundle, and going on to the customs is **not taken
+here**; this brief only corrects what the first option would actually have to change.
+
+Pins for that slice should ask the payload the hub hands the component, not the fixture alone:
+each of the four slots resolves to a design in the same embedded pack, the design carries the
+matching `skillPackType`, and its name is a text object whose resolved value is the table's
+name. Non-vacuity: drop one embedded design and one pin must fail. The re-seed rewrites all
+sixteen and adds a revision each, so a walk has to restore one revision per premade afterwards
+as 90.6 did.
+
+### 91.5 Deliberately not built here
+
+No fixture rewrite, no re-seed, no client-bundle change, no new test, no suite run, no live walk.
+The browser pane exposed no tab in this session, so there was no way to distinguish the two text
+forms on a surface; choosing one from source-reading alone would have repeated the instrument
+trap. The customs remain blocked on Ari's content, not on this finding.
+
+### 91.6 Work record for this heartbeat
+
+- Read the tree: clean at `9ff5f2a`, `main` 98 ahead, nothing pushed, no production branch.
+  No other session was mid-slice (no dirty paths, last commit 01:22 against a 02:03 clock).
+- Read sections 88-90, the D93 commits (`2782805`, `809c891`, `a25b59c`, `9ff5f2a`) and the
+  vendored `meshnet-stats.js` read path for the detail rows.
+- Measured the fixture (16/16 slots, 48 uids, no embedded skillPack design) and the dev DB
+  (48/48 rows with the right `skillPackType`) read-only, through the project venv.
+- Appended this section and the dated correction to 90.5. Nothing else in the checkout moved.
