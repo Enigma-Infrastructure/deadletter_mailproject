@@ -10806,3 +10806,130 @@ Both green, 259 in total. No suite was run for this slice beyond those; the full
 - **A person's own line is never rewritten.** Applying a template updates the six `aptitude` rows and
   nothing else; the stale skill line on the probe is the proof.
 - **D98** (brief §104) resumes next, in the order Ari set: reference resolution, a different seam.
+
+## 107. Brief -- D100: a sub-strain maps into the async box, not among the skills (2026-12-16)
+
+Ari, on the sibling of D99's bug: *"Substrain needs to map into a Async power box (RE: EP2e foundry)."*
+
+### 107.1 The box is already in our documents
+
+`pointBuy.substrains`, and it is the Foundry shape: keyed by the document's own uid spelling, valued by
+a design reference. Measured on Whisper, an async, 2026-12-16:
+
+```json
+"substrains": {"exovirusSubstrain:ep-crb:mzNLyQNo0TsHPt11": {"design": {"uid": "exovirusSubstrain:ep-crb:mzNLyQNo0TsHPt11"}}}
+```
+
+**18 of the 22** sheets on this box carry one, beside `pointBuy.sleights` (19) -- the two halves of the
+async area. The corpus's six sub-strains are `exovirus_substrain` rows (D88, `The Swarm` included, D92)
+and every one carries its grants in `system["corpus"]`: `free_sleight_keys`, `free_sleight_options`,
+`negative_trait_keys`, `negative_trait_options`, `positive_trait_*`/`disorder` variants, `page`,
+`source`.
+
+### 107.2 What is wrong today, and it is worse than the templates were
+
+`document_to_rows` produces **zero rows** for `substrains` (measured: it is left in the remainder).
+So a sub-strain is not a line at all: the editor cannot add one, the line list cannot name one, and
+D99's fix does not touch it -- `KIND_BY_CATEGORY` has no entry for `CATEGORY_EXOVIRUS_SUBSTRAIN` either,
+so a sub-strain picked from the lookup still arrives as a **skill** line today. The same default, one
+category over. It is **still wrong in the tree**, as §106.6 flags.
+
+Nothing is *lost* -- a key the converter does not claim survives in the remainder and round-trips --
+but a sheet can only show what it has a line for, and the async box is the one place Ari named.
+
+### 107.3 The change
+
+1. A line kind `substrain`, and `LINE_FIELDS["substrain"] = "substrains"` -- the collection the box
+   already uses (migration `0050` widens `SheetEntry.KIND_CHOICES`; `LINE_FIELDS` is in
+   `sheet_entry_service.py:42`).
+2. The converter **claims** `substrains` as a collection, so it becomes rows and reads back -- the
+   round trip D71's check watches, asserted in both directions.
+3. `KIND_BY_CATEGORY[CATEGORY_EXOVIRUS_SUBSTRAIN] = KIND_SUBSTRAIN`, so the lookup never sends one to
+   the skills again -- D99's map, one entry further.
+4. The sheet's read names the box, and the line list shows it as its own line.
+
+### 107.4 It depends on D98, and that is why D98 goes first
+
+The box's key is the document's spelling -- `exovirusSubstrain:ep-crb:mzNLyQNo0TsHPt11` (**type, pack,
+key**) -- while our table's id for the same design is `ep-crb:exovirusSubstrain:mzNLyQNo0TsHPt11`
+(**pack, type, key**). That is exactly the two-id-space seam §104 measured: 211 of the 222 distinct
+references on this box's sheets are three-part and today only 77 resolve. So D98 (the two spellings in
+`_candidate_keys`) is a prerequisite for this slice's naming pin, not a neighbour of it.
+
+### 107.5 The pins, and what this slice deliberately does not do
+
+Pins: a sub-strain row set rebuilds the box byte-identically (both directions); the lookup sends a
+sub-strain to `substrain` and never to `skill`; the box is named on the sheet with the table's name;
+and the grants are **not** applied (they are not this slice).
+
+**Not in this slice:** the recursive bundle. A sub-strain grants a free sleight and requires negative
+traits (Ari: *"Like a recursive bundle (re: our design motif)"*), and those grants are D97's subject and
+§21's brief. This slice lands the box and the line; applying the bundle is the content slice after it.
+Also not in this slice: the async's *psi* half (`pointBuy.sleights` already has a kind and a line).
+
+## 108. Brief -- D101: no culling -- every surface shows the whole sheet (2026-12-16)
+
+Ari, as a rule rather than a bug: *"All sheets of a character need to show all information (culling is
+not good -- unless explicitly in 'secrets')."*
+
+### 108.1 What is culled today, measured per surface
+
+Not one cull but several, and **each surface culls a different set** -- which is why the walk kept
+finding "the page does not show X" one collection at a time. The two lists below are the code's own
+(the read model's keys and `READOUT_FIELDS`), not an impression of a screenshot.
+
+| surface | reads the document | does not show |
+|---|---|---|
+| the **sheet's own read** (`sheet_view` -> identify + numbers + `READOUT_FIELDS` + reputations + skills) | aptitudes, skills, reputations, morphs, egoTraits, sleights, gear, languages, motivations, flex, approach | **`skillPacks`** (the view model has no key for it), **`substrains`**, and the process keys `currentStep` / `config` / `expertTraining` |
+| the **summary** (`extract_point_buy_summary` -> the hub's card, the review page and the export) | morphs, traits, sleights, skill packs, languages, motivations, reputations, aptitudes, identity, and skills **as a count** | **`gear`** (measured: Dante carries 15 gear rows and a 1,315-character export names **none** of them), **`substrains`**, and the skill list itself -- `skill_count` where the sheet holds 10 skills |
+
+Two honest qualifications. `currentStep`, `config` and `expertTraining` are *process* state rather than
+sheet information, so their absence may be correct -- but the rule Ari stated is about information, and
+a decision to drop them should be written down rather than inherited. And the hub's stats **component**
+is a surface this rule cannot check from here: §102 measured that the vendored bundle draws 13 `???`
+while the payload provably carries our names. That is a third failure mode (the bundle ignores us), not
+this one.
+
+### 108.2 The rule, and where its boundary already exists
+
+The app already has a vocabulary for "this is not yours to see": `secret_overlays` and the clearance
+tier, `is_storyteller_only` on an `Ep2Entry`, a sealed link (`hidden_relation_count`, D86/D87), a
+hidden sub-sheet, and a protected record (`PROTECTION_ST_ONLY`). **That is the only reason a surface may
+withhold anything.** Everything else appears -- and where nothing can name a design it appears *named as
+unnameable* rather than absent, which is D91's own rule (`_display_or_placeholder`) extended from five
+collections to every key the document carries.
+
+### 108.3 The change
+
+One source for what a document contains: the converter already knows every collection it can place, and
+what it cannot place it leaves in the remainder -- so **the set is derivable rather than listable**. The
+work is to make each surface render from that set:
+
+1. `sheet_view` gains a section per collection the document carries, in a stable order, with a heading
+   from one table (`READOUT_FIELDS` and the summary's label map become one list instead of two).
+2. `extract_point_buy_summary` keeps the collections it has and gains the ones it drops -- gear first,
+   then the skill list beside its count, then substrains -- with the same "present but unnamed"
+   behaviour.
+3. A key nobody has a heading for is shown under its own name, not dropped: the failing case has been
+   `aptitudeTemplate` (invisible until D99), `substrains` (invisible now) and `gear` (invisible in the
+   export now), so the default must be *show*, and dropping becomes the explicit act.
+4. The record: a dated line in `docs/play-layer.md` naming the surfaces and the secret boundary, so the
+   next slice does not re-derive it.
+
+### 108.4 The pins
+
+1. A document carrying **every** collection (including one no surface knows) round-trips into the
+   export, the review page, the hub card and the sheet's read, with each collection's own first value
+   present in the HTML -- asked of each surface, not of the summary dict.
+2. Removing a collection's heading from the table does **not** remove it from the output; it changes
+   only the heading. (This is the pin that fails against a fixed list, which is today's shape.)
+3. A secret is still withheld: the same document, with one collection marked ST-only or behind a
+   clearance tier, is absent from a non-cleared viewer's read and present for the owner.
+4. A character with gear (Dante: 15 rows) has gear named in the export.
+
+### 108.5 Order
+
+D98 (the two id spellings) -> D100 (the async box) -> D101 (no culling), because D101's pins are about
+surfaces and the walk keeps finding broken surfaces for want of a name: a collection shown but unnamable
+would make the "everything appears" pin lie. If Ari wants the rule landed first, D101 stands alone -- it
+touches the summary and the read, not the resolver -- and the order reverses with no rework.
