@@ -10169,6 +10169,11 @@ slot; its `name` equals the table name as a `plain` object. This is the shape 96
 
 ## 98. D93.1's surface question, closed from source (2026-12-16)
 
+> **Corrected in section 99.** The resolver chain traced below is real, but the
+> design scope it resolves against is built from the bundle's own three packs,
+> not our payload's `document.packs`. The conclusion in 98.2-98.3 does not
+> follow. Read 99 instead.
+
 This heartbeat continues the D93 / D93.1 / D95 / D96 thread. The browser pane exposed no
 tab again (`getTab` and `newTab` timed out with code 23; `listTabs` returned `[]`), so no
 live walk was possible. This section closes the *hydration* half of 96.5 from the vendored
@@ -10246,3 +10251,62 @@ the resolver reads literally.
   the dev database, so no backfill or re-seed was needed.
 - Read the vendored resolver chain (98.1) and the fixture's payload shape (98.2). Appended
   this section; nothing else in the checkout moved.
+
+## 99. Correction -- the client does not read our embedded designs (2026-12-16)
+
+Section 98 traced `EK.fromString` -> `getResolvedDesign` -> `l0` -> `extractEgoDesignData`
+-> `resolve.plain` and concluded that D93.1's embedded plain-object name satisfies every
+gate. That conclusion is retracted. The chain is real, but I did not check where the
+`byPack` map it resolves against is populated. It is populated from three packs **bundled
+into the client**, never from the `document.packs` our fixture and pins edit.
+
+### 99.1 The evidence, in the vendored `meshnet-stats.js`
+
+- The mount (offset ~2,095,060) is `BPe(e)`: `let t=MPe(zPe)?.document;` then it creates
+  the character from `NPe(t.pointBuy,!1)` only. It reads `t.pointBuy` and
+  `t.pointBuy.packDepIds`; the fixture's `pointBuy` has **no** `packDepIds`, so
+  `createSubScopeAndInject` injects no pack from our document.
+- The string `.packs` occurs **0** times in the whole 2,314,373-byte bundle. The stats
+  component never reads the `packs` key our payload carries, so the 64 designs D93.1
+  embedded under `document.packs.ep-crb.designs.skillPack` are dead data on this surface.
+- The design scope comes from `FPe()` -> `PPe(e)`, which maps over three constants
+  `[_9,sNe,KMe]` (~2,093,805). Those are built by the bundle's own `finalizePackDetails`
+  with ids `ep-crb` (~1,774,691), `ep-crb-gm` (~1,968,894) and a third -- the fork's
+  extracted data, with design keys in the i18n-hash space 90.2 measured. Our hash
+  `Svfo2Tm1kwBhQuRN` occurs **0** times in the bundle; our `ep-crb` pack is the bundle's
+  own, not the one we embed.
+- The server side adds no bridge: `component_document` -> `_point_buy_to_meshnet`
+  (`sheet_embed_service.py:124`) remaps keys and aptitudes and sets empty collections;
+  it neither injects `packDepIds` nor hydrates `design.uid` refs into the component's
+  `custom` design shape.
+
+So `t?.design.name` in `extractEgoDesignData` resolves against a bundled design (or the
+fallback), not against any row of ours. D93.1's payload pins are pins on a field the
+component ignores.
+
+### 99.2 What this means for the open questions
+
+- **The surface question is still open, and darker than 96.5 thought.** It is not that
+  we have not walked to see whether the embedded design hydrates; the embedded design is
+  not on the path the component reads at all. A walk would show the same `???` whether or
+  not D93.1 embedded anything, so a green walk could not distinguish the two -- this is
+  the instrument trap one level deeper than the six recorded cases.
+- **Ari's 90.5 fix choice is genuinely still open, with one option now falsified in
+  source.** Option 1 (fix our fixture) as D93.1 implemented it cannot change the
+  client-rendered four names: the client uses its own bundled `ep-crb` pack. Options 2
+  (change the vendored bundle) and 3 (go on to the customs) were never decided by a pin,
+  and the byte-fingerprint contract on the bundles makes option 2 a real change. D93.1
+  and its pins remain in the tree as the record of what was tried; they are not a closed
+  gap.
+- **Character 58's `unmatched_packs`, 592 of 738 unlinked rows, Regional, the sub-strain
+  bundle, the Rep pass and the errata** remain untouched, as recorded in 89.7 and 97.3.
+
+### 99.3 Work record for this heartbeat
+
+- Followed the mount path after committing section 98, because 98.3's "the nested designs
+  object is flattened into the flat `M.Collection`" was an inference I had not checked.
+  It was wrong; the flattening is of the bundle's own packs, not ours.
+- This section and the pointer at the top of 98 are the only changes. No code, fixture,
+  seeder, dev-DB row or bundle was touched; nothing was pushed; `production-readiness`
+  untouched. The browser pane remained unavailable (getTab/newTab code 23, listTabs
+  empty), so no walk was attempted again.
