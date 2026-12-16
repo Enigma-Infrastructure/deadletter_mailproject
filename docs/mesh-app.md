@@ -9361,3 +9361,127 @@ Two things this changes about 87.4: the converter needs a **PDF reader in the pi
 the 16 premades, once), and the fixture it produces should carry, per line, **which source it came
 from** -- the actor or the PDF -- so a later reader can tell what the VTT knew from what the book
 said.
+## 89. As-built -- D93: the premade characters, converted and seeded (2026-12-16)
+
+### 89.1 What landed
+
+Three files, and the converter is not one of them:
+
+- `spacemarches/fixtures/ep2e_premade_characters.json` (529 KB) -- the sixteen characters. Each
+  carries its key, its name, the Foundry actor it came from, the PDF it was read against, the
+  point-buy document in our own shape, and a line-by-line record: collection, name, uid, points,
+  `source` (`actor` or `pdf`) and `via` (why it resolved).
+- `spacemarches/management/commands/seed_premade_characters.py` -- the only way the sixteen come
+  into being.
+- `spacemarches/test_premade_characters.py` -- ten pins.
+
+The converter stays out of the tree on purpose (87.4): what ships is the data, and the method is
+this section. The fixture's own `_comment` and `source` name the repository, the commit
+(`88474c5`), the actor path and the PDF base, so a later reader can go and check.
+
+### 89.2 The measured shape
+
+**602 lines** across the sixteen -- **550 design lines**, **7 named-only lines**, **45 narrative
+lines** (the three motivations of fifteen of them; Elis's three motives are all rep designs, so he
+has none). **0 unresolved, 0 ambiguous.** Per character: Dante 39, Hex 48, Qi 35, Sava 35,
+Chi 38, Killjoy 39, Njal 38, Zahiri 34, Astika 33, Jinx 36, Shrike 37, Whisper 43,
+Amaru Timoti 38, Berk 37, Elis 34, Pivo 38.
+
+Seeded on the dev database: 16 characters owned by `st_probe` (a storyteller, so they land on the
+GM / Admin Roster and not on a player's), each with a hub, a sheet of 42 to 55 rows, and exactly
+one revision.
+
+### 89.3 The three sources, and which one wins
+
+- **Structure from the actor** -- aptitudes, skills, sleights, motivations, the seven reps, flex,
+  the morph, the four lifepath names. It is the only source for them.
+- **Items and their costs from the PDF** (87.6). The PDF's gear table is the character's own gear
+  and not the morph's: the morph's kit comes with the morph design, and the printed table agrees
+  (for every one of the sixteen, no item in the table belongs to the morph).
+- **Identity from our table.** A printed name is resolved against our rows, never against the
+  Foundry pack's -- the two id spaces are disjoint (87.6), so a name that matches a Foundry item
+  is not yet a row of ours.
+- **Ownership of a trait from the morph's own design.** Not from the actor: see 89.4.
+
+### 89.4 The decisions, and what they cost
+
+1. **A trait belongs to the morph if the morph's design carries it.** The actor copies the morph's
+   traits into its own item list -- "Exotic Morphology" is on eight of the sixteen actors -- so the
+   actor alone cannot say whose trait it is, and the PDF's two-column layout does not survive text
+   extraction. The Foundry pack's morph design can ("Bouncer" carries Limberness; "Neo-Octopus"
+   carries Exotic Morphology, Non-Human Biochemistry and Limberness), and so can the PDF's own
+   "Morph Traits:" line. The union of the two is the morph's set; the rest are the character's.
+   Without this, eight characters carried their morph's traits as their own, twice over.
+2. **The actor's traits are the character's; the PDF's EGO TRAITS list is the check on them.** Where
+   the actor leaves the character with no traits of their own -- Zahiri's actor carries one trait
+   and it is the morph's -- the PDF's list is what the character has ("Pain Tolerance",
+   "Stalwart"). Where the actor does carry traits, they stand.
+3. **A name difference is recorded, not resolved.** Nine differences between the book and the
+   Foundry, nearly all of them the same trait under two names: the book prints "Mental Disorder
+   (Paramnesia)" where the pack says "Paramnesia"; "Mental Disorder (PTSD)" against "Post
+   Traumatic Stress Disorder (PTSD)"; "Mental Disorder: Alien Behavioral Disorder" against "Alien
+   Behavior Disorder"; "Drone Afinity" (the book's spelling) against "Drone Affinity". The one
+   that is not a name difference: Chi's actor carries "Enhanced Behavior" and the PDF's EGO TRAITS
+   *summary line* does not print it -- the PDF's TRAITS block does, as "Fork Cooperation (Level
+   2)", so the actor is right and the summary line is short. Chi's morph traits are read the same
+   way: the pack's Sylph design lists no traits at all, and the PDF's line says "Striking Looks".
+4. **Seven wares our table does not hold stay named.** Spy Nanoswarm (Sava, Killjoy, Amaru
+   Timoti), Scout Nanoswarm (Killjoy), Dwarf Bot (Astika), Gnat Bot (Jinx), Guardian Angel Bot
+   (Shrike). Each is a custom line carrying its own name, and each is reported -- a name that
+   pretends to be a design is worse than a line that admits what it is.
+5. **The document's shape is ours, not the client's.** The reputations carry `points` (not
+   `score`), the skill packs carry `skills: {}`, the motivations are keyed `mot_N` with an `i_`
+   cause and an `h_` description, and the morph's embed key is the uid's third segment -- the
+   option's key, which is a slugified entry id and not the entry id's tail. Getting that last one
+   wrong left all sixteen morphs unnamed, which is how the first pin in this slice came to be
+   written.
+
+### 89.5 The pins -- and the two of the first ten that were not pins
+
+Six pins hold the fixture and four hold the seed. The two that had to be replaced were not pins at
+all, and both failed the same way: they could not fail.
+
+- **The round trip.** `rows + remainder` reproduce *any* document. Eight deliberate malformations
+  -- a motivation without a cause, languages as a string, an aptitude as a raw dict, a collection
+  as a list, a string in `points`, an empty morphs collection, a `lifePath` block, a trait with a
+  `points` key -- all round-tripped cleanly. Replaced by a pin that asks the service the way the
+  sheet does: every collection the fixture holds must come back as rows of the kind that kind of
+  line is read into (`LINE_FIELDS`), one row for every entry, and the document must come back
+  exactly as it went in.
+- **"A name the table can answer is not kept as a custom line."** The test database holds no
+  `Ep2Entry` rows at all: the migrations do not load the fixtures, only the seed commands do. The
+  pin was therefore asking an empty table and passing whatever the fixture said. It now loads the
+  table from the shipped data first (`seed_ep2_data` and `seed_meshnet_data`) and holds the
+  fixture to it.
+
+### 89.6 Non-vacuity
+
+Nine reverts, each run against the module, each restored afterwards by copy (never `git checkout`,
+which would throw away work in the tree): **A** a morph whose uid designs nothing; **B2** a
+named-only line renamed to a row we hold; **C** a document entry dropped while the record keeps
+it; **D** a builder collection missing; **E** a line the document carries missing from the record;
+**F** the seed stores no rows; **G** the seed ignores `--create-only`; **H** the naming path
+returns nothing; **I** a collection the service has no kind for. **All nine fail as they should**,
+and the tree was green again after each.
+
+### 89.7 The seams this does not close
+
+- **592 of the 738 rows the sixteen seeded sheets hold do not link to a table row.** This is the
+  old seam, not a new one: the live sheets have 22 rows and 2 links. The cause is the id form --
+  the export writes `pack:type:key` and the resolver tries `key` and `pack:key` -- and it is
+  recorded in 88.4, not fixed here.
+- **The psi sub-strain has no row kind.** It rides in the remainder: preserved, not editable. Two
+  of the sixteen carry one.
+- **The points land nowhere.** `Ep2Entry` has no cost field. The PDF's costs are read to tell two
+  same-named items apart and are not carried on the line.
+- **The converter is not in the tree.** Re-running the conversion means re-doing the work. That is
+  the decision in 87.4, and it is a decision, not an oversight.
+
+### 89.8 Not yet built
+
+- **The customs.** Ari's order: the EP pregenerated first, then the customs -- so the sixteen
+  above are the first half of that.
+- The converter in the tree.
+- The sub-strain as a recursive bundle on the sheet (its grants are in `system["corpus"]` and
+  nothing reads them).
+- The corpus's points, which need a decision about where a cost lives.
