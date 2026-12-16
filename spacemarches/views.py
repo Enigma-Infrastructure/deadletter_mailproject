@@ -114,6 +114,7 @@ from .services.sheet_embed_service import (
     SheetNotEditable,
     SheetNotVisible,
     add_hand_line,
+    apply_aptitude_template,
     change_hand_line,
     remove_hand_line,
     save_sheet_document,
@@ -2050,6 +2051,13 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
             "spacemarches:dossier_sheet_line_add",
             kwargs={"slug": character.dossier.slug, "sheet_pk": character.pk},
         )
+        # D99: a template's "Add" is an "Apply" -- the six numbers it assigns are the whole point of
+        # it, and one line cannot carry six. It posts to its own route, which writes all six.
+        if match.get("applies_template"):
+            match["apply_url"] = reverse(
+                "spacemarches:dossier_sheet_apply_template",
+                kwargs={"slug": character.dossier.slug, "sheet_pk": character.pk},
+            )
 
     return render(
         request,
@@ -2198,6 +2206,23 @@ def dossier_sheet_line_add(request, slug, sheet_pk):
             payload={"name": name} if name else {},
             points=int(points) if points else None,
         )
+
+    return _hand_change(request, slug, sheet_pk, change)
+
+
+@require_http_methods(["POST"])
+def dossier_sheet_apply_template(request, slug, sheet_pk):
+    """Apply an aptitude template to a sheet: the six aptitudes, and the trope. Owner only.
+
+    D99. The lookup offers a template with "Apply" rather than "Add" because a template is not a line:
+    it states the six the document's own aptitudes are made of, and records which approach they came
+    from. What it writes is measured from the document, not trusted from the form -- the body carries
+    the design the person picked and nothing else.
+    """
+    reference = (request.POST.get("reference") or "").strip()
+
+    def change(character):
+        apply_aptitude_template(character, request, request.user, reference=reference)
 
     return _hand_change(request, slug, sheet_pk, change)
 

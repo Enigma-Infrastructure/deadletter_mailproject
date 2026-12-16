@@ -138,12 +138,24 @@
               {{ match.name|default:match.entry_id }}
               <span class="text-muted" style="font-size: 0.78rem;">{{ match.pack }} &middot; {{ match.category }}</span>
             </span>
+            {% comment %} D99: a template is applied, not added -- it assigns the six aptitudes, and
+               one line cannot carry six. The lookup says so in the button's own word, so nobody has to
+               know why the two behave differently. {% endcomment %}
+            {% if match.applies_template %}
+              <form method="post" action="{{ match.apply_url }}">
+                {% csrf_token %}
+                <input type="hidden" name="reference" value="{{ match.entry_id }}">
+                <button class="btn btn-secondary btn-sm" type="submit"
+                        title="Sets the six aptitudes this approach assigns, and records the approach">Apply</button>
+              </form>
+            {% else %}
             <form method="post" action="{{ match.add_url }}">
               {% csrf_token %}
               <input type="hidden" name="kind" value="{{ match.kind }}">
               <input type="hidden" name="reference" value="{{ match.entry_id }}">
               <button class="btn btn-secondary btn-sm" type="submit">Add</button>
             </form>
+            {% endif %}
           </div>
         {% endfor %}
       </div>

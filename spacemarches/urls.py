@@ -102,6 +102,11 @@ urlpatterns = [
         name="dossier_sheet_line_add",
     ),
     path(
+        "dossier/<slug:slug>/sheet/<int:sheet_pk>/template/apply/",
+        views.dossier_sheet_apply_template,
+        name="dossier_sheet_apply_template",
+    ),
+    path(
         "dossier/<slug:slug>/sheet/<int:sheet_pk>/line/<int:line_id>/points/",
         views.dossier_sheet_line_points,
         name="dossier_sheet_line_points",

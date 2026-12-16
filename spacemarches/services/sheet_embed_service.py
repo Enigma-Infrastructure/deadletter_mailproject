@@ -25,10 +25,11 @@ from typing import Any
 from django.db import transaction
 from django.utils import timezone
 
-from spacemarches.models import GeneratedCharacter, SheetEntry, SheetRevision
+from spacemarches.models import Ep2Entry, GeneratedCharacter, SheetEntry, SheetRevision
 from spacemarches.services import roles
 from spacemarches.services.character_sync_service import (
     APTITUDE_FULL_KEYS,
+    APTITUDE_TEMPLATES,
     save_generated_character,
 )
 from spacemarches.services.clearance_service import (
@@ -773,6 +774,115 @@ def remove_hand_line(character, request, viewer, line_id):
         line = sheet.entries.get(pk=line_id)
         line.delete()
         return None
+
+    return _hand_write(character, request, viewer, mutate)
+
+
+#: The six aptitudes, in the order the document states them. A template assigns this set whole.
+APTITUDE_CODES = ("cog", "int", "ref", "sav", "som", "wil")
+
+
+def _flat(text: str) -> str:
+    """A name with everything but its letters and digits taken out, for comparing two spellings.
+
+    The corpus writes a template's key with hyphens (`thrill-seeker`) and the shipped constant writes
+    the same one without (`thrillSeeker`); both have to name one template.
+    """
+    return "".join(ch for ch in str(text or "").casefold() if ch.isalnum())
+
+
+def aptitude_template(key_or_reference: str) -> dict[str, Any] | None:
+    """A template's key, its name and its six numbers -- our table first, the constant second.
+
+    D99. The row is the authority for the numbers: the corpus is where they came from
+    (`system["corpus"]`, kept as the strings the CSV held), and Ari answered the same order for names
+    in Q19 -- the compendium wins and the designs the server ships are the fallback. The **key**
+    stays the shipped constant's spelling, because that is the vocabulary the sync door writes into
+    `pointBuy.aptitudeTemplate` and the roster's own select posts: a row that disagrees about a number
+    does not get to invent a second key for it.
+    """
+    needle = str(key_or_reference or "").strip()
+    if not needle:
+        return None
+    tail = needle.rsplit(":", 1)[-1]
+    shipped = next(
+        (
+            template
+            for template in APTITUDE_TEMPLATES
+            if _flat(template["key"]) in {_flat(tail), _flat(needle)}
+            or _flat(template["name"]) in {_flat(tail), _flat(needle)}
+        ),
+        None,
+    )
+    # Four lookups rather than one OR: the table is small, every one of these is indexed, and the
+    # order is the point -- the id as the page posts it, then the id by its last part, then a name.
+    templates = Ep2Entry.objects.filter(category=Ep2Entry.CATEGORY_APTITUDE_TEMPLATE)
+    row = (
+        templates.filter(entry_id=needle).first()
+        or templates.filter(entry_id__iendswith=f":{tail}").first()
+        or templates.filter(name__iexact=needle).first()
+        or templates.filter(name__iexact=tail).first()
+    )
+    numbers: dict[str, int] = {}
+    if row is not None:
+        corpus = (row.system or {}).get("corpus") if isinstance(row.system, dict) else None
+        for code in APTITUDE_CODES:
+            try:
+                numbers[code] = int((corpus or {})[code])
+            except (KeyError, TypeError, ValueError):
+                numbers = {}
+                break
+    if not numbers:
+        if shipped is None:
+            return None
+        numbers = {code: int(shipped["aptitudes"][code]) for code in APTITUDE_CODES}
+    return {
+        "key": shipped["key"] if shipped else tail,
+        "name": (row.name if row is not None else "") or (shipped["name"] if shipped else tail),
+        "aptitudes": numbers,
+    }
+
+
+def apply_aptitude_template(character, request, viewer, *, reference):
+    """Apply a template to a sheet: the six assigned aptitudes, and the trope it leaves behind.
+
+    D99, from Ari's own reading of what a template is: *"in character creation this matters ('IE:
+    assigned attributes') afterwards, it's simply a 'Approach trope' on the character sheet (and has
+    no more automation/mechanical need)."*
+
+    So it is not a line. `pointBuy.aptitudes` is six named keys with numbers -- Dante's reads
+    `{"cog": 25, "int": 15, "ref": 15, "sav": 10, "som": 10, "wil": 15}` -- so one template written
+    as one line in that collection would be a seventh, design-shaped key: the wrong spot, and the
+    reason a template in the wrong spot cannot provide its attributes. One write instead states all
+    six the way the converter reads them back (the ability code as the reference, the number as the
+    points), **updating** the six that are already there rather than adding six more, and records the
+    trope in `pointBuy.aptitudeTemplate` -- the field the sync door writes, so there is one place that
+    fact lives and not two that can drift.
+    """
+    template = aptitude_template(reference)
+    if template is None:
+        raise ValueError(f"Unknown aptitude template '{reference}'.")
+
+    def mutate(sheet):
+        existing = {
+            line.reference: line
+            for line in sheet.entries.filter(kind=SheetEntry.KIND_APTITUDE)
+            if line.reference
+        }
+        conversion = document_to_rows(
+            {"pointBuy": {"aptitudes": dict(template["aptitudes"])}},
+            source=SheetEntry.SOURCE_HAND_SUBMITTED,
+        )
+        written = [
+            _store_hand_row(sheet, row, line=existing.get(row.get("reference")))
+            for row in conversion.rows
+        ]
+        remainder = dict(sheet.remainder or {})
+        point_buy = dict(remainder.get("pointBuy") or {})
+        point_buy["aptitudeTemplate"] = template["key"]
+        remainder["pointBuy"] = point_buy
+        sheet.remainder = remainder
+        return written
 
     return _hand_write(character, request, viewer, mutate)
 

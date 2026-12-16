@@ -54,4 +54,13 @@
       Insight, Moxie and Vigor follow the morph, not the sheet: they are not derived here.
     </p>
   {% endif %}
+  {% comment %} D99: a template assigns the six above and leaves this behind -- a trope and nothing
+     else. Shown in the same idiom as the stated Ego Flex, because it is the same kind of fact: a
+     value the document states rather than one the rules derive. {% endcomment %}
+  {% if view.approach %}
+    <p style="margin: 0.4rem 0 0; font-size: 0.9rem;">
+      <span style="opacity: 0.7;">Approach</span> &mdash; {{ view.approach }}
+      <span style="opacity: 0.7; font-size: 0.85em;">the trope stated on the document</span>
+    </p>
+  {% endif %}
 </div>

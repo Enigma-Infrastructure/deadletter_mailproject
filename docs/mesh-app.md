@@ -10714,3 +10714,95 @@ Only the modules that touch this path are run, per Ari's standing instruction.
 - **D98 itself.** Its brief is §104 and it is committed; no code is written for it yet. The two slices
   touch different seams -- D98 is reference resolution, this is the category map and the apply path --
   and D98 resumes after this one, in the order Ari set.
+
+## 106. D99 as built -- an aptitude template assigns the six, and stays a trope (2026-12-16)
+
+Implementing §105, on Ari's interrupt: *"Fix the aptitude templates. If they're landing in the wrong
+spot, they can't provide their matching Attributes. Although, in character creation this matters ('IE:
+assigned attributes') afterwards, it's simply a 'Approach trope' on the character sheet (and has no
+more automation/mechanical need)."*
+
+### 106.1 The seam, named
+
+`find_designs` labels every result
+`KIND_BY_CATEGORY.get(entry.category, SheetEntry.KIND_SKILL)` (`design_pack_service.py:566`), and the
+map (`:523`) lists **eleven** categories. D88 added two more and neither is in it -- so an aptitude
+template, and a sub-strain, fell through the default and arrived as a **skill** line. That is the
+whole of "the wrong spot": no code sent a template to the skills on purpose; a default did, silently.
+
+### 106.2 What a template is, measured rather than assumed
+
+- `pointBuy.aptitudes` is **six named keys with numbers** -- Dante's reads
+  `{"cog": 25, "int": 15, "ref": 15, "sav": 10, "som": 10, "wil": 15}` -- and an aptitude *row* is one
+  of those six, with the ability code as its reference (`kind="aptitude"`, `points` the number,
+  `payload={"name": "cog"}`, no design). So a template written as one line in that collection is a
+  **seventh, design-shaped key**: wrong shape as well as wrong spot, which is why the map entry alone
+  is not the fix.
+- The path that already works is the **sync door** (`character_sync_service.py:1709-1730`): it writes
+  `pb["aptitudeTemplate"] = tpl["key"]` **and** `pb["aptitudes"] = _write_aptitudes(tpl["aptitudes"])`.
+  The trope and the six -- exactly the two things Ari named.
+- **One fact in two places.** `APTITUDE_TEMPLATES` (`character_sync_service.py:104`) holds all seven
+  with their numbers; the corpus's rows hold the same seven in `system["corpus"]` (strings, as the CSV
+  had them). The row is the **authority** and the constant the **fallback** -- the order Ari already
+  answered for names in Q19 -- and the **key** stays the constant's spelling, because that is the
+  vocabulary the sync door and the roster's select both post.
+
+### 106.3 The change
+
+| file | what it now does |
+|---|---|
+| `design_pack_service.py` | the map gains `CATEGORY_APTITUDE_TEMPLATE -> KIND_APTITUDE`; a result also carries `applies_template` |
+| `sheet_embed_service.py` | `aptitude_template(key_or_reference)` (row first, constant second, hyphen/name-folded) and `apply_aptitude_template(...)`: one write states all six as rows, **updating** the six that are there, and records the trope in `pointBuy.aptitudeTemplate` |
+| `views.py` / `urls.py` | `dossier_sheet_apply_template` at `.../sheet/<character_pk>/template/apply/`, through the same `_hand_change` refusals as every other hand write |
+| `dossier_sheet_embed.html` | a template's button reads **Apply** and posts its own route; everything else still reads Add |
+| `sheet_render_service.py` / `sheet/_numbers.html` | the sheet names the trope where it already reads the six: *Approach &mdash; Actioneer*, in the same idiom as a stated Ego Flex |
+
+The trope lives in the **field the sync door writes**, so there is one place that fact lives rather
+than a second one that can drift. The revision is the hand-write machinery's, so the rail sees this
+change like any other.
+
+### 106.4 The walk, on :8812, as the sheet's owner
+
+The lookup for `Actioneer` now offers one form, posting
+`/spacemarches/dossier/editor-probe/sheet/59/template/apply/` with `reference=ep-crb:actioneer` and the
+button reading **Apply**. Posting it answered 302 to the sheet page, which reads **Approach --
+Actioneer**, with the six values (10 / 15 / 20 / 10 / 20 / 15). Off the record, sheet 56 holds:
+
+```
+aptitude cog pts=10   aptitude int pts=15   aptitude ref pts=20
+aptitude sav pts=10   aptitude som pts=20   aptitude wil pts=15
+remainder.pointBuy: {'aptitudeTemplate': 'actioneer'}
+```
+
+-- six `aptitude` rows and **no new skill row**. The §103 skill line for `ep-crb:actioneer` (line
+4033) is still on the probe: it is the before, and the fix does not rewrite a row a person put there.
+
+### 106.5 The pins
+
+`spacemarches/test_aptitude_template_apply.py`, **11**, each asking a surface -- the lookup's own
+result, the document the sheet is read from, the page, and the page's rendered "Approach" line --
+plus the two-source order (a row whose corpus says `cog 21` against the constant's 15) and the
+refusal (an unknown template raises; a stranger gets the writers' own 404).
+
+**Non-vacuity, by copy:** remove the map entry -> **1 failure**; make the apply write one of the six
+instead of six -> **4 failures**; both files restored byte-identical (md5 `60831186bb` /
+`bd90148e06`).
+
+**Suites run** (Ari's standing rule, only what the change touches): 11 new + `test_sheet_hand_submitted`,
+`test_sheet_editor`, `test_sheet_starts_by_hand`, `test_naming_paths`, `test_corpus_three_families`,
+`test_official_pack_door` = 79; then `test_sheet_embed`, `test_sheet_export`,
+`test_sheet_document_schema`, `test_sheet_render`, `test_sheet_render_equivalence`,
+`test_dossier_review`, `test_character_review`, `test_sheet_rows_check`, `test_sheet_events` = 180.
+Both green, 259 in total. No suite was run for this slice beyond those; the full pass is not claimed.
+
+### 106.6 Deliberately not in this slice, and flagged
+
+- **`exovirus_substrain` has the same default** -- a sub-strain also arrives as a skill line today. Its
+  own shape is D97's subject (a recursive bundle of grants), so it is not touched here; the map entry
+  it needs is the same one and §21's brief is where it belongs. **It is still wrong in the tree.**
+- **The trope's other surfaces.** The sheet names it. Whether the hub's card, the review page and the
+  export do is a naming-surface question and not asked here -- §102's lesson is that a surface has to
+  be walked, not assumed.
+- **A person's own line is never rewritten.** Applying a template updates the six `aptitude` rows and
+  nothing else; the stale skill line on the probe is the proof.
+- **D98** (brief §104) resumes next, in the order Ari set: reference resolution, a different seam.

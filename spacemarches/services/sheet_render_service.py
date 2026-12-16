@@ -335,6 +335,23 @@ def _description(point_buy: dict) -> tuple[str, bool]:
     return mark_safe(render_markdown_inline_safe(text)), True  # noqa: S308 (sanitised above)
 
 
+def _approach_name(key: str) -> str:
+    """The approach an aptitude template's key names, for the sheet's own read (D99).
+
+    Ari, on what a template leaves behind: *"afterwards, it's simply a 'Approach trope' on the
+    character sheet."* The key is the shipped constant's spelling -- that is the vocabulary the sync
+    door writes into `pointBuy.aptitudeTemplate` and the roster posts -- so its display name comes from
+    the same constant, and this stays a pure function of the document that asks no database. An
+    unknown key is shown as itself rather than swallowed.
+    """
+    from spacemarches.services.character_sync_service import APTITUDE_TEMPLATES
+
+    for template in APTITUDE_TEMPLATES:
+        if template["key"].casefold() == key.casefold():
+            return template["name"]
+    return key
+
+
 def sheet_view(document, *, character=None, revision=None, names: dict | None = None) -> dict:
     """Everything the templates need to draw one sheet, and nothing they would have to decide.
 
@@ -441,6 +458,10 @@ def sheet_view(document, *, character=None, revision=None, names: dict | None = 
         "reputations": _reputation_rows(point_buy, packs, names=names),
         "readouts": readouts,
         "flex": _number(point_buy.get("flexPoints")),
+        # The trope the six came from, named where the six are read (D99).
+        "approach": _approach_name(str(point_buy.get("aptitudeTemplate") or "").strip())
+        if str(point_buy.get("aptitudeTemplate") or "").strip()
+        else "",
         "gaps": gaps,
     }
 

@@ -532,6 +532,11 @@ KIND_BY_CATEGORY = {
     Ep2Entry.CATEGORY_SLEIGHT: SheetEntry.KIND_SLEIGHT,
     Ep2Entry.CATEGORY_REP: SheetEntry.KIND_REP,
     Ep2Entry.CATEGORY_SKILL_PACK: SheetEntry.KIND_SKILL_PACK,
+    # D99: a template does not belong among skills. It assigns the six aptitudes, so it is shown as
+    # the kind they are -- and its own path is `apply_aptitude_template`, because one line cannot carry
+    # six numbers (Ari, 2026-12-16: "If they're landing in the wrong spot, they can't provide their
+    # matching Attributes").
+    Ep2Entry.CATEGORY_APTITUDE_TEMPLATE: SheetEntry.KIND_APTITUDE,
 }
 
 
@@ -564,6 +569,10 @@ def find_designs(query: str, *, limit: int = 20) -> list[dict[str, Any]]:
             "pack": entry.pack,
             "category": entry.category,
             "kind": KIND_BY_CATEGORY.get(entry.category, SheetEntry.KIND_SKILL),
+            # A template is *applied*, not added: its six numbers are the whole point of it, and a
+            # single line cannot carry six. The page offers "Apply" for one of these and posts to its
+            # own route (D99).
+            "applies_template": entry.category == Ep2Entry.CATEGORY_APTITUDE_TEMPLATE,
         }
         for entry in matches
     ]
