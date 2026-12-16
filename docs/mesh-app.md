@@ -10326,3 +10326,38 @@ This makes 99.2's conclusion about the fix choice firmer: neither surface a play
 uses will show a name from our embedded design. It does not change what the *server*
 renders (90.1's "Background: Freelancer" on the sheet page is server-side and
 unaffected). No code or DB change; appended after the section was committed.
+
+## 100. Heartbeat checkpoint -- the suite baseline at 370f0d6 (2026-12-16)
+
+### 100.1 What this heartbeat was, and what it was not
+
+The heartbeat asked to continue thread `02000498-e48b-45d2-9522-4c00359a5a25`. That thread
+is not present in this conversation and no goal is set, so there was no in-flight slice to
+resume. The checkout was clean at `370f0d6` (99.4) with no dirty files and no fresh mtimes,
+so no peer session was mid-slice. This section records verification only.
+
+The browser is still unavailable: `browser.getTab` timed out (code 23) and `listTabs` was
+empty, as in 97.4 and 99.3. No walk was attempted. The fix choice in 90.5 / 99.2 remains
+Ari's, and every open seam (character 58's `unmatched_packs`, the 592 unlinked rows,
+Regional, the sub-strain bundle, the Rep pass, the errata) still needs a decision, so no
+code, fixture, seeder, dev-DB row or bundle was touched here.
+
+### 100.2 The suite, measured from the frozen tree
+
+Both passes were run at `370f0d6` with no edits to the tree during or between them:
+
+- `manage.py test --parallel auto` -- **2213 tests, OK** (skipped=1, expected failures=1),
+  98.258s.
+- `manage.py test` (serial) -- **2213 tests, OK** (skipped=1, expected failures=1),
+  820.456s.
+
+This is the count series as it actually stands, not the number carried in agent notes:
+90.6 measured 2207 at `2782805`, before D95, D96 and D93.1 landed. The serial pass is the one
+the API-throttle middleware can break (§78); it is green here. No test module was edited, so
+discovery ran once per pass against the same tree.
+
+### 100.3 Work record
+
+Ran `manage.py check` (0 issues), then the two suite passes above. Appended this section and
+committed only `docs/mesh-app.md` to `main`. Nothing was pushed; `production-readiness` was
+not touched; no data moved.
