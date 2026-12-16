@@ -9126,3 +9126,41 @@ before the name means anything.
   missing line is worse than an unrecognised one -- and the sheet already has a custom-line shape.
 - **Are the premades seed data or curated records?** My default: **seed data**, re-runnable on any
   database with `--create-only`, so a fresh dev box gets the same 16.
+
+### 87.6 The pipeline, measured the same day -- and why the PDF is the authority
+
+Ari, 2026-12-16: *"so the foundry characters will be pointing at *foundry data* and we need to
+convert (finding the correct ep2e gear - re: pdf)"*. Measured, and he is right about the shape --
+with one more turn of the screw than the sentence implies:
+
+- **The system's own packs are in the same repo, and a name can be found in them.** 54 pack
+  directories, 1,026 items, 759 distinct `(name, type)` pairs under `src/packs/`. Of the premades'
+  400 embedded items, **371** resolve there by `(name, type)` -- 257 uniquely, **114 ambiguously**
+  (`Medium Pistol` is in `firearms` *and* `railguns`; `Cortical Stack` is in
+  `standard-augmentations` three times), and **29** do not resolve at all.
+- **But resolving there buys nothing, because the two id spaces are disjoint.** Not one of those 371
+  Foundry ids appears among the bundled 839 -- `0`. And it is worse than an id mismatch: only **279
+  of the 823** names in `meshnet-pack-designs.json` are in the system's packs at all. `Boat` is in
+  the bundled fixture and nowhere in `src/packs`; the system's `src/packs` and the MeshNet export
+  that produced the fixture are different extractions of the same game, not two views of one.
+- **The actors carry the VTT's own "what is missing" list.** 15 items are notes rather than gear --
+  *"Note: Add Spy, Cleaner Swarms (missing in VTT)"* (Amaru Timoti), *"Note: Add Dino Pet"* (Dante),
+  *"Note: Add Guardian Angel Bot, Smart Hawk"* (Hex), *"Note: Add Automech"* (Elis). The VTT knows
+  what it does not have, and says so in the character.
+- **The PDFs are text-extractable.** `pdftotext -layout` on `dante.pdf` (437 KB) yields 15 KB of text
+  in which the gear section is legible and, more importantly, **structured the way the book prints
+  it**: the gear *packs* the character spent (`Firewall Pack`, `Comp/GP Genehacker Pack`), then each
+  item with its cost (`Anonymizer Min/1`, `Armor Vest (Light) Min/R/1`, `Medichines Maj/3`). Those
+  pack names are rows we already have (`gear_packs`), and the costs are what tells two same-named
+  items apart.
+
+So the conversion is: **structure from the actor** (aptitudes, skills, motivations, the seven rep
+keys, flex, the morph, the four lifepath names -- all of which map directly), **items from the PDF**
+(the printed list, the gear pack, the cost), and the resolve-then-report step in between. The
+ambiguity the name join leaves -- 135 of 165 item names -- is broken by the PDF's pack and cost,
+never by a guess, and whatever is left over is reported.
+
+Two things this changes about 87.4: the converter needs a **PDF reader in the pipeline** (only for
+the 16 premades, once), and the fixture it produces should carry, per line, **which source it came
+from** -- the actor or the PDF -- so a later reader can tell what the VTT knew from what the book
+said.
