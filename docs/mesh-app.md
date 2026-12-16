@@ -10555,6 +10555,7 @@ decision this lane still owes, and it is now concrete rather than abstract.
   aptitude template writes `pointBuy.skills` (rev 1) -- so **an aptitude template arrives as a skill
   line**, listed under Skills with no points. Flagged as a question, not called a defect: the sheet's
   kinds have no line for a template.
+  **Corrected 2026-12-16, the same day:** Ari answered "keep it" and then withdrew it -- *"Fix the aptitude templates. If they're landing in the wrong spot, they can't provide their matching Attributes. Although, in character creation this matters ('IE: assigned attributes') afterwards, it's simply a 'Approach trope' on the character sheet."* §105 is the brief, and the map entry plus the apply path are D99.
 - An **empty** points POST wrote revision 3 with `changes = {}`, while every other revision in the
   same sheet carries a *list*. A no-op that still revises, in a shape nothing else uses.
 - **Not findings.** The hub's `0 writeups` and `0 rail entries` are correct: `writeups` counts the
@@ -10641,3 +10642,75 @@ Only the modules that touch resolution are run, per Ari's standing instruction.
   §103.3 records it; a placeholder instead is a display policy this slice does not take.
 - **§103's other findings** -- the duplicate labels, an aptitude template arriving as a skill line, and
   the empty-points revision -- each stand on their own.
+
+## 105. Brief -- D99: an aptitude template assigns the six, and stays a trope (2026-12-16)
+
+Ari's correction to §103.7: *"Fix the aptitude templates. If they're landing in the wrong spot, they
+can't provide their matching Attributes. Although, in character creation this matters ('IE: assigned
+attributes') afterwards, it's simply a 'Approach trope' on the character sheet (and has no more
+automation/mechanical need)."* The walk's provisional answer -- keep it as a skill line -- is
+withdrawn in place at §103.7.
+
+### 105.1 What is wrong
+
+`find_designs` labels every result `KIND_BY_CATEGORY.get(entry.category, SheetEntry.KIND_SKILL)`
+(`design_pack_service.py:566`). The map (`:523`) lists eleven categories and **not** the two D88
+added, so a template -- and a sub-strain, the same bug one category over -- falls through the default
+and arrives as a **skill** line. Measured on the walk: Actioneer became
+`pointBuy.skills["ep-crb:actioneer"]`, listed under Skills, with no points and no attributes.
+A template's whole purpose is the six numbers it assigns; as a skill line it carries none of them.
+
+### 105.2 What a template is, read from the path that already works
+
+The sync door applies one already (`character_sync_service.py:1709-1730`), from the roster's "MeshNet
+Tools" panel, the dossier and census question cards: it resolves the key, writes
+`pb["aptitudeTemplate"] = tpl["key"]` and `pb["aptitudes"] = _write_aptitudes(tpl["aptitudes"], …)`.
+Two facts, and Ari named both: **the six assigned attributes** (the mechanical part, which matters at
+creation) and **the trope** (the `aptitudeTemplate` key, which is all that is left afterwards).
+The sheet's own document shape is six named keys with numbers -- Dante's reads
+`{"cog": 25, "int": 15, "ref": 15, "sav": 10, "som": 10, "wil": 15}` -- and an aptitude row is one of
+those six, with the ability code as its reference. So a template cannot be *one line* in that
+collection without becoming a seventh, design-shaped key.
+
+**The two sources.** The table's rows carry the templates with their values in `system["corpus"]`
+(`cog: "10"`…`wil: "15"` for Actioneer, `ep2e-core` p. 45); `APTITUDE_TEMPLATES` in
+`character_sync_service.py:104` carries the same seven with the same numbers. That is one fact in two
+places, which is the standing trap. The authority is the table's row, with the constant as the
+fallback -- the order Ari already answered for names in Q19 ("the compendium wins and the designs the
+server ships are the fallback").
+
+### 105.3 The change
+
+1. `KIND_BY_CATEGORY` gains `CATEGORY_APTITUDE_TEMPLATE -> KIND_APTITUDE`, so a template can never
+   land among skills again.
+2. A template picked in the sheet's lookup **applies** rather than lines: the six aptitudes are written
+   into the document and the trope's key into `aptitudeTemplate`, through the same shape the sync door
+   writes -- one place the fact lives, not a second one that can drift.
+3. The sheet names the trope where it already reads the document, so the person sees *which* approach
+   the six came from.
+
+### 105.4 The pins
+
+1. `find_designs("Actioneer")` returns a kind of `aptitude`, never `skill` -- the map asked directly,
+   because that default is what the walk found.
+2. Applying Actioneer from the editor's page leaves **no** `pointBuy.skills` entry, writes the six
+   numbers Actioneer carries, and records the trope -- read back off the page, and off the document.
+3. The table's row is the authority: with a row whose `system["corpus"]` disagrees with the constant,
+   the row's numbers win (and the pin fails if the constant is consulted first).
+4. A template the table does not hold still applies from the constant, so the roster's door cannot
+   break.
+5. Non-vacuity: remove the map entry, re-run, record the failures, restore by copy.
+
+Only the modules that touch this path are run, per Ari's standing instruction.
+
+### 105.5 Deliberately not in this slice, and flagged
+
+- **`exovirus_substrain` has the same default.** A sub-strain also arrives as a skill line today. Its
+  own shape is D97's subject (a recursive bundle of grants), so this slice does not touch it -- but the
+  one-line map entry it needs is the same one, and §21's brief is where it belongs.
+- **The trope's readout on the hub and the export.** This slice names it on the sheet; whether the hub's
+  card, the review page and the export also show "Approach: Actioneer" is a naming-surface question, and
+  §104's D98 work is the surface that already failed once.
+- **D98 itself.** Its brief is §104 and it is committed; no code is written for it yet. The two slices
+  touch different seams -- D98 is reference resolution, this is the category map and the apply path --
+  and D98 resumes after this one, in the order Ari set.
