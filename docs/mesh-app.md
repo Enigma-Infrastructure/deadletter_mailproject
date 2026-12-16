@@ -10000,3 +10000,105 @@ Full suite on this tree, both shapes, counts taken from each run's own output:
 - **Regional / the seven non-pack faction rows, the sub-strain bundle, the Rep pass and the
   errata** are not in scope. No fixture, DB seed, bundle or production branch was touched;
   nothing was pushed.
+
+## 96. Brief -- D93.1: the render-form question, settled from source (2026-12-16)
+
+This is the heartbeat continuation of the D93 / D95 / D96 thread. It is a brief and a work
+record: no code, fixture, seed, database row, bundle or branch changed. Nothing was pushed,
+and `production-readiness` was not touched. The tree stayed at `bc26155` (main, 103 ahead of
+`origin/main`, clean). No peer session was mid-slice: only the dev server started at 20:34
+the previous evening was running, and `git status` was empty.
+
+### 96.1 What D96 left open
+
+95.4 named D93.1 as untouched: lifepath characters resolve their pack identity (D96) but
+still embed no design, so the hub's `???` for the four lifepath names is unchanged. 91.4
+wrote the D93.1 brief and held two questions open: which text object to put in an embedded
+design's `name` (`plain` with the row's name, or `msgPlain` with the catalog hash from
+`system.name`), and a live walk to confirm the component draws the four detail rows.
+91.5 declined to choose the form from source alone. This section closes the first of those
+from the vendored resolver; the second is still open, because the browser pane exposed no
+tab again (`getTab` timed out).
+
+### 96.2 The text-object form, settled from source
+
+`spacemarches/static/spacemarches/meshnet-embed/meshnet-stats.js` carries the resolver verbatim.
+The enum is `UW = {Plain:"plain", Rich:"rich", MsgPlain:"msgPlain", MsgRich:"msgRich"}`.
+The `resolve` object is `{plain:a, plainValues:o, rich:s}`, and `a` is:
+
+    function a(t,n){
+      let r = t?.type===UW.MsgPlain ? e.translate(t.value) : t?.value;
+      return r?.length ? r : (Gn(n)?n():n??``)
+    }
+
+`extractEgoDesignData()` builds the four values the walk read from
+`this.skillPacks.<slot>?.design.name` (`[Xi.Background]` = `t?.design.name`, and likewise
+Career / Interest / Faction); the detail renderer draws a row when `resolve.plain(value)` is
+non-empty (91.2). Two consequences:
+
+- `{"type":"plain","value":"Freelancer"}` makes `t.type !== MsgPlain`, so the resolver returns
+  the literal `t.value`. No catalog lookup, no dependency on a hash being present in the
+  bundle. This is the form D93.1 should embed.
+- `{"type":"msgPlain","value":<hash>}` routes to `e.translate(t.value)`. The client's catalog
+  is keyed by the fork's i18n hash (`myzggQ`, `BOFI1o`, ... in 90.2), a space disjoint from our
+  `ep-crb:skillPack:<hash>` ids. Feeding it our hash translates to nothing. `msgPlain` is not
+  merely unnecessary here; it is the wrong id space.
+
+This reverses nothing observed on a surface: 90.4's five name forms that rendered `???` were
+probes against the *skills / traits* design-name renderer, not against these four ego-detail
+values, and 91.2 already separated the two paths. The finding is about which form can resolve
+once a design is embedded; whether the embedded design then populates `t.design.name` at all
+is the walk question below.
+
+### 96.3 The fixture and table, re-measured read-only
+
+- The fixture has 16 premade characters; **0** embed a `skillPack` design under
+  `document.packs.ep-crb.designs`. The other design types carry a **bare string** name
+  (e.g. `"i_Neo-Gorilla"` for a `tech` design), which `resolve.plain` would read as `undefined`
+  and fall back -- so D93.1 must not copy the surrounding fixture's name form.
+- The four slots hold 48 distinct uids: background 10, career 12, interest 12, faction 14.
+  Each slot record is `{"design":{"uid":"skillPack:ep-crb:<hash>"},"skills":{}}` -- a uid and
+  no name, so the component has to hydrate a design before it can draw a row.
+- All 48 hashes resolve to `Ep2Entry` rows through the id-space transform
+  `skillPack:ep-crb:<hash>` (fixture) <-> `ep-crb:skillPack:<hash>` (table `entry_id`). Every
+  one carries `system.skillPackType` and a human `name` (Freelancer, Academic, ...). The table
+  holds 56 `skill_pack` rows. No corpus-id conversion is involved.
+
+### 96.4 The slice this suggests -- not built
+
+A D93.1 would embed those 48 designs under `document.packs.ep-crb.designs.skillPack`, keyed by
+the third segment of the point-buy uid (the 89.4 rule), each with `type:"skillPack"`, the row's
+`skillPackType`, and `name:{"type":"plain","value":<row name>}`. Pins belong on the payload the
+hub hands the component, not on the fixture alone: each of the four slots resolves to a design
+in the same embedded pack, the design carries the matching `skillPackType`, and its `name` is
+a `plain` text object whose resolved value equals the table's name. Non-vacuity: drop one
+embedded design and one pin must fail. The re-seed rewrites all sixteen and adds a revision
+each, so a walk has to restore one revision per premade afterwards as 90.6 did.
+
+### 96.5 Still not decidable here
+
+- **The walk.** 96.2 settles the form, not the surface. Whether hydrating the embedded design
+  actually populates `skillPacks.<slot>.design.name` -- and the renderer then draws the row --
+  is exactly what a pin on the payload cannot prove (the instrument trap, six recorded cases).
+  91.4's warning stands: a pin can pass while the component draws nothing. The browser pane
+  exposed no tab again, so no walk was possible.
+- **The fix choice.** 90.5's decision between fixing our fixture, changing the vendored bundle,
+  and going on to the customs is Ari's and is still not taken. This brief only fixes the form
+  the first option would have to use.
+- **Backfill.** Character 58 and its revision keep `unmatched_packs` as the D95 walk's evidence;
+  no re-finalize is in scope. Regional, the seven non-pack faction rows, the sub-strain bundle,
+  the Rep pass and the errata remain out of scope.
+
+### 96.6 Work record for this heartbeat
+
+- Read the tree: clean at `bc26155`, main 103 ahead, nothing pushed, no production branch.
+  No other session was mid-slice (only the 20:34 dev server process; no fresh `manage.py`).
+- Read sections 90-95 and the D93 commits (`2782805`, `809c891`, `a25b59c`, `9ff5f2a`).
+- Tried to bind the browser in a fresh cell; `getTab` timed out (code 23), as in prior heartbeats.
+- Read the resolver source in the vendored `meshnet-stats.js`: enum `UW`, `resolve.plain` (fn
+  `a`), and `extractEgoDesignData()`'s four `skillPacks.<slot>.design.name` reads.
+- Measured the fixture (16 premades, 0 embedded skillPack designs, 48 distinct uids across the
+  four slots, bare-string names on the other types) and the dev DB (48/48 uids resolve to
+  `skill_pack` rows with `skillPackType` and `name`; 56 such rows) read-only, through the
+  project venv.
+- Appended this section. Nothing else in the checkout moved.
