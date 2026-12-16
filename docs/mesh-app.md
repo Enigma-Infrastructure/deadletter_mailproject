@@ -8953,3 +8953,93 @@ corpus's own rows are among them, because the corpus writes an `ep-crb:<slug>` i
 the corpus's own family (`ep-crb:autocook` is `specialized-fabbers`, `ep-crb:freeq` is `nanodrugs`).
 The namer's docstring is stale on both figures it quotes: rows whose `entry_id` begins `ep-crb:` are
 **1,481**, not 738, and the table is 2,906 rows, not 1,791. The next content slice meets this seam.
+
+**Closed, in part, the same day: D90 (2026-12-16, commit `2b149ae`).** The sheet's read path now
+reads the table by exact `entry_id`, so the two rows the walk found -- `V w9 om za wgo vj jyzo
+(unnamed)` and `Ep crb (unnamed ...cook)` -- read "Freeq" and "Autocook" on the page. What D90 did
+*not* do is the subject of section 86: it wired one of **three** naming paths, and the one it left
+is the one that fails silently. See `docs/ep2-content-import.md` sections 18.6-18.8.
+
+## 86. Brief -- D91: the first pass closes, so content lands on surfaces that can name it (2026-12-16)
+
+### 86.1 The ask
+
+Ari, 2026-12-16: *"Lets wrap up the first pass on the user facing site, and that way we can
+properly test/pin when we start populating content. Once content is in, we can create some
+characters (starting with the EP pregenerated characters) and then customs."*
+
+Asked what the pass closes on, he chose the three naming paths and their pins, and not the
+structural items (the roster's scope, the census models) or the small user-facing gaps (a
+character-less sheet's embed page, `LOGOUT_REDIRECT_URL`) -- those stay decisions, recorded in 86.5.
+
+The criterion is in the first clause: **a surface that will render content must be able to name it,
+and must be pinned, before the content lands** -- so the corpus's rows arrive on surfaces that were
+tested against them, rather than on surfaces that have never seen one.
+
+*A numbering note:* the errata brief that was D91 is renumbered **D92** in
+`docs/ep2-content-import.md` section 19, because this slice took the number first.
+
+### 86.2 What is true today, measured
+
+Three naming paths, and D90 wired exactly one:
+
+| path | reaches | reads the table? |
+|---|---|---|
+| `sheet_render_service._design_name` (`:151`) | the sheet read view, the embed, the revision page | **yes** -- D90; `views.py:2023` and `:2328` pass `table_design_names()` |
+| `sheet_event_service._design_name` (`:131`) | the rail's summaries (`views.py:110` -> `sheet_history_service` -> `events_for` -> seven `_rule_*` -> `_subject`) | no -- the bundle's key only |
+| `character_sync_service.extract_point_buy_summary` (`:338`) -> `_extract_design_label` (`:280`) | the **export** (`:797` HTML and the markdown one), the hub's stats strip, `serialize_generated_character` (`:727`), the cross-domain sync (`character_cross_sync.py:184`), the Discord embeds | no -- the document's packs and `customName` only |
+
+The third is the one that fails **silently**. Its five collections are built as
+`if label: morphs.append(label)` (`:374`, `:382`, `:390`, `:398`, `:407`), so an entry nothing can
+name is *dropped* from the summary rather than shown as a placeholder: a corpus morph would be on
+the sheet and absent from the export, with nothing saying anything is missing. Whatever the corpus's
+rows do when they land, this is the one that would look like success.
+
+Two facts the fix has to live with:
+
+- **The summary is computed at save time and stored** (`:518`, `:572`), and the display paths prefer
+the stored copy (`summary = character.summary if isinstance(character.summary, dict) else
+extract_point_buy_summary(...)`, `:727`, `:797`). So a character written before the fix keeps its
+old labels until it is re-saved: the fix is not retroactive on its own.
+- **The placeholder cannot be reached from the summary.** `_placeholder_name` (`sheet_render_service`
+`:176`), `_humanize` (`:129`) and `DESIGN_TYPE_LABELS` (`:77`) live in the renderer, and
+`sheet_render_service` imports `character_sync_service` -- so the summary cannot call them without a
+cycle. If the summary is to say *unnamed* the way the sheet does, those three pure helpers have to
+move down.
+
+### 86.3 What I would build
+
+1. **The rail.** Thread the index from `sheet_history` (which has a database) through `events_for` ->
+   `describe_change` -> the seven `_rule_*` functions -> `_subject` -> `_design_name`, defaulting to
+   `None` so every existing pin renders exactly as it does now.
+2. **The summary's display labels.** A `names=` index on `extract_point_buy_summary`, and one display
+   resolver for its five collections: the document's label first, the table second -- the order the
+   sheet already uses. The sync path's own `_extract_design_label` calls (`:1646`, `:1747`) are about
+   *matching* what a page asked for, not about display, and are left alone.
+3. **One pin per surface, each asserting the answer at that surface** rather than at the resolver:
+   the sheet (D90 has it), the rail's summary string, the stored summary, the export HTML, and the
+   hub's strip. The D90 lesson is the reason for the shape of these -- the resolver pins were green
+   while the chain was broken.
+4. **Dev honesty.** Seed `NarrativeCondition` on dev (`seed_narrative_conditions --create-only`) so
+   every hub stops reading "State: unscathed (not in the vocabulary)". A dev-DB action, not code.
+5. **The ST walk.** An account that runs the play layer, and the GM surfaces walked: the roster, an
+   ST's view of a record, the review page. Nothing has walked those yet -- no account on this box is
+   staff or a Storyteller.
+
+### 86.4 The two small decisions, and the defaults I propose
+
+- **An entry nothing can name: drop it (what happens today) or keep it with the sheet's
+  placeholder?** Proposed: **keep the placeholder**, so the sheet, the export and the hub speak one
+  vocabulary -- which means moving `_placeholder_name`, `_humanize` and `DESIGN_TYPE_LABELS` into
+  `character_sync_service` and re-exporting them from `sheet_render_service`, leaving the sheet's own
+  imports and pins untouched.
+- **The stored summaries.** Proposed: fix the writer, then a report-only management command
+  (`resummarise_characters`, `--apply` to write) that re-summarises existing characters, in the
+  `reclassify_ep2_entries` pattern. On dev that is one or two rows.
+
+### 86.5 What this does not do
+
+The items not taken in this pass, recorded so they stay decisions rather than oversights: the roster
+scoped to one pack (needs a record -> pack relation; D70 first); which `EclipsePhaseCensus` model
+lives; the embed page for a character-less sheet; `LOGOUT_REDIRECT_URL`; the promotion verb (blocked
+on the seven read-only items); `CURATE THIS NODE`'s fog gate (D52, the hex-bingo lane).

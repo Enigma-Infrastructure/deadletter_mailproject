@@ -1224,7 +1224,9 @@ Ari answered all three, and the third answer is a shape rather than a choice bet
    like a timeline step for those items (and then, for matching keys in different packs - we can show
    a single page with the different versions/alterations."* So an errata is a **named, versioned
    event that steps a set of items**, and the same design across packs is **one page** showing the
-   versions. That is its own slice; section 19 briefs it as D91, and D90 does not attempt it.
+   versions. That is its own slice; section 19 briefs it (renumbered **D92** on 2026-12-16, when the
+   wrap-up slice D91 took the number -- see `docs/mesh-app.md` section 86), and D90 does not
+   attempt it.
 
 **What D90 changed.** `can_edit_design_pack`'s official branch answers `roles.runs_the_play_layer`
 instead of `False`; `character_sync_service` gained `_lookup_design_name_in_the_table` and the public
@@ -1303,7 +1305,10 @@ name them" sentence is gone.
   table grows, this is the first thing to cache -- and the second thing to narrow, by asking for the
   ids the document actually carries.
 
-## 19. Brief -- errata as a timeline step on an item (D91, 2026-12-16)
+## 19. Brief -- errata as a timeline step on an item (D92, 2026-12-16)
+
+*Numbered D91 until 2026-12-16, when Ari chose to close the user-facing first pass first and that
+slice took D91: `docs/mesh-app.md` section 86. The brief is unchanged; only its number moved.*
 
 ### 19.1 The ask
 
