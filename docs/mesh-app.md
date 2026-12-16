@@ -9485,3 +9485,108 @@ and the tree was green again after each.
 - The sub-strain as a recursive bundle on the sheet (its grants are in `system["corpus"]` and
   nothing reads them).
 - The corpus's points, which need a decision about where a cost lives.
+## 90. The D93 surface walk
+
+Walked on :8812, signed in as `st_probe` (pk 10, storyteller, not staff), against the sixteen
+seeded premades.
+
+### 90.1 The record renders its content correctly
+
+Dante's sheet page (`/spacemarches/dossier/dante/sheet/40/`) -- the server's own reading, headed
+"SHEET AS THE SERVER READS IT" -- names every line:
+
+- Morphs: `Neo-Gorilla`
+- Traits: `Adaptability`, `Psi Defense`, `Resources` -- the character's own three. The morph's own
+  traits are not among them, so the rule in 89.4 holds on a surface and not only in the fixture.
+- Gear, all fifteen: `Anonymizer`, `Archive`, `Armor Vest (Light)`, `Dino Pet`, `Fake Ego ID`,
+  `Fokus`, `Medichines`, `Medium Pistol`, `Pusher Swarm`, `Smart Clothing`, `Specimen Container`,
+  `TacNet`, `Tools (Kit)`, `Twitch`, `VPN`
+- Languages: `English`, `Mandarin`, `Spanish`
+- Motivations: `Support -- Enjoy Life`, `Support -- Science`, `Support -- Venusian Interests`
+- Skill packs: `Background: Freelancer`, `Career: Genehacker`, `Interest: Forensics Specialist`,
+  `Faction: Venusian`
+
+Dante's description reads "We're going to need some extra sets of arms to help us with this
+project." -- the actor's entities are decoded on the way in.
+
+### 90.2 The hub's stats block renders `???` for every skill and every ego trait
+
+`/spacemarches/dossier/dante/` mounts the **client bundle**, not the server's fallback:
+
+```
+<span class="rich-tooltip-anchor">???</span>
+```
+
+`rich-tooltip-anchor` occurs in `meshnet-embed.js`, `meshnet-stats.js` and their CSS, and in no
+server template. The server's fallback is the other block shape -- the key/value list Curi's hub
+shows (`CHARACTER_NAME`, `APTITUDES`, ...), which is what a reader sees when they are not the owner
+and the sheet is not published.
+
+Per skill row the client renders three things: the name, a linked-aptitude badge and a number --
+`???`, `COG`, `75`. The ego-traits row is three anchors, all `???`.
+
+**Four name forms, all `???`.** Each was written into Dante's stored document in turn, the hub
+reloaded after each:
+
+| the design's `name` | where it comes from |
+|---|---|
+| `m_myzggQ` | the export's raw payload, as the fixture was committed |
+| `myzggQ` | the bare i18n key -- which the client's own table *does* hold |
+| `Athletics` | the plain English |
+| `i_Adaptability` | the server's `_tagged_text` form |
+
+So the client's naming does not consult the embedded design's `name` in any form we can produce.
+It *did* find the design: the aptitude badge and the cost are rendered from it, and the document's
+own skill entry (`{"design": {"uid": ...}, "points": 75, "type": "activeSkill"}`) carries neither.
+
+**Why the bare key does not rescue it.** The client's table is keyed by the export's i18n hash and
+holds the English for it -- `"myzggQ":["Athletics"]`, `"BOFI1o":["Adaptability"]`. That table holds
+none of our ids and none of our names: `a0JqaPCfT0B5KYDp` 0, `36N5dXi28w5OUelK` 0,
+`ep-crb-neo-gorilla` 0, `Neo-Gorilla` 0. The keys in our table and the keys in the client's
+catalogue are two id spaces, and they are disjoint -- the seam 87.6 named, now visible on a
+surface.
+
+### 90.3 Not D93's mechanism, but D93 is the first slice to show it
+
+| revision | packs | design names |
+|---|---|---|
+| Curi rev 1 | 0 | -- |
+| Blank rev 1 | 0 | -- |
+| Specter rev 1-3 | 0 | -- |
+| Dante rev 1 | 1 | `i_Neo-Gorilla`, `i_Dino Pet`, ... |
+
+Every character before D93 stored no embedded pack at all; the sixteen premades are the first
+documents that embed one. The mechanism is older than the slice: the client resolves a design
+against its own bundled catalogue, which is keyed by the fork's i18n hash, while our rows are
+keyed `ep-crb:<type>:<key>`.
+
+### 90.4 The fixture gap that is ours
+
+The client's own field list -- `fullName`, `concept`, `gender`, `background`, `career`, `interest`,
+`faction` -- has no counterpart in the fixture's `pointBuy` half, and the hub's `Background:` value
+is an empty span. The server reads the skill packs instead and prints `Background: Freelancer`
+correctly; the client reads the four fields and prints nothing. The fixture carries the names in
+one place and the client looks in the other.
+
+Two more observed and not yet diagnosed: the motivations render as `+`, `+`, `+`, and the
+languages render empty. The fixture holds languages as our server's shape -- a plain list -- while
+the client's model wraps them as refs.
+
+### 90.5 The decision this needs
+
+Not taken here. The choices:
+
+1. Carry the four lifepath fields in the fixture's point-buy half as well -- a D93.1: re-run the
+   converter, re-seed, re-pin. Small, ours, and it closes the first half of 90.4.
+2. Treat the client's naming of our designs as its own slice. The bundles are vendored and
+   byte-fingerprinted against `spacemarches/fixtures/meshnet_document_contract.json`, so the
+   question is real: change what we embed, or accept `???` on the client-rendered surfaces and
+   read the record on the server's.
+3. Neither, and go on to content -- the customs.
+
+### 90.6 What the walk cost
+
+The four name forms were probes against Dante's stored document. The seed rewrote it back from the
+fixture (`1 rewritten`) and the re-seed's extra revision was deleted, so the sixteen premades hold
+one revision each again. Suite from `2782805`: `2207 tests`, `OK (skipped=1, expected failures=1)`,
+parallel 91.126s and serial 834.318s.
