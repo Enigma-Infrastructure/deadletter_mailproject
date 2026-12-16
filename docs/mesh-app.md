@@ -10478,3 +10478,92 @@ Five probe rounds against the live hub; every probe's write was folded back and 
 the dev DB is as D93 left it -- one revision (revision 4), 48 rows, no `packDepIds`, the original
 uids. Appended this section and committed only `docs/mesh-app.md` to `main`. No bundle, fixture, test
 module, service or production branch was touched; nothing was pushed.
+
+## 103. The in-app editor, walked with content in it (2026-12-16)
+
+Ari's call on the customs lane: walk the point-buy editor with real content before any brief, because
+that is what "test when we start populating content" means. Nothing here was changed; every line
+below was written by hand on the dev box, as `st_probe`.
+
+### 103.1 The door
+
+`/spacemarches/dossier/` -- "Start a character" takes a **name and a voice, nothing else**. Editor
+Probe: character pk 59, dossier pk 60, slug `editor-probe`, `point_buy_v2` / `draft`, instantiated in
+one POST. The hub is created with it ("1 sheet, 0 censuses, 0 writeups, 0 hidden sub-sheets, 0 rail
+entries"), and the sheet page is linked from it.
+
+### 103.2 The editor is five fields
+
+`/spacemarches/dossier/editor-probe/sheet/59/` -- the finder (`?q=`), a kind dropdown (Aptitude,
+Skill, Morph, Trait, Sleight, Gear, Language, Motivation, Reputation, Skill pack), a name box, a
+points spinbutton, and **Add a line**. A lookup result's **Add** writes the line immediately: it does
+not fill the form and it ignores the dropdown, because the design's own type decides the kind.
+
+The number in that URL is the **character's pk, not the sheet's** -- the sheet row is pk 56. The edit
+route's parameter is named `sheet_pk` but `_sheet_for_edit` (`views.py:2128-2138`) resolves
+`get_object_or_404(GeneratedCharacter, pk=sheet_pk, dossier=dossier)`, and every builder passes
+`sheet_pk=character.pk` (`views.py:2051, 2094, 2102, 2122, 2154`). The neighbouring route
+`dossier/id/<int:pk>/sheet/<int:sheet_pk>/` (`urls.py:75`) carries a **real** sheet pk
+(`views.py:1445`), so one name means two things on adjacent routes. Measured: editor-probe character
+59 / sheet 56, dante character 42 / sheet 40.
+
+### 103.3 A name is written at add time, and the namer can miss
+
+Four lines, and what each one stored:
+
+| pk | kind | `entry` | `reference` | the line list shows |
+|---|---|---|---|---|
+| 4033 | skill | `Actioneer (aptitude-templates)` | `ep-crb:actioneer` | Actioneer |
+| 4034 | skill | **None** | `ep-crb:activeSkill:a0JqaPCfT0B5KYDp` | **the uid** |
+| 4035 | morph | `Neo-Gorilla (uplift-biomorphs)` | `2r6dJSUOXIIBKiIv` | Neo-Gorilla |
+| 4036 | trait | `Adaptability (traits)` | `1R0ZnnbHUgCbRABy` | Adaptability |
+
+**The editor's own line list is a fourth naming surface, and D91 did not cover it.** It prints the
+stored `entry` and falls back to the *reference* when it is empty, so an `ep-crb:<type>:<key>` design
+draws as its uid -- while the summary pane on the same page names the same row **"Athletics"** at
+read time. One page, two answers, one row. The fix is D91's order applied to this surface, and the pin
+has to assert the *line list*, not the resolver.
+
+### 103.4 Three reference forms for one idea
+
+`ep-crb:actioneer` (a corpus row's entry_id), `ep-crb:activeSkill:a0JqaPCfT0B5KYDp` (the export's own
+id shape) and a bare `2r6dJSUOXIIBKiIv` (a fixture key). Whatever names these rows has to know all
+three; #4034 is the one it does not resolve.
+
+### 103.5 What a lookup returns
+
+`q=Athletics` returns **two** Athletics -- `ep-crb · skill` and `active-skills · skill` -- the same
+two-id-space seam the Rep pass exists for, now visible for skills. It also matches by description:
+**Grip Pads four times** under `physical-augmentations · gear`, `Impaired Balance` twice, `Morph
+Attunement` twice. Nothing tells the duplicates apart -- no id, no description, no pack difference --
+so a person cannot choose between the rows the list offers them.
+
+### 103.6 Points are a hand-set field, and that is the whole cost story
+
+Every line carries an inline form --
+`POST /spacemarches/dossier/editor-probe/sheet/59/line/<pk>/points/` with a number input -- and a
+`Remove`. A lookup never prefills it: `Ep2Entry` has no cost, so a corpus row arrives at zero and a
+person types the number. 12 into #4034 and the summary reads `Athletics 12`; with no aptitude
+recorded it says so plainly ("No aptitudes are recorded yet, so nothing can be derived from them")
+and states the rule it would apply ("a keyed skill's total is its points plus its linked aptitude,
+doubled for Fray and Perceive"). **So "built in app" today means hand-priced lines** -- that is the
+decision this lane still owes, and it is now concrete rather than abstract.
+
+### 103.7 Two shapes the walk found, and two it did not
+
+- A trait line writes `pointBuy.egoTraits` (rev 6), a morph `pointBuy.morphs` (rev 5), and a corpus
+  aptitude template writes `pointBuy.skills` (rev 1) -- so **an aptitude template arrives as a skill
+  line**, listed under Skills with no points. Flagged as a question, not called a defect: the sheet's
+  kinds have no line for a template.
+- An **empty** points POST wrote revision 3 with `changes = {}`, while every other revision in the
+  same sheet carries a *list*. A no-op that still revises, in a shape nothing else uses.
+- **Not findings.** The hub's `0 writeups` and `0 rail entries` are correct: `writeups` counts the
+  dossier's linked sections and `rail entries` counts `dossier.timeline_events`
+  (`dossier_hub_service.py:530, 612`), not the sheet's lines. Both were read before either claim was
+  made -- the standing trap, avoided by reading the instrument's source first.
+
+### 103.8 Work record
+
+Dev DB left holding the walk's evidence: Editor Probe, dossier pk 60, sheet pk 56, 4 lines, 6
+revisions, owned by `st_probe`. No code, fixture, bundle, service or production branch was touched,
+and nothing was pushed. The suite was not run: no source file changed.
