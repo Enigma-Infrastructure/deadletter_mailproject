@@ -288,7 +288,13 @@ def _prepare_row(
             )
         )
 
+    # D92 (2026-12-16): a row that adopted an existing identity starts from that row's `system`.
+    # Writing only the corpus's keys would drop the export's uid-keyed options -- two id spaces in
+    # one row (docs/ep2-content-import.md §20.2). What the corpus says is overlaid below.
     system: dict[str, Any] = {}
+    kept = row.get("_merge_system")
+    if isinstance(kept, dict):
+        system = {str(k): v for k, v in kept.items()}
     if codes:
         system["wareCodes"] = codes
         system["wareType"] = WARE_CODES[codes[0]]
@@ -380,7 +386,8 @@ def adopt_existing_identity(design_pack, rows: list[dict[str, str]]) -> int:
     """Point each mergeable row at the entry it already has, so an import updates rather than adds.
 
     Returns how many rows adopted an identity. Reads only. A row with no match keeps the id its key
-    derives, which is how a corpus row that has no entry yet gets created.
+    derives, which is how a corpus row that has no entry yet gets created. The adopted row's whole
+    `system` travels with its identity (D92), so a merge cannot drop keys the corpus never mentions.
     """
     adopted = 0
     for row in rows:
@@ -399,6 +406,10 @@ def adopt_existing_identity(design_pack, rows: list[dict[str, str]]) -> int:
             if slot and str((candidate.system or {}).get(slot_key) or "") != slot:
                 continue
             row["_merge_entry_id"] = candidate.entry_id
+            # D92 (2026-12-16): keep the row's `system`, not only its blank columns. The five
+            # sub-strains seeded from the export carry uid-keyed options there; the corpus's grants
+            # join them under `system["corpus"]` instead of replacing them (§20.2).
+            row["_merge_system"] = dict(candidate.system or {})
             for column in MERGE_KEEPS_BLANK:
                 if str(row.get(column) or "").strip():
                     continue

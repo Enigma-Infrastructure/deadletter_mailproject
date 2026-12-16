@@ -1458,3 +1458,54 @@ Nothing that blocks it. Every decision here is already taken: the route (17.7), 
 two kinds' categories (D88), the rep rows' arrival (D88). One thing to know rather than decide:
 the run needs an account that holds the key, and on the dev box that is any staff or ST account --
 `st_probe` was made for the walk that accompanied D91 and qualifies.
+
+### 20.6 As built -- D92 (2026-12-16)
+
+**The run.** `manage.py import_ep2_csv --corpus <three-file dir> --pack ep-crb --user st_probe`
+reported `CORPUS: 3 files, 20 rows taken, 0 refused by category` and `Imported 15 new, 5 updated`.
+`ep-crb` went from 2,497 to 2,512 rows. The brief's `--file <csv>` wording did not fit: a raw corpus
+CSV carries fifteen-plus columns and `parse_csv` refuses every column outside the lane's eleven
+(section 11's whole-file rule). The run used the corpus door, which projects before it validates --
+the same door the pins use, and the only one that takes these files unchanged.
+
+**The one code change.** `ep2_csv_service._prepare_row` now starts from the adopted row's `system`,
+which `adopt_existing_identity` carries in `_merge_system`. `persist_custom_entry` has always written
+`system` wholesale on an update, so without this the five adopted sub-strains would have lost the
+export's uid-keyed `freeSleightOptions` / `negativeTraitOptions` to the corpus's key-keyed grants.
+The two id spaces now stand in one row: the export's keys at the top, the corpus's under
+`system["corpus"]`. `MERGE_KEEPS_BLANK` is unchanged -- where the corpus speaks it still wins, which
+is why an adopted row's `reference` became "Eclipse Phase Second Edition p. 273" while the export's
+`description` stood.
+
+**Measured after the run (2026-12-16, dev DB).**
+
+- `ep-crb`: **2,512** rows. `aptitude_template` **7** -- Actioneer, Extrovert, Facilitator, Factotum,
+  Inquirer, Survivor, Thrill Seeker -- each with "Eclipse Phase Second Edition p. 45" and its text
+  under `system["corpus"]["long_description"]`; ids `ep-crb:<slug>`.
+- `exovirus_substrain` **6**: the five original ids unchanged (`ep-crb:exovirusSubstrain:lsNJB6...`,
+  `qps0EV...`, `JR5xe...`, `CDptV...`, `mzNLy...`), each with both id spaces in `system`. The Swarm
+  is `ep-crb:the-swarm` -- key-derived, honest, with only the corpus's shape.
+- `rep` **14**: seven named (`ep-crb:civicnet` ... `ep-crb:the-eye`, `entry_type="rep-network"`) beside
+  the seven code-keyed rows (`@-rep`, `c-rep`, `f-rep`, `g-rep`, `i-rep`, `r-rep`, `x-rep`), whose
+  `entry_type="rep"` rows were untouched.
+- **Surface.** `find_designs("Actioneer")` -> one row, `ep-crb:actioneer`. `find_designs("CivicNet")`
+  -> two rows: the new `ep-crb:civicnet` and the older `c-rep`, whose export description already
+  carried the name. That pair is the Rep pass's input, not a duplicate this slice was asked to remove.
+
+**Pins.** `spacemarches/test_corpus_three_families.py`, **4**, each on the table or on the lookup the
+sheet page calls (`views.py:2047`); the module docstring records why that is the surface and not a
+resolver. Non-vacuity: strip the two `_merge_system` lines and the both-id-spaces pin fails with
+`KeyError: 'freeSleightOptions'`; restore and it passes. One pin was corrected while writing it --
+the corpus's `reference` is populated, so `MERGE_KEEPS_BLANK` does not hold it. The pin now asserts
+the corpus wins there and the export's `description` stands.
+
+**Verified:** full suite `manage.py test --parallel auto` on this tree -- **2195 tests, OK**
+(skipped=1, expected failures=1), 95.334s. The run's post-state was read back with a separate
+read-only script; every pin in 20.3 held on the dev DB. Nothing pushed; `main` only.
+
+**Not built (deliberately, 20.4):** the Rep pass, the sub-strain as a recursive bundle, the lifepath
+pass, corpus points (`Ep2Entry` still has no cost field), and the errata (D94). One thing flagged,
+not fixed: the command's `--dry-run` path validates before `adopt_existing_identity`, so re-running
+it now reports `5 new, 15 updated` where the apply reported `15 new, 5 updated` -- inverted, and
+writing nothing. Its numbers are not the apply path's numbers. That is the instrument, not this
+slice's data.
