@@ -395,6 +395,40 @@ class SheetEmbedPageTests(SheetEmbedTestCase):
         self.assertIn('.sheet-embed-mount[data-meshnet="failed"]::before', body)
         self.assertIn("could not start on this sheet", body)
 
+    def test_a_document_the_component_cannot_mount_does_not_ship_it(self):
+        """The bundle is a condition, not a fixture of the page (D107).
+
+        Measured 2026-12-17 (docs/mesh-app.md section 118): the vendored bundle's model requires
+        ``pointBuy.config``, ours is empty, and the mount throws before it renders anything -- so
+        every sheet page shipped 2.9MB of JavaScript that could not start, behind a fallback that
+        made it look like it had not hydrated yet. The server-rendered sheet is still the page.
+        """
+        self.client.force_login(self.owner)
+        body = self.client.get(self.embed).content.decode("utf-8")
+        self.assertNotIn("meshnet-embed/meshnet-embed.js", body)
+        self.assertIn('id="meshnet-sheet"', body)
+        self.assertIn('data-meshnet="pending"', body)
+
+    def test_a_document_the_component_can_mount_ships_it(self):
+        """The other direction, so the guard is a condition and not a removal.
+
+        Save a document carrying the ``config`` the component's own schema names and the bundle is
+        served again -- no other change. This is the pin that keeps D107 from hardening into "the
+        embed is retired", which is a decision and not a side effect.
+        """
+        self.client.force_login(self.owner)
+        document = json.loads(self.client.get(self.api).content)["document"]
+        point_buy = dict(document.get("pointBuy") or {})
+        point_buy["config"] = {"currency": 1000}
+        response = self.client.post(
+            self.api,
+            data=json.dumps({"document": {**document, "pointBuy": point_buy}}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        body = self.client.get(self.embed).content.decode("utf-8")
+        self.assertIn("meshnet-embed/meshnet-embed.js", body)
+
     def test_the_page_does_not_ship_template_comment_text(self):
         """`{# #}` does not span lines; a multi-line one renders as visible text."""
         self.client.force_login(self.owner)
@@ -440,10 +474,27 @@ class SheetEmbedPageTests(SheetEmbedTestCase):
 
 
 class SheetEmbedBundleWiringTests(SheetEmbedTestCase):
-    """The built component is loaded when present, and the page works when it is not."""
+    """The built component is loaded when present *and mountable*, and the page works when it is not."""
 
     def test_the_page_loads_the_vendored_component(self):
+        """Revised 2026-12-17 (D107): a mountable document is now half the condition.
+
+        This pin used to assert the bundle is served whenever the deployment vendored it. Measured
+        alongside D107: the fixture's own document carries an empty ``pointBuy.config``, the bundle's
+        model requires one, and the mount throws before it renders -- so "vendored" alone shipped
+        2.9MB of JavaScript that could not start. The assertion is the same one made of a document
+        that *can* mount; ``test_a_document_the_component_cannot_mount_does_not_ship_it`` is the
+        other side of it.
+        """
         self.client.force_login(self.owner)
+        document = json.loads(self.client.get(self.api).content)["document"]
+        point_buy = dict(document.get("pointBuy") or {})
+        point_buy["config"] = {"currency": 1000}
+        self.client.post(
+            self.api,
+            data=json.dumps({"document": {**document, "pointBuy": point_buy}}),
+            content_type="application/json",
+        )
         response = self.client.get(self.embed)
         self.assertContains(response, "spacemarches/meshnet-embed/meshnet-embed.js")
         self.assertContains(response, "spacemarches/meshnet-embed/meshnet-embed.css")

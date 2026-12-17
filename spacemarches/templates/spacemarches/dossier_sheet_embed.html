@@ -5,8 +5,9 @@
 {% block spacemarches_head %}
 {% if sheet_embed_assets %}
   {% comment %}
-  The built sheet component, vendored into the deployment. Without it the
-  server-rendered sheet below is the whole story, which is the point of it.
+  The built sheet component, vendored into the deployment -- and shipped only when the document
+  carries the ``config`` its own model requires (D107). Without it the server-rendered sheet below
+  is the whole story, which is the point of it.
   {% endcomment %}
   <link rel="stylesheet" href="{% static 'spacemarches/meshnet-embed/meshnet-embed.css' %}">
   <script defer src="{% static 'spacemarches/meshnet-embed/meshnet-embed.js' %}" type="module"></script>
@@ -41,7 +42,7 @@
     display: block; font-size: 0.78rem; color: var(--sm-on-surface-variant);
   }
   .sheet-embed-mount[data-meshnet="pending"]::before {
-    content: "MeshNet's editor mounts here when the bundle is shipped and this reader may edit; the sheet below is the server-rendered copy of exactly what it is given.";
+    content: "MeshNet's editor is not attached to this sheet, so the panel below is the server's read of exactly the document it would have been given.";
     display: block; font-size: 0.78rem; color: var(--sm-on-surface-variant);
     border: 1px dashed var(--sm-outline-variant); border-radius: 8px; padding: 0.4rem 0.55rem;
   }

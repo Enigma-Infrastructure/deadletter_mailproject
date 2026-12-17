@@ -1946,6 +1946,31 @@ def _sheet_embed_assets_available() -> bool:
     return finders.find(SHEET_EMBED_ENTRY) is not None
 
 
+def _document_can_mount_the_sheet_component(document) -> bool:
+    """Whether the sheet component can start on the document we would hand it.
+
+    Measured 2026-12-17 (docs/mesh-app.md section 118): the vendored bundle's own schema requires
+    ``pointBuy.config`` -- ``config: Config.ref`` in its model, read out of the bundle -- and ours is
+    served **empty**, in the dev records and in the bundled fixture alike. With nothing to build that
+    node from, the model throws before it renders anything:
+
+        [meshnet-embed] could not mount TypeError: Cannot read properties of undefined (reading 'nodes')
+
+    so every sheet page here shipped 2.9MB of JavaScript that could not start, behind a fallback that
+    made it look like it had simply not hydrated yet.
+
+    This is a guard, not a verdict. ``config`` is a Mesh-app-derived block that belongs to Django's
+    half of the rebuild (D108); the moment a document carries one, the component ships again with no
+    other change here -- and the pin on the other side holds that direction.
+    """
+    if not isinstance(document, dict):
+        return False
+    point_buy = document.get("pointBuy")
+    if not isinstance(point_buy, dict):
+        return False
+    return bool(point_buy.get("config"))
+
+
 def _stats_embed_assets_available() -> bool:
     """Whether the built stats component was vendored with this deployment."""
     return finders.find(STATS_EMBED_ENTRY) is not None
@@ -2121,7 +2146,11 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
             "review_url": reverse("spacemarches:character_review_by_id", kwargs={"pk": character.pk}),
             # Where the standalone app lives, so a design link can leave this page.
             "sheet_embed_app_url": getattr(settings, "MESHNET_APP_URL", "") or "",
-            "sheet_embed_assets": _sheet_embed_assets_available(),
+            # The bundle ships only when the document can mount it (D107). A reader who is not the
+            # owner has no document at all, and no editor either -- so this also stops serving them
+            # 2.9MB of JavaScript they cannot start.
+            "sheet_embed_assets": _sheet_embed_assets_available()
+            and _document_can_mount_the_sheet_component(payload.get("document")),
             "sheet_read_html": sheet_read_html,
             "dossier_hub_url": _dossier_hub_link(request, character.dossier_id),
             # The editor, and the lookup that fills it. Both are the owner's: the page already knows
