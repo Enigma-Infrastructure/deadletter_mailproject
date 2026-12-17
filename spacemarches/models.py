@@ -385,6 +385,59 @@ class SheetEntry(models.Model):
         return f"{self.kind} on sheet {self.sheet_id}: {self.reference or self.payload}"
 
 
+class SheetEntryRevision(models.Model):
+    """One erratum: a new version of one sheet line (D94).
+
+    Ari: *"A new revision of the row."* An erratum does not edit the line -- it appends a **version**
+    of it. The sheet reads the newest version; the version before it stays readable. That is the
+    shape a sheet already has one level up (``SheetRevision``), applied to a line rather than to a
+    whole document, and it is why an erratum can be a *step* on a sheet's rail: the change is a
+    state like any other.
+
+    ``snapshot`` holds the revised **fields** -- the ones that changed, not a copy of the line -- so
+    an erratum says what it altered and the line still says what it was imported as. ``note`` is why
+    (the erratum's own text), and ``author`` who wrote it.
+    """
+
+    entry = models.ForeignKey(
+        "SheetEntry",
+        on_delete=models.CASCADE,
+        related_name="revisions",
+    )
+    version = models.PositiveIntegerField(
+        help_text="Which version of this line this is, counting from 1.",
+    )
+    snapshot = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="The revised fields, and only those that changed.",
+    )
+    note = models.TextField(
+        blank=True,
+        default="",
+        help_text="Why the line was revised -- the erratum's own text.",
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="sheet_entry_revisions",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["entry_id", "version"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["entry", "version"], name="sm_sheet_entry_revision_unique"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"version {self.version} of sheet entry {self.entry_id}"
+
+
 class Sheet(models.Model):
     """One tracked entity's sheet as a record: its lines as rows, and what a row cannot carry.
 

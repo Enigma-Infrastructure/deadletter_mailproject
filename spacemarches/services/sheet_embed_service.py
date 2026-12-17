@@ -25,7 +25,13 @@ from typing import Any
 from django.db import transaction
 from django.utils import timezone
 
-from spacemarches.models import Ep2Entry, GeneratedCharacter, SheetEntry, SheetRevision
+from spacemarches.models import (
+    Ep2Entry,
+    GeneratedCharacter,
+    SheetEntry,
+    SheetEntryRevision,
+    SheetRevision,
+)
 from spacemarches.services import roles
 from spacemarches.services.character_sync_service import (
     APTITUDE_FULL_KEYS,
@@ -45,8 +51,10 @@ from spacemarches.services.sheet_entry_service import (
     document_to_rows,
     live_document_of,
     ensure_sheet,
+    newest_revisions,
     resolve_entries,
     resolve_entry,
+    row_of,
     rows_to_document,
     sheet_of,
     store_document,
@@ -661,7 +669,7 @@ def _hand_row(kind, reference, payload, points, half, container):
     return rows[0]
 
 
-def _hand_write(character, request, viewer, mutate):
+def _hand_write(character, request, viewer, mutate, door=None):
     """One hand-written change: the owner's rule, one row, and the state it produced.
 
     Owner only, and the rule is the save's own rather than a second copy of it: a viewer who may not
@@ -671,10 +679,16 @@ def _hand_write(character, request, viewer, mutate):
     The revision marker is advanced and written in both of its spellings from one read
     (:func:`stamp_sheet_revision`), and the state is recorded with its diff, so a hand write is a state
     a timeline can point at like any other change to the record.
+
+    D94: the door is a parameter, so the erratum writer can ask a **wider** question (see
+    :func:`may_erratum`) without this function growing a second rule to keep in step.
     """
     visibility = sheet_visibility(character, request, viewer)
-    if not visibility["is_owner"]:
-        raise SheetNotEditable("Only the sheet's owner can change it.")
+    if door is None:
+        if not visibility["is_owner"]:
+            raise SheetNotEditable("Only the sheet's owner can change it.")
+    elif not door(character, request, viewer):
+        raise SheetNotEditable("Only someone who may edit this sheet can correct it.")
     # A line is the one write that does not arrive with a document, so a sheet that is not there
     # yet is an empty sheet and not a mistake: the first hand-written line starts it. The ownership
     # rule is ensure_sheet's, and a character with no dossier is still refused -- a sheet needs an
@@ -727,6 +741,82 @@ def add_hand_line(character, request, viewer, *, kind, reference="", payload=Non
         return _store_hand_row(sheet, row)
 
     return _hand_write(character, request, viewer, mutate)
+
+
+def may_edit_sheet(character, request, viewer) -> bool:
+    """Whether this viewer may change this sheet: the sheet's own rule, in one place.
+
+    The rule today is the owner's, and every writer asks it through here rather than keeping a copy
+    of it (D94): a door written twice is a door that drifts.
+    """
+    return bool(sheet_visibility(character, request, viewer)["is_owner"])
+
+
+def may_erratum(character, request, viewer) -> bool:
+    """Whether this viewer may write an erratum against this sheet (D94).
+
+    Ari: *"Anyone who may edit the sheet."* The sheet's own edit rule is the owner's, and an erratum
+    is that rule **plus the play layer** -- staff and Storytellers -- because an erratum corrects
+    published content and the play layer is what edits published content in this app (the
+    official-pack door, D90). That widening is deliberate and it is one line to remove; the erratum
+    door is otherwise the sheet's own rule and nothing else.
+    """
+    if may_edit_sheet(character, request, viewer):
+        return True
+    return bool(roles.runs_the_play_layer(viewer))
+
+
+def append_erratum(character, request, viewer, line_id, *, fields, note=""):
+    """Append a version of one line: an erratum (D94).
+
+    Ari: *"A new revision of the row."* The line is **not** edited: a new version of it is appended,
+    the sheet reads the newest, and the version before it stays readable. The sheet's revision marker
+    advances and the change is recorded, so an erratum is a step on the sheet's rail like any other
+    change to the record -- which is the shape Ari asked for when he called errata a timeline step.
+
+    The door is :func:`may_erratum`, and the refusals are the writers' own: a sheet the viewer may not
+    see is a 404, one they may read and not correct is a 403, and a line that is not on this sheet is
+    a 404 too.
+    """
+    unknown = sorted(set(fields) - set(HAND_LINE_FIELDS))
+    if unknown:
+        raise ValueError("a line cannot be changed in these ways: " + ", ".join(unknown))
+    if "kind" in fields and fields["kind"] not in dict(SheetEntry.KIND_CHOICES):
+        raise ValueError(f"{fields['kind']!r} is not a kind of line a sheet holds")
+    if "payload" in fields and not isinstance(fields["payload"], dict):
+        raise ValueError("a line's payload is a mapping")
+
+    def mutate(sheet):
+        line = sheet.entries.get(pk=line_id)
+        newest = newest_revisions([line]).get(line.pk)
+        current = row_of(line, newest)
+        changed: dict[str, Any] = {}
+        for field, value in fields.items():
+            if field == "points":
+                # A line's number lives in the document **inside its payload** -- that is where the
+                # converter puts it -- so a correction has to move both, or the sheet would read the
+                # old number while the editor showed the new one. This is the same reason the hand
+                # writer rebuilds the row through the converter rather than setting `points` alone.
+                payload = current.get("payload")
+                if isinstance(payload, dict):
+                    merged = {**payload, "points": value}
+                    if merged != payload:
+                        changed["payload"] = merged
+                if current.get("points") != value:
+                    changed["points"] = value
+            elif current.get(field) != value:
+                changed[field] = value
+        if not changed:
+            raise ValueError("That is already what the line says.")
+        return SheetEntryRevision.objects.create(
+            entry=line,
+            version=(newest.version + 1) if newest is not None else 1,
+            snapshot=changed,
+            note=(note or "").strip(),
+            author=viewer if getattr(viewer, "is_authenticated", False) else None,
+        )
+
+    return _hand_write(character, request, viewer, mutate, door=may_erratum)
 
 
 def change_hand_line(character, request, viewer, line_id, *, fields):
@@ -903,31 +993,41 @@ def sheet_lines(character) -> list[dict[str, Any]]:
     resolution = resolve_entries(
         entry.reference for entry in rows if entry.reference and not entry.entry_id
     )
+    # D94: a line's newest revision is what the sheet reads, so the editor shows the erratum's value
+    # and says that the line has been revised.
+    revisions = newest_revisions(rows)
     lines: list[dict[str, Any]] = []
     for entry in rows:
-        payload = entry.payload if isinstance(entry.payload, dict) else {}
+        revision = revisions.get(entry.pk)
+        effective = row_of(entry, revision)
+        payload = effective.get("payload") if isinstance(effective.get("payload"), dict) else {}
         entry_name = entry.entry.name if entry.entry_id and entry.entry else ""
-        if not entry_name and entry.reference:
+        if not entry_name and effective.get("reference"):
             # A hand line names a design by reference and does not attach the entry itself: the link is
             # resolved on read, so this label resolves it too and shows the name the sheet shows.
-            resolved = resolution[entry.reference]
+            resolved = resolution[effective["reference"]]
             entry_name = resolved.name if resolved is not None else ""
         label = (
             entry_name
             or payload.get("name")
             or payload.get("text")
-            or entry.reference
+            or effective.get("reference")
             or "(unnamed)"
         )
         lines.append(
             {
                 "id": entry.pk,
-                "kind": entry.kind,
+                "kind": effective.get("kind"),
                 "label": label,
-                "reference": entry.reference,
-                "points": entry.points,
+                "reference": effective.get("reference"),
+                "points": effective.get("points"),
                 "source": entry.source,
                 "linked": bool(entry.entry_id),
+                # What the erratum changed, and why -- the version before it stays readable.
+                "version": revision.version if revision is not None else None,
+                "revised": revision is not None,
+                "erratum_note": (revision.note if revision is not None else ""),
+                "erratum_changes": sorted((revision.snapshot or {}).keys()) if revision is not None else [],
             }
         )
     return lines

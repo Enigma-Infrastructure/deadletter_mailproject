@@ -11259,7 +11259,7 @@ Ari answered both questions:
   4. pins: the sheet shows the erratum; the **old** value is still readable; a viewer who may not
      edit the sheet may not write one; an erratum on a line the sheet does not carry is refused.
 
-  The brief is §19; this section is the answer to it. **Not built yet.**
+  The brief is §19; this section is the answer to it. **Built: §113.**
 
 ### 112.7 The customs lane (Ari's answer, now a slice)
 
@@ -11274,3 +11274,102 @@ Ari answered both questions:
   (it is already on the "deliberately not built" list).
 
 **Not built yet.** The order Ari set stands: the EP pregenerated characters first, then the customs.
+
+## 113. D94 as built -- an erratum is a new revision of the row (2026-12-17)
+
+Implementing §112.6, on Ari's answers:
+
+> **Who may write one:** *"Anyone who may edit the sheet."*
+> **What it does:** *"A new revision of the row."*
+
+### 113.1 What it is
+
+An erratum does **not** edit a line. It appends a **version** of it: `SheetEntryRevision` (migration
+`0051`) carries the entry, the version number, the **revised fields**, the note (why) and the author.
+The sheet reads the newest version; the version before it stays readable; the line itself is never
+touched, so it still says what it was imported as. That is the shape a sheet already has one level
+up (`SheetRevision`), applied to a line -- which is why an erratum can be a **step on the rail**,
+the thing §19.2 asked for when Ari called errata a timeline step.
+
+### 113.2 The read path, in one place
+
+`sheet_entry_service.conversion_of` builds the document from the rows, and it now asks for each
+line's newest revision (`newest_revisions`, one query for the sheet) and applies it to the row
+(`row_of(entry, revision)`). **Every reader sees the erratum** -- the sheet page, both exports, the
+card, the readouts -- and none of them has to know it happened. `sheet_lines` (the editor's list)
+does the same, and says which lines are revised.
+
+### 113.3 The number moves in two places, and that was a measurement
+
+A line's number lives in the document **inside its payload** (`_value_for` returns the payload for
+a mapping-shaped line), so a correction that set the row's `points` alone would have left the sheet
+reading the old number while the editor showed the new one -- the same invisibility the hand writer
+avoids by rebuilding its row through the converter. So an erratum that corrects a number corrects
+**both**: the row's `points` and the payload's.
+
+### 113.4 The door
+
+`may_erratum` is **the sheet's own edit rule plus the play layer**: the owner (the rule
+`may_edit_sheet` now holds in one place, so the two writers cannot drift) and staff or Storytellers
+(`roles.runs_the_play_layer` -- the same group the official-pack door admits, D90). The widening is
+deliberate and one line to remove: an erratum corrects **published** content, and the play layer is
+what edits published content in this app. Ari's phrase was *"anyone who may edit the sheet"*; if he
+meant the owner alone, delete the second clause of `may_erratum`.
+
+The refusals are the writers' own: a sheet the viewer may not see is a 404, one they may read and
+not correct is a 403, and a line that is not on this sheet is a 404.
+
+### 113.5 The surface
+
+The sheet page grows a **Corrections -- errata** section (the door's answer and the lines it may
+correct), each line with a number, a "why" and a Correct button; a line that has been revised is
+marked **"revised v2"** in the editor's list, with the note in its title. The door is
+`.../sheet/<character_pk>/line/<line_id>/erratum/` (POST only).
+
+### 113.6 The walk, on :8812, as the sheet's owner
+
+The Editor Probe's sheet (character 59), line 4033 -- the skill `ep-crb:actioneer`:
+
+```
+skill · ep-crb:actioneer · hand_submitted   revised v1
+```
+
+The revision row: `v1`, snapshot `{"points": 25, "payload": {"design": {"uid": "ep-crb:actioneer"}, "points": 25}}`,
+note *"the book says 25"*, by `st_probe`. The **line itself** is untouched -- `points=None`,
+`payload={"design": {...}}` -- and the rail's newest state records the step:
+
+```json
+{"path": "pointBuy.skills.ep-crb:actioneer.points", "op": "added", "before": null, "after": 25}
+```
+
+### 113.7 The pins
+
+`spacemarches/test_sheet_errata.py`, **13**: the owner may correct; the play layer may correct; a
+stranger may not; a stranger is refused with the writers' own refusal and nothing is written; a
+private sheet is not even reached (404 before 403); a line that is not on this sheet is refused; the
+sheet reads the newest version; the version before it stays readable (the line still says what it
+was imported as); a second correction is a second version; the editor says the line was revised; the
+correction is a step on the rail; a correction that changes nothing is refused; and a correction of
+a field a line has no such field for is refused.
+
+**Non-vacuity, by copy:** the read path stops applying the newest revision and the door opens to
+everyone -> **4 pins fail**; both files restored byte-identical (md5 `bc9b232ea5` / `f95d4e3df1`),
+module green again.
+
+**Suites:** **453 green** across the twenty-six modules this touches (the new one plus every sheet
+module, the card, the no-culling pins, the substrain box, the line resolution, the premades, the
+hub, the rail, the review pages and the naming paths), then 54 more across the three remaining
+sheet modules -- green.
+
+### 113.8 What is still not built, and what is still open
+
+- **The book item's errata** -- §19's original subject: the compendium's Hypermesh Link, a **named,
+  versioned** errata ("EP2e errata 1.6") carrying steps, and a sheet saying *which point* applies at
+  its table. That is a different shape from this one: it is an identity with steps rather than a
+  revision of a line, and it still needs Ari's answers to §19.4's first question (whose errata is
+  it -- the book's, or ours) and its fourth (which point a sheet applies).
+- **The erratum's own surface for the play layer**: an ST may correct a line, but a *list* of the
+  sheet's errata (who wrote what, and when, across the sheet) is not built -- the versions are
+  readable in the database and in the line's marker, and nowhere else.
+- **A line's own history**: the versions of one line are queryable and the marker shows the newest;
+  no page lists them.

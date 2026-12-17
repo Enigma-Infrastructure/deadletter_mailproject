@@ -114,8 +114,10 @@ from .services.sheet_embed_service import (
     SheetNotEditable,
     SheetNotVisible,
     add_hand_line,
+    append_erratum,
     apply_aptitude_template,
     change_hand_line,
+    may_erratum,
     remove_hand_line,
     save_sheet_document,
     sheet_embed_allowed,
@@ -2069,6 +2071,25 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
                 kwargs={"slug": character.dossier.slug, "sheet_pk": character.pk},
             )
 
+    # D94: the erratum door. It is wider than the editor's -- the owner and the play layer -- so the
+    # lines are read once here and handed to both surfaces.
+    can_erratum = may_erratum(character, request, request.user)
+    sheet_rows = sheet_lines(character) if (clearance["is_owner"] or can_erratum) else []
+    errata_lines = [
+        {
+            **line,
+            "erratum_url": reverse(
+                "spacemarches:dossier_sheet_line_erratum",
+                kwargs={
+                    "slug": character.dossier.slug,
+                    "sheet_pk": character.pk,
+                    "line_id": line["id"],
+                },
+            ),
+        }
+        for line in sheet_rows
+    ]
+
     return render(
         request,
         "spacemarches/dossier_sheet_embed.html",
@@ -2093,6 +2114,9 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
             "locked_overlays": payload["locked_overlays"],
             "clearance": clearance,
             "is_owner": clearance["is_owner"],
+            # D94: the errata surface -- the door's answer and the lines it may correct.
+            "can_erratum": can_erratum,
+            "errata_lines": errata_lines,
             "sheet_api_url": reverse("spacemarches:api_character_sheet", kwargs={"pk": character.pk}),
             "review_url": reverse("spacemarches:character_review_by_id", kwargs={"pk": character.pk}),
             # Where the standalone app lives, so a design link can leave this page.
@@ -2122,7 +2146,7 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
                         },
                     ),
                 }
-                for line in (sheet_lines(character) if clearance["is_owner"] else [])
+                for line in (sheet_rows if clearance["is_owner"] else [])
             ],
             "design_query": design_query,
             "design_matches": design_matches,
@@ -2254,6 +2278,30 @@ def dossier_sheet_line_points(request, slug, sheet_pk, line_id):
             line_id,
             fields={"points": int(points) if points else None},
         )
+
+    return _hand_change(request, slug, sheet_pk, change)
+
+
+@require_http_methods(["POST"])
+def dossier_sheet_line_erratum(request, slug, sheet_pk, line_id):
+    """Correct one line by appending a version of it (D94).
+
+    Ari: *"A new revision of the row."* The line is not edited in place -- a new version of it is
+    appended, the sheet reads the newest, and the version before it stays readable. The door is the
+    sheet's own edit rule plus the play layer (D94's `may_erratum`), and the refusals are the
+    writers' own: a sheet the viewer may not see is a 404, one they may read and not correct is a
+    403, and a line that is not on this sheet is a 404 too.
+    """
+    points = (request.POST.get("points") or "").strip()
+    note = (request.POST.get("note") or "").strip()
+    fields: dict[str, object] = {}
+    if points:
+        fields["points"] = int(points)
+
+    def change(character):
+        if not fields:
+            raise ValueError("Say what the line should say.")
+        append_erratum(character, request, request.user, line_id, fields=fields, note=note)
 
     return _hand_change(request, slug, sheet_pk, change)
 

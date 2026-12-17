@@ -112,6 +112,11 @@ urlpatterns = [
         name="dossier_sheet_line_points",
     ),
     path(
+        "dossier/<slug:slug>/sheet/<int:sheet_pk>/line/<int:line_id>/erratum/",
+        views.dossier_sheet_line_erratum,
+        name="dossier_sheet_line_erratum",
+    ),
+    path(
         "dossier/<slug:slug>/sheet/<int:sheet_pk>/line/<int:line_id>/remove/",
         views.dossier_sheet_line_remove,
         name="dossier_sheet_line_remove",

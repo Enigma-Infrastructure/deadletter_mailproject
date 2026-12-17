@@ -29,7 +29,13 @@ from typing import Any
 
 from django.db import transaction
 
-from spacemarches.models import Ep2Entry, GeneratedCharacter, Sheet, SheetEntry
+from spacemarches.models import (
+    Ep2Entry,
+    GeneratedCharacter,
+    Sheet,
+    SheetEntry,
+    SheetEntryRevision,
+)
 from spacemarches.services.sheet_render_service import (
     FIELD_ALIASES,
     READOUT_FIELDS,
@@ -535,9 +541,40 @@ def resolve_entries(references) -> dict[str, Any]:
     return resolved
 
 
-def row_of(entry: SheetEntry) -> dict:
-    """A stored line as the row dict the converter speaks in."""
-    return {field: getattr(entry, field) for field in ROW_FIELDS}
+def row_of(entry: SheetEntry, revision=None) -> dict:
+    """A stored line as the row dict the converter speaks in.
+
+    With a revision (D94), the revision's fields win: an erratum appends a **version** of a line
+    rather than editing it, so the sheet reads the newest version and the line itself still holds
+    what it was imported as.
+    """
+    row = {field: getattr(entry, field) for field in ROW_FIELDS}
+    if revision is not None:
+        for field, value in (revision.snapshot or {}).items():
+            if field in row:
+                row[field] = value
+    return row
+
+
+def newest_revisions(entries) -> dict[int, object]:
+    """The newest revision of each of these lines, in one query.
+
+    D94: a line may carry several versions, and the one the sheet reads is the newest. Keyed by the
+    entry's id, so the caller can ask for a line's version without a query per line
+    (``AGENTS.md`` §5 rule 29).
+    """
+    ids = [entry.pk for entry in entries]
+    if not ids:
+        return {}
+    newest: dict[int, object] = {}
+    revisions = (
+        SheetEntryRevision.objects.filter(entry_id__in=ids)
+        .order_by("entry_id", "version")
+        .select_related("author")
+    )
+    for revision in revisions:
+        newest[revision.entry_id] = revision
+    return newest
 
 
 def conversion_of(sheet: Sheet) -> Conversion:
@@ -545,9 +582,14 @@ def conversion_of(sheet: Sheet) -> Conversion:
 
     This is what makes the round trip testable *through the database* rather than only in memory:
     what a sheet holds has to be enough to rebuild the document it came from.
+
+    D94: a line's newest revision is what the document is built from, so an erratum is read by every
+    reader -- the sheet page, the exports, the card -- and none of them has to know it happened.
     """
+    entries = list(sheet.entries.all())
+    revisions = newest_revisions(entries)
     return Conversion(
-        rows=[row_of(entry) for entry in sheet.entries.all()],
+        rows=[row_of(entry, revisions.get(entry.pk)) for entry in entries],
         remainder=sheet.remainder if isinstance(sheet.remainder, dict) else {},
         notes=[],
         source=sheet.source,

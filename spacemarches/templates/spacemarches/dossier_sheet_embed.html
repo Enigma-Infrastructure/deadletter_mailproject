@@ -188,6 +188,9 @@
           <span>
             {{ line.label }}
             <span class="text-muted" style="font-size: 0.76rem;">{{ line.kind }}{% if line.reference %} &middot; {{ line.reference }}{% endif %} &middot; {{ line.source }}</span>
+            {% if line.revised %}
+              <span class="sm-status-flag is-warn" style="display: inline-block; padding: 0.1rem 0.35rem; border-radius: 5px; font-size: 0.7rem;" title="{{ line.erratum_note|default:'' }}">revised v{{ line.version }}</span>
+            {% endif %}
           </span>
           <span style="display: flex; gap: 0.35rem; align-items: baseline;">
             <form method="post" action="{{ line.points_url }}" style="display: flex; gap: 0.25rem; align-items: baseline;">
@@ -206,6 +209,36 @@
         <p class="text-muted" style="margin: 0;">This sheet has no lines yet.</p>
       {% endfor %}
     </div>
+  </section>
+{% endif %}
+
+{% comment %}
+D94: the errata surface. An erratum does not edit a line -- it appends a **version** of it, so the
+sheet reads the newest and the version before it stays readable. The door is the sheet's own edit
+rule plus the play layer (`may_erratum`).
+{% endcomment %}
+{% if can_erratum and errata_lines %}
+  <section class="sm-panel" style="margin-top: 0.85rem;" aria-label="Errata">
+    <p class="sm-eyebrow" style="margin: 0;">Corrections &mdash; errata</p>
+    <p class="text-muted" style="margin: 0.2rem 0 0.5rem; font-size: 0.82rem;">
+      A correction appends a new version of a line. The sheet reads the newest; the version before it stays readable.
+    </p>
+    {% for line in errata_lines %}
+      <div style="display: flex; gap: 0.5rem; align-items: baseline; justify-content: space-between; padding: 0.3rem 0; border-top: 1px dashed var(--sm-outline-variant); font-size: 0.86rem;">
+        <span>
+          {{ line.label }}
+          <span class="text-muted" style="font-size: 0.76rem;">{{ line.kind }}{% if line.version %} &middot; version {{ line.version }}{% endif %}{% if line.erratum_note %} &middot; {{ line.erratum_note }}{% endif %}</span>
+        </span>
+        <form method="post" action="{{ line.erratum_url }}" style="display: flex; gap: 0.25rem; align-items: baseline;">
+          {% csrf_token %}
+          <input type="number" name="points" value="{% if line.points is not None %}{{ line.points }}{% endif %}"
+                 aria-label="Corrected points for {{ line.label }}" style="width: 5.5rem; padding: 0.25rem 0.35rem;">
+          <input type="text" name="note" placeholder="Why" aria-label="Why this correction"
+                 style="width: 11rem; padding: 0.25rem 0.35rem;">
+          <button class="btn btn-secondary btn-sm" type="submit">Correct</button>
+        </form>
+      </div>
+    {% endfor %}
   </section>
 {% endif %}
 
