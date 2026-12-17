@@ -11273,7 +11273,16 @@ Ari answered both questions:
 - the cost is what a later budget rule reads -- budget enforcement itself stays out of this slice
   (it is already on the "deliberately not built" list).
 
-**Not built yet.** The order Ari set stands: the EP pregenerated characters first, then the customs.
+**Not built yet, and the brief corrected it (2026-12-17).** Three of this section's claims were
+written before the ground was measured; §116 has the measurements. In short: the **form and the
+door already exist** (`/spacemarches/packs/` + `add_entry` -> `create_or_update_custom_entry`, and
+`can_edit_design_pack` already opens a pack to its owner), so nothing has to be built to let any
+signed-in user write a custom design; the corpus's `gear_points` cannot be "carried" by the table
+today because none of the imported corpus families is gear; and a cost column is now **points per
+resource** (Ari, 2026-12-17: *"Points per resource type"*), with two storage options in §116.3.
+Ari then answered *"Hold for design consideration"*, so §116 is a brief and not a slice.
+
+**Not built.** The order Ari set stands: the EP pregenerated characters first, then the customs.
 
 ## 113. D94 as built -- an erratum is a new revision of the row (2026-12-17)
 
@@ -11595,3 +11604,100 @@ running it twice merges nothing the second time.
   the reconciliation §88.6 flagged; it is not a rep and this slice does not touch it.
 - **Production has not been merged.** The server's rows are unmerged; run the report there first, as
   with every other backfill.
+
+## 116. D105 brief -- the customs lane, and what the request assumed (2026-12-17)
+
+**Not built. This is the brief, written while Ari holds the slice for design consideration.**
+
+### 116.1 The answers, verbatim
+
+Ari's earlier answer for this lane: *"Built in the app, with a cost."* Asked the two design questions
+and what to take next, on 2026-12-17:
+
+- **The cost's shape** -- *"Points per resource type"* (the option read: *"Separate columns (gear
+  points, morph points, ...), so one row states a cost in whichever currency its category uses"*);
+- **Who may build a custom design** -- *"Any signed-in user"*;
+- **What next** -- *"Hold for design consideration"*.
+
+The order is unchanged and stands: the EP pregenerated characters' content first (D98, D103 and D104
+landed), then customs.
+
+### 116.2 What the request assumed that is not true
+
+Four measurements. The first two shrink the slice; the last two are why it still needs a decision.
+
+**(a) There is no cost field, and the numbers that exist are scattered across five keys in two
+vocabularies.** `Ep2Entry` has no cost column. Measured over the table's 2,914 rows: `system`
+carries `complexity` on **1,209**, `cost` on **115**, `points` on **69**, `flexPoints` on **5** --
+plus the export's economics, `roundsPerComplexity` 144, `quantityPerCost` 57, `unitsPerComplexity`
+50, `noPointBlank` 12. The corpus CSV carries `gear_points`, `morphPoints` and `complexity`, and
+**no corpus row in the table carries any of them**, because the families D92 imported (aptitude
+templates, rep networks, sub-strains) contain no gear. So "with a cost" means **designing a
+vocabulary**, not reading one that is already agreed.
+
+**(b) The form already exists, and so does the door Ari chose.** `/spacemarches/packs/` creates a
+custom `DesignPack` owned by the requesting user (`create_custom_design_pack`, `owner=user`), and
+`/spacemarches/packs/<slug>/` handles `action == "add_entry"` -> `create_or_update_custom_entry` with
+name, category, pack, `entry_type`, reference, description, `is_storyteller_only` and `system`. The
+edit rule for a non-official pack is `pack.owner_id == user.id or is_staff`
+(`can_edit_design_pack`), so **any signed-in user can already build a custom design** -- in their own
+pack -- and no gate has to move for Ary's answer. The slice is the **cost**, not the door.
+
+**(c) The sheet's catalogue lookup is the one read that asks no visibility question.** `find_designs`
+— the function the sheet page's `q` field calls (`views.py:2047`) — queries `Ep2Entry.objects` with
+no pack filter, no `is_public` and no owner: name, `pack` or description only. Every other design
+read asks a rule: the compendium uses `visible_ep2_entries_qs` (`views.py:2809`), the entry pages use
+it (`:2889`, `:2938`), the pack pages use `visible_design_packs_qs`. And `DesignPack.is_public` is
+read by **nothing** outside `admin.py`. So today every user's custom rows are already in every other
+user's lookup — a defect before customs matter, and a larger one after.
+
+**(d) A design's structure is a raw JSON textarea.** The `add_entry` form takes `system_json`, so the
+points and the complexity a design should carry are hand-written JSON today. Worth flagging; out of
+scope unless asked for.
+
+### 116.3 The shape the decision fixes, and two ways to store it
+
+A design states **points per resource**, in whichever currency its category uses. That is the shape;
+the storage is still open, and both options satisfy it:
+
+- **(A) Columns** -- `gear_points`, `morph_points` on `Ep2Entry`, literal and matching the corpus's
+  own column names. One migration per new currency.
+- **(B) A related row** -- `Ep2EntryCost(entry, resource, points)`, `resource` a word (`gear`,
+  `morph`, `flex`), with `UniqueConstraint(entry, resource)`. Adding a currency then costs no
+  migration; a reader says "8 gear points" by looking at the resources the row has; and the corpus's
+  `gear_points` / `morphPoints` columns land under the same rule as the export's `flexPoints`.
+
+**Recommendation: (B)**, because the currencies are not settled (the export's rows alone carry
+`points` and `cost` and `flexPoints` beside `complexity`) and because a table makes the fill from
+`system` a data pass rather than a schema change. It is a strict superset of what Ari's answer asked
+for, and it can be presented on the form as two fields.
+
+### 116.4 The decisions still open
+
+1. **Storage**: (A) or (B) above.
+2. **Who sees a custom.** With the door already open, the rule that matters is visibility. Proposed:
+   a custom pack is **private by default** (`is_public=False` — the model's default is True, and
+   `create_custom_design_pack`'s is True), and **the lookup asks `visible_ep2_entries_qs`**, so a
+   custom reaches another user's catalogue when its author publishes the pack or when the viewer runs
+   the play layer -- the same vocabulary as `sheet_visibility` and the roster. This is the one part of
+   the slice with a blast radius, because it changes what every sheet's lookup returns.
+3. **Where the cost is shown**: the line on the sheet, the card, the two exports, and the pack page.
+4. **The fill**: whether the existing `system` keys are migrated into costs (a verb in the house
+   style, report-only by default) or left where they are.
+5. **Whether `complexity` is part of the cost** (the corpus pairs `gear_points` with `complexity`;
+   the export's 1,209 `complexity` values are the largest single population in the table).
+
+### 116.5 Not in scope, deliberately
+
+- **Budget enforcement** -- no slice, no character, nothing charges anyone. A cost is a statement on
+  a design, not a rule on a sheet.
+- **The `system` textarea** (finding (d)).
+- **Renaming or re-laying-out the pack pages.**
+
+### 116.6 What a pin would assert
+
+On the **surface**, not the field: the form posts a cost and the pack page names it back; the line on
+the sheet prints the points for its resource; the exports carry the cost; a lookup from another user
+does not return a private pack's row (if 116.4.2 lands); the fill is idempotent and report-only; and
+the migration is reversible. The test that would catch this going wrong is the one that asserts the
+*number a reader sees* rather than the column's value -- D89.1's lesson, one field along.
