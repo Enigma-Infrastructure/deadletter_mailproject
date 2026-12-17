@@ -11889,3 +11889,137 @@ are either already ours or have no wiki equivalent. **Take two features; do not 
   (0.13.0 pins `django <6.1`), an explicit licence decision under the "nothing licensed is vendored"
   rule, and keeping two visibility models in step.
 - **C. Migrate the engine.** Still refused, for the structural reason in 117.9.
+
+## 118. D106 -- the sheet page's scale, and what the component actually wants (2026-12-17)
+
+Ari, testing a live character: *"I tried adjusting cog ->15 it did not autosave, and gave me this
+error"* ("Could not save. Your changes are still here."), and *"the entire embedded meshnet sheet was
+far too large in font - many things were moving off screen, and/or could not be read."*
+
+Both are real and neither is what it looked like. This section records the measurements, the one fix
+that is verified, and the defect underneath the other one.
+
+### 118.1 Fixed: the component no longer takes the site's text scale (D106)
+
+The site offers a text-size preference that sets ``html[data-sm-scale="112"] { font-size: 112.5% }``
+(``spacemarches-theme.css:165``). The vendored component is sized **entirely in rem** -- 26
+``font-size: ...rem`` rules in ``meshnet-embed.css``, 22 in ``meshnet-stats.css`` -- and its own
+``:root`` sets no font-size, so the preference inflates the component while its box stays put.
+
+Controlled measurement in a browser, same page, same pane, toggling only the attribute (Dante's
+sheet, 2026-12-17):
+
+| | scale 100 | scale 112 | after D106 |
+| --- | --- | --- | --- |
+| root font-size | 16px | **18px** | 16px |
+| component's first text node | 12.16px | **13.68px** | 12.16px |
+| component content width | 280px | **316px** | 280px |
+| component box width | 253px | **246px** | 252px |
+
+At scale 112 the content grew 13% inside a box that shrank: about 70px of horizontal overflow, which
+is the "moving off screen" that was reported. The bundle is byte-fingerprinted against
+``spacemarches/fixtures/meshnet_document_contract.json`` and cannot be patched, so the page that
+mounts it now declines the root scale (one rule, ``html[data-sm-scale] { font-size: 100%; }`` in the
+sheet template's head block, which loads after the theme stylesheet). The trade is deliberate and
+visible: the sheet page's own chrome no longer scales to the reader's preference. An iframe would
+lift the trade, because it gets its own root.
+
+The same class of defect applies to the hub's ``meshnet-stats`` readout, which is rem-sized too. It
+is **not** changed here: un-scaling a content page (the hub is mostly our own text) costs more than
+it does on a page that is mostly the component. It waits for the iframe.
+
+### 118.2 Not reproduced: the save
+
+Every save shape this tree can be given returns **200** and stores what it is handed:
+
+- the component's own payload shape (``{"document": {createdAt, dependencyPacks, pointBuy}}``) with
+  ``cognition: 10 -> 15`` on a premade (42), a generated sheet (59) and Qi (44);
+- a document with ``pointBuy`` deleted, and one with 6,000 skills -- **there is no size cap and no
+  shape validation in practice**, which is its own finding;
+- a document carrying a populated ``pointBuy.config`` -- it round-trips intact, both in the response
+  and in the stored document (so we do *not* empty it on the way through);
+- a POST from a non-owner: a designed **404** (``SheetNotVisible``), not a refusal that admits the
+  record exists.
+
+``clearance["editable"]`` is ``is_owner`` and ``may_edit_sheet`` is the same rule, so the mount
+cannot offer an edit the door refuses. Nothing any of these probes wrote persisted: the stored
+document still reads COG 10 and the tree stayed clean.
+
+So the refusal in the report is **not** this tree's save path. What is left is the surface: the
+component's save is a ``fetch`` with ``credentials: same-origin`` and ``X-CSRFToken`` from
+``#meshnet-sheet-csrf``, and on a non-ok response it renders the generic string that was quoted. The
+one datum that separates the remaining causes is the **status of that POST**: 200 means the client
+threw while adopting the response, 403 means session/CSRF, 500 means the server.
+
+### 118.3 The defect underneath: the component does not mount here at all
+
+Walked 2026-12-17 on two characters (Dante 42, Editor Probe 59), the mount ends at
+``data-meshnet="failed"`` with:
+
+```
+[meshnet-embed] could not mount TypeError: Cannot read properties of undefined (reading 'nodes')
+    at meshnet-embed.js:28:1177657  ...
+```
+
+The wiring is correct: ``data-sheet-mode="edit"``, ``data-sheet-api`` =
+``data-sheet-save-api`` = ``/spacemarches/api/characters/42/sheet/``, the 64-character
+``#meshnet-sheet-csrf`` input present, the ``csrftoken`` cookie set, ``#meshnet-sheet-payload``
+present. The failing frame is the model itself:
+
+```js
+aptitudes = mP.create(this.nodes.aptitudes);   // this.node was undefined
+```
+
+-- i.e. the node graph the component builds from our document has a **hole**. Our served document is
+correct in shape (``type: "point-buy-exported"``, inlined ``dependencyPacks``/``packs``), and the
+bundle does know that type. There is no ``nodes`` key in the served document at all.
+
+### 118.4 The leading hypothesis, and how to close it
+
+The bundle's own schema, read out of the vendored code:
+
+```js
+PointBuyExported = Model({ createdAt, dependencyPacks: Array, pointBuy: PointBuy, type: Literal("point-buy-exported") })
+PointBuy         = Model({ ..., config: Config.ref, ... })      // config is REQUIRED
+```
+
+and **our ``pointBuy.config`` is ``{}`` -- empty** -- in the dev records *and* in the bundled fixture
+(``spacemarches/fixtures/ep2e_premade_characters.json``, both sampled characters). A required ref
+with nothing in it is a missing node, which is the shape of the error. That is the hypothesis, not
+yet proven: proving it needs the component's mapping code, which is *not* on this box (the workspace
+is ``C:/Users/Prism/Documents/Code Bases/mesh-net``, branch ``rework``).
+
+The written contract is incomplete and that is why nothing caught this.
+``docs/meshnet-embed-contract.md`` claims to record "every payload key and ``data-*`` attribute the
+components read"; it never mentions ``config``. So
+``test_sheet_embed.SheetEmbedPageTests.test_the_document_handed_to_the_component_satisfies_the_declared_contract``
+is **green while the surface is dead** -- a pin checking our own declaration rather than the
+component's schema. That is the same trap this project has hit eleven times: a pin that asserts the
+resolver is not a pin that asserts the surface.
+
+Two ways to close it, both cheap:
+
+1. read ``packages/point-buy/src/point-buy-model.ts`` and ``src/mappings/point-buy.ts`` at ``rework``
+   ``1bb7e936`` (they define the Config model and the document -> model mapping), or
+2. take one Point-Buy export from the Mesh app itself, which carries a real ``config``.
+
+Then serving a mountable document is a payload change here, and the mount and the save become
+testable in a walk -- which is what makes the reported autosave failure decidable at all.
+
+### 118.5 What else this turned up
+
+- **``--noreload`` caches the compiled template.** A template edit needs a server restart; the fix
+  above appeared to fail twice before a restart proved it. The pins added here are markup pins -- the
+  rendering evidence is the browser measurement in 118.1.
+- **No size cap, no shape validation** on the sheet save (118.2).
+- **A failed mount was silent.** The server-rendered sheet sits inside the mount as the fallback, so
+  a dead component reads as a working one. The page now says so
+  (``.sheet-embed-mount[data-meshnet="failed"]::before``), and a pin holds that.
+
+### 118.6 Recorded, not built
+
+- The **iframe** mount: its own root (which lifts 118.1's trade), its own CSS scope (the bundle's
+  stylesheet cannot reach our page), and the bundle's own failure boundary. The save already uses
+  ``credentials: same-origin``, so a same-origin iframe keeps the CSRF flow.
+- A **mountable ``config``** (118.4).
+- The **hub's** stats component scale (118.1).
