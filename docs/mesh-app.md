@@ -11816,3 +11816,76 @@ Being fair to it -- it is well maintained (0.13.0, July 2026) and these are real
 
 **Not before the live-server test.** The promotion is pushed and the server has not pulled yet; a
 content-layer migration now would put the first live test on top of a rewrite.
+
+### 117.8 Correction (2026-12-17): the axis was wrong
+
+Ari, reading §117: *"To review however -- isn't the 'wiki behaviour' of recursive pages,
+notes/revisions, and more exactly what we intend to build out?"*
+
+**It is, and §117 answered the wrong question.** The review measured how much *code* is wiki-shaped
+today -- "a handful of the 40 models" -- and treated that as the reason not to adopt django-wiki.
+But the decision is about **intent**, not about the code that happens to exist, and on that axis the
+project's own documents are unambiguous:
+
+- **242** uses of "revision", **93** of "history", **28** of "diff", **21** of "nested", **20** of
+  "recursive" across `docs/` and `AGENTS.md`;
+- notes already exist as `SheetEntry.KIND_NOTE` ("Note on a save", `models.py:1662`);
+- `docs/scenario-engine-model.md:96` records the pattern in the project's own words: *"Obsidian |
+  a format, not a dependency | **A pattern, not a request**: one note per artefact, a link is an
+  edge, a vault is just a folder. Markdown (`frontmatter` + `[[wikilinks]]`) remains one possible
+  interchange and is still an open decision (**N9**) — no editor is required."*
+
+So the direction **is** wiki behaviour: documents with history, notes attached to artefacts, links
+between artefacts, nesting. §117.2's table stands as a description of the tree, and is withdrawn as
+an argument.
+
+### 117.9 The argument that survives, re-stated on the right axis
+
+Two reasons, and neither is a model count.
+
+**A wiki page owns its content; our records own their identity and *compute* theirs.** django-wiki's
+core is a tree of `URLPath` nodes mapping to `Article` rows, each with a chain of `ArticleRevision`
+records carrying title and Markdown content. Our sheet's rows *are* the document, the export is
+*generated* from them, the census *traverses* answers, the hex tiles *resolve* against a claim. An
+article can sit **beside** a sheet; a sheet cannot **be** an article. That is structural, not a
+matter of effort, and it is the reason option C stays refused.
+
+**The project already has a rule for exactly this question, with a precedent.** §5 of
+`docs/scenario-engine-model.md` is a prior-art table -- Inform 7, Ludoscope, Atlas VTT, Obsidian,
+Ink, Twine, Ren'Py -- each with licence, verdict and what we take, under a stated decision: *"nothing
+licensed is vendored"*; and for AGPL specifically: *"AGPL would reach our repository, so nothing in
+this repo may depend on it."* The verdicts read *"take the idiom, refuse the VM"*, *"take the shape --
+refuse the runtime"*, *"a pattern, not a product"*. **django-wiki is GPL-3.0**, so it enters that same
+table and needs that same explicit decision rather than a default.
+
+### 117.10 The behaviour-by-behaviour ledger
+
+The useful artefact is not "how much is duplicated" but which intended behaviour is missing:
+
+| intended behaviour | where it lives in the intent | today | django-wiki |
+| --- | --- | --- | --- |
+| revisions / history of a document | 242 + 93 mentions | `SheetRevision`, `SheetEntryRevision`, the rail, retention pins | core |
+| **a diff of two revisions** | 28 mentions | **none** | `/history/` + `wiki.core.diff` |
+| notes on an artefact | `KIND_NOTE` | partial (the play layer's notes on a save) | not a wiki concept |
+| links between artefacts, backlinks | D85-D87 | sealed links, anonymous tags, hidden counts | `[[wikilinks]]` -- no seals, no anonymity |
+| recursive / nested structure | 21 + 20 mentions | dossiers, hubs, relations; **no page tree** | `URLPath` (mptt) |
+| per-object visibility | clearance, protection | ST-only, protection levels, the **answer-gated** record | owner/group/others r/w |
+| **site search** | implicit | **none** | a search view |
+| authored prose with Markdown | archive, forum, dossiers, hex challenges | the allow-listed pipeline (`spacemarches/markdown_utils.py`) | Markdown, `WIKI_EDITOR` pluggable |
+| computed documents (sheets, exports, census, hex) | the core of the product | ours | **no concept** |
+
+Two rows favour django-wiki (**diff**, **search/page tree**), one is a wash (Markdown), and the rest
+are either already ours or have no wiki equivalent. **Take two features; do not adopt an engine.**
+
+### 117.11 The revised recommendation, and the next slice
+
+- **A. Build the missing behaviours on our record layer** (recommended, unchanged in shape, wider in
+  scope). Order by the ledger: **a revision diff view** first -- it is the one gap where the wiki
+  genuinely wins, our revisions already exist, and it is days of work with pins. Then **site search**
+  over the catalogue, dossiers and hex content. Then decide **N9** (Markdown + `[[wikilinks]]` as
+  the interchange) on purpose, since the intent already assumes links-are-edges.
+- **B. django-wiki beside the engine** for authored lore only -- now the live strategic candidate
+  rather than a hold, if the lore surface becomes the product. Gated on: Django 6.1 support upstream
+  (0.13.0 pins `django <6.1`), an explicit licence decision under the "nothing licensed is vendored"
+  rule, and keeping two visibility models in step.
+- **C. Migrate the engine.** Still refused, for the structural reason in 117.9.
