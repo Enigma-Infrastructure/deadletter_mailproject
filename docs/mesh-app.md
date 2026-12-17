@@ -11373,3 +11373,94 @@ sheet modules -- green.
   readable in the database and in the line's marker, and nowhere else.
 - **A line's own history**: the versions of one line are queryable and the marker shows the newest;
   no page lists them.
+
+## 114. D103 as built -- the relink backfill (2026-12-17)
+
+The verb §104 deferred: *"A backfill verb to relink the 592 is a separate later verb."* This is it,
+and it is the first step of the order Ari set -- the EP pregenerated characters first.
+
+### 114.1 What a link is, and is not
+
+A sheet's line carries the **reference** the source document stated, and ``entry`` is the
+convenience: the row it points at in our table of designs. D72 made the reference the identity --
+*"a row that holds a name instead of a link keeps a stale name the day the design is renamed"* --
+so the reference is what the document holds and what the export writes back. The link is what lets
+the app **ask** about a line: the editor's label, the catalogue lookup, the design's own name, the
+erratum's door.
+
+D98 widened the resolver -- four spellings of a reference, exact or nothing -- and the rows written
+before it still carried no link. This backfills them.
+
+### 114.2 The command
+
+```
+manage.py relink_sheet_entries
+manage.py relink_sheet_entries --apply
+manage.py relink_sheet_entries --character 42 --apply
+```
+
+Reports by default and writes nothing without ``--apply``, in the pattern of
+``resummarise_characters`` and ``reclassify_ep2_entries``: a backfill that touches every row in the
+table is worth reading before it is a change. It names what it would link, and it names what it
+cannot.
+
+### 114.3 The measurement, on this box
+
+Before the run: **770** stored rows, **514** of them carrying a reference and no link, over **145**
+distinct references -- of which **119 resolve exactly** (D98's four spellings) and 26 resolve to
+nothing. **389** rows could be linked, **386** of them on the sixteen premades.
+
+After `--apply`: **540 of 770** rows linked, and on the premades **532 of 738**.
+
+### 114.4 The invariant, checked on real data
+
+A relink changes the *link*, not the content. Dante's document, read before and after:
+
+```
+before  4ac025f867694894
+after   4ac025f867694894
+```
+
+-- byte-identical. So the backfill records **no state on the rail**: the sheet's revision marker and
+its history are untouched, because the sheet did not change, only the table's answer to a question
+about it. That is the difference between a reference and a link, and the command says so in its own
+docstring.
+
+### 114.5 The 26 that resolve to nothing
+
+Honest absences, and the command names them rather than guessing:
+
+- the **six aptitude codes** (`cog`, `int`, `ref`, `sav`, `som`, `wil`) -- a code, not a design;
+- **`skillPack:ep-crb:bg`**, **`sleight:ep-crb:y`**, **`digitalForm:ep-crb:ep-crb-agent`** and
+  **`knowSkill:ep-crb:notARealDesignKey`** (a probe value) -- keys our table does not carry;
+- **eighteen morph and tech-form references** (`tech:ep-crb:ep-crb-*`, `morph:ep-crb:7O13YYJMcejRbw1T`)
+  -- the shipped export's morph tech forms, which live in an id space our table does not have.
+  Note that the *same key* under another type does resolve (`activeSkill:ep-crb:7O13YYJMcejRbw1T`
+  is Kinesics), so these are the morph's own ids and not a resolver that failed.
+
+### 114.6 The walk, on :8812
+
+Whisper's sheet (character 53) now names its lines from our table: **"The Xenomorph"** (the async
+power), "Psi" ten times, "English" six times -- the lines that used to show a bare uid.
+
+### 114.7 The pins
+
+`spacemarches/test_relink_command.py`, **9**: the report names what it would link and writes
+nothing; `--apply` links the row and leaves an already-linked row alone; a reference that resolves to
+nothing is left alone; an **ambiguous** reference is left alone -- two designs named by two
+spellings of one reference, which is the only way ambiguity can arise now that `entry_id` is
+globally unique; a hand row with no reference is skipped; **the document is identical before and
+after**; and the command can be aimed at one character.
+
+**Suites:** 9 new, green. (The command touches no reader, so no other module is affected -- it
+writes a foreign key the readers already read.)
+
+### 114.8 What is still open
+
+- **The morph tech forms**: eighteen references our table cannot answer, because the shipped
+  export's morph ids are an id space we do not have. Importing them is the corpus lane's business,
+  not this one's.
+- **The 230 rows still unlinked** (770 - 540) are the ones with no reference at all -- a hand line
+  that carries its own content -- or one of the 26 honest absences. Nothing to do.
+- **A relink on production**: the dev box has been backfilled; the server has not, and it should
+  not until the promotion, where the report is worth reading first.
