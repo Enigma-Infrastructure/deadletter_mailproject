@@ -11701,3 +11701,118 @@ the sheet prints the points for its resource; the exports carry the cost; a look
 does not return a private pack's row (if 116.4.2 lands); the fill is idempotent and report-only; and
 the migration is reversible. The test that would catch this going wrong is the one that asserts the
 *number a reader sees* rather than the column's value -- D89.1's lesson, one field along.
+
+## 117. Review -- django-wiki against this site engine (2026-12-17)
+
+Ari, considering a branch: *"I have recently come to learn about the project
+https://github.com/django-wiki/django-wiki. I am slightly concerned that lots of my work is fully
+duplicating a 'wiki format' when this prebuilt project provides many of the tools I would like to
+have (including additionals - like full markdown submission format!!)"* -- and asks whether migrating
+most of the site engine to it is worth it, with our generators/exports as an addon.
+
+**Recommendation: no. Do not migrate the site engine.** Three measured reasons, one of them a hard
+block today, plus four things worth *taking* from the idea. **No decision has been taken** -- this
+section records the measurements so the question does not have to be re-measured.
+
+### 117.1 The hard block: Django 6.1
+
+`wiki` 0.13.0 (released 2026-07-31) declares `django <6.1,>=4.2`. Its own support table lists 0.13.x
+as Django 4.2 / 5.0 / 5.1 / 6.0. **This project runs Django 6.1.4** (measured: `django.get_version()`),
+and `requirements.txt` asks for `Django>=6.1`. So django-wiki cannot be installed on this project at
+all today: adopting it means downgrading Django to 6.0 (or tracking an unreleased branch), which is a
+decision about the *whole* project, not about the wiki layer.
+
+It also brings `django.contrib.sites`, `django-nyt`, `django-mptt`, `django-sekizai`,
+`sorl-thumbnail`, `markdown`, `pymdown-extensions` and `bleach` -- and it is **GPL-3.0**, which
+matters only if this codebase is ever distributed, but it is the kind of thing to decide on purpose.
+
+### 117.2 The duplication is real, and small
+
+Measured model inventory: `spacemarches` is **40 models, 122 views, 113 urls, 46 templates, 107 test
+modules**; `letters` 8 models / 20 views; `accounts` 3; plus `archive`, `topics`, `people`,
+`media_app`.
+
+The wiki-shaped surface is a handful of them:
+
+| model | what makes it wiki-shaped |
+| --- | --- |
+| `CharacterDossier` | a page with a body, an owner, a slug, a visibility |
+| `ArchiveEntry` | an authored entry with a title and a body |
+| `ForumThread` / `ForumPost` | a page with revisions and replies |
+| `ClearanceGated` | per-object permission |
+| `SheetRevision` / `SheetEntryRevision` | revision chains (already ours) |
+
+The other ~35 models are not a wiki and have no wiki concept behind them: `GeneratedCharacter`,
+`Sheet`/`SheetEntry` (the point-buy engine), `LifepathTable`/`LifepathEntry`, `Ep2Entry`/`DesignPack`
+(the catalogue), the six `Hex*` models and `HexBingo`, `EclipsePhaseCensus` + `CensusWalk` +
+`CensusAnswerState`, `ReputationGrant`, `Situation`/`SituationParticipant`, `OperationSession`,
+`DiscordLink`/`DiscordIntakeInvite`, `NarrativeCondition`.
+
+And the wiki-shaped ones carry **domain behaviour a wiki has no equivalent for**: `narrative_voice`,
+`protection` (locked / Storyteller-only), `secret_puzzle_prompt` + `secret_answer_hash` (a record
+opens on an answer, not a password), `private_keys`, `show_sensitive_appendix`, `record_kind`,
+`invited_by`/`discord_owner_id` (the Discord intake), and the whole link lane behind it (D85-D87:
+sealed links, anonymous tags, hidden counts). django-wiki's per-article permissions are
+owner/group/others r/w with recursive inheritance -- a different model that would sit *beside* ours,
+not replace it.
+
+### 117.3 The benefit that motivated the review is already in the tree
+
+Markdown is not missing. Measured:
+
+- `spacemarches/markdown_utils.py` -- `render_markdown_safe` (Markdown + `nh3` with an explicit tag
+  and attribute **allow-list**, plus a `javascript:`/`data:` href filter), and
+  `render_markdown_document_safe` (which drops a leading heading the page prints itself, because the
+  heading is part of the **export** format `parse_lifepath_markdown` reads back). That refinement is
+  ours, not a wiki's.
+- `letters/markdown_utils.py` -- a **second copy** of the same pipeline (the adjacent finding).
+- In use: the dossier buckets (`bucket_views.py:147`), the hex challenge and tile bodies
+  (`hex_views.py:163`, `:171`), the letter template filter.
+- An editor is installed (`django-easymde`, `settings.py:83`) and wired in exactly one place,
+  `templates/letter_write_claim.html`, loaded from a **CDN** rather than from the installed package.
+- Revisions exist: `SheetRevision`, `SheetEntryRevision` (0051), `record_sheet_revision`, and the
+  rail that reads state changes as facts.
+
+### 117.4 What django-wiki does better, taken as pieces
+
+Being fair to it -- it is well maintained (0.13.0, July 2026) and these are real:
+
+- **A revision diff view.** `/history/` + a human-readable HTML diff between revisions. Its
+  `wiki.core.diff` is essentially model-independent and is the one module worth reading as prior art
+  (GPL: read, do not copy). We store revisions and show a "revised v1" badge and a note; we show no
+  diff at all.
+- **A pluggable editor class** (`WIKI_EDITOR`), so a project's own editor can be the one it uses.
+- **`CAN_READ` / `CAN_WRITE` settings hooks** -- functions, so its permissions *can* be wired to a
+  project's own rules. This is why "its permission model does not fit" is an argument about cost and
+  duplication, not about impossibility.
+- **Plugins**: attachments, images, links, macros (structured data in the content field), notifications.
+
+### 117.5 Options, with what each costs
+
+- **A. Take the pieces (recommended).** One markdown pipeline instead of two; one editor include, from
+  the installed package, no CDN; and a **revision diff view over our own models** (`SheetRevision` /
+  `SheetEntryRevision` -- the thing the wiki actually does better). Days, in the house pattern
+  (brief, D-number, pins), no new dependency, no new permission model, engine untouched.
+- **B. Bolt-on, in parallel (hold).** django-wiki as its own namespace for *authored lore* only, with
+  `CAN_READ`/`CAN_WRITE` wired to `roles`/clearance and our templates -- the engine and the record
+  layer stay ours. Blocked on 117.1 (Django 6.0 pin or 6.1 support), and it means two content systems
+  and two permission models in one site.
+- **C. Migrate the site engine (not recommended).** Would rewrite the record, revision and permission
+  layers -- behaviour pinned by 107 `spacemarches` test modules and by the walks -- to gain a diff
+  view and a page tree, and it cannot carry the sheet engine, the catalogue, the lifepath, the census
+  or the hex game, which is most of the code.
+
+### 117.6 What would change the recommendation
+
+- The **authored-content surface becoming the product** (a player-facing lore wiki with many pages,
+  search and diffs) rather than the game engine being the product.
+- **Django 6.1 support landing upstream**, which removes the hard block and makes option B cheap to try.
+- A **time-boxed spike that measures rather than migrates**: in a scratch venv pinned to Django 6.0,
+  serve one real dossier as a wiki `Article` and count what had to change -- permission wiring, the
+  templating, the two-domain routing, the intake. If that count is small, this review is wrong and
+  should be corrected in place.
+
+### 117.7 Sequencing note
+
+**Not before the live-server test.** The promotion is pushed and the server has not pulled yet; a
+content-layer migration now would put the first live test on top of a rewrite.
