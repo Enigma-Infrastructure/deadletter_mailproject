@@ -12,6 +12,19 @@
   <script defer src="{% static 'spacemarches/meshnet-embed/meshnet-embed.js' %}" type="module"></script>
 {% endif %}
 <style>
+  {% comment %}
+  The vendored component is sized entirely in rem (26 font-size rules in
+  meshnet-embed.css) and its own :root sets no font-size, so a site-wide text scale inflates it
+  while its box stays put: measured 2026-12-17 at data-sm-scale="112" the root goes 16px -> 18px,
+  the component's first text node 12.16px -> 13.68px, and its content 280px -> 316px inside a box
+  that shrinks 253px -> 246px -- about 70px of horizontal overflow, which is what moved fields off
+  screen. The bundle is byte-fingerprinted against
+  spacemarches/fixtures/meshnet_document_contract.json and cannot be patched, so the page that mounts
+  it declines the root scale instead. The trade is
+  deliberate and visible: this page's own chrome does not scale to the reader's preference. An
+  iframe would lift the trade (its own root); see docs/mesh-app.md section 118.
+  {% endcomment %}
+  html[data-sm-scale] { font-size: 100%; }
   .sheet-embed-field {
     display: flex; flex-wrap: wrap; gap: 0.5rem;
     justify-content: space-between; align-items: baseline;
@@ -21,6 +34,12 @@
   .sheet-embed-field:first-of-type { border-top: 0; }
   .sheet-embed-key { color: var(--sm-on-surface-variant); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.07em; }
   .sheet-embed-mount { min-height: 4rem; }
+  /* A failed mount is said out loud: the fallback below is otherwise indistinguishable from a
+     working component that has not hydrated yet. */
+  .sheet-embed-mount[data-meshnet="failed"]::before {
+    content: "MeshNet's editor could not start on this sheet; the copy below is the server's read of the same document.";
+    display: block; font-size: 0.78rem; color: var(--sm-on-surface-variant);
+  }
   .sheet-embed-mount[data-meshnet="pending"]::before {
     content: "MeshNet's editor mounts here when the bundle is shipped and this reader may edit; the sheet below is the server-rendered copy of exactly what it is given.";
     display: block; font-size: 0.78rem; color: var(--sm-on-surface-variant);

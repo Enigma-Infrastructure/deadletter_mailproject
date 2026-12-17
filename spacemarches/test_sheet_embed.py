@@ -368,6 +368,33 @@ class SheetEmbedPageTests(SheetEmbedTestCase):
         for key in load_contract()["mounts"]["sheet"]["payload_keys"]:
             self.assertIn(key, payload)
 
+    def test_the_page_declines_the_site_text_scale_for_the_component(self):
+        """The vendored component is rem-sized, so a root text scale inflates it (D106).
+
+        Measured in a browser 2026-12-17: at ``data-sm-scale="112"`` the root went 16px -> 18px,
+        the component's first text node 12.16px -> 13.68px, and its content 280px -> 316px inside a
+        box that *shrank* 253px -> 246px -- the fields moving off screen a reader reported. The
+        bundle is byte-fingerprinted and cannot be patched, so the page declines the scale instead.
+
+        A markup pin: it asserts the rule that answers that, not the rendering. The browser
+        measurement it stands for is recorded in docs/mesh-app.md section 118.
+        """
+        self.client.force_login(self.owner)
+        body = self.client.get(self.embed).content.decode("utf-8")
+        self.assertIn("html[data-sm-scale] { font-size: 100%; }", body)
+
+    def test_a_failed_mount_is_announced(self):
+        """The server-rendered fallback looks identical to a component that has not hydrated (D106).
+
+        Measured in a browser 2026-12-17: the sheet bundle sets ``data-meshnet="failed"`` on every
+        sheet page here -- its model wants a ``pointBuy.config`` our documents carry empty -- and
+        the page said nothing, so a dead editor read as a working one. Markup pin, as above.
+        """
+        self.client.force_login(self.owner)
+        body = self.client.get(self.embed).content.decode("utf-8")
+        self.assertIn('.sheet-embed-mount[data-meshnet="failed"]::before', body)
+        self.assertIn("could not start on this sheet", body)
+
     def test_the_page_does_not_ship_template_comment_text(self):
         """`{# #}` does not span lines; a multi-line one renders as visible text."""
         self.client.force_login(self.owner)
