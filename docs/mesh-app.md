@@ -12023,3 +12023,99 @@ testable in a walk -- which is what makes the reported autosave failure decidabl
   ``credentials: same-origin``, so a same-origin iframe keeps the CSRF flow.
 - A **mountable ``config``** (118.4).
 - The **hub's** stats component scale (118.1).
+
+### 119. The sheet is Django's, and the component waits for a config we derive (D107)
+
+Ari's answers, on being shown §118, verbatim:
+
+> PointBuy.Config seems to be a meshapp derived field - is that not something we're working to
+> rebuild in Django?
+
+> If we alter/modify the site to be django-based/plugin driven. Can we fix this to be the eclipse
+> phase sheets?
+
+Both answers say the same thing, and it is a bigger decision than the defect. Two consequences are
+recorded here as the direction of travel, not as open questions:
+
+1. **`pointBuy.config` is a Mesh-app-derived block, and deriving it is part of the rebuild.** So the
+   answer to "the component needs a config we do not have" is *not* to import one from the
+   component's own workspace (`mesh-net`, branch `rework` @ `1bb7e936`) and not to keep carrying an
+   empty one — it is to **derive it in Django from the corpus we already hold** (D108, below). The
+   block is ours to compute; that is what "rebuild the meshapp derived fields" means here.
+2. **The surface is our Eclipse Phase sheet.** A vendored component whose contract we cannot patch —
+   byte-fingerprinted, and pinned by a contract document *we wrote* that never mentioned the field it
+   requires — is not the thing a player should depend on to read their sheet. The server-rendered
+   sheet is already complete (`sheet_render_service.SHEET_FRAGMENTS`: sheet, identity, numbers,
+   skills, reputations, readouts; D101's no-culling rule), and the line editor + erratum door already
+   sit on the same page. That is the surface.
+
+#### 119.1 D107 — the page serves the component only when the document can mount it
+
+Measured 2026-12-17 before the change: every sheet page here shipped 2.9 MB of JavaScript and 300 KB
+of CSS that could not start, behind a fallback that made a dead component look like one that had not
+hydrated yet. §118.3 is the failure; §118.4 is the hypothesis (an empty `pointBuy.config`, which the
+bundle's own model declares as `config: Config.ref`).
+
+`views.py` gains one guard, `_document_can_mount_the_sheet_component(document)`: a document mounts
+the component only if it carries a non-empty `pointBuy.config`. The page's `sheet_embed_assets` is now
+`_sheet_embed_assets_available() and <guard>` — the deployment's bundle *and* a document it can start
+on. Nothing was deleted: the bundle, its static path and the deployment flag are untouched, so the
+moment Django serves a config (D108) the component ships again with no further change here.
+
+**Measured on the surface, after a restart** (`dante/42`, owner, `?after=d107b`):
+
+| before | after |
+|---|---|
+| `meshnet-embed.js` + `.css` served (3 scripts) | **not served** (1 script — the palette) |
+| mount `data-meshnet="failed"`, console `TypeError: Cannot read properties of undefined (reading 'nodes')` | mount `data-meshnet="pending"`, **no console error** |
+| fallback note indistinguishable from an unhydrated working component | *"MeshNet's editor is not attached to this sheet, so the panel below is the server's read of exactly the document it would have been given."* |
+| the server's read present | present, plus the lookup form, the add-a-line form and the per-line editors |
+
+The mount error was also seen failing at a **second** frame in the same bundle —
+`TypeError: Cannot destructure property 'base' of 't' as it is undefined` — on the same page before the
+restart. Two failure points, one cause: the model is handed a document it cannot build. That
+strengthens 118.4's hypothesis without proving it; the proof is D108 producing a config and the mount
+succeeding.
+
+**Pins** (`spacemarches/test_sheet_embed.py`, now **42**): two new behavioural pins —
+`test_a_document_the_component_cannot_mount_does_not_ship_it` (no bundle, mount present, `pending`) and
+`test_a_document_the_component_can_mount_ships_it` (save a document carrying a config, the bundle is
+served again — the second pin exists so this cannot harden into "the embed was retired", which is a
+decision and not a side effect). `test_the_page_loads_the_vendored_component` **asserted the
+superseded rule** (vendored ⇒ served) and was revised in place with a dated note, per the house rule.
+
+#### 119.2 What D107 taught that §118 did not
+
+- **`--noreload` caches Python, not only templates.** §118.5 recorded the template half; the guard
+  above appeared to have no effect at all on a live page until `runserver 8812 --noreload` was
+  restarted. With `--noreload`, *any* server-side change — view, service, template — needs a restart to
+  be observed. It cost a false "the guard did not work" observation, the second time this class of
+  mistake has been made in this lane.
+- **The page has its own horizontal overflow, separate from the component's.** At a 312 px viewport the
+  sheet page measures `scrollWidth` 476; the component's own content stays at 280. That is our chrome,
+  adjacent to this slice, **flagged and not touched**.
+- The 2.9 MB is a real saving for every reader who is not the owner: they have no document and no
+  editor, so they were being served a bundle that could neither mount nor save.
+
+#### 119.3 D108 — deriving `pointBuy.config`, and the same question for the hub
+
+The next slice, in Ari's two answers' direction. What it has to settle, in order:
+
+1. **What the component's model actually requires of `config`** — the bundle is byte-fingerprinted and
+   its mapped model is not readable from this box, so either the mapping source
+   (`packages/point-buy/src/point-buy-model.ts`, `src/mappings/point-buy.ts`) is read where it lives, or
+   we derive a config from our own corpus and let the mount answer for us (a 200 from a mount with a
+   config is the experiment D107's second pin already stages).
+2. **What Django derives it *from*.** The candidates are the corpus we already hold: the aptitude
+   templates (D99 — `aptitude_template` 7 rows), the design packs and their tiers, and the sheet's own
+   stored numbers. The block is a *derived* one, so by D90/D91's rule the answer is our table, not a
+   fixture.
+3. **The same question for the hub's stats readout.** Ari's second answer asks whether the surfaces can
+   be "the eclipse phase sheets" — for the hub that means rendering the stats in Django rather than
+   mounting `meshnet-stats`, which is the same order as §118.1's scale defect: the component is
+   `rem`-sized and the page cannot un-scale it without charging the reader for our own chrome. The
+   hub's version is **left alone until this decision**, not forgotten (it renders today, inflated at
+   a raised text scale, which is a cosmetic defect and not a dead surface).
+
+Until D108 lands, the honest state of the embed is: **present in the deployment, not served, not
+mountable, not relied on.**
