@@ -137,9 +137,11 @@ from .services.character_sync_service import (
     save_generated_character,
     save_unclaimed_character,
     serialize_generated_character,
+    summary_for_export,
     table_design_names,
     update_sheet_profile_fields,
 )
+from .services.character_card_service import card_payload
 from .services.dossier_service import (
     ENTRY_KIND_CHARACTER_CREATION,
     ENTRY_KIND_CHOICES,
@@ -603,6 +605,10 @@ def character_roster(request):
                 "sheet": ch,
                 "pending": pending,
                 "sheet_context": sheet_ctx,
+                # The card is a **format** (D102): the roster is a *morph card*, and says so in one
+                # word. The stored summary is enough for it -- morphs were never culled -- so the
+                # roster costs no document build.
+                "card": card_payload(ch.summary or {}, "morph"),
             }
         )
     return render(
@@ -1525,6 +1531,10 @@ def _dossier_console_context(request, dossier: CharacterDossier, *, by_id: bool)
             # which it means: `sheet_of` queries on purpose, because the reverse accessor
             # can answer with a stale cache (D77).
             "has_sheet": sheet_of(ch) is not None,
+            # The card is a format and the location chooses its kind (D102): a record's character
+            # list is a *morph-and-gear* card. Only a viewer who may read the sheet reaches this
+            # card -- a sealed sheet shows its seal instead.
+            "card": card_payload(summary_for_export(ch), "morph-gear"),
         }
         if primary_sheet is not None and ch.pk == primary_sheet.pk:
             primary_state = item
@@ -2487,7 +2497,15 @@ def _handle_dossier_review(request, dossier: CharacterDossier, *, review_url: st
                 viewer=viewer,
                 protection_type=GeneratedCharacter.PROTECTION_ST_ONLY, note="Section view",
             )
-        sheet_states.append({"sheet": ch, "protection": ch_protection})
+        sheet_states.append(
+            {
+                "sheet": ch,
+                "protection": ch_protection,
+                # The record's review hands the card everything (D102): a review is a sheet, not a
+                # list of one field. A sealed sheet shows its seal instead of the card.
+                "card": card_payload(summary_for_export(ch), "full"),
+            }
+        )
 
     # The SCP bucket: sections, timeline rail and overlays (sealed ones already stripped).
     bucket = bucket_payload(dossier, request, viewer, render=render_markdown_safe)
@@ -3742,7 +3760,10 @@ def character_review_by_id(request, pk: int):
             .order_by("character_name")
         )
 
-    summary = character.summary or {}
+    # The card is a format and the location chooses its kind (D102): the review page hands it
+    # everything. A **locked** record keeps the publication -- the stored summary -- so filling from
+    # the record can never widen what a sealed sheet shows.
+    summary = summary_for_export(character) if protection.get("unlocked") else (character.summary or {})
     statuses = []
     if character.status == GeneratedCharacter.STATUS_COMPLETED:
         statuses.append("Completed")
@@ -3759,6 +3780,7 @@ def character_review_by_id(request, pk: int):
             "dossier": character.dossier,
             "siblings": siblings,
             "summary": summary,
+            "card": card_payload(summary, "full"),
             "rep_scores": summary.get("reputations") or {},
             "rep_items": [{"key": k, "value": v} for k, v in (summary.get("reputations") or {}).items()],
             "notes": character.notes or "",

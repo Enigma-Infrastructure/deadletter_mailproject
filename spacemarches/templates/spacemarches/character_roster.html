@@ -104,12 +104,9 @@
           {% if sheet_context.interest %}
             <span><span class="sm-meta-key">Interest</span> <span class="sm-meta-val">{{ sheet_context.interest }}</span></span>
           {% endif %}
-          {% if ch.summary.morphs %}
-            <span><span class="sm-meta-key">Morph</span> <span class="sm-meta-val">{{ ch.summary.morphs|cleared_value:", " }}</span></span>
-          {% endif %}
-          {% if ch.summary.skill_count %}
-            <span><span class="sm-meta-key">Skills</span> <span class="sm-meta-val">{{ ch.summary.skill_count }}</span></span>
-          {% endif %}
+          {% comment %} The roster is a **morph card** (D102): the format renders whatever it is
+             handed, and this location hands it the morphs. {% endcomment %}
+          {% include "spacemarches/_character_card.html" with card=row.card %}
           <span><span class="sm-meta-key">Updated</span> {{ ch.updated_at|date:"Y-m-d H:i" }}</span>
           {% if ch.completed_at %}
             <span><span class="sm-meta-key">Completed</span> <span class="sm-meta-val">{{ ch.completed_at|date:"Y-m-d H:i" }}</span></span>

@@ -1,0 +1,18 @@
+{% comment %}
+The card format (D102). It renders **every collection it is handed** -- nothing is hardcoded to a
+morph -- and a location chooses what to hand it by naming a card kind. Ari: "I feel like 'card' as a
+format should populate with everything sent to it. And some locations should be 'morph' card, or
+'gear' card, or etc."
+{% endcomment %}
+<article class="sm-card" data-card-kind="{{ card.kind|default:'' }}" style="display: flex; flex-direction: column; gap: 0.35rem;">
+  {% if card.title %}<h3 style="margin: 0; font-size: 0.95rem;">{{ card.title }}</h3>{% endif %}
+  {% if card.subtitle %}<p style="margin: 0; font-size: 0.82rem;" class="text-muted">{{ card.subtitle }}</p>{% endif %}
+  {% for row in card.rows %}
+    <div class="sm-meta-strip">
+      <span class="sm-meta-key">{{ row.label }}</span>
+      <span class="sm-meta-val">{{ row.items|cleared_value:", " }}</span>
+    </div>
+  {% empty %}
+    <div class="sm-meta-strip"><span class="sm-meta-key">Sheet</span><span class="sm-meta-val">Nothing recorded yet</span></div>
+  {% endfor %}
+</article>

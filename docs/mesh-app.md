@@ -11163,3 +11163,114 @@ sheet stats, the document schema and the lifepath bridge.
   `expertTraining` was left **in** (it is a character option, so it shows under its own name). If any
   of those should be visible, the list is in one place and §111.2 names it.
 - **The summaries of the 592 unlinked rows** are unrelated and still unlinked (D98's backfill verb).
+
+## 112. D102 -- the card as a format, and three answers (2026-12-16)
+
+Ari's answers to §111's open questions, taken verbatim:
+
+> **Cards** -- *"Where are the cards? I feel like 'card' as a format should populate with everything
+> sent to it. And some locations should be 'morph' card, or 'gear' card, or etc."*
+>
+> **D94** -- who may write an erratum: *"Anyone who may edit the sheet"*; what it does: *"A new
+> revision of the row."*
+>
+> **Customs** -- *"Built in the app, with a cost."*
+
+### 112.1 Where the cards were
+
+Measured, not remembered -- four locations showed a character's collections, and every one of them
+showed **the morphs and nothing else**:
+
+| # | location | file | before | card kind now |
+|---|---|---|---|---|
+| 1 | **Character roster** -- your own sheets, `/spacemarches/characters/` | `character_roster.html:107` | Morph, and a skill *count* | **morph** |
+| 2 | **Record questionnaire** -- a record's character list, `/spacemarches/dossier/<slug>/questionnaire/` | `dossier_detail.html:76` | Morph, and a skill count | **morph-gear** |
+| 3 | **Record review** -- the record's sheets, `/spacemarches/dossier/<slug>/review/` | `dossier_review.html:85` | Morph, and a skill count | **full** |
+| 4 | **Character review** -- one character's public review, `/spacemarches/character/<pk>/review/` | `character_review.html:65-75` | everything, but written out by hand (D101) | **full** |
+
+A fifth card already existed and is *not* a character card: `_dossier_list_card.html` is the **record**
+card on the dossier list (kind, voice, core answered, sheets), and `_census_question_card.html` and
+`_dossier_question_card.html` are census cards. They are untouched.
+
+### 112.2 The format
+
+`spacemarches/services/character_card_service.py` + `templates/spacemarches/_character_card.html`:
+
+- a card renders **every collection it is handed**, each under that collection's own label, and a
+  collection it is not handed does not appear;
+- a location chooses by naming a **card kind** -- `CARD_KINDS`: `morph`, `gear`, `skills`,
+  `morph-gear`, `full`. A kind that is not a name **raises**, so a typo cannot quietly produce an
+  empty card;
+- **no kind named means every collection** -- D101's rule still holds: show is the default, dropping
+  is the explicit act, and a location that names a kind is making that choice explicitly;
+- a collection nobody has a label for shows **under its own name** rather than being dropped (the
+  format carries D101's rule with it);
+- the summary's identity fields, the aptitude numbers and the flex points are not collections and
+  are not card rows (`NOT_A_COLLECTION`).
+
+### 112.3 The door, not the card
+
+A card never widens what a viewer may read. The record's sheets carry their protection state, and the
+card is rendered only where the sheet is visible; on the character review page the summary is filled
+from the record **only when `protection_state` says the viewer is unlocked**, so a locked sheet keeps
+the publication -- the stored summary -- exactly as before. The fill lives in the **view**, not in the
+template, so a template cannot reach past the door.
+
+### 112.4 The walk, on :8812
+
+| page | what it shows now |
+|---|---|
+| `/spacemarches/characters/` | 16 cards, **morph cards**: "Morphs" 16 times, "Gear" **0** -- the roster's choice |
+| `/spacemarches/dossier/dante/questionnaire/` | the **morph-gear** card: "Morphs" 1, "Gear" 1, "Anonymizer" 1 |
+| `/spacemarches/dossier/curi/review/` | the **full** card: "Morphs" 1, "Skills" 1, "Gear" 0 (Curi carries no gear) |
+| `/spacemarches/character/42/review/` | the **full** card: "Gear" 1, "Anonymizer" 1, "Skills" 2 |
+
+(Dante's *record review* shows no sheet card because his character is not `public_view` -- the
+record's review lists completed, public, claimed sheets on purpose.)
+
+### 112.5 The pins
+
+`spacemarches/test_character_card.py`, **9**: the format renders every collection it is handed, each
+with its own values; a morph card carries only the morphs; a gear card only the gear; the default card
+is everything; an unnamed collection shows under its own name; an unknown kind raises; and the two
+**surfaces** -- the roster's rows (morph, and *no* gear) and the review page (gear, sleights) -- are
+asked what they show.
+
+**Suites:** 9 new, then 143 across the seven modules the change touches (`test_no_culling`,
+`test_character_review`, `test_dossier_review`, `test_dossier_hub`, `test_hub_surface`,
+`test_sheet_render`, `test_substrain_box`) -- green.
+
+### 112.6 D94 -- errata as a timeline step (Ari's answers, now a slice)
+
+Ari answered both questions:
+
+- **Who may write one:** *anyone who may edit the sheet* -- the same door the sheet's own edit
+  rules use (owner, staff, Storyteller), **not** a separate errata role.
+- **What it does:** *a new revision of the row* -- the erratum appends a **new version of that
+  sheet entry**, the sheet reads the newest, and the old version stays inspectable. So the slice is:
+
+  1. a revision model for a sheet entry (the entry, its version, the changed fields, the author, the
+     note, when) -- the same shape as `SheetRevision`, one level down;
+  2. the read path applies the newest revision when it builds the document
+     (`sheet_entry_service.stored_document_of`), so every reader -- the sheet page, the exports, the
+     card -- sees the erratum and none of them has to know it happened;
+  3. a write door that asks the sheet's edit rules and appends a revision rather than editing the
+     row in place;
+  4. pins: the sheet shows the erratum; the **old** value is still readable; a viewer who may not
+     edit the sheet may not write one; an erratum on a line the sheet does not carry is refused.
+
+  The brief is §19; this section is the answer to it. **Not built yet.**
+
+### 112.7 The customs lane (Ari's answer, now a slice)
+
+*"Built in the app, with a cost."* So:
+
+- a **form** in the app writes `Ep2Entry` rows -- the same rows a CSV import writes, so a custom
+  design and an imported design are the same kind of thing;
+- a **cost column** on `Ep2Entry` (a migration) holds the point cost. Today `Ep2Entry` has **no**
+  cost field, so the corpus's `gear_points` column lands nowhere and a custom design could not be
+  priced at all;
+- the cost is what a later budget rule reads -- budget enforcement itself stays out of this slice
+  (it is already on the "deliberately not built" list).
+
+**Not built yet.** The order Ari set stands: the EP pregenerated characters first, then the customs.

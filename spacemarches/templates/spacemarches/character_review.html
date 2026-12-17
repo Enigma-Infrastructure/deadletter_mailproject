@@ -64,17 +64,9 @@
         {% if summary.skills %}<span><strong>Skills:</strong> {{ summary.skills|length }}</span>{% elif summary.skill_count is not None %}<span><strong>Skills:</strong> {{ summary.skill_count }}</span>{% endif %}
         {% if summary.aptitudes %}<span>COG {{ summary.aptitudes.cog|default:"-" }} · INT {{ summary.aptitudes.int|default:"-" }} · REF {{ summary.aptitudes.ref|default:"-" }} · SAV {{ summary.aptitudes.sav|default:"-" }} · SOM {{ summary.aptitudes.som|default:"-" }} · WIL {{ summary.aptitudes.wil|default:"-" }}</span>{% endif %}
       </div>
-      {% if summary.morphs %}<p style="margin: 0.35rem 0 0;"><strong>Morphs:</strong> {{ summary.morphs|cleared_value:", " }}</p>{% endif %}
-      {% if summary.traits %}<p style="margin: 0.35rem 0 0;"><strong>Traits:</strong> {{ summary.traits|cleared_value:", " }}</p>{% endif %}
-      {% if summary.sleights %}<p style="margin: 0.35rem 0 0;"><strong>Sleights:</strong> {{ summary.sleights|cleared_value:", " }}</p>{% endif %}
-      {% comment %} D101: the collections this page was not showing at all -- gear above all, which a
-         character carries most of. {% endcomment %}
-      {% if summary.substrains %}<p style="margin: 0.35rem 0 0;"><strong>Async Powers:</strong> {{ summary.substrains|cleared_value:", " }}</p>{% endif %}
-      {% if summary.skills %}<p style="margin: 0.35rem 0 0;"><strong>Skills:</strong> {{ summary.skills|cleared_value:", " }}</p>{% endif %}
-      {% if summary.gear %}<p style="margin: 0.35rem 0 0;"><strong>Gear:</strong> {{ summary.gear|cleared_value:", " }}</p>{% endif %}
-      {% if summary.skill_packs %}<p style="margin: 0.35rem 0 0;"><strong>Packs:</strong> {% for slot, name in summary.skill_packs.items %}{{ slot|capfirst }}: {{ name }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
-      {% if summary.languages %}<p style="margin: 0.35rem 0 0;"><strong>Languages:</strong> {{ summary.languages|cleared_value:", " }}</p>{% endif %}
-      {% if summary.motivations %}<p style="margin: 0.35rem 0 0;"><strong>Motivations:</strong> {{ summary.motivations|cleared_value:" · " }}</p>{% endif %}
+      {% comment %} D102: the review page is the **full card** -- the format renders every collection
+         it is handed, and this location hands it everything the summary holds. {% endcomment %}
+      {% include "spacemarches/_character_card.html" with card=card %}
     </section>
 
     <section class="sm-panel">
