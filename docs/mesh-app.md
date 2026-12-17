@@ -11464,3 +11464,134 @@ writes a foreign key the readers already read.)
   that carries its own content -- or one of the 26 honest absences. Nothing to do.
 - **A relink on production**: the dev box has been backfilled; the server has not, and it should
   not until the promotion, where the report is worth reading first.
+
+## 115. D104 as built -- the Rep pass (2026-12-17)
+
+D92 named it and left it: *"the seven rep networks arrive **beside** the seven code-keyed rows, not
+in place of them. That reconciliation is the Rep pass, not this slice."* This is that slice.
+
+### 115.1 One network, two rows, two id spaces
+
+D92's own walk measured the defect on a surface. As the sheet's owner, `q=CivicNet` returned two
+designs:
+
+```
+CivicNet  rep-networks  rep    (ep-crb:civicnet)
+c-rep     ep-crb        rep    (ep-crb:rep:hAGEplF9qrTYDJuF)
+```
+
+They are the same seven designs, and the measurement says so:
+
+- the seven **export** rows (`entry_type="rep"`, ids `ep-crb:rep:<hash>`) carry the shipped export's
+  structure in `system` and the network's **text** in `description` (411-685 chars);
+- the seven **corpus** rows (`entry_type="rep-network"`, ids `ep-crb:<slug>`) carry the network's
+  **name**, the page reference (`Eclipse Phase Second Edition p. 307`), and the corpus's own columns
+  under `system["corpus"]` -- and no text at all.
+
+### 115.2 Which row survives is not a preference
+
+**The sixteen premades' documents cite the export's ids.** Measured: 52 citations over the sixteen
+(`rep:ep-crb:vh4iaIPGFV4Sn10l` 15 times, `aY61cLs80Q1OWY4n` 12, `hAGEplF9qrTYDJuF` 7,
+`yBctLyw6J3ZX06zN` 7, `OBj9I0RaPpZFYtPU` 5, `vp9FAkXSuA23p5xD` 3, `YnrG15Al0HPW7wv2` 3), and D72
+made the reference the identity -- *"a row that holds a name instead of a link keeps a stale name
+the day the design is renamed"*. So the export's row is the design the sheets carry; the corpus's
+row is the duplicate, and it gives up its name and its columns and goes away.
+
+### 115.3 The pairing is mechanical, so it is a command and not a table of guesses
+
+**Each export row's own text names exactly one of the seven networks.** Verified for all seven --
+including `x-rep`, whose "Originally created by a now-retired group" names ExploreNet in its body.
+
+```
+manage.py merge_rep_networks
+manage.py merge_rep_networks --apply
+```
+
+Report-only by default, and its report carries the number that matters:
+
+```
+7 corpus row(s) named, 7 export row(s) code-keyed.
+  CivicNet  <-  c-rep (ep-crb:rep:hAGEplF9qrTYDJuF) [ep-crb]  cited by 7 sheet row(s)
+  ExploreNet  <-  x-rep (ep-crb:rep:OBj9I0RaPpZFYtPU) [ep-crb]  cited by 5 sheet row(s)
+  ...
+  The Eye  <-  i-rep (ep-crb:rep:vh4iaIPGFV4Sn10l) [ep-crb]  cited by 15 sheet row(s)
+Report only. 7 pair(s) would merge; nothing was written.
+```
+
+A pair that is not 1:1 -- a name two export rows carry, or an export row two corpus rows name -- is
+**reported and skipped**, never guessed.
+
+What the merge moves: the corpus row's **name**, its **reference**, and its columns
+(`system["corpus"]`) onto the export row, which keeps its id, its text, its `entry_type`, its
+`source` and its `is_custom`. No sheet row moves: the reference a line carries is unchanged.
+
+### 115.4 The measurement, on this box
+
+Before: **14** rows in the `rep` category. After `--apply`: **7**.
+
+```
+rep rows now: 7
+  lookup CivicNet                     -> 1
+  lookup ExploreNet                   -> 1
+  lookup Fame                         -> 4
+  lookup Guanxi                       -> 1
+  lookup Research Network Affiliates  -> 1
+  lookup The Circle-A List            -> 1
+  lookup The Eye                      -> 2
+  rep:ep-crb:vh4iaIPGFV4Sn10l -> The Eye
+  rep:ep-crb:hAGEplF9qrTYDJuF -> CivicNet
+  rep:ep-crb:OBj9I0RaPpZFYtPU -> ExploreNet
+```
+
+The two lookups that still return more than one row are **not** duplicates of the network, and each
+is a different thing:
+
+- `Fame` -> the network, two traits named "Meme Fame", and one trait whose *description* mentions
+  Fame. The two "Meme Fame" rows **are** duplicates of each other (`ep-copt:meme-fame` and
+  `ep-copt:trait:11rA58MyaOmJNJe1`) -- a separate instance of the duplicate-label class, not a rep.
+- `The Eye` -> the network and "Pivo", a character row whose description mentions it. A lookup
+  reads descriptions, which is why D92's walk saw the code-keyed row at all.
+
+### 115.5 The display order keeps the document's own label
+
+Qi's sheet page (character 44), after the merge:
+
+```
+/spacemarches/dossier/qi/sheet/44/  ->  200   {'The Eye': 4, 'i-rep': 1}
+```
+
+"The Eye" four times is the design named from our table. The one "i-rep" is the **document's own
+label**, and D91's order is settled: the document's label -> our table -> nothing. A rename does not
+overwrite what a document said; the design's current name is shown beside it. `resummarise_characters`
+reports 0 characters because D101's `summary_for_export` fills rather than replaces -- a stored value
+is kept, deliberately.
+
+### 115.6 The import rule
+
+`ep2_csv_service.MERGE_BY_NAME` gains `"rep": ""`, so a re-import of the corpus **adopts the merged
+row by name** instead of recreating `ep-crb:civicnet` beside it -- D88's machinery, one category
+further. That is the rule that keeps a re-run idempotent; the command does the same adoption once,
+for the rows already written.
+
+### 115.7 The pins
+
+`spacemarches/test_merge_rep_networks.py`, **10**: the report names the pair and writes nothing;
+`--apply` renames the export row and retires the corpus row; **the surviving row keeps the id the
+sheets cite**; it keeps its own text and takes the corpus's columns; **the catalogue lookup answers
+once** (the surface -- `find_designs`, the function the sheet page's `q` calls, asked before and
+after); a name two export rows carry is reported not guessed at; a corpus row no export row names is
+left alone; the sheet row citing it does not move; the import will adopt the merged row by name; and
+running it twice merges nothing the second time.
+
+**Non-vacuity:** the pairing rule reverted to match the export's *slug* name instead of its text ->
+**6 failures**; `MERGE_BY_NAME` without `"rep"` -> **1 failure**.
+
+**Suites:** 10 new, plus `test_corpus_import` and `test_corpus_three_families` re-run because
+`MERGE_BY_NAME` changed -- **28 green** across the three modules.
+
+### 115.8 What is still open
+
+- **The duplicate-label class** has a live instance: two rows named "Meme Fame" in `ep-copt`. That is
+  the reconciliation §88.6 flagged; it is not a rep and this slice does not touch it.
+- **Production has not been merged.** The server's rows are unmerged; run the report there first, as
+  with every other backfill.

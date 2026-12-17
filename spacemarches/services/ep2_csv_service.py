@@ -374,6 +374,11 @@ def import_csv(user, design_pack, text: str) -> CsvImportResult:
 MERGE_BY_NAME: dict[str, str] = {
     "skill_pack": "skillPackType",  # a Background and a Career may carry the same name
     "exovirus_substrain": "",
+    # D104 (2026-12-17): the Rep pass. The corpus's seven rep networks are the seven codes the
+    # sheets already carry (`ep-crb:rep:<hash>`, cited 52 times by the sixteen premades), so the
+    # import adopts that row by name rather than creating the duplicate `ep-crb:<slug>` beside it.
+    # `merge_rep_networks` performs the same adoption once, for the rows already written.
+    "rep": "",
 }
 
 #: What a merge row keeps from the row it merges onto, when the corpus says nothing. The corpus's
