@@ -12427,3 +12427,69 @@ the pin counts *occurrences*. All of them agree except `lifepath_wizard.html`, w
 
 **State after D109**: the primitives exist and nothing uses them yet — inert CSS, on purpose, because the
 consumer is the next commit rather than a later someday. D109.1 (the roster) → D110 (the vocabulary).
+
+### 124. D110's data half: one vocabulary, and the silent default gone
+
+**The point of the slice** is one sentence: a category reaches its kind through a table, and a category
+with no kind is not quietly turned into a skill. The line it replaces was
+`design_pack_service.py:575`, `KIND_BY_CATEGORY.get(entry.category, SheetEntry.KIND_SKILL)` — an unknown
+category became a *skill*, which is D100's second bug verbatim (a sub-strain arrived as a skill, so an
+async's box produced no rows).
+
+**Landed.** `ContentKind(slug, label, order, sheet_kind)` and `ContentKindAlias(category → kind)`;
+migration **0052** (schema) and **0053** (the seed); `spacemarches/services/content_kind_service.py`
+(`alias_map()`, `sheet_kind_for_category()`, `sheet_kind_choices()`); `find_designs` reads the table and
+returns `kind` **and `kind_label`**; the sheet page's kind select is built from the table in the sheet's
+own order; and a design whose kind is not a sheet line says so on the page instead of offering a line
+that would be wrong.
+
+**The seed** is 14 kinds — **11 a sheet holds a line for** (aptitude, skill, morph, trait, sleight, gear,
+language, motivation, rep, skill_pack, substrain, in the order the select has always presented) and
+**three that are not lines at all** (`actor`, `environment`, `modifier`) — plus **20 aliases**, one per
+`Ep2Entry.category`, so nothing stored changes value. §122's rulings are the aliases:
+`substance`/`misc`/`movement` → gear, `special` → substrain, and `character`/`environment`/`modifier` →
+kinds with no `sheet_kind`.
+
+**Every field has a reader, and three proposed ones were dropped.** Ari's §121 sketch suggested
+`collection`, `visibility`, `may_submit_roles` and a note. None of the four has a reader today, and a
+field nothing reads is the "a probe that writes a store no reader reads returns a null that says
+nothing" trap this FACT already carries — so:
+- **`collection`** waits for D110.1, where `READOUT_FIELDS` and `CARD_COLLECTIONS` become readers of the
+  table. (That slice also has the seam the card and the renderer disagree on: the card calls it `traits`
+  where the document — and the renderer — call it `egoTraits`. The column will hold the **document's**
+  spelling, and each reader keeps its own label.)
+- **`visibility`** waits for a reader. §116.4 measured that the catalogue lookup asks **no visibility
+  question at all**, so a visibility column would be written and never consulted. Closed set means it
+  does not bite yet.
+- **`may_submit_roles`**: the extension point is that kinds are rows, not a permissions column. The
+  customs lane's answer is "any signed-in user" (§116).
+- The note: D110.1, if an editor appears.
+
+**`KIND_BY_CATEGORY` is superseded and unread**, marked in place with a dated pointer to the table. It is
+kept only until the D99/D100 pins' docstrings name the table instead; D110.1 deletes it.
+
+#### 124.1 What the tests caught, and the non-vacuity
+
+**A real failure, not a synthetic one.** The first run failed because the edit that replaced
+`find_designs`' caller left the **comprehension's brackets** around `sheet_kind_choices()` in `views.py`,
+so `sheet_kinds` was a list containing a list: the select rendered **one empty option** instead of
+eleven. The page test (`options.count("<option") == 11`) found it before the commit. That is the
+second time in this lane that a page-level assertion caught an edit a `py_compile` could not.
+
+**Non-vacuity, deliberately shown:**
+- The completeness pin: a temporary `CATEGORY_CHOICES` with one extra value and no alias beside it →
+  `test_every_category_has_an_alias` fails. (§122 makes this the enforcement of the closed set: a new
+  category cannot land without a decision.)
+- `test_an_unknown_category_is_not_a_skill`: the previous behaviour is quoted in the pin — the default
+  **was** the bug, and the assertion is the absence of a substitute.
+- The page test: the bracket bug **was** the failure, above.
+
+**Counts**: `spacemarches/test_content_kind.py` **9**; with the modules that touch the lookup and the page
+(`test_aptitude_template_apply`, `test_corpus_three_families`, `test_merge_rep_networks`,
+`test_substrain_box`, `test_sheet_embed`, `test_display_consistency`) → **87 tests, OK**. Migration head
+**0053**. The dev DB was migrated so the table is populated for a walk; the page itself was asserted
+through the real view and template rather than by browser, because nothing in this slice is client-side.
+
+**Next**: D110.1 (`READOUT_FIELDS` and `CARD_COLLECTIONS` read the table, `collection` lands, the
+`traits`/`egoTraits` spelling settled, `KIND_BY_CATEGORY` deleted) → then the merge lanes, one class at a
+time, report-first.
