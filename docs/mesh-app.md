@@ -12795,7 +12795,19 @@ alias — 0 stored sheet lines reference a sub-strain today — which is why the
 **§129.4 — the article lane refuses, and the refusal is the honest answer.** All five pairs are
 refused: both rows state a description and they differ. They are not complementary halves — that was
 §122.1's finding for `substance` — but **one text at two lengths**: `Beast` and `Haunter` are exact
-prefixes (593/188 and 921/474 chars), `Stranger` and `Xenomorph` agree until char 319 and 365. So the
+prefixes (593/188 and 921/474 chars), `Stranger` and `Xenomorph` agree until char 319 and 365.
+
+> **Wrong in place, 2026-12-19 (§130.2):** "one text at two lengths" does not hold for three of the
+> five. Measured against the *clean* text (`corpus_text`, §130.2), the survivor's text is a prefix of the
+> corpus's for `Beast` and `Haunter` only; for `Architect`, `Stranger` and `Xenomorph` the two agree until
+> char **216**, **136** and **365** and then diverge — so the survivor's text is a *variant*, not a
+> truncation. The refusal itself was right; the description of it was wrong, and the description is what a
+> reader would have used to decide with. The "319" was measured against a flattened copy of the corpus
+> text in which a `<span>` had split a word ("Y our infection").
+>
+> **And the question has since been answered** (§130.1): Ari ruled, verbatim, **"The corpus text wins."**
+> The lane therefore no longer refuses these five on the text question, and the sentence above -- that the
+> merge still refuses and which text is *the design* is a ruling to take -- is now stale for this lane. So the
 report prints that shape next to the refusal, because "both state a description" is not enough for a
 person to decide with, and the merge still refuses: the compendium is the content authority, so which of
 two long texts is *the design* is a ruling to take, not a rule to apply. **5 of 11 pairs across the two
@@ -12816,3 +12828,43 @@ write path; `manage.py check` clean; `makemigrations --check` "No changes detect
 the dev DB** (2,914 `Ep2Entry`, 0 `Ep2EntryAlias`). The `stub` lane needs one word to run (Ari's `--apply`);
 the `article` lane needs the text ruling in §129.4 first. After that, **D112** — the `substance`
 brief, which now has the alias table it needs and the same text question to answer twice over.
+
+## §130 — D111.2 as built: the text ruling, and the stub lane applied (2026-12-19)
+
+**§130.1 — the ruling, and it is implemented as a ruling.** Ari's answer, verbatim: **"The corpus text
+wins."** So `entry_alias_service` grew a `text_rule`, and `TEXT_RULES` in the command gives the `article`
+lane `"corpus"` and the `stub` lane `"keep"`. It is deliberately *not* a rule in the service: it applies
+only when the two texts are demonstrably **one text** (`one_text` — their first 40 normalised characters
+agree), because a ruling about which of one text's variants wins is not a ruling about which of two designs
+is real. So:
+
+* two variants of one text → the corpus's text becomes the design's text, and the text the survivor
+  stated is kept under `system["supersededDescription"]`, so the ruling is reversible and nothing is
+  destroyed;
+* two designs → still **refused**, exactly as before.
+
+**§130.2 — the measurement that corrected §129.4.** The corpus's text is stored twice: flattened into
+`description` and as HTML under `system["description"]`. The flattening can break a word — `<p>Y<span
+class="fontstyle0">our infection` flattens to "Y our infection" — so `corpus_text()` prefers the HTML copy and
+the comparison is made against the cleaner one. Measured on all five pairs that way: `Beast` and `Haunter`
+are prefixes of one another (588/188 and 915/474 chars), and `Architect`, `Stranger` and `Xenomorph` agree
+until char **216**, **136** and **365** and then diverge (978/577, 815/357, 1409/1000). So they are **two
+variants of one text**, not one text at two lengths — which is the correction now standing in §129.4.
+
+**§130.3 — the stub lane applied to the dev DB** (Ari's word, 2026-12-19): **11 pairs merged, 0
+skipped**; 2,914 `Ep2Entry` → **2,903**, `Ep2EntryAlias` **0 → 11**, every alias resolving to its survivor,
+and a re-run reporting **0 pairs** (the pair no longer exists — D111's honest statement, now measured).
+The invariant D103 established holds: **all sixteen premade characters' document digests are identical
+before and after** (`d111_2_digests.py`; `premade:dante` `270c4d5a5c828e7f` on both sides), because a merge
+changes the *link*, not the content any sheet serves.
+
+**§130.4 — the drills.** `one_text` forced to always be true fails the safety pin (two designs would
+merge); forced to always be false fails the ruling pin (the corpus's text would not win). Restored
+byte-identical (`cmp`) both times, the module green after each.
+
+**§130.5 — what is left in this lane.** The `article` lane's five pairs are now **applicable** — they
+were refused only on the text question, and that question has an answer — so `merge_design_pairs --rule
+article --apply` is one word away, and it will change five designs' text and move five ids into the alias
+table. It has **not** been applied to the dev DB: Ari's word covered the stub lane's apply, and a lane is
+applied on its own word. After that, **D112** — the `substance` brief, which has the same text question to
+answer once more, now with the alias table and the text rule already in place.
