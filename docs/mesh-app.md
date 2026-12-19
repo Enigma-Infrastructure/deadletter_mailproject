@@ -12763,3 +12763,56 @@ merge has been applied). **Next: D111.1**, the command that uses this —
 `manage.py merge_design_pairs --rule {stub,article} [--apply]`, report-first, whose pairing rules per
 class are written down in §127.8, and then D112, the `substance` brief that needs this table to exist
 before it can describe a merge anyone can perform.
+
+## §129 — D111.1 as built: `merge_design_pairs` (2026-12-19)
+
+`manage.py merge_design_pairs --rule {stub,article} [--apply] [--limit N]`. The report always prints;
+`--apply` writes; a pair the rules cannot decide is listed under **refusals** and never merged —
+`entry_alias_service.refusals` is asked by both paths, so a report cannot promise a merge the apply would
+refuse (D92.1's lesson, which is a rule in this lane now).
+
+**§129.1 — the rules, measured before they were coded and again by the report.**
+
+| rule | what pairs | this box | refused |
+|---|---|---|---|
+| `stub` | same pack, same name, exactly two rows, one stating nothing (`entry_type` blank, `system` empty) | **11**, all in `weapon-accessories` | 0 |
+| `article` | a `special` row against an `exovirus_substrain` row whose names differ only by a leading article | **5**, 5 of 5 | **5** |
+
+**§129.2 — the survivor is mechanical, not a name list.** Ari's ruling is *"the Django sided row
+should take priority"* (§127.8), and that turns out to be exactly an id shape: our lane writes
+`ep-crb:<slug>` and `ep-crb:<type>:<key>`, while the other side of both lanes here is a **bare key** —
+which is precisely what a document's uid carries as its third segment. So `ours()` is
+`len(parts) in (2, 3) and parts[0] == "ep-crb"`, and the losing id becomes an `Ep2EntryAlias`.
+
+**§129.3 — what the documents actually state, which is what the alias is for.** The premade
+fixture's `pointBuy.substrains` box carries `exovirusSubstrain:ep-crb:CDptVOs010Jfdrpi` — `type:pack:key`
+with the **corpus** row's id as its third segment. `_candidate_keys` reduces that reference to the bare
+key `CDptVOs010Jfdrpi`, which after the merge is an alias of our sub-strain row, so **hex's and whisper's
+own spelling keeps resolving**. Nothing in the merge would have been *observed* to break without the
+alias — 0 stored sheet lines reference a sub-strain today — which is why the pins ask
+`resolve_entry` on the document's spelling rather than on the row's id.
+
+**§129.4 — the article lane refuses, and the refusal is the honest answer.** All five pairs are
+refused: both rows state a description and they differ. They are not complementary halves — that was
+§122.1's finding for `substance` — but **one text at two lengths**: `Beast` and `Haunter` are exact
+prefixes (593/188 and 921/474 chars), `Stranger` and `Xenomorph` agree until char 319 and 365. So the
+report prints that shape next to the refusal, because "both state a description" is not enough for a
+person to decide with, and the merge still refuses: the compendium is the content authority, so which of
+two long texts is *the design* is a ruling to take, not a rule to apply. **5 of 11 pairs across the two
+lanes are therefore reportable but not applicable**, and that is the state of the lane.
+
+**§129.5 — the drill.** Making `ours()` stop recognising our spelling fails **8 of the 10 pins**,
+in both lanes — the stub rule then finds one pair and refuses it, and the article rule refuses all five
+— so the pins are testing the rules rather than the plumbing. Restored byte-identical (`cmp`).
+
+**§129.6 — two harness errors of mine.** `--apply` is a flag, so `call_command` wants `apply=True`,
+not the string `"apply"` (which argparse rejects). And a `SheetEntry` cannot be created without its
+`sheet`, so the citation pin builds an owner, a character, a dossier and a sheet the way
+`test_relink_command` does. Both are recorded because both are the same shape as the trap that has now
+fired twelve times: a test harness is an instrument too.
+
+**§129.7 — the state.** 109 tests green across the eight modules that touch the resolver and the
+write path; `manage.py check` clean; `makemigrations --check` "No changes detected"; **nothing applied to
+the dev DB** (2,914 `Ep2Entry`, 0 `Ep2EntryAlias`). The `stub` lane needs one word to run (Ari's `--apply`);
+the `article` lane needs the text ruling in §129.4 first. After that, **D112** — the `substance`
+brief, which now has the alias table it needs and the same text question to answer twice over.
