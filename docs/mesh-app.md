@@ -12363,3 +12363,19 @@ vocabulary and the table, seeded with the rulings above) → **the merge lanes**
 class at a time, because each merge needs the kind it merges *into* to exist first. D110's own
 acceptance criteria are unchanged: the seed reproduces the six lists exactly, and an unknown category
 **raises** instead of becoming a skill.
+
+#### 122.5 The two calls Ari made (2026-12-17), and §122.4 closed
+
+- **`movement` (21 rows) → gear.** It is morph ware bought with points, and it merges toward the gear
+  family like the rest of a morph's equipment. Symmetrical with the substance ruling, it wants the same
+  treatment as a **subtype marker** ("is a movement system") rather than a kind of its own — which means
+  the marker is a general facility, not a substance special case.
+- **Actor Type → a field on the record/dossier**, beside `RECORD_KIND_CHOICES`. It answers what a
+  document's actor is (character, creature, drone, AI), which is the record's question and not a
+  design's, so `character`'s 70 rows need no `sheet_kind` and no `ContentKind` row of their own. The
+  finer vocabulary comes from the Foundry EP2e framing Ari points at, which is not on this box — so the
+  field lands with the framing read where it lives, not guessed here.
+
+Still open, and the only §121.2 items left: **the order the 11 kinds present in** on a sheet, and
+**whether every kind is a sheet collection** (the seven rulings settle it for those categories — most
+are compendium-only — but not for the 11 existing kinds).
