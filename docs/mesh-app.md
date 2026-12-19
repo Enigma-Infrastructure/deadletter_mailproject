@@ -12551,3 +12551,48 @@ migrations, which is why patching a migration is a real drill and patching a sav
 clean; `makemigrations --check` "No changes detected"; dev DB migrated to head **0055** with 11 named
 collections. Next: **D110.2** (`LINE_FIELDS` derived), then the merge lanes (report-first, `--apply` per
 class on Ari's word), then **D109.1** (the roster onto the primitives).
+
+
+## §126 — D110.2 as built: the write path reads the vocabulary (2026-12-19)
+
+`sheet_entry_service.LINE_FIELDS` -- kind → the document field a line of that kind lives in -- was a
+literal of eleven pairs and the last list beside `ContentKind` that could disagree with it. It is
+`content_kind_service.line_fields()` now, and `kind_by_collection()` is the same rows read the other way.
+A kind carrying **both** a line kind and a collection *is* one of these pairs, which is the invariant the
+whole vocabulary was for: a kind cannot be readable on one surface and invisible on another.
+
+**§126.1 — why it came second.** It is the map a *stored* line's document field comes from, so it
+is the write path, and D110.1's rule was one mutation at a time. The order also had a side effect worth
+having: for one slice the literal and the table were both live and a pin asserted they agreed
+(`content_kind_reproduces_the_eleven_pairs` began as that drift check), so the derivation landed with the
+old behaviour already pinned rather than after it.
+
+**§126.2 — the shape of the derivation.** One queryset answers both questions:
+`ContentKind.objects.exclude(sheet_kind="").exclude(collection="")` is the set of sheet lines. Five call
+sites: `_readouts` and `rebuild_document` hold the result once for their loops; `_hand_row` asks inline,
+because it already rebuilds a whole document; and the two remaining uses are the inverse map. The
+`LINE_FIELDS` import in `sheet_embed_service` and the literal inverse in `test_premade_characters` are both
+gone, so no module holds a copy of the map at all. It is a **query, not a constant** -- every function that
+reads it per row asks once and holds it.
+
+**§126.3 — the pin, and why its expectation stays literal.** `test_the_vocabulary_reproduces_the_eleven_pairs`
+asserts against the eleven spellings written out, not against a value derived the way the code derives it.
+The distinction is the whole assertion: an expectation read from the same rows would agree with the code
+whatever the rows said. Written down, the eleven spellings are checkable against the **documents**, which is
+where they came from (`egoTraits`, `skillPacks`, `substrains`).
+
+**§126.4 — the drill, and the first time the surface failed with the pin.** Misspelling `morphs` as
+`morph` in migration 0055 fails **3** pins and **5** tests in `test_premade_characters` with **errors** --
+the premade fixture's round-trip and the seed both break, because the writer then names a field no document
+has. That is the shape of evidence this lane wanted: not "the pin noticed" but "the sheet stopped working".
+Dropping the `gear` pair fails **3** pins, one naming the collection that reached no section
+(`'gear' not found in {...}`) and one printing the diff, and the card's label silently reverts to a
+titlecased guess (`'Gear' != ''`). The migration was restored byte-identical between runs (`cmp`); the test
+database is built from migrations, so patching a migration is a real drill and patching a saved row is not.
+
+**§126.5 — the state.** 141 tests green across the eleven modules that touch the write path;
+`manage.py check` clean; `makemigrations --check` "No changes detected". The vocabulary now has one writer
+and one reader table: `ContentKind` rows carry the kind, the collection, the heading and the order, and
+`design_pack_service` no longer holds a category map at all. Next: the **merge lanes** -- `substance` and
+`movement` and `misc` → gear, `special` → sub-strain -- report-first, one command with a per-class
+pairing rule, `--apply` per class on Ari's word (§122/§122.5).
