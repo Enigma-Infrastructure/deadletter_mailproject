@@ -12379,3 +12379,51 @@ acceptance criteria are unchanged: the seed reproduces the six lists exactly, an
 Still open, and the only §121.2 items left: **the order the 11 kinds present in** on a sheet, and
 **whether every kind is a sheet collection** (the seven rulings settle it for those categories — most
 are compendium-only — but not for the 11 existing kinds).
+
+### 123. D109 landed: the primitives and the ratchet (roster migration moves to D109.1)
+
+**What landed.** `spacemarches-theme.css` gains a display-primitives section: the layout verbs
+(`sm-row`, `sm-row--between`/`--wrap`/`--top`, `sm-stack`, `sm-flush`, `sm-flush-top`), a **gap scale**
+of eight measured steps (`--sm-gap-1` 0.35rem … `--sm-gap-8` 0.85rem, composed as
+`sm-row--wrap sm-gap-2` rather than a class per combination), the **five text sizes the tree actually
+writes** (`--sm-text-2xs` 0.72rem … `--sm-text-lg` 0.85rem), and the two small-control paddings plus
+`sm-dim` and `sm-clickable`.
+
+**The values are the measured ones, deliberately not consolidated.** Five text sizes and eight gaps
+exist in the templates; naming them keeps every migrated surface rendering *identically*. Collapsing
+two of them is a visible change, and a visible change gets its own decision rather than riding in on a
+refactor.
+
+**The ratchet** — `spacemarches/test_display_consistency.py`, 2 tests:
+
+1. `test_the_inline_style_debt_does_not_grow` — the tree may not carry more inline `style` attributes
+   than the **1,432** measured at D109. Non-vacuity run: one `style="color: red"` added to
+   `_rail_line.html` → *"1433 not less than or equal to 1432"*, and the failure names the worst
+   offenders (`character_roster.html` 126, `_sheet_sync_panel.html` 93, `census_detail.html` 93,
+   `lifepath_wizard.html` 89, `_dossier_question_card.html` 73). The file was restored byte-identically
+   (`git diff` empty).
+2. `test_a_migrated_template_carries_no_hand_written_style` — one entry per migrated template, and it
+   may carry no inline `style` that does not use a token. **`MIGRATED` is empty at D109 on purpose**;
+   D109.1 adds `character_roster.html`. The loop is left visible in the file rather than replaced by an
+   assertion on a literal, so the next slice is one line and no thought.
+
+The check reads the template **files**, not a rendered page: an inline attribute is a property of the
+source, and a render-based count would lie whenever a branch did not happen to render.
+
+#### 123.1 Why the roster migration is D109.1 and not this commit
+
+§120 assumed the roster's 126 inline styles were mostly repetitive. Measured properly — by whole
+attribute value, not by declaration — they are **126 attributes spanning 54 distinct values**, and the
+distinct ones are one-off flex and grid compositions (`display: flex; flex-wrap: wrap; justify-content:
+space-between; align-items: flex-end; gap: 0.75rem; margin-bottom: 1.15rem`, five
+`grid-template-columns` variants, eight gap values). Migrating that is a **design act** — deciding which
+of 54 compositions are the same intent — and doing it by string substitution would mean 54 new classes,
+which is the same debt with different names. So D109.1 lands the intent-grouped map (compose the verbs
+with the gap scale, one class per intent) and adds its name to `MIGRATED` in the same commit.
+
+**Correction to §120's table**: the per-file figures there came from `grep -rc`, which counts *lines*;
+the pin counts *occurrences*. All of them agree except `lifepath_wizard.html`, which is **89** and not
+85. The total (1,432) was an occurrence count and is unchanged.
+
+**State after D109**: the primitives exist and nothing uses them yet — inert CSS, on purpose, because the
+consumer is the next commit rather than a later someday. D109.1 (the roster) → D110 (the vocabulary).
