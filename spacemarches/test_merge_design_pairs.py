@@ -164,19 +164,40 @@ class ArticleRuleTests(TestCase):
         self.assertEqual(resolve_entry(stated), self.sub, "the document's own spelling must survive")
         self.assertEqual(resolve_entry("4x2zB4cTZd8gw1yN"), self.sub)
 
-    def test_two_differing_texts_are_reported_with_their_shape_and_not_merged(self):
+    def test_two_variants_of_one_text_take_the_corpus_text_and_keep_the_other(self):
+        """Ari's ruling (2026-12-19): the corpus's text is the design. The other text is kept, not lost."""
+        Ep2Entry.objects.all().delete()
+        corpus = row("4x2zB4cTZd8gw1yN", name="Architect", pack="psi-sub-strains", entry_type="psi",
+                     category=Ep2Entry.CATEGORY_SPECIAL,
+                     description="Your infection is a ravenous, bloodthirsty monster, yearning to break free.")
+        ours = row("ep-crb:exovirusSubstrain:lsNJB6Qdq1yK3jm8", name="The Architect",
+                   pack="psi-substrains", entry_type="psi-substrain",
+                   category=Ep2Entry.CATEGORY_EXOVIRUS_SUBSTRAIN,
+                   description="Your infection is a ravenous, bloodthirsty monster, yearning.")
+        ours_own_text = ours.description
+        text = report("article")
+        self.assertIn("1 pair(s), 0 refused", text)
+        self.assertIn("the corpus's text wins", text)
+        self.assertIn("survivor 61 chars, corpus 75 chars", text)
+        applied = report("article", apply=True)
+        self.assertIn("merged 1 pair(s), skipped 0", applied)
+        survivor = Ep2Entry.objects.get(pk=ours.pk)
+        self.assertEqual(survivor.description, corpus.description)
+        self.assertEqual(survivor.system["supersededDescription"], ours_own_text)
+        self.assertEqual(resolve_entry("4x2zB4cTZd8gw1yN"), survivor)
+
+    def test_two_designs_that_share_no_opening_are_still_refused(self):
+        """The ruling is about which of one text's variants wins; two designs still stop."""
         Ep2Entry.objects.all().delete()
         row("4x2zB4cTZd8gw1yN", name="Architect", pack="psi-sub-strains", entry_type="psi",
             category=Ep2Entry.CATEGORY_SPECIAL,
-            description="Your infection is a ravenous, bloodthirsty monster, yearning to break free.")
+            description="A cold intelligence watches from behind your eyes.")
         row("ep-crb:exovirusSubstrain:lsNJB6Qdq1yK3jm8", name="The Architect", pack="psi-substrains",
             entry_type="psi-substrain", category=Ep2Entry.CATEGORY_EXOVIRUS_SUBSTRAIN,
-            description="Your infection is a ravenous, bloodthirsty monster, yearning to break free."
-                        " You struggle to keep it in check.")
+            description="Your infection is a ravenous, bloodthirsty monster.")
         text = report("article")
         self.assertIn("REFUSED", text)
         self.assertIn("a person picks which text", text)
-        self.assertIn("the shorter is a prefix of the longer", text)
         applied = report("article", apply=True)
         self.assertIn("merged 0 pair(s), skipped 1", applied)
         self.assertEqual(Ep2Entry.objects.count(), 2)

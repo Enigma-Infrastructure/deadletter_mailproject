@@ -25,13 +25,17 @@ from collections import Counter, defaultdict
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
-from django.utils.html import strip_tags
 
 from spacemarches.models import Ep2Entry, SheetEntry
-from spacemarches.services.entry_alias_service import merge_pair, refusals
+from spacemarches.services.entry_alias_service import SUPERSEDED_KEY, corpus_text, merge_pair, refusals
 from spacemarches.services.sheet_entry_service import _candidate_keys
 
 RULES = ("article", "stub")
+
+#: Which side's text wins, per lane. `keep` refuses a pair whose two texts differ; `corpus` is the
+#: ruling of 2026-12-19 -- "the corpus text wins" -- and it applies only where the two texts are
+#: demonstrably one text.
+TEXT_RULES = {"article": "corpus", "stub": "keep"}
 
 #: The played kinds are the ones a document names a design by, and the only shape our lane writes.
 OUR_PREFIX = "ep-crb:"
@@ -63,25 +67,30 @@ def references_for(row: Ep2Entry, counter: Counter) -> int:
 
 
 def text_shape(loser: Ep2Entry, survivor: Ep2Entry) -> str:
-    """How the two descriptions sit together, so a refusal can be judged in one line.
+    """How the two texts sit together, so a ruling can be judged in one line.
 
-    Measured 2026-12-19 on the sub-strains: the corpus text and our row's text open identically and part
-    later -- 'Beast' and 'Haunter' are exact prefixes, 'Stranger' and 'Xenomorph' diverge at char 319 and
-    365 -- so "both rows state a description" is not enough to decide a refusal with. The report states
-    the lengths and the point of divergence, and the merge still refuses: the compendium is the content
-    authority, so which of two long texts is *the design* is a person's call and not a rule's.
+    Measured 2026-12-19: the corpus's text and our row's text are **two variants of one text** -- the same
+    opening, then they part. 'Beast' and 'Haunter' are prefixes of one another; 'Architect', 'Stranger'
+    and 'Xenomorph' agree for 319, 319 and 365 characters and then differ. So this is neither a truncation
+    nor two different designs: it is one text written twice, which is why the ruling (2026-12-19) can be
+    "the corpus's text wins" rather than a refusal.
+
+    Corrected in place 2026-12-19: the section 129.4 wording called this "one text at two lengths", and
+    for three of the five the survivor's text is **not** a contiguous prefix of the corpus's -- it is a
+    variant that agrees for a while and then diverges.
     """
-    mine = " ".join(strip_tags(str(survivor.description or "")).split())
-    theirs = " ".join(strip_tags(str(loser.description or "")).split())
+    mine = " ".join(str(survivor.description or "").split())
+    theirs = corpus_text(loser)
     if not (mine and theirs):
         return ""
-    shorter, longer = (mine, theirs) if len(mine) <= len(theirs) else (theirs, mine)
-    if longer.startswith(shorter):
-        how = "the shorter is a prefix of the longer"
+    if theirs.startswith(mine):
+        how = "the survivor's text is a prefix of the corpus's"
+    elif mine.startswith(theirs):
+        how = "the corpus's text is a prefix of the survivor's"
     else:
         at = next((index for index in range(min(len(mine), len(theirs))) if mine[index] != theirs[index]), 0)
         how = "the same text until char %d" % at
-    return "survivor %d chars, merged %d chars, %s" % (len(mine), len(theirs), how)
+    return "survivor %d chars, corpus %d chars, %s" % (len(mine), len(theirs), how)
 
 
 def describe(row: Ep2Entry) -> str:
@@ -90,19 +99,20 @@ def describe(row: Ep2Entry) -> str:
         row.entry_id, row.entry_type or "no entry_type", ", ".join(system) or "none")
 
 
-def _pair(pack, name, loser, survivor, aliases, counters):
+def _pair(pack, name, loser, survivor, aliases, counters, text_rule="keep"):
     return {
         "pack": pack,
         "name": name,
         "loser": loser,
         "survivor": survivor,
         "aliases": aliases,
-        "refusals": refusals(loser, survivor),
+        "text_rule": text_rule,
+        "refusals": refusals(loser, survivor, text_rule=text_rule),
         "cites": (references_for(loser, counters), references_for(survivor, counters)),
     }
 
 
-def stub_pairs(counters) -> tuple[list[dict], list[dict]]:
+def stub_pairs(counters, text_rule="keep") -> tuple[list[dict], list[dict]]:
     """Same pack, same name, exactly two rows, one of them stating nothing."""
     groups: dict[tuple, list] = defaultdict(list)
     for row in Ep2Entry.objects.select_related("design_pack").all():
@@ -128,11 +138,11 @@ def stub_pairs(counters) -> tuple[list[dict], list[dict]]:
                 "reason": "the survivor our lane owns states nothing; the other row states the design",
             })
             continue
-        pairs.append(_pair(pack, name, stub, other, [stub.entry_id], counters))
+        pairs.append(_pair(pack, name, stub, other, [stub.entry_id], counters, text_rule=text_rule))
     return pairs, refused
 
 
-def article_pairs(counters) -> tuple[list[dict], list[dict]]:
+def article_pairs(counters, text_rule="corpus") -> tuple[list[dict], list[dict]]:
     """A `special` row against the sub-strain whose name differs only by a leading article."""
     index: dict[str, list] = defaultdict(list)
     for row in Ep2Entry.objects.filter(category=Ep2Entry.CATEGORY_EXOVIRUS_SUBSTRAIN):
@@ -158,7 +168,7 @@ def article_pairs(counters) -> tuple[list[dict], list[dict]]:
         # The id a document states is `type:pack:key` with the *corpus* key as its third segment, and
         # `_candidate_keys` reduces that to exactly this bare key -- so the alias is what keeps
         # `exovirusSubstrain:ep-crb:<key>` resolving after the merge.
-        pairs.append(_pair(row.pack, row.name, row, survivor, [row.entry_id], counters))
+        pairs.append(_pair(row.pack, row.name, row, survivor, [row.entry_id], counters, text_rule=text_rule))
     return pairs, refused
 
 
@@ -178,8 +188,9 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         rule = options["rule"]
+        text_rule = TEXT_RULES[rule]
         counters = Counter(SheetEntry.objects.exclude(reference="").values_list("reference", flat=True))
-        pairs, refused = FINDERS[rule](counters)
+        pairs, refused = FINDERS[rule](counters, text_rule)
         if options["limit"]:
             pairs = pairs[: options["limit"]]
 
@@ -194,6 +205,9 @@ class Command(BaseCommand):
             shape = text_shape(pair["loser"], pair["survivor"])
             if shape:
                 self.stdout.write("       text      %s" % shape)
+            if pair["text_rule"] == "corpus" and not pair["refusals"]:
+                self.stdout.write("       text rule the corpus's text wins; the survivor's is kept under system[%r]"
+                                  % SUPERSEDED_KEY)
             if pair["refusals"]:
                 self.stdout.write("       REFUSED   %s" % "; ".join(pair["refusals"]))
         for entry in refused:
@@ -215,7 +229,7 @@ class Command(BaseCommand):
             try:
                 with transaction.atomic():
                     merge_pair(pair["loser"], pair["survivor"], note=note,
-                               extra_aliases=pair["aliases"][1:])
+                               extra_aliases=pair["aliases"][1:], text_rule=pair["text_rule"])
             except ValueError as error:
                 raise CommandError("the pair stopped after the report: %s" % error)
             merged += 1
