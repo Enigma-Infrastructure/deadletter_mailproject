@@ -12672,3 +12672,94 @@ does the twin survive and take the stub's id as an alias? The stub's bare key is
 and the twin's `ep-crb:<slug>` is ours, so this is the D90 two-id-spaces question again, in one pack.
 (2) Is `substance` left alone (recommended: its three rows read as gear already, and consolidating them
 needs an `entry_type` ruling), or is it taken up as its own brief?
+
+#### 127.8 Ari's two decisions (2026-12-19), and the rule they imply
+
+Asked on §127.7 with the measurement in hand, and answered:
+
+> **On the misc survivor:** *"The Django sided row should take priority. And what is building better
+> for long term infrastructure."*
+>
+> **On substance:** *"Take it up as its own brief."*
+
+**The pairing rules, written down before the code.** Both rules pair on a normalized name (case, spacing,
+a leading article) **and** on the pair being exactly 1:1; a pair that is not 1:1 is **reported and never
+guessed**, which is D104's rule. The survivor, per the first answer, is the row **our lane owns**:
+
+| rule | the two sides | survivor | becomes an alias |
+|---|---|---|---|
+| `stub` (`misc`, 11) | a bare-key row with `entry_type=""` and empty `system` — vs — `ep-crb:<slug>` in the same pack with `entry_type=weapon-accessory` | the **`ep-crb:<slug>`** row (ours: it is the id our import writes, in the pack we ship) | the bare key |
+| `article` (`special`, 5) | a bare-key corpus row (`source=bubz-ep2e`, pack `psi-sub-strains`) — vs — `ep-crb:exovirusSubstrain:<key>` (`category=exovirus_substrain`, pack `psi-substrains`) | the **`exovirus_substrain`** row (it states `system`, it is the category the vocabulary maps to the Sub-strain kind, and it is in the shipped pack) | the corpus row's key, **with "The" and without** |
+
+**127.8.1 — what "better long term infrastructure" buys, and it is a table, not a JSON key.** The
+obvious cheap form — write the losing id into the survivor's `system["aliases"]` — would have made the
+id addressable only to a reader that already knows the key, which is not addressable. So the losing id
+gets a row: **`Ep2EntryAlias(entry FK, alias unique, note, created_at)`**, migration **0056**, consulted by
+the resolver. `resolve_entries` already insists that a reference answers with **exactly one** entry across
+the whole candidate set; an alias joins that candidate set, so it can add a link and never a guess — the
+same property D98's fourth spelling was built on. The merge becomes **reversible** (a deleted row is not),
+and the next lane that has three id spaces for one design (`substance`) has somewhere to put two of them.
+
+**127.8.2 — what the merge keeps.** Both texts, always: the corpus's `description` and the export's
+`system` are complementary, which §122.1 measured and §127.4 re-confirmed. So the survivor gains the
+loser's description when its own is empty, gains the loser's `system` keys it lacks, and records the
+loser's id as an alias. Nothing is deleted except the loser's row.
+
+**127.8.3 — the command, and how it is proved.** `manage.py merge_design_pairs --rule {stub,article}
+[--apply]`, report-first, one rule per run, in D103/D104's shape. The report states per pair: both ids,
+both packs, both `entry_type`s, both `system` key sets, the citation counts on each side, which row would
+survive, and which id would become an alias. A pair that is not 1:1, that already has an alias, or whose
+survivor has no content, is listed under **refusals** with the reason. Pins: a clean pair, a three-way
+cluster (refused), an ambiguous alias, a re-run being idempotent, and a resolved reference that used to
+answer nothing now answering the survivor — **that last one is the pin that proves the mechanism**, since
+it asserts the surface (`resolve_entries`) and not the table.
+
+**127.8.4 — `substance` is D112, and it comes after D111 on purpose.** Its three rows per name are
+three id spaces, and two of the three must survive as aliases — which is not possible without the table
+127.8.1 adds. Its brief rules which kind a substance design is; it does not need to be written before the
+mechanism exists, and writing it first is how a brief ends up describing a merge nobody can perform.
+
+## §128 — D111 as built: the alias mechanism (2026-12-19)
+
+`Ep2EntryAlias(entry FK → `aliases`, alias unique, note, created_at)`, migration **0056**, and one
+change to the resolver: `sheet_entry_service.resolve_entries` asks a second query beside `by_key` and adds
+those rows to the candidate set. That is the whole mechanism, and the reason it is a table rather than a
+`system["aliases"]` key is §127.8.1 — an id has to be addressable to the **resolver**, not only to a
+reader who already knows the key.
+
+**§128.1 — the rule did not change, and that is the point.** The candidate set is a set of
+**entries**, so: a reference hitting both a row's id and *that same row's* alias is **one** answer (not
+ambiguity), while the same text naming two different rows stays **nothing**. D98's exact-or-nothing rule
+is preserved exactly; an alias can add a link and never a guess. Two pins hold the two halves, and both
+of them inverted when the drill made the resolver ignore aliases, which is how a two-sided pin should
+behave.
+
+**§128.2 — `entry_alias_service`, and the rule the report and the apply share.**
+`refusals(loser, survivor)` returns why a pair must not be merged — differing descriptions, an id
+already naming another row, a row that is itself the survivor of an earlier merge. `absorb` asks it
+**before writing anything**, so a refusal changes nothing; `merge_pair` is `absorb` plus any further ids
+a lane knew the design by. A dry run and an apply ask the same function, which is D92.1's lesson: a report
+that answers a different question than the apply is worse than no report.
+
+**§128.3 — three things my own code claimed and did not do.** The test helper `design()` had no
+`reference` argument. The service docstring promised that re-running a merge was a silent no-op, and that
+is false in a specific way worth remembering: **deleting a row clears its primary key**, so the checks
+that follow raised `ValueError: 'Ep2Entry' instance needs to have a primary key value` instead of
+answering. And a third pin was mine being wrong about the *behaviour* rather than the code: I asserted
+that an alias plus a live id for a different row would resolve, when ambiguity is the correct answer and
+the resolver already gave it. All three are recorded where they were found, and the docstring now states
+what the code does: a merged pair no longer exists, so a re-run finds one row where it looked for two.
+
+**§128.4 — the drill.** Making `resolve_entries` ignore aliases fails **5** of the 16 pins, and
+two of those failures are in the opposite direction from the rest — `'<Ep2Entry: Shared Text>' is not
+None` where the pin requires nothing. A pin that only ever fails one way is a pin that has not been
+shown to read its own assertion; these do. The file was restored byte-identical (`cmp`) and the module
+re-ran green.
+
+**§128.5 — the state.** 97 tests green (test_entry_alias 16, plus test_line_resolution,
+test_content_kind, test_premade_characters, test_sheet_embed, test_relink_command); `manage.py check`
+clean; `makemigrations --check` "No changes detected"; dev DB at head **0056** with the table empty (no
+merge has been applied). **Next: D111.1**, the command that uses this —
+`manage.py merge_design_pairs --rule {stub,article} [--apply]`, report-first, whose pairing rules per
+class are written down in §127.8, and then D112, the `substance` brief that needs this table to exist
+before it can describe a merge anyone can perform.
