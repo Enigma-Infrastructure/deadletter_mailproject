@@ -1245,3 +1245,67 @@ table.sm-table tr:last-child td {
   animation: smFocusPulse 1.6s ease-out;
   border-color: var(--sm-primary) !important;
 }
+
+/* ---------------------------------------------------------------------------
+   Display primitives (D109, docs/mesh-app.md section 120)
+
+   Measured 2026-12-17: the template tree carried 1,432 inline `style` attributes and 70 of them used
+   a token, so the design system was bypassed rather than missing. What the inline CSS was for is
+   overwhelmingly flexbox, spacing and text size -- 529 `font-size`, 462 `margin`, 329 `display`, 288
+   `gap` -- so these are the layout verbs, named for what they do rather than for where they are used.
+
+   The values are **the ones already in the templates**, deliberately not consolidated: five text
+   sizes and five paddings exist in the tree, and naming them keeps every migrated surface rendering
+   identically. Merging two of them is a visible change and gets its own decision, not a quiet one.
+   --------------------------------------------------------------------------- */
+
+:root {
+  /* The measured text sizes, smallest first. */
+  --sm-text-2xs: 0.72rem;
+  --sm-text-xs: 0.74rem;
+  --sm-text-sm: 0.78rem;
+  --sm-text-md: 0.8rem;
+  --sm-text-lg: 0.85rem;
+  /* The measured spacing steps, in the order the tree writes them (0.35 through 0.85rem). Composed
+     rather than collapsed, so a migrated surface keeps the spacing it had. */
+  --sm-gap-1: 0.35rem;
+  --sm-gap-2: 0.4rem;
+  --sm-gap-3: 0.45rem;
+  --sm-gap-4: 0.5rem;
+  --sm-gap-5: 0.55rem;
+  --sm-gap-6: 0.65rem;
+  --sm-gap-7: 0.75rem;
+  --sm-gap-8: 0.85rem;
+}
+
+/* The layout verbs. */
+.sm-row { display: flex; align-items: center; gap: var(--sm-gap-2); }
+.sm-row--between { justify-content: space-between; }
+.sm-row--wrap { flex-wrap: wrap; }
+.sm-row--top { align-items: flex-start; }
+.sm-stack { display: flex; flex-direction: column; gap: var(--sm-gap-2); }
+.sm-flush { margin: 0; }
+.sm-flush-top { margin-top: 0; }
+
+/* Gap steps, so a composition is `sm-row--wrap sm-gap-2` rather than a class per combination. */
+.sm-gap-1 { gap: var(--sm-gap-1); }
+.sm-gap-2 { gap: var(--sm-gap-2); }
+.sm-gap-3 { gap: var(--sm-gap-3); }
+.sm-gap-4 { gap: var(--sm-gap-4); }
+.sm-gap-5 { gap: var(--sm-gap-5); }
+.sm-gap-6 { gap: var(--sm-gap-6); }
+.sm-gap-7 { gap: var(--sm-gap-7); }
+.sm-gap-8 { gap: var(--sm-gap-8); }
+
+/* Text sizes, one class per size in the tree. */
+.sm-text-2xs { font-size: var(--sm-text-2xs); }
+.sm-text-xs { font-size: var(--sm-text-xs); }
+.sm-text-sm { font-size: var(--sm-text-sm); }
+.sm-text-md { font-size: var(--sm-text-md); }
+.sm-text-lg { font-size: var(--sm-text-lg); }
+
+/* The small control: a chip, a label, a compact field. Padding as measured, not invented. */
+.sm-control-sm { padding: 0.22rem 0.4rem; font-size: var(--sm-text-2xs); }
+.sm-control-md { padding: 0.25rem 0.45rem; font-size: var(--sm-text-sm); }
+.sm-dim { opacity: 0.75; }
+.sm-clickable { cursor: pointer; }
