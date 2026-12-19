@@ -12292,6 +12292,13 @@ absence from a sheet is already today's behaviour, so ruling them compendium-onl
 
 #### 122.1 The three merge lanes, measured
 
+> **Corrected 2026-12-19 (§127).** "A gear row of the same name" in this section and below means
+> only *a row whose name matches*, and a name is **not** an identity: of the 783 same-named clusters in
+> the table, **0** are identical in body, and 307 of the 394 gear-family clusters hold members whose
+> `entry_type` differs. So the merges recommended in this section are **withdrawn** except where §127
+> measures a mechanical, 1:1 pair: `misc` (§127.3, eleven empty stubs) and `special` (§127.3, five
+> article pairs). `substance`'s rows are three **id spaces** of one design with different `entry_type`s
+> — a merge there has to answer which kind the design is, which is a content decision (§127.4).
 **`substance` ↔ `gear`: one item, two rows, three id spaces — and the texts are complementary, not
 copies.** 72 of the 74 substance rows have a gear row of the same name, and **none** of the 72 has an
 identical description. The pairs split the item's two halves:
@@ -12596,3 +12603,72 @@ and one reader table: `ContentKind` rows carry the kind, the collection, the hea
 `design_pack_service` no longer holds a category map at all. Next: the **merge lanes** -- `substance` and
 `movement` and `misc` → gear, `special` → sub-strain -- report-first, one command with a per-class
 pairing rule, `--apply` per class on Ari's word (§122/§122.5).
+
+
+## §127 — D111 brief: the merge lanes, measured before they are written (2026-12-19)
+
+§122 ruled that three of the seven unmapped categories are **duplicate lanes** and recommended a merge
+for each: `substance` → gear (74 rows, "72 have a gear twin"), `misc` → `weapon_accessory` (11,
+"10 name-shared"), `special` → sub-strain (pairing on a name minus a leading "The"). The writer of that
+brief never ran the pairing rule. This is that run, and it withdraws most of the recommendation.
+
+**§127.1 — a name is not an identity, measured table-wide.** Grouping every `Ep2Entry` by
+normalized name (case, spacing, and a leading article, which a corpus row drops) gives **1,580 names for
+2,914 rows**; 2,117 rows sit in a cluster and **1,334 rows are redundant by name**. Then the part that
+decides the slice: of the **783** same-named clusters, **0** have members identical in
+`(description, entry_type, reference, system)`. 394 gear-family clusters, and **307 of them hold members of
+different `entry_type`**. The largest single name, **'Splash', is 15 rows** — one `ep-crb:kineticAmmo:`
+row and fourteen `bubz-ep2e` rows across `explosives` and `firearm-ammo`. A rule that merged by name would
+have destroyed designs, and the brief that recommended one was reading "same name" as "same thing", which
+is the ninth instrument trap in a new dress.
+
+**§127.2 — the four classes, as measured (dev DB, head 0055, 2026-12-19).**
+
+| class | rows | names | what is on the other side | verdict |
+|---|---|---|---|---|
+| `movement` | 21 | 21 | 20 match themselves; 1 ('Microlight') matches a *different* design in `aircraft` | **no merge** — the alias alone is the whole fix |
+| `misc` | 11 | 11 | one twin per row, **same pack** (`weapon-accessories`), same name | **mechanical pair** |
+| `substance` | 74 | 74 | 1–2 further rows per name, in `chemicals`/`toxins`/`nanotoxins` and `substances` | **not mergeable by name** |
+| `special` | 5 | 5 | exactly one `exovirus_substrain` row each, differing only by a leading "The" | **mechanical pair** |
+
+**§127.3 — the two rules that are mechanical.**
+
+*The stub pair (`misc`, 11/11).* Every `misc` row is an **empty stub**: `entry_type` blank, `system` empty,
+id a bare key (`ySXzofJmeyT8Crst`). Its twin is in the **same pack**, same name, id `ep-crb:<slug>`,
+`entry_type = weapon-accessory`, and `system = {acquisition, complexity}`. Eleven of eleven, no exception,
+nothing ambiguous — and **nothing cites either side** (0/0 on both).
+
+*The article pair (`special` ↔ `exovirus_substrain`, 5 of 6).* 'Architect'/'The Architect',
+'Beast', 'Haunter', 'Stranger', 'Xenomorph' — five clean pairs, and the corpus row is the **bare** one
+(it is the export row that carries "The", which is the opposite of what §122 assumed). 'The Swarm' has
+no corpus row, so it is left alone. Nothing else in the table shares those names. The shape is D92's
+`adopt_existing_identity`: the surviving row keeps **both** texts, because they are complementary — the
+corpus's description and the export's `system`.
+
+**§127.4 — the class that must not be merged, and why the alias is enough for `movement`.** A
+`substance` name has up to **three** rows: the corpus row (`ep-crb:chemical:<key>`, `entry_type =
+chemical`/`toxin`), a second in the corpus family pack (`ep-crb:<slug>`, `entry_type = substance`) and a
+third in `substances` with a bare key. They differ in **pack, id space and `entry_type`** — so a merge
+must first answer *which of the three kinds the design is*, and that is a content decision, not a
+mechanical one. All three already **read as gear lines** through the alias, so nothing is broken by
+leaving them; the only thing lost is that a lookup for "Atropine" is ambiguous and answers nothing.
+`movement` needs no data change at all: its rows are already gear-family rows under the alias, and its one
+name collision is a genuinely different design.
+
+**§127.5 — the command's shape, when it is written (D111).** One command,
+`manage.py merge_design_pairs --rule <stub|article> [--apply]`, in D103/D104's shape: **report first**,
+`--apply` second, one rule at a time, and a pair that is not exactly 1:1 is **reported and never guessed**.
+The report states, per pair: both ids, both packs, both `entry_type`s, both `system` key sets, the citation
+counts on each side, and which row would survive. Pins: a fixture with one clean pair and one three-way
+cluster; non-vacuity by making the pair ambiguous.
+
+**§127.6 — what is deliberately not in scope.** The **1,334 redundant-by-name rows** are not a
+merge target: they are the meshnet and corpus catalogues overlapping, and consolidating them is an
+identity decision about the whole compendium (`pack` + `entry_type` + key), not a lane. Nothing in D111
+touches them.
+
+**§127.7 — the two decisions.** (1) Does the **stub** side survive and take the twin's content, or
+does the twin survive and take the stub's id as an alias? The stub's bare key is the **document** id space
+and the twin's `ep-crb:<slug>` is ours, so this is the D90 two-id-spaces question again, in one pack.
+(2) Is `substance` left alone (recommended: its three rows read as gear already, and consolidating them
+needs an `entry_type` ruling), or is it taken up as its own brief?
