@@ -1242,6 +1242,32 @@ class Ep2Entry(models.Model):
         return f"{self.name} ({self.pack})"
 
 
+class Ep2EntryAlias(models.Model):
+    """Another id one design is known by -- the losing side of a merge, kept addressable (D111).
+
+    A document states an id. A merge that deleted the row an id names would leave that id resolving to
+    nothing, and a design that has become unresolvable is not a merge, it is a loss. So a merge records
+    the id here and `sheet_entry_service.resolve_entries` consults these rows as further spellings. The
+    resolver's rule is unchanged: **exactly one entry or nothing** across the whole candidate set, so an
+    alias can add a link and never a guess -- the property D98's fourth spelling was built on. It also
+    makes a merge reversible, which a deletion is not, and gives the next lane that has three id spaces
+    for one design (`substance`) somewhere to put two of them (docs/mesh-app.md section 127.8.1).
+    """
+
+    entry = models.ForeignKey(Ep2Entry, on_delete=models.CASCADE, related_name="aliases")
+    #: The id, verbatim -- the form a document or a corpus column carried.
+    alias = models.CharField(max_length=255, unique=True)
+    #: Where it came from, in prose: the command and the rule that recorded it.
+    note = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["alias"]
+
+    def __str__(self):
+        return f"{self.alias} -> {self.entry.name}"
+
+
 class ContentKind(models.Model):
     """One kind of content, and what a sheet does with it (D110, docs/mesh-app.md sections 121-122).
 

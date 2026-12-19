@@ -31,6 +31,7 @@ from django.db import transaction
 
 from spacemarches.models import (
     Ep2Entry,
+    Ep2EntryAlias,
     GeneratedCharacter,
     Sheet,
     SheetEntry,
@@ -518,6 +519,11 @@ def resolve_entries(references) -> dict[str, Any]:
     nothing, exactly as :func:`resolve_entry` answers for it. A caller can therefore read its own
     reference back out without guarding, and asking about an empty reference asks the compendium
     nothing at all.
+
+    Since D111 an `Ep2EntryAlias` row is a further spelling of the entry it names, so an id a merge
+    retired still resolves -- to the survivor. The rule above is what makes that safe: the candidate set
+    is a set of *entries*, so a reference matching both an id and an alias of one row answers with that
+    row rather than with ambiguity.
     """
     wanted: dict[str, list[str]] = {}
     keys: set[str] = set()
@@ -529,9 +535,17 @@ def resolve_entries(references) -> dict[str, Any]:
     if not keys:
         return {text: None for text in wanted}
     by_key = {entry.entry_id: entry for entry in Ep2Entry.objects.filter(entry_id__in=sorted(keys))}
+    # D111: an id a merge retired is a further spelling of the entry it was merged into. One query beside
+    # the one above, and the same rule applies to it -- a set of *entries*, so a reference that matches an
+    # id and an alias of the same row is one answer rather than an ambiguity.
+    by_alias = {
+        row.alias: row.entry
+        for row in Ep2EntryAlias.objects.filter(alias__in=sorted(keys)).select_related("entry")
+    }
     resolved: dict[str, Any] = {}
     for text, candidates in wanted.items():
         matches = {by_key[key] for key in candidates if key in by_key}
+        matches.update(by_alias[key] for key in candidates if key in by_alias)
         # More than one spelling answering is ambiguity, exactly as an unmatched reference is nothing.
         resolved[text] = next(iter(matches)) if len(matches) == 1 else None
     return resolved
