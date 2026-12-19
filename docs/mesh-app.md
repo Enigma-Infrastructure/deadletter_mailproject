@@ -12868,3 +12868,80 @@ article --apply` is one word away, and it will change five designs' text and mov
 table. It has **not** been applied to the dev DB: Ari's word covered the stub lane's apply, and a lane is
 applied on its own word. After that, **D112** — the `substance` brief, which has the same text question to
 answer once more, now with the alias table and the text rule already in place.
+
+## §131 — D113 as built: two real defects on the surface (2026-12-19)
+
+Ari's instruction, verbatim: *"lets resolve any final issues for the next surface pass"*, and then, asked
+which work first: **the real defects, not the styling**. Two were on the list, and both turned out to be
+worse than "a cosmetic issue" — each was a thing that did not work at all.
+
+**§131.1 — the roster's aptitude template never applied.** The binding that copies an aptitude
+template's six numbers into the sheet's six fields was pasted into `character_roster.html` **inside
+`{% block title %}`**. `<title>` is RCDATA, so the markup there is *text*: the script was inert, and the
+roster's select had never filled anything. Worse, the census and dossier question cards render the same
+select and carried **no binding at all** — the copy was in the wrong place *and* missing where it was
+needed.
+
+So the binding moved to one file, `static/spacemarches/spacemarches-aptitude-template.js`, loaded once by
+`base_spacemarches.html`, and both template copies are gone. The walk (st_probe, the roster): choosing
+**"facilitator"** wrote `cog=15, int=15, ref=10, sav=20, som=10, wil=20` into the six inputs, where before
+the change the select was a control that did nothing and the row read `cog=25, ref=15, sav=15, som=15,
+wil=10`.
+
+**§131.2 — the sheet page scrolled sideways.** Measured in the browser at a **312px** viewport:
+`scrollWidth` **476** — the page was 164px wider than the window. Three causes, all one cause: **a flex
+row that never wraps**:
+
+* the erratum form (D94) — a nowrap row of `5.5rem + 11rem + button` = 342px;
+* the sheet's line rows — the label span and the actions span, neither able to shrink (a flex item's
+  default `min-width: auto`), so the row reached x=422;
+* the header's `.sm-brand` — `white-space: nowrap` at 347px, wider than the viewport itself.
+
+The fixes: `flex-wrap: wrap` on the rows, `min-width: 0` + `overflow-wrap: anywhere` on the label spans
+(as the new `.sm-wrap` primitive, not as inline style — see §131.4), and in the `max-width: 720px` media
+query the brand may wrap and the header's two halves stack.
+
+**§131.3 — the sweep, after.** At a 312px viewport, `scrollWidth` now equals the viewport on every
+surface walked: the sheet page 476 → **312**, the roster 360 → **312**, Dante's hub 360 → **312**, the
+dossier list 360 → **312**, the compendium 406 → **312**, and the census, the life-path index and the
+character review already at 312.
+
+**§131.4 — the house ratchet caught me.** Adding the shrink to the label spans as inline styles
+raised the inline-style debt from **1,432 to 1,435** — and `test_display_consistency` failed it. That is
+the ratchet doing its job on the slice that was fixing something else. The three spans took a **class**
+instead, and the theme grew one primitive:
+
+```css
+.sm-wrap { min-width: 0; overflow-wrap: anywhere; }
+```
+
+**§131.5 — the new ratchet.** `NOWRAP_ROW_BUDGET = 27` counts the style attributes that declare a
+row flex container with neither `flex-wrap` nor `flex-direction: column`. It is a **proxy**, and the pin
+says so: a nowrap row of short items is harmless, so the ratchet does not claim to measure an overflow —
+it claims that the class of row which *can* overflow is not growing, and that the measurement which does
+count is a browser's. `dossier_sheet_embed.html` carries **zero** of them, pinned separately. The drill:
+putting one nowrap row back fails the ratchet pin by name.
+
+**§131.6 — the pins.** Six new ones in `test_aptitude_template_binding.py`, and they are about
+*where* code lives rather than what it computes: the base loads the binding from a file, before
+`</body>`; the file the base asks for exists; the binding names the six aptitudes and the marker; **no
+template carries a copy of it**; **no page title carries markup** (the class the roster's defect belonged
+to); and the three surfaces that offer the select are still the three that offer it. The drills: a script
+put back inside a title fails the title sweep, and a pasted copy of the binding fails the copy ban. Both
+restored byte-identical (`cmp`).
+
+**§131.7 — a measurement trap, recorded.** The browser cached the theme stylesheet, so the first
+"after" measurement was the *before* one: `scrollWidth` 476 with the fix already on disk. The stylesheet
+has to be swapped in the page before the page is measured, or the measurement is of the old sheet. This is
+the fourteenth time an instrument's answer was not the system's behaviour, and the second time this month
+that the *measuring setup* was the thing at fault.
+
+Verified: 70 tests green across the five modules that render the templates this slice touched
+(test_display_consistency 4, test_aptitude_template_binding 6, test_sheet_embed 42, test_premade_characters
+10, test_no_culling 8); `manage.py check` clean; `makemigrations --check` "No changes detected". The
+inline-style debt is **1,432**, unchanged.
+
+**Still open, not touched:** the site's other flagged items — `LOGOUT_REDIRECT_URL = "/"`, `CURATE THIS
+NODE` not fog-gated (D52), the census and dossier question cards' 533 duplicated lines, `AGENTS.md:388`'s
+stale fixture figures, and `sheet_pk`'s misleading name (it holds a character pk). And the lane this
+followed is not finished: the `article` merge lane's five pairs are applicable and unapplied (§130.5).
