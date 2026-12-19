@@ -28,12 +28,13 @@ from spacemarches.services.content_kind_service import (
     alias_map,
     collection_headings,
     heading_for_collection,
+    kind_by_collection,
+    line_fields,
     sheet_kind_choices,
     sheet_kind_for_category,
 )
 from spacemarches.services.character_card_service import collection_label
 from spacemarches.services.design_pack_service import find_designs
-from spacemarches.services.sheet_entry_service import LINE_FIELDS
 from spacemarches.services.sheet_render_service import READOUT_FIELDS
 
 User = get_user_model()
@@ -183,10 +184,37 @@ class ContentKindCollectionTests(TestCase):
         for field in READOUT_FIELDS:
             self.assertIn(field, headings, "READOUT_FIELDS names a collection no kind holds")
             self.assertTrue(headings[field], "a collection with no heading would fall back to a guess")
-        # The writer's map is the same eleven pairs. It is still a literal for one more slice (D110.2
-        # derives it), so this is the pin that says the two cannot drift apart in the meantime.
-        for kind, field in LINE_FIELDS.items():
-            self.assertIn(field, headings, "LINE_FIELDS names a collection no kind holds: %s" % field)
+        # The write path's map is these same eleven pairs, asked of the vocabulary (D110.2).
+        for kind, field in line_fields().items():
+            self.assertIn(field, headings, "line_fields() names a collection no kind holds: %s" % field)
+
+    def test_the_vocabulary_reproduces_the_eleven_pairs(self):
+        """The literal `LINE_FIELDS` was, verbatim -- now read off the table (D110.2).
+
+        The expectation stays literal on purpose. Deriving it from the same rows the code reads would
+        make this pin agree with whatever the code did: the value of the assertion is that these eleven
+        spellings are the documents' own, written down where a reader can check them against the
+        documents rather than against the code that reads them.
+        """
+        self.assertEqual(
+            line_fields(),
+            {
+                "aptitude": "aptitudes",
+                "skill": "skills",
+                "morph": "morphs",
+                "trait": "egoTraits",
+                "sleight": "sleights",
+                "gear": "gear",
+                "language": "languages",
+                "motivation": "motivations",
+                "rep": "reputations",
+                "skill_pack": "skillPacks",
+                "substrain": "substrains",
+            },
+        )
+        # Both directions come off the same rows, so one query answers the writer and the reader.
+        self.assertEqual(kind_by_collection()["egoTraits"], "trait")
+        self.assertEqual(len(kind_by_collection()), len(line_fields()))
 
     def test_a_card_and_the_page_call_a_collection_the_same_thing(self):
         shared = {

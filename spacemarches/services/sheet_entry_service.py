@@ -44,22 +44,13 @@ from spacemarches.services.sheet_render_service import (
     _uid_of,
     raw_document,
 )
+from spacemarches.services.content_kind_service import kind_by_collection, line_fields
 
-#: kind -> the document field a line of that kind lives in, in whichever half holds it.
-LINE_FIELDS = {
-    SheetEntry.KIND_APTITUDE: "aptitudes",
-    SheetEntry.KIND_SKILL: "skills",
-    SheetEntry.KIND_MORPH: "morphs",
-    SheetEntry.KIND_TRAIT: "egoTraits",
-    SheetEntry.KIND_SLEIGHT: "sleights",
-    SheetEntry.KIND_GEAR: "gear",
-    SheetEntry.KIND_LANGUAGE: "languages",
-    SheetEntry.KIND_MOTIVATION: "motivations",
-    SheetEntry.KIND_REP: "reputations",
-    SheetEntry.KIND_SKILL_PACK: "skillPacks",
-    # D100: the async box, in the half the documents keep it in (`pointBuy.substrains`).
-    SheetEntry.KIND_SUBSTRAIN: "substrains",
-}
+#: `LINE_FIELDS` (kind -> the document field a line of that kind lives in, in whichever half holds it)
+#: stood here as a literal of eleven pairs until D110.2, when it became
+#: `content_kind_service.line_fields()`: the pair is a row in the one vocabulary now, so a kind cannot
+#: be readable on one surface and invisible on another. It was derived *after* the readers (D110.1)
+#: because this is the **write path** -- the map a stored line's document field comes from.
 
 #: The kinds the renderer reads from the point-buy half and from nowhere else. Mirrors
 #: `sheet_render_service` exactly; a line of one of these kinds sitting in the life-path half is a
@@ -204,12 +195,11 @@ def _readouts(
     point_buy: dict, sheet: dict, *, source: str, point_buy_half: str = HALF_POINT_BUY
 ) -> tuple[list[dict], list[str], list]:
     """The four readout collections, read through the same fallback chain the renderer uses."""
-    # The field->kind direction, **derived** rather than written twice. It used to be a second
-    # literal map beside `READOUT_FIELDS`, so adding a collection to the renderer without adding it
-    # here raised `KeyError` on a document that held one -- which is what D100 hit with `substrains`,
-    # after `READOUT_FIELDS` had already grown a fifth entry. `LINE_FIELDS` is the one table that
-    # knows both directions, so the inverse cannot drift from it.
-    kind_for_field = {field: kind for kind, field in LINE_FIELDS.items()}
+    # The field->kind direction, from the one vocabulary (D110.2). It used to be a literal here, and
+    # before that a second literal map beside `READOUT_FIELDS`, so adding a collection to the renderer
+    # without adding it here raised `KeyError` on a document that held one -- which is what D100 hit
+    # with `substrains`, after `READOUT_FIELDS` had already grown a fifth entry.
+    kind_for_field = kind_by_collection()
     rows: list[dict] = []
     notes: list[str] = []
     read: list[tuple[str, str]] = []
@@ -353,10 +343,11 @@ def document_to_rows(document, *, source: str) -> Conversion:
     # keep it either way -- it stays in the remainder -- but a reader is told rather than left to
     # notice. The renderer skips these in silence; this is the one place that says so.
     if not bare:
-        for field in sorted(field for field in LINE_FIELDS.values() if field in raw):
+        fields = line_fields()
+        for field in sorted(field for field in fields.values() if field in raw):
             notes.append(f"the document holds {field} at its root, where nothing reads them")
         for kind in sorted(POINT_BUY_ONLY):
-            field = LINE_FIELDS[kind]
+            field = fields[kind]
             if sheet.get(field):
                 notes.append(f"the life-path half holds {field}, which nothing reads")
 
@@ -438,10 +429,13 @@ def rows_to_document(conversion: Conversion) -> dict:
     if not isinstance(document, dict):
         document = {}
     appended: dict[tuple, list] = {}
+    # D110.2: the kind -> field pairs come from the vocabulary, asked once for the whole rebuild rather
+    # than per row.
+    fields = line_fields()
     for row in conversion.rows:
         provenance = row.get("provenance") or {}
         half = provenance.get("half") or HALF_POINT_BUY
-        field = LINE_FIELDS[row["kind"]]
+        field = fields[row["kind"]]
         holder = _holder(document, half)
         container_kind = provenance.get("container") or "dict"
         if container_kind == "list":

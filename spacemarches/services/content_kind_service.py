@@ -40,6 +40,34 @@ def sheet_kind_for_category(category: str) -> str:
     return (kind.sheet_kind or "") if kind else ""
 
 
+def _line_pairs():
+    """The kinds that are sheet lines: a line kind **and** a document collection, both set.
+
+    One row answers both questions a line needs answered, which is the whole point of the vocabulary:
+    which collection it is read out of, and which kind of line it becomes. The three kinds that are not
+    lines (`actor`, `environment`, `modifier`) have neither, and the kinds that are lines have both.
+    """
+    return ContentKind.objects.exclude(sheet_kind="").exclude(collection="")
+
+
+def line_fields() -> dict[str, str]:
+    """``{line kind: the document field a line of that kind lives in}`` -- the vocabulary, as a query.
+
+    This is `sheet_entry_service.LINE_FIELDS`, which was a literal of eleven pairs until D110.2. There is
+    no second list to keep in step now: a kind carrying both a line kind and a collection **is** one of
+    these pairs, so a kind cannot arrive readable on one surface and invisible on another. The literal
+    was the write path's, which is why it was derived after the readers (D110.1) and on its own.
+
+    It is a query, not a constant: a caller reading it per row holds it once rather than asking each time.
+    """
+    return {kind.sheet_kind: kind.collection for kind in _line_pairs()}
+
+
+def kind_by_collection() -> dict[str, str]:
+    """``{document field: line kind}`` -- the same rows, read the other way."""
+    return {kind.collection: kind.sheet_kind for kind in _line_pairs()}
+
+
 def collection_headings() -> dict[str, str]:
     """Every collection a document holds -> its one heading, in one query.
 

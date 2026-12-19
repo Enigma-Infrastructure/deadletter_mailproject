@@ -42,11 +42,11 @@ from spacemarches.services.clearance_service import (
     character_overlays_payload,
     merge_overlay_payload,
 )
+from spacemarches.services.content_kind_service import line_fields
 from spacemarches.services.protection_service import protection_state
 from spacemarches.services.sheet_entry_service import (
     HALF_POINT_BUY,
     HALF_SHEET,
-    LINE_FIELDS,
     conversion_of,
     document_to_rows,
     live_document_of,
@@ -661,7 +661,7 @@ def _hand_row(kind, reference, payload, points, half, container):
     block = document
     for step in HAND_HOLDER_BY_HALF.get(half, HAND_HOLDER_BY_HALF[HALF_POINT_BUY]):
         block = block.setdefault(step, {})
-    block[LINE_FIELDS[kind]] = {key: value} if container == "dict" else [value]
+    block[line_fields()[kind]] = {key: value} if container == "dict" else [value]
 
     rows = document_to_rows(document, source=SheetEntry.SOURCE_HAND_SUBMITTED).rows
     if not rows:

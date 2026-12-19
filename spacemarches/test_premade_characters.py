@@ -39,8 +39,8 @@ from spacemarches.services.character_sync_service import (
     design_display_name,
     table_design_names,
 )
+from spacemarches.services.content_kind_service import kind_by_collection
 from spacemarches.services.sheet_entry_service import (
-    LINE_FIELDS,
     document_to_rows,
     rows_to_document,
 )
@@ -127,7 +127,7 @@ class PremadeFixtureTests(TestCase):
         fixture holds must come back as rows of the kind that kind of line is read into, one
         row for every entry -- and the document must come back exactly as it went in.
         """
-        fields = {field: kind for kind, field in LINE_FIELDS.items()}
+        fields = kind_by_collection()  # D110.2: the vocabulary, not a literal map beside it
         for character in fixture()["characters"]:
             document = character["document"]
             conversion = document_to_rows(document, source="fixture")
