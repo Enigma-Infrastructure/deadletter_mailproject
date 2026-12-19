@@ -12264,3 +12264,102 @@ becoming a skill (non-vacuity: the pin fails against today's code); nothing stor
 becomes a **view** of that vocabulary, and the two implementations that already work
 (`SHEET_FRAGMENTS`, `CARD_KINDS`) fold onto it. Building the display registry before the vocabulary
 would add a seventh list to the six.
+
+### 122. The seven unmapped categories, ruled and measured (D110's input)
+
+Ari, 2026-12-17, verbatim:
+
+> Substance is a subtype/trait ('is substance') - mostly of gear. A creature is a 'Actor Type' (see
+> foundry ep2e for some inspiration on framing there)
+
+Measured the same day, and the ruling changes the shape of D110: **four of the seven are not
+categories to be mapped, they are duplicate lanes to be merged, and one is a different axis
+altogether.**
+
+| category | rows | its own `entry_type` values | what it is | ruling |
+|---|---|---|---|---|
+| `substance` | 74 | `substance` 57, `toxin` 10, `chemical` 7 | a **marker on a gear item** ("is substance"), flavours to toxin/chemical | → **gear** + a subtype marker, and a **merge** with the gear row of the same name |
+| `character` | 70 | `character` 70 | an **Actor Type** (Aerostat, Automech, Barracuda, Guard Dog, Police Baboon, Dino Pet) | → **no sheet line**; a different axis (below) |
+| `special` | 5 | `psi` 5 | async sub-strains: Architect, Beast, Haunter, Stranger, Xenomorph | → **substrain**, and a **merge** with `exovirus_substrain` |
+| `misc` | 11 | *(empty)* | weapon accessories (Arm Slide, Extended Magazine, Gyromount, Smartlink…) | → **weapon_accessory → gear**, and a **merge** |
+| `movement` | 21 | `movement` 21 | morph movement systems (Boat, Hopper, Hover, Ionic) | → a sheet line (**gear** proposed, `trait` is the alternative — open, §122.4) |
+| `environment` | 9 | `environment` 9 | places (Earth-like, Europa, Martian, Plutonian) | → **no sheet line**; compendium |
+| `modifier` | 16 | `successTestModifier` 16 | success-test modifiers (Called Shot, Distracted, Easy Difficulty) | → **no sheet line**; the play layer's business |
+
+**Nothing depends on the five non-lines being lines.** Measured: `SheetEntry` rows whose linked design
+is one of `movement`/`environment`/`modifier`/`character`/`substance` → **one** (a substance). Their
+absence from a sheet is already today's behaviour, so ruling them compendium-only changes no stored row.
+
+#### 122.1 The three merge lanes, measured
+
+**`substance` ↔ `gear`: one item, two rows, three id spaces — and the texts are complementary, not
+copies.** 72 of the 74 substance rows have a gear row of the same name, and **none** of the 72 has an
+identical description. The pairs split the item's two halves:
+
+| name | substance row | gear row |
+|---|---|---|
+| Aggro | *"This drug stimulates a massive burst of aggression pheromones…"* | *"+20 Provoke to intimidate/taunt, -20 other social tests."* |
+| Atropine | *"Though poisonous in large doses, atropine is an effective antidote…"* | *"Antidote against nerve agents."* |
+| BTX2 | *"Also called 'frog bite', BTX2 is a genetically enhanced variant…"* | *"DV 2d10 + 10 [21] for 3 turns, SOM Check or immobilized…"* |
+
+Their ids are three spellings of one item: `LXaW2EnoDzp7w565` (bare Foundry key), `ep-crb:toxin:K3kTd6zG7s2k1yMZ`
+(corpus, prefixed with its entry type) and `ep-crb:btx2` (the gear row, slug-keyed). So this is a
+**merge that keeps both texts** — D92's `adopt_existing_identity` / `_merge_system` shape (two id
+spaces, one row) — not a delete.
+
+**`special` ↔ `exovirus_substrain` (psi): the same six items, differing by an article.** Measured:
+`special` holds Architect, Beast, Haunter, Stranger, Xenomorph; `exovirus_substrain` holds **The**
+Architect, **The** Beast, **The** Haunter, **The** Stranger, **The** Swarm, **The** Xenomorph →
+**shared names: 0**, because one side carries the definite article. Eight rows, six items, one class.
+That is the duplicate-label class again in a new costume, and the pairing rule is mechanical (match on
+the name minus a leading article).
+
+**`misc` ↔ `weapon_accessory`: 10 of 11 names already exist as weapon accessories.** Arm Slide,
+Extended Magazine, Flash Suppressor, Gyromount, Imaging Scope, Laser Sight, Safety System,
+Silencer/Sound Suppressor, Smart Magazine, Smartlink. `weapon_accessory` has 11 rows; `misc` is a
+second copy whose `entry_type` is empty.
+
+**This is the third time the same class of duplication has surfaced** — D104's seven rep networks, the
+"Meme Fame" pair in `ep-copt`, and now three categories at once. So the tool is already the right one:
+a **report-first command per class**, pairing mechanically on the evidence (same name; name minus a
+leading article; same name where one field's description is empty), never a table of guesses. The
+generalization worth taking: one command with a per-class pairing rule rather than one command per
+class, because the shape is identical each time (two id spaces, one item).
+
+#### 122.2 "Actor Type" is a new axis, not a mapping
+
+Measured: `actorType` in our tree → **0 hits**; in the vendored bundle → **0** (it knows `egoType`, 13
+hits, and `creature`, 11 — which is the *sheet's* notion of what an ego is, not the same axis); in the
+15 corpus CSVs → **no such column** (their headers are uniform: `key,name,category,pack,entry_type,
+ware_type,complexity,gear_points,description,reference,storyteller_only,long_description,source,page,
+editor_note,…`). The Foundry EP2e framing Ari points at is not on this box.
+
+Our nearest existing notion is `CharacterDossier.RECORD_KIND_CHOICES` (character / location / threat,
+`models.py:707`) — coarser than an actor type, and it lives on the **record**, not on a design. So an
+Actor Type belongs on the same axis as the record kind: **it says what a document's actor *is*
+(character, creature, drone, AI), and it never maps a design to a sheet line.** Its consequence for
+D110 is that `character`'s 70 rows are not a content kind at all and need no `sheet_kind`.
+
+#### 122.3 What this does to D110's seed
+
+The `ContentKind` table is still seeded from the same six lists, with two changes the ruling forces:
+a kind needs to say **whether it is a sheet collection at all** (compendium-only kinds exist and are
+the majority of the seven), and a kind needs a place for a **subtype marker** ("is substance", "is
+toxin", "is chemical") which is not a kind. The merged categories stay as **aliases** pointing at their
+target (`substance` → gear, `special` → substrain, `misc` → weapon_accessory), so the seed reproduces
+today's 20 categories whether or not the merges have landed.
+
+#### 122.4 Still open (Ari's, not guessed)
+
+- `movement` (21 rows): **gear** (it is morph ware, bought with points) or **trait**? Proposed gear.
+- Where the **Actor Type** lives: a field on `CharacterDossier`/the record, or a second small
+  vocabulary beside `ContentKind`. It is a record axis, so the first is closer, but it is the same
+  *shape* of decision as the content kinds and may want the same table.
+- **The order the 11 kinds present in** on a sheet, and **whether every kind is a sheet collection**
+  (§121.2's questions 2 and 3, still unanswered).
+
+**Revised order of work**: D109 (primitives + invariant, unaffected by any of this) → **D110** (the
+vocabulary and the table, seeded with the rulings above) → **the merge lanes**, report-first and one
+class at a time, because each merge needs the kind it merges *into* to exist first. D110's own
+acceptance criteria are unchanged: the seed reproduces the six lists exactly, and an unknown category
+**raises** instead of becoming a skill.
