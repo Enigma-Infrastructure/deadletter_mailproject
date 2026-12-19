@@ -12119,3 +12119,148 @@ The next slice, in Ari's two answers' direction. What it has to settle, in order
 
 Until D108 lands, the honest state of the embed is: **present in the deployment, not served, not
 mountable, not relied on.**
+
+### 120. The display layer becomes the system it already has (D109, brief)
+
+Ari, 2026-12-17, verbatim:
+
+> I'm getting concerned that in the 'pursuit of product' - we have created a bunch of bespoke (non
+> reusable) code. Rather than having our display/UX code be consistant (and allowing 'slotting in' the
+> relevant section - IE: character sheets, scenario explainer, whatever content we need to show,
+> compedium items, etc)
+
+**Measured the same day, and the concern is the right one — but the diagnosis is cheaper than the
+worry.** The reusable layer is not missing. It is bypassed.
+
+| | measured |
+|---|---|
+| The design system | `spacemarches/static/spacemarches/spacemarches-theme.css` — **1,247 lines, 74 `.sm-*` classes, 42 `--sm-*` tokens**, with real uptake: `sm-eyebrow` 100 uses, `sm-meta-key` 93, `sm-panel` 92, `sm-code-tag` 71, `sm-status-flag` 47, `sm-card` 45 |
+| The bypass | **1,432 inline `style="` attributes** in 53 templates, **70 of them using a token** → 1,362 hand-written values outside the system. `character_roster.html` 126, `census_detail.html` 93, `_sheet_sync_panel.html` 93, `lifepath_wizard.html` 85, `dossier_bucket.html` 60 |
+| The abstraction layer that exists and is unused | `spacemarches/templatetags/sm_display.py` — **49 lines, exactly one filter (`cleared_value`), loaded by 0 of 53 templates.** There are 7 `{% load %}` tags in the entire template tree |
+| The partials that exist | 21 named includes — `_bucket_lock_fields` ×6, `_character_card` ×4, then `_rail_line`, `_sheet_sync_panel`, the `_dossier_*` panels at 1–2 uses each. The habit is there; the depth is not |
+| The duplication it produced | `_census_question_card.html` (245 lines) and `_dossier_question_card.html` (288) — **533 lines for one card**, ~90% identical once the nouns are normalised (same shell, same field loop, a different `data-*` set) |
+
+**What the inline CSS is actually for** — the property frequency decides whether the primitives need
+designing or only naming:
+
+| property | uses | | whole declaration | uses |
+|---|---|---|---|---|
+| `font-size` | 529 | | `display: flex` | 237 |
+| `margin` / `margin-top` / `margin-bottom` | 462 / 159 / 135 | | `margin: 0` | 202 |
+| `display` / `flex-wrap` / `flex-direction` / `align-items` / `justify-content` | 329 / 144 / 61 / 144 / 57 | | `flex-wrap: wrap` | 143 |
+| `gap` | 288 | | `font-size: 0.8rem` / `0.78rem` / `0.82rem` / `0.85rem` | 87 / 73 / 68 / 48 |
+| `padding` / `padding-left` | 188 / 27 | | `align-items: center` | 84 |
+| `width` / `min-width` | 66 / 35 | | `gap: 0.5rem` / `0.45rem` | 72 / 48 |
+
+So the debt is **flexbox layout, spacing and text size** — a **layout vocabulary**, not a styling one.
+Four text sizes (`0.78`, `0.8`, `0.82`, `0.85rem` — 276 uses) and two gaps (`0.45`, `0.5rem`) account
+for most of it, and several of the primitives already exist under other names (`sm-meta-key`,
+`sm-meta-val`, `sm-stat-chip`, `sm-btn`, `sm-card-grid`).
+
+#### 120.1 D109 — the primitives, the tag library, and the invariant
+
+Scope, in the order it will be done:
+
+1. **Name the missing verbs** in `spacemarches-theme.css`: a row, a stack, a wrap-row; the four text
+   sizes as classes; the spacing steps as classes; and the panel/field internals the pages hand-write
+   today (key/value line, chip, eyebrow, meta strip). No new visual design — the values are the ones
+   already in the templates, averaged to the nearest existing token where they disagree.
+2. **`sm_display.py` becomes the home of the ones a template needs to build with logic** (a
+   field list, a readout section, a card body), for the reason it is the right home: it is the file
+   that already exists for this and is loaded by nobody. It stops being dead code.
+3. **The invariant, as a pin**: a template outside the display partials may not carry a `style="`
+   whose declarations do not use a token. This is the *ratchet* — it does not require migrating
+   anything today, it only stops the number going up, which is how a 1,432-figure debt stops growing.
+4. **One surface migrated as the proof**: `character_roster.html`, the largest single offender (126
+   inline styles) with the smallest conceptual surface.
+
+**Deliberately not in this slice**: migrating the other 52 templates (surface by surface, as each is
+touched); the six-vocabulary problem (§121); the `_census_question_card`/`_dossier_question_card`
+duplication (it is a *content-kind* instance, not a styling one — it belongs to D110); and the
+`<script>`-inside-`{% block title %}` in `character_roster.html:2-19` (**flagged**, adjacent).
+
+**Acceptance**: the four text sizes and the two gaps have names; the invariant pin fails on a
+deliberate non-token inline style (non-vacuity: patch a template, watch it fail, restore); the roster
+renders identically with its inline styles gone; `spacemarches.test_*` for the touched surfaces green,
+taken from each run's own output.
+
+### 121. One content-kind vocabulary, and a `ContentKind` table (D110, brief)
+
+Ari, 2026-12-17, verbatim:
+
+> I think we need a content-kind registry? For the long term submission of content to the database,
+> organization into custom 'types'? Am I incorect?
+
+**Not incorrect, and the evidence is a shipped bug rather than a preference.** `design_pack_service.py:575`:
+
+```python
+"kind": KIND_BY_CATEGORY.get(entry.category, SheetEntry.KIND_SKILL),
+```
+
+An unknown content kind **silently becomes a skill**. That is D100's second bug exactly — the map had
+no `exovirus_substrain` entry, so a sub-strain arrived as a skill and the async box produced no rows.
+A missing registry cost a shipped defect.
+
+**But a registry already exists six times, as hand-maintained lists.** Four ideas, six lists:
+
+| list | where | size | answers |
+|---|---|---|---|
+| `Ep2Entry.CATEGORY_CHOICES` | `models.py:1177` | **20** | what a design **is** |
+| `SheetEntry.KIND_CHOICES` | `models.py:299–312` | **11** (+`KIND_NOTE`) | what a sheet **holds** |
+| `KIND_BY_CATEGORY` | `design_pack_service.py:523` | **13 entries** | is → holds |
+| `READOUT_FIELDS` | `sheet_render_service.py:120` | **5** | what the **renderer** shows |
+| `CARD_COLLECTIONS` / `CARD_KINDS` | `character_card_service.py:28,73` | **6 / 4** | what a **card** shows |
+| `CharacterDossier.RECORD_KIND_CHOICES` | `models.py:707` | **3** | what a dossier **is** |
+
+**The measured gap in the bridge**: 20 categories, 13 mappings — so **seven categories have no kind at
+all** and their content takes the silent default: `substance`, `character`, `special`, `misc`,
+`movement`, `environment`, `modifier`. Two of those are not small: the dev DB holds **74 `substance`
+rows and 70 `character` rows**, and a design from either, added to a sheet today, becomes a **skill**.
+
+**Ari's two decisions (2026-12-17), recorded:**
+
+1. **Closed set, extension point.** The kinds are fixed and users submit content *of a known kind*
+   (the customs lane already allows any signed-in user to write a row). Inventing kinds stays closed
+   until it is opened on purpose. The extension point is that kinds are **rows**, not a hardcoded list,
+   so opening it later is a data change plus a visibility decision — not a rewrite.
+2. **A `ContentKind` table, seeded from the lists above**, with the four lists becoming derived views
+   of it rather than independent authorities.
+
+#### 121.1 The seed, and what a kind has to carry
+
+A `ContentKind` row is (column names are the shape, not a promise): `slug`, `label`, `order`,
+`sheet_kind` (blank when the kind is not a sheet line), `is_sheet_collection`, `collection` (the
+renderer's / card's collection name), `may_submit_roles`, `visibility`, `notes`. Seeded from
+**11 kinds + 20 category aliases + 5 readout collections + 6 card collections + 4 card kinds + 3 record
+kinds**, with the aliases kept so nothing stored has to change.
+
+It is load-bearing, not decorative, for three measured reasons:
+
+1. **`READOUT_FIELDS`' own rule** (`sheet_render_service.py:109`): *"a collection missing from here is
+   not shown **and** not stored as lines"*. A kind whose collection no reader knows **loses its
+   content silently**.
+2. **The silent default above** — an unmapped kind becomes a skill. The fix is one line plus a pin:
+   refuse loudly instead.
+3. **§116.4** — the catalogue lookup asks **no visibility question**, so a user-created row is in every
+   other user's lookup today. Closed set means this does not bite yet; it is the first thing user-defined
+   kinds would need.
+
+#### 121.2 Open decisions this brief hands to Ari (not guessed here)
+
+- **What the seven unmapped categories should become.** `substance` → `gear`? `character`/creature →
+  `trait`? `movement`/`environment`/`modifier` → a line at all, or compendium-only? Each is a data
+  decision with a row count behind it, and the answer is recorded per category rather than inferred.
+- **Whether every kind is a sheet collection.** Some kinds are compendium-only by nature; a kind that
+  is *not* a collection needs to say so, or the sheet will keep offering it as one.
+- **The order the 11 kinds present in** — the sheet's own order, not the alphabet.
+
+**Acceptance**: the seed reproduces today's 11 kinds, 20 aliases and 5+6 collections exactly (a data
+pin, compared against the lists before they are deleted); an unknown category **raises** rather than
+becoming a skill (non-vacuity: the pin fails against today's code); nothing stored changes value; and
+`makemigrations --check --dry-run` is clean after the migration lands.
+
+**Order of the three slices, decided**: §120/D109 (primitives + invariant — no vocabulary needed) →
+§121/D110 (the vocabulary and the table, with Ari's per-category answer) → the renderer/card lookup
+becomes a **view** of that vocabulary, and the two implementations that already work
+(`SHEET_FRAGMENTS`, `CARD_KINDS`) fold onto it. Building the display registry before the vocabulary
+would add a seventh list to the six.
