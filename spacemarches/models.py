@@ -1242,6 +1242,62 @@ class Ep2Entry(models.Model):
         return f"{self.name} ({self.pack})"
 
 
+class ContentKind(models.Model):
+    """One kind of content, and what a sheet does with it (D110, docs/mesh-app.md sections 121-122).
+
+    Ari, 2026-12-17: *"I think we need a content-kind registry? For the long term submission of content
+    to the database, organization into custom 'types'? Am I incorect?"* -- and the bug that proves the
+    need: ``design_pack_service`` defaulted an **unknown category to** ``KIND_SKILL``, which is D100's
+    second bug verbatim (``KIND_BY_CATEGORY`` had no ``exovirus_substrain`` entry, so a sub-strain
+    arrived as a skill and an async's box produced no rows).
+
+    This is the one vocabulary the hand-maintained lists become readers of. A kind is a **row**, so
+    opening the set later (Ari: *"closed set, extension point"*) is a data change plus a visibility
+    decision rather than a rewrite -- and the closed set is enforced by a pin that fails when a category
+    is added to ``Ep2Entry.CATEGORY_CHOICES`` without an alias here.
+
+    ``sheet_kind`` is blank when the kind is **not a sheet line** -- a compendium kind, or a design that
+    describes something rather than something a character carries. Blank is a statement and not a hole:
+    the page offers the line kind a design names, and offers nothing when there is nothing to offer.
+    """
+
+    slug = models.SlugField(max_length=32, unique=True)
+    label = models.CharField(max_length=64)
+    #: The sheet's own order, which is what the kind select presents in -- not the alphabet.
+    order = models.PositiveSmallIntegerField(default=0)
+    sheet_kind = models.CharField(max_length=32, blank=True, default="")
+
+    class Meta:
+        ordering = ["order", "label"]
+
+    def __str__(self) -> str:
+        return self.label
+
+
+class ContentKindAlias(models.Model):
+    """The corpus's own word for a kind: one ``Ep2Entry.category`` -> one ``ContentKind``.
+
+    Twenty categories, and the aliases are why **nothing stored has to change**: every row keeps its
+    ``category`` value and its kind is read through here. Seven of the twenty had no kind at all before
+    D110 (measured, section 122): substance 74 rows, character 70, special 5, misc 11, movement 21,
+    environment 9, modifier 16 -- and an unmapped one became a *skill* silently.
+
+    Most aliases point at a kind a sheet has a line for; three do not, because the rows they cover are
+    not things a character carries (``character`` is an Actor Type, ``environment`` is a place,
+    ``modifier`` is a rule about a Test).
+    """
+
+    kind = models.ForeignKey(ContentKind, on_delete=models.CASCADE, related_name="aliases")
+    category = models.CharField(max_length=32, unique=True)
+
+    class Meta:
+        ordering = ["category"]
+        verbose_name_plural = "content kind aliases"
+
+    def __str__(self) -> str:
+        return self.category
+
+
 class LifepathTable(models.Model):
     """Adjustable Eclipse Phase 2e Life Path table (steps, sub-tables, reference tables, gear packs)."""
 

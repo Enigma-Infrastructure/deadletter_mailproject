@@ -11,6 +11,7 @@ from django.utils.text import slugify
 
 from spacemarches.models import DesignPack, Ep2Entry, SheetEntry
 from spacemarches.services import roles
+from spacemarches.services.content_kind_service import alias_map
 
 # The one voice the "may this user write in this pack" question refuses in.  Every door that asks
 # it -- the pack form, the CSV lane's dry run and apply -- refuses in these words, so a report path
@@ -520,6 +521,11 @@ def get_design_packs_with_counts(user, *, include_storyteller: bool = True) -> l
 
 #: The line kind a design's category implies, where it is obvious. A category with no obvious kind
 #: (a substance, a modifier, a movement) is left to the person choosing.
+#: **Superseded by D110 (2026-12-17): nothing reads this any more.** The kind a category makes is a
+#: row now -- `ContentKindAlias` -> `ContentKind.sheet_kind`, read through
+#: `content_kind_service.alias_map()` (docs/mesh-app.md sections 121-122). This map is kept only until
+#: the pins whose docstrings describe D99/D100 name the table instead; trusting it would be trusting the
+#: silent default it used to be read with (`KIND_BY_CATEGORY.get(category, KIND_SKILL)`).
 KIND_BY_CATEGORY = {
     Ep2Entry.CATEGORY_SKILL: SheetEntry.KIND_SKILL,
     Ep2Entry.CATEGORY_KNOW_SKILL: SheetEntry.KIND_SKILL,
@@ -566,13 +572,19 @@ def find_designs(query: str, *, limit: int = 20) -> list[dict[str, Any]]:
         .filter(Q(name__icontains=text) | Q(pack__icontains=text) | Q(description__icontains=text))
         .order_by("name", "entry_id")[:limit]
     )
+    # One query for the page: category -> (kind label, sheet-line kind).
+    _kinds = {category: (kind.label, kind.sheet_kind or "") for category, kind in alias_map().items()}
     return [
         {
             "entry_id": entry.entry_id,
             "name": entry.name,
             "pack": entry.pack,
             "category": entry.category,
-            "kind": KIND_BY_CATEGORY.get(entry.category, SheetEntry.KIND_SKILL),
+            # D110: the kind comes from the one vocabulary (docs/mesh-app.md sections 121-122), and a
+            # category with no kind gets "" and its label says what it is instead. This used to
+            # default to KIND_SKILL, which is how a sub-strain arrived as a skill in D100.
+            "kind": _kinds.get(entry.category, ("", ""))[1],
+            "kind_label": _kinds.get(entry.category, ("", ""))[0],
             # A template is *applied*, not added: its six numbers are the whole point of it, and a
             # single line cannot carry six. The page offers "Apply" for one of these and posts to its
             # own route (D99).

@@ -1,0 +1,165 @@
+"""The content-kind vocabulary (D110, ``docs/mesh-app.md`` sections 121-122).
+
+What is pinned here is the thing the registry was asked for: **a category reaches its kind through the
+table, and a category with no kind is not quietly turned into a skill.** The bug that made this a
+correctness matter and not a tidiness one is D100's second, whose line was
+
+    KIND_BY_CATEGORY.get(entry.category, SheetEntry.KIND_SKILL)
+
+-- an unknown category became a skill, so a sub-strain arrived as one and an async's box produced no
+rows. The old map is superseded and unread; the table is the authority, and these pins measure it.
+"""
+from __future__ import annotations
+
+import json
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from spacemarches.models import (
+    CharacterDossier,
+    ContentKind,
+    ContentKindAlias,
+    Ep2Entry,
+    GeneratedCharacter,
+)
+from spacemarches.services.content_kind_service import (
+    alias_map,
+    sheet_kind_choices,
+    sheet_kind_for_category,
+)
+from spacemarches.services.design_pack_service import find_designs
+
+User = get_user_model()
+
+
+class ContentKindVocabularyTests(TestCase):
+    """The table itself: completeness, the seven rulings, and the kind select's order."""
+
+    def test_every_category_has_an_alias(self):
+        """The loud half of the closed set.
+
+        A category added to ``Ep2Entry.CATEGORY_CHOICES`` without an alias beside it fails here, which
+        is what stops the set from being closed by forgetting rather than by decision.
+        """
+        mapped = set(alias_map())
+        declared = {value for value, _ in Ep2Entry.CATEGORY_CHOICES}
+        self.assertEqual(declared - mapped, set(), "categories with no alias and therefore no kind")
+
+    def test_the_seven_categories_that_had_no_kind_resolve_as_ruled(self):
+        """Section 122's table, measured: Ari's rulings against what the rows actually are."""
+        self.assertEqual(sheet_kind_for_category(Ep2Entry.CATEGORY_SUBSTANCE), "gear")
+        self.assertEqual(sheet_kind_for_category(Ep2Entry.CATEGORY_MISC), "gear")
+        self.assertEqual(sheet_kind_for_category(Ep2Entry.CATEGORY_MOVEMENT), "gear")
+        self.assertEqual(sheet_kind_for_category(Ep2Entry.CATEGORY_SPECIAL), "substrain")
+        # The three that are not sheet lines say so with an empty string, not with a substitute.
+        self.assertEqual(sheet_kind_for_category(Ep2Entry.CATEGORY_CHARACTER), "")
+        self.assertEqual(sheet_kind_for_category(Ep2Entry.CATEGORY_ENVIRONMENT), "")
+        self.assertEqual(sheet_kind_for_category(Ep2Entry.CATEGORY_MODIFIER), "")
+
+    def test_an_unknown_category_is_not_a_skill(self):
+        """The silent default, gone.
+
+        Non-vacuity: against the code D110 replaced, this returned ``SheetEntry.KIND_SKILL`` -- the
+        default was the bug. It returns nothing here, and nothing is a statement: the page offers no
+        line rather than a wrong one.
+        """
+        self.assertEqual(sheet_kind_for_category("not_a_category"), "")
+        self.assertEqual(sheet_kind_for_category(""), "")
+
+    def test_the_kind_select_is_the_sheets_own_order_and_excludes_the_non_lines(self):
+        values = [choice["value"] for choice in sheet_kind_choices()]
+        self.assertEqual(
+            values,
+            [
+                "aptitude",
+                "skill",
+                "morph",
+                "trait",
+                "sleight",
+                "gear",
+                "language",
+                "motivation",
+                "rep",
+                "skill_pack",
+                "substrain",
+            ],
+        )
+        kinds = set(ContentKind.objects.values_list("slug", flat=True))
+        self.assertEqual(len(kinds), len(ContentKind.objects.all()))
+        for compendium_only in ("actor", "environment", "modifier"):
+            self.assertIn(compendium_only, kinds, "the non-line kinds are rows too")
+            self.assertNotIn(compendium_only, values, "a kind that is not a line is not offered as one")
+
+    def test_the_vocabulary_is_seeded_once_and_idempotently(self):
+        self.assertEqual(ContentKind.objects.count(), 14)
+        self.assertEqual(ContentKindAlias.objects.count(), 20)
+        self.assertEqual(ContentKind.objects.filter(slug="gear").count(), 1)
+
+
+class ContentKindSurfaceTests(TestCase):
+    """What the lookup and the page do with a kind, on a real sheet page."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="kind-owner", password="pw-kind-12345")
+        self.dossier = CharacterDossier.objects.create(user=self.owner, character_name="Kind Probe")
+        self.sheet = GeneratedCharacter.objects.create(
+            user=self.owner,
+            dossier=self.dossier,
+            character_name="Kind Probe",
+            source_system=GeneratedCharacter.SOURCE_POINT_BUY_V2,
+            raw_data={"aptitudes": {"COG": 15}},
+            status=GeneratedCharacter.STATUS_COMPLETED,
+            public_view=True,
+        )
+        self.embed = reverse(
+            "spacemarches:dossier_sheet_embed",
+            kwargs={"slug": self.dossier.slug, "sheet_pk": self.sheet.pk},
+        )
+
+    def _design(self, name, category, entry_id):
+        return Ep2Entry.objects.create(
+            pack="ep-crb", entry_id=entry_id, name=name, category=category, description="a probe design"
+        )
+
+    def test_the_lookup_hands_back_the_kinds_own_label_and_kind(self):
+        self._design("Probe Drug", Ep2Entry.CATEGORY_SUBSTANCE, "ep-crb:probe-drug")
+        found = {row["name"]: row for row in find_designs("Probe Drug")}
+        self.assertEqual(found["Probe Drug"]["kind"], "gear")
+        self.assertEqual(found["Probe Drug"]["kind_label"], "Gear")
+
+    def test_a_design_that_is_not_a_sheet_line_offers_no_line(self):
+        """An Actor Type in the lookup says what it is instead of handing the page an empty kind.
+
+        Measured on the page rather than the dict: the old behaviour posted ``kind=skill`` from the
+        lookup's own hidden input, so this asserts the page cannot post an empty kind at all.
+        """
+        self._design("Probe Creature", Ep2Entry.CATEGORY_CHARACTER, "ep-crb:probe-creature")
+        self.client.force_login(self.owner)
+        response = self.client.get(self.embed, {"q": "Probe Creature"})
+        # The note wraps across lines in the template, so the assertion is on the parts, not the run.
+        self.assertContains(response, "is not a sheet")
+        self.assertContains(response, "it is read in the compendium")
+        self.assertContains(response, "Actor", msg_prefix="the note names the kind it is")
+        self.assertNotContains(response, 'name="kind" value=""')
+
+    def test_a_substance_is_offered_as_the_gear_line_it_is(self):
+        self._design("Probe Toxin", Ep2Entry.CATEGORY_SUBSTANCE, "ep-crb:probe-toxin")
+        self.client.force_login(self.owner)
+        response = self.client.get(self.embed, {"q": "Probe Toxin"})
+        self.assertContains(response, 'name="kind" value="gear"')
+        self.assertContains(response, ">Add</button>")
+
+    def test_the_page_still_renders_its_own_manual_add_form(self):
+        """The table's select is what the page offers a hand-written line with, in the sheet's order."""
+        self.client.force_login(self.owner)
+        response = self.client.get(self.embed)
+        body = response.content.decode("utf-8")
+        select = body.split('aria-label="What kind of line is this?"', 1)[1]
+        options = select.split("</select>", 1)[0]
+        self.assertEqual(options.count("<option"), 11, "the eleven kinds a sheet can hold a line for")
+        self.assertLess(options.index("Aptitude"), options.index("Skill"))
+        self.assertLess(options.index("Skill"), options.index("Gear"))
+        self.assertLess(options.index("Gear"), options.index("Sub-strain"))
+        self.assertNotIn("Actor", options)

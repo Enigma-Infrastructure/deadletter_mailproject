@@ -125,6 +125,7 @@ from .services.sheet_embed_service import (
     sheet_lines,
     sheet_visibility,
 )
+from .services.content_kind_service import sheet_kind_choices
 from .services.design_pack_service import find_designs
 from .services.sheet_render_service import render_sheet
 from .bucket_views import handle_bucket_unlock_post, overlay_stubs_for_publication
@@ -2179,9 +2180,10 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
             ],
             "design_query": design_query,
             "design_matches": design_matches,
-            "sheet_kinds": [
-                {"value": value, "label": label} for value, label in SheetEntry.KIND_CHOICES
-            ],
+            # D110: the select is the table's, in the sheet's own order, so it cannot drift from the
+            # vocabulary the writers read (docs/mesh-app.md section 121). `sheet_kind_choices()`
+            # returns the list itself -- the brackets that used to hold the comprehension are gone.
+            "sheet_kinds": sheet_kind_choices(),
             # Every URL the editor posts to names the character, and so does the page's own URL.
             # A sheet is derivable from its character -- `Sheet.character` is a one-to-one and
             # `sheet_of` is the one resolver -- so there is no second addressing to keep in step.
