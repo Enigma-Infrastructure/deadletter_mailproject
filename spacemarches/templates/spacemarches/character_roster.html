@@ -1,22 +1,5 @@
 {% extends "spacemarches/base_spacemarches.html" %}
-{% block title %}Saved Sheets | Spacemarches<script>
-  if (!window.__smAptTemplateBound) {
-    window.__smAptTemplateBound = true;
-    document.addEventListener("change", function (ev) {
-      var sel = ev.target && ev.target.closest ? ev.target.closest("select[data-sm-apt-template]") : null;
-      if (!sel) return;
-      var opt = sel.options[sel.selectedIndex];
-      var form = sel.closest("form");
-      if (!opt || !form || !opt.value) return;
-      ["cog", "int", "ref", "sav", "som", "wil"].forEach(function (k) {
-        var inp = form.querySelector('input[name="aptitude_' + k + '"]');
-        var val = opt.getAttribute("data-" + k);
-        if (inp && val !== null && val !== "") inp.value = val;
-      });
-    });
-  }
-</script>
-{% endblock %}
+{% block title %}Saved Sheets | Spacemarches{% endblock %}
 
 {% block spacemarches_content %}
 <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 0.75rem; margin-bottom: 1.15rem;">

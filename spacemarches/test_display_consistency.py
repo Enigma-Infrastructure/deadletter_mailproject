@@ -30,6 +30,11 @@ TEMPLATES = Path(settings.BASE_DIR) / "spacemarches" / "templates"
 #: Measured 2026-12-17 (D109). Lower it in the commit that migrates a surface; never raise it.
 INLINE_STYLE_BUDGET = 1432
 
+#: Measured 2026-12-19 (D113). A *row* flex container that never wraps is an overflow waiting for a
+#: long word: the sheet page measured 476px of scroll width in a 312px viewport because of exactly
+#: this (D113.2). Lower it as surfaces are fixed; never raise it.
+NOWRAP_ROW_BUDGET = 27
+
 #: Templates that have moved onto the primitives in the theme. Each may carry no non-token inline style.
 MIGRATED: tuple[str, ...] = ()
 
@@ -44,6 +49,23 @@ def _inline_styles(text: str) -> list[str]:
 
 def _uses_a_token(value: str) -> bool:
     return "var(--sm-" in value
+
+
+def _nowrap_rows(text: str) -> list[str]:
+    """Every row-direction flex container that never wraps.
+
+    A column is exempt: a column's height is its content's, and a narrow viewport does not widen it.
+    A row is not: a row's width is its content's, and a flex item's default `min-width: auto` keeps it
+    from shrinking, so a row of fixed-width inputs overflows the page sideways (D113.2).
+    """
+    found = []
+    for value in _inline_styles(text):
+        if "display: flex" not in value:
+            continue
+        if "flex-wrap" in value or "flex-direction: column" in value:
+            continue
+        found.append(value)
+    return found
 
 
 class DisplayConsistencyTests(SimpleTestCase):
@@ -65,6 +87,38 @@ class DisplayConsistencyTests(SimpleTestCase):
             "(sm-row, sm-stack, sm-gap-N, sm-text-*, sm-flush) or add the class that is missing -- "
             "docs/mesh-app.md section 120. Worst offenders: %s" % (total, INLINE_STYLE_BUDGET, worst),
         )
+
+    def test_nowrap_flex_rows_do_not_grow(self):
+        """A row flex container that never wraps is how the sheet page scrolled sideways.
+
+        The count is a proxy -- a nowrap row of short items is harmless -- so this ratchet does not
+        claim to measure an overflow. It claims that the *class* of row which can overflow is not
+        growing, and the measurement that counts is a browser's, not this one's (D113.2).
+        """
+        counted: dict[str, int] = {}
+        total = 0
+        for path in sorted(TEMPLATES.rglob("*.html")):
+            found = _nowrap_rows(path.read_text(encoding="utf-8"))
+            if found:
+                counted[str(path.relative_to(TEMPLATES))] = len(found)
+            total += len(found)
+        worst = ", ".join(
+            "%s %d" % (name, count) for name, count in sorted(counted.items(), key=lambda kv: -kv[1])[:5]
+        )
+        self.assertLessEqual(
+            total,
+            NOWRAP_ROW_BUDGET,
+            "Flex rows that never wrap in spacemarches/templates: %d, budget %d. A nowrap row overflows "
+            "the page sideways as soon as its content is wider than the viewport -- add flex-wrap: wrap, "
+            "or use the primitives in spacemarches-theme.css. Worst offenders: %s"
+            % (total, NOWRAP_ROW_BUDGET, worst),
+        )
+
+    def test_the_sheet_page_carries_no_nowrap_row(self):
+        """The sheet page is the one Ari reported: 476px of scroll width in a 312px viewport."""
+        path = TEMPLATES / "spacemarches" / "dossier_sheet_embed.html"
+        offenders = _nowrap_rows(path.read_text(encoding="utf-8"))
+        self.assertEqual(offenders, [], "the sheet page carries a flex row that never wraps: %s" % offenders[:4])
 
     def test_a_migrated_template_carries_no_hand_written_style(self):
         # Empty at D109 by design; D109.1 adds character_roster.html. This is the half that makes a

@@ -153,8 +153,8 @@
     {% if design_matches %}
       <div style="margin-bottom: 0.7rem;">
         {% for match in design_matches %}
-          <div style="display: flex; gap: 0.5rem; align-items: baseline; justify-content: space-between; padding: 0.25rem 0; border-top: 1px dashed var(--sm-outline-variant); font-size: 0.85rem;">
-            <span>
+          <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; justify-content: space-between; padding: 0.25rem 0; border-top: 1px dashed var(--sm-outline-variant); font-size: 0.85rem;">
+            <span class="sm-wrap">
               {{ match.name|default:match.entry_id }}
               <span class="text-muted" style="font-size: 0.78rem;">{{ match.pack }} &middot; {{ match.category }}</span>
             </span>
@@ -211,16 +211,16 @@
 
     <div>
       {% for line in editor_lines %}
-        <div style="display: flex; gap: 0.5rem; align-items: baseline; justify-content: space-between; padding: 0.3rem 0; border-top: 1px dashed var(--sm-outline-variant); font-size: 0.86rem;">
-          <span>
+        <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; justify-content: space-between; padding: 0.3rem 0; border-top: 1px dashed var(--sm-outline-variant); font-size: 0.86rem;">
+          <span class="sm-wrap">
             {{ line.label }}
             <span class="text-muted" style="font-size: 0.76rem;">{{ line.kind }}{% if line.reference %} &middot; {{ line.reference }}{% endif %} &middot; {{ line.source }}</span>
             {% if line.revised %}
               <span class="sm-status-flag is-warn" style="display: inline-block; padding: 0.1rem 0.35rem; border-radius: 5px; font-size: 0.7rem;" title="{{ line.erratum_note|default:'' }}">revised v{{ line.version }}</span>
             {% endif %}
           </span>
-          <span style="display: flex; gap: 0.35rem; align-items: baseline;">
-            <form method="post" action="{{ line.points_url }}" style="display: flex; gap: 0.25rem; align-items: baseline;">
+          <span style="display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: baseline;">
+            <form method="post" action="{{ line.points_url }}" style="display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: baseline;">
               {% csrf_token %}
               <input type="number" name="points" value="{% if line.points is not None %}{{ line.points }}{% endif %}"
                      aria-label="Points for {{ line.label }}" style="width: 5.5rem; padding: 0.25rem 0.35rem;">
@@ -251,12 +251,12 @@ rule plus the play layer (`may_erratum`).
       A correction appends a new version of a line. The sheet reads the newest; the version before it stays readable.
     </p>
     {% for line in errata_lines %}
-      <div style="display: flex; gap: 0.5rem; align-items: baseline; justify-content: space-between; padding: 0.3rem 0; border-top: 1px dashed var(--sm-outline-variant); font-size: 0.86rem;">
-        <span>
+      <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; justify-content: space-between; padding: 0.3rem 0; border-top: 1px dashed var(--sm-outline-variant); font-size: 0.86rem;">
+        <span class="sm-wrap">
           {{ line.label }}
           <span class="text-muted" style="font-size: 0.76rem;">{{ line.kind }}{% if line.version %} &middot; version {{ line.version }}{% endif %}{% if line.erratum_note %} &middot; {{ line.erratum_note }}{% endif %}</span>
         </span>
-        <form method="post" action="{{ line.erratum_url }}" style="display: flex; gap: 0.25rem; align-items: baseline;">
+        <form method="post" action="{{ line.erratum_url }}" style="display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: baseline;">
           {% csrf_token %}
           <input type="number" name="points" value="{% if line.points is not None %}{{ line.points }}{% endif %}"
                  aria-label="Corrected points for {{ line.label }}" style="width: 5.5rem; padding: 0.25rem 0.35rem;">

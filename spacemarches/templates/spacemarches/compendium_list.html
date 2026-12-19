@@ -80,7 +80,7 @@
     <section style="margin-bottom: 1.5rem;">
       <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem;">
         <h2 style="margin: 0; font-size: 1.15rem;">Rulebook &amp; Custom Design Packs</h2>
-        <div style="display: flex; gap: 0.5rem; align-items: center;">
+        <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
           {% if not include_storyteller and catalog.storyteller_hidden_count and may_read_storyteller %}
             <a class="btn btn-secondary btn-sm" href="{% url 'spacemarches:compendium_list' %}?storyteller=1">Show Storyteller Packs (+{{ catalog.storyteller_hidden_count }})</a>
           {% endif %}

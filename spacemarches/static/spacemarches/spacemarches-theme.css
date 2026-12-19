@@ -930,6 +930,18 @@ table.sm-table tr:last-child td {
 
   .sm-header-inner {
     padding: 0.55rem 0.85rem;
+    /* The brand is one line by design (white-space: nowrap), and at 312px it is wider than the
+       viewport -- the whole page then scrolls sideways. It wraps instead, and the header's two
+       halves stack. D113, measured: scrollWidth 476 in a 312px viewport. */
+    flex-wrap: wrap;
+  }
+
+  .sm-brand {
+    white-space: normal;
+  }
+
+  .sm-brand-sector {
+    overflow-wrap: anywhere;
   }
 }
 
@@ -1309,3 +1321,11 @@ table.sm-table tr:last-child td {
 .sm-control-md { padding: 0.25rem 0.45rem; font-size: var(--sm-text-sm); }
 .sm-dim { opacity: 0.75; }
 .sm-clickable { cursor: pointer; }
+
+/* A flex item that may shrink and break its words. A flex item's default `min-width: auto` keeps it
+   at its content's width, so a long reference in a row pushes the page sideways at a narrow viewport
+   (D113.2: the sheet page measured 476px of scroll width in a 312px viewport). */
+.sm-wrap {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
