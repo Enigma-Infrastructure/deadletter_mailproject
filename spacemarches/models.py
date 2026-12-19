@@ -1266,6 +1266,16 @@ class ContentKind(models.Model):
     #: The sheet's own order, which is what the kind select presents in -- not the alphabet.
     order = models.PositiveSmallIntegerField(default=0)
     sheet_kind = models.CharField(max_length=32, blank=True, default="")
+    #: The collection the document holds this kind's designs in (`pointBuy.gear` -> ``"gear"``), or
+    #: ``""`` when no document field holds it. **The document's spelling**, because that is what a
+    #: reader looks up and where a merged row has to land. A card reads a *summary*, whose keys D101
+    #: fixed and which are stored, so the two words it spells differently are named in one place
+    #: (`character_card_service.SUMMARY_ALIASES`) rather than renamed across a migration.
+    collection = models.CharField(max_length=32, blank=True, default="")
+    #: The one heading a collection shows under, on **every** surface. Two surfaces used to disagree:
+    #: the sheet page said "Traits" and "Sleights" where a card said "Ego Traits" and "Psi Sleights"
+    #: (measured 2026-12-19). The more informative word won.
+    heading = models.CharField(max_length=64, blank=True, default="")
 
     class Meta:
         ordering = ["order", "label"]

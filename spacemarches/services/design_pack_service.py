@@ -521,33 +521,10 @@ def get_design_packs_with_counts(user, *, include_storyteller: bool = True) -> l
 
 #: The line kind a design's category implies, where it is obvious. A category with no obvious kind
 #: (a substance, a modifier, a movement) is left to the person choosing.
-#: **Superseded by D110 (2026-12-17): nothing reads this any more.** The kind a category makes is a
-#: row now -- `ContentKindAlias` -> `ContentKind.sheet_kind`, read through
-#: `content_kind_service.alias_map()` (docs/mesh-app.md sections 121-122). This map is kept only until
-#: the pins whose docstrings describe D99/D100 name the table instead; trusting it would be trusting the
-#: silent default it used to be read with (`KIND_BY_CATEGORY.get(category, KIND_SKILL)`).
-KIND_BY_CATEGORY = {
-    Ep2Entry.CATEGORY_SKILL: SheetEntry.KIND_SKILL,
-    Ep2Entry.CATEGORY_KNOW_SKILL: SheetEntry.KIND_SKILL,
-    Ep2Entry.CATEGORY_MORPH: SheetEntry.KIND_MORPH,
-    Ep2Entry.CATEGORY_GEAR: SheetEntry.KIND_GEAR,
-    Ep2Entry.CATEGORY_WEAPON_ACCESSORY: SheetEntry.KIND_GEAR,
-    Ep2Entry.CATEGORY_TRAIT: SheetEntry.KIND_TRAIT,
-    Ep2Entry.CATEGORY_EGO: SheetEntry.KIND_TRAIT,
-    Ep2Entry.CATEGORY_ABILITY: SheetEntry.KIND_TRAIT,
-    Ep2Entry.CATEGORY_SLEIGHT: SheetEntry.KIND_SLEIGHT,
-    Ep2Entry.CATEGORY_REP: SheetEntry.KIND_REP,
-    Ep2Entry.CATEGORY_SKILL_PACK: SheetEntry.KIND_SKILL_PACK,
-    # D99: a template does not belong among skills. It assigns the six aptitudes, so it is shown as
-    # the kind they are -- and its own path is `apply_aptitude_template`, because one line cannot carry
-    # six numbers (Ari, 2026-12-16: "If they're landing in the wrong spot, they can't provide their
-    # matching Attributes").
-    Ep2Entry.CATEGORY_APTITUDE_TEMPLATE: SheetEntry.KIND_APTITUDE,
-    # D100, Ari: "Substrain needs to map into a Async power box (RE: EP2e foundry)." The box is
-    # `pointBuy.substrains`, and a sub-strain is one design in it -- so it lands as a `substrain` line
-    # and never among the skills, which is where the same missing entry sent it.
-    Ep2Entry.CATEGORY_EXOVIRUS_SUBSTRAIN: SheetEntry.KIND_SUBSTRAIN,
-}
+#: `KIND_BY_CATEGORY` stood here and is **deleted** (D110.1). An unknown category became
+#: `SheetEntry.KIND_SKILL` through
+#: it -- D100's second bug -- and once the kind came from the one vocabulary nothing read the map
+#: (docs/mesh-app.md sections 121-124; `content_kind_service`).
 
 
 def find_designs(query: str, *, limit: int = 20) -> list[dict[str, Any]]:

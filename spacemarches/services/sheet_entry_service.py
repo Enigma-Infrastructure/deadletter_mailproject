@@ -213,7 +213,9 @@ def _readouts(
     rows: list[dict] = []
     notes: list[str] = []
     read: list[tuple[str, str]] = []
-    for field, _heading in READOUT_FIELDS:
+    # D110.1: `READOUT_FIELDS` is a tuple of document fields now -- the heading came from the same list
+    # and is the renderer's business, not the writer's.
+    for field in READOUT_FIELDS:
         half, container = _chain(point_buy, sheet, field, point_buy_half=point_buy_half)
         if half is None:
             continue

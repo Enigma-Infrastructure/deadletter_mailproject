@@ -153,10 +153,16 @@ class TheSheetReadShowsWhatTheDocumentCarries(TestCase):
         """One heading per collection -- and the process keys are the whole of what is left out."""
         document = rich_document()
         headings = [section["heading"] for section in sheet_view(document, names=table_design_names())["readouts"]]
+        # D110.1, 2026-12-19: the keys are the **document's** spelling and the headings are the
+        # vocabulary's. Two corrections here. (1) `traits` was a **summary** key, absent from every
+        # document, so `pointBuy.get("traits")` was always falsy and that entry never ran: the same
+        # test could not have caught the collection going missing. The document spells it `egoTraits`.
+        # (2) The headings are literal on purpose -- asking the table for them would make this pin agree
+        # with whatever the renderer did -- and the rename means two of them gained a word.
         expected = {
             "morphs": "Morphs",
-            "traits": "Traits",
-            "sleights": "Sleights",
+            "egoTraits": "Ego Traits",
+            "sleights": "Psi Sleights",
             "substrains": "Async Powers",
             "gear": "Gear",
             "languages": "Languages",

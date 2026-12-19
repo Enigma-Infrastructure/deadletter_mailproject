@@ -44,8 +44,12 @@ class TheCardFormat(TestCase):
         payload = card_payload(SUMMARY, "full")
         self.assertEqual(
             [row["label"] for row in payload["rows"]],
+            # D110.1, 2026-12-19: `skill_packs` shows under the vocabulary's heading. It was the card's
+            # own "Packs" until the label moved to the one vocabulary with the collection's name; every
+            # other label here is unchanged, because the vocabulary adopted the card's more precise pair
+            # ("Ego Traits", "Psi Sleights") rather than the page's terser one.
             ["Morphs", "Ego Traits", "Psi Sleights", "Gear", "Skills", "Languages", "Motivations",
-             "Packs", "Reputations"],
+             "Skill Packs", "Reputations"],
         )
 
     def test_each_collection_carries_its_own_values(self):

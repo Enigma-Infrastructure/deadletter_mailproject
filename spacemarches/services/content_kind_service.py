@@ -40,6 +40,36 @@ def sheet_kind_for_category(category: str) -> str:
     return (kind.sheet_kind or "") if kind else ""
 
 
+def collection_headings() -> dict[str, str]:
+    """Every collection a document holds -> its one heading, in one query.
+
+    The reader that makes ``ContentKind.collection`` and ``ContentKind.heading`` fields with a purpose:
+    the sheet's readout, and a card's labels. A kind with a collection and no heading is a hole, and
+    ``spacemarches/test_content_kind.py`` fails on it rather than falling back to a titlecased guess.
+    """
+    return {
+        kind.collection: kind.heading
+        for kind in ContentKind.objects.exclude(collection="")
+    }
+
+
+def heading_for_collection(field: str) -> str:
+    """The heading for one document collection, or ``""`` when the table does not name it."""
+    return collection_headings().get(field, "")
+
+
+def collection_sections(order) -> list[tuple[str, str]]:
+    """``(document field, heading)`` for the collections a reader asks for, in **the reader's order**.
+
+    The reader owns the order -- which collections a sheet shows first is a presentation decision, and a
+    card and a page legitimately differ -- and the table owns the name and the heading, so the same
+    collection cannot be called two things on two surfaces (D110.1). A field with no heading comes back
+    with ``""`` for it, which the pin catches.
+    """
+    headings = collection_headings()
+    return [(field, headings.get(field, "")) for field in order]
+
+
 def sheet_kind_choices() -> list[dict[str, str]]:
     """The kinds a sheet can hold a line for, in the sheet's own order.
 

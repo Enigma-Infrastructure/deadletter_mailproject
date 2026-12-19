@@ -26,10 +26,15 @@ from spacemarches.models import (
 )
 from spacemarches.services.content_kind_service import (
     alias_map,
+    collection_headings,
+    heading_for_collection,
     sheet_kind_choices,
     sheet_kind_for_category,
 )
+from spacemarches.services.character_card_service import collection_label
 from spacemarches.services.design_pack_service import find_designs
+from spacemarches.services.sheet_entry_service import LINE_FIELDS
+from spacemarches.services.sheet_render_service import READOUT_FIELDS
 
 User = get_user_model()
 
@@ -163,3 +168,40 @@ class ContentKindSurfaceTests(TestCase):
         self.assertLess(options.index("Skill"), options.index("Gear"))
         self.assertLess(options.index("Gear"), options.index("Sub-strain"))
         self.assertNotIn("Actor", options)
+
+
+class ContentKindCollectionTests(TestCase):
+    """One name and one heading per collection, on every surface (D110.1).
+
+    The sheet page and a card used to call the same collection two things -- the page said "Traits" and
+    "Sleights", a card said "Ego Traits" and "Psi Sleights" (measured 2026-12-19) -- so the name and the
+    heading live on one row now and every reader reads them there.
+    """
+
+    def test_every_collection_a_reader_asks_for_is_a_kind_with_a_heading(self):
+        headings = collection_headings()
+        for field in READOUT_FIELDS:
+            self.assertIn(field, headings, "READOUT_FIELDS names a collection no kind holds")
+            self.assertTrue(headings[field], "a collection with no heading would fall back to a guess")
+        # The writer's map is the same eleven pairs. It is still a literal for one more slice (D110.2
+        # derives it), so this is the pin that says the two cannot drift apart in the meantime.
+        for kind, field in LINE_FIELDS.items():
+            self.assertIn(field, headings, "LINE_FIELDS names a collection no kind holds: %s" % field)
+
+    def test_a_card_and_the_page_call_a_collection_the_same_thing(self):
+        shared = {
+            "morphs": "morphs",
+            "traits": "egoTraits",
+            "sleights": "sleights",
+            "substrains": "substrains",
+            "gear": "gear",
+            "skills": "skills",
+        }
+        for card_key, field in shared.items():
+            self.assertEqual(collection_label(card_key), heading_for_collection(field), card_key)
+
+    def test_the_two_surfaces_stopped_disagreeing(self):
+        self.assertEqual(heading_for_collection("egoTraits"), "Ego Traits")
+        self.assertEqual(heading_for_collection("sleights"), "Psi Sleights")
+        self.assertEqual(collection_label("traits"), "Ego Traits")
+        self.assertEqual(collection_label("sleights"), "Psi Sleights")

@@ -41,6 +41,7 @@ from django.template.loader import render_to_string
 from django.utils.safestring import mark_safe
 
 from spacemarches.markdown_utils import render_markdown_inline_safe
+from spacemarches.services.content_kind_service import collection_sections
 from spacemarches.services.character_sync_service import (
     _placeholder_name,
     design_display_name,
@@ -117,14 +118,20 @@ PROCESS_FIELDS = frozenset(
 #: `skillPacks` (four named slots). They *are* shown; the list above is only the design collections
 #: that share one shape. (§108.1 said the sheet's read had no key for skill packs -- that was measured
 #: off the view model's top-level keys rather than off the sections, and it is wrong in place.)
-READOUT_FIELDS = (
-    ("morphs", "Morphs"),
-    ("egoTraits", "Traits"),
-    ("sleights", "Sleights"),
+#: The collections the readout shows, **in the reader's own order** -- which collections a sheet shows
+#: first is a presentation decision, and a card legitimately differs. Since D110.1 this is a tuple of
+#: **document fields** and the heading for each comes from the one vocabulary
+#: (`content_kind_service.collection_sections`), so one collection cannot be called two things on two
+#: surfaces. Measured 2026-12-19, it was: this page said "Traits" and "Sleights" where a card said
+#: "Ego Traits" and "Psi Sleights". The more informative word won, and the card's labels did not change.
+READOUT_FIELDS: tuple[str, ...] = (
     # D100, Ari's word for it: a sub-strain maps into an async power box -- `pointBuy.substrains`, the
     # box the Foundry documents already carry.
-    ("substrains", "Async Powers"),
-    ("gear", "Gear"),
+    "morphs",
+    "egoTraits",
+    "sleights",
+    "substrains",
+    "gear",
 )
 
 
@@ -296,7 +303,7 @@ def _readouts(point_buy: dict, sheet: dict, packs: dict, names: dict | None = No
     """The titled lists of things on the sheet: what it has, in the sheet's own words."""
     sections: list[dict] = []
     shown: set[str] = set()
-    for field, heading in READOUT_FIELDS:
+    for field, heading in collection_sections(READOUT_FIELDS):
         container = None
         for name in (field, FIELD_ALIASES.get(field, "")):
             if not name:

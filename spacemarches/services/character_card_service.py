@@ -24,6 +24,8 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
+from spacemarches.services.content_kind_service import heading_for_collection
+
 #: Every collection a card can carry, in the order a card shows them.
 CARD_COLLECTIONS: tuple[str, ...] = (
     "morphs",
@@ -38,18 +40,13 @@ CARD_COLLECTIONS: tuple[str, ...] = (
     "reputations",
 )
 
-#: The label each collection carries. A collection with no entry here shows under its own name.
-COLLECTION_LABELS: dict[str, str] = {
-    "morphs": "Morphs",
-    "traits": "Ego Traits",
-    "sleights": "Psi Sleights",
-    "substrains": "Async Powers",
-    "gear": "Gear",
-    "skills": "Skills",
-    "languages": "Languages",
-    "motivations": "Motivations",
-    "skill_packs": "Packs",
-    "reputations": "Reputations",
+#: The collections a **summary** spells differently from the document. D101 fixed the summary's keys and
+#: they are stored, so the seam is named here in one place rather than renamed across a migration. Every
+#: other key is the document's own field name, and its label comes from the one vocabulary -- which is
+#: why the two words here do not become a third spelling of anything.
+SUMMARY_ALIASES: dict[str, str] = {
+    "traits": "egoTraits",
+    "skill_packs": "skillPacks",
 }
 
 #: Summary keys that are **not** collections, and so are never a card row: the identity fields the
@@ -80,8 +77,17 @@ CARD_KINDS: dict[str, tuple[str, ...] | None] = {
 
 
 def collection_label(key: str) -> str:
-    """A collection's label -- its own name when nobody named it."""
-    return COLLECTION_LABELS.get(key, str(key).replace("_", " ").strip().title())
+    """A collection's label -- the table's heading for the document's collection, else its own name.
+
+    The label comes from ``ContentKind.heading`` (D110.1), so a card and the sheet page cannot call one
+    collection two things: measured 2026-12-19 they did -- the page said "Traits" and "Sleights" where a
+    card said "Ego Traits" and "Psi Sleights" -- and the table adopted the more informative pair, so a
+    card's labels are unchanged by the check while the page's gained a word each.
+    """
+    heading = heading_for_collection(SUMMARY_ALIASES.get(key, key))
+    if heading:
+        return heading
+    return str(key).replace("_", " ").strip().title()
 
 
 def card_collections(summary: dict[str, Any] | None, kind: str | Iterable[str] | None = None) -> list[str]:
