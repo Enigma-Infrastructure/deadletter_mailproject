@@ -12493,3 +12493,61 @@ through the real view and template rather than by browser, because nothing in th
 **Next**: D110.1 (`READOUT_FIELDS` and `CARD_COLLECTIONS` read the table, `collection` lands, the
 `traits`/`egoTraits` spelling settled, `KIND_BY_CATEGORY` deleted) → then the merge lanes, one class at a
 time, report-first.
+
+
+## §125 — D110.1 as built: the collection vocabulary (2026-12-19)
+
+`ContentKind` gained two fields and every surface reads them: `collection` is the **document's**
+spelling (`pointBuy.gear` → `"gear"`), because that is what a reader looks up and where a merged row
+has to land; `heading` is the one heading a collection shows under. Migration **0054** adds the columns
+and **0055** seeds the eleven line kinds — `aptitudes`, `skills`, `morphs`, `egoTraits`, `sleights`,
+`gear`, `languages`, `motivations`, `reputations`, `skillPacks`, `substrains` — which are exactly the
+eleven pairs `sheet_entry_service.LINE_FIELDS` already held. The three kinds that are not sheet lines
+(`actor`, `environment`, `modifier`) carry neither.
+
+**§125.1 — the seam that decided the shape.** A card does not read a document: it reads a
+**summary**, whose keys D101 fixed and which are stored on the character. Two of those keys spell a
+collection differently from the document — `traits` for `egoTraits`, `skill_packs` for `skillPacks`.
+So the table could be neither vocabulary alone: `character_card_service.SUMMARY_ALIASES` names the two
+pairs in one place and `collection_label()` asks the table for the rest. Renaming the summary's keys
+would have been a data migration over a stored field, for a synonym.
+
+**§125.2 — the disagreement, and which word won.** Measured on the two surfaces the same day, the
+sheet page's readout said **"Traits"** and **"Sleights"** where a card said **"Ego Traits"** and
+**"Psi Sleights"**. The table adopted the card's pair: the page gained a word each and **no card's
+labels changed**. Recorded because it is a visible change to a page, made on the grounds that the longer
+word is the more informative one and "Psi" is what the sleights are. Reversing it is a two-line migration.
+
+**§125.3 — two pins in the neighbourhood were wrong, and the rename is what exposed them.**
+`test_no_culling.test_every_collection_the_document_carries_reaches_a_section` held literal headings
+*and* its first two entries were `"morphs"`/`"traits"` — the second a **summary** key no document
+carries, so `pointBuy.get("traits")` was always falsy and that assertion had **never run** (an instrument,
+again). The keys are the document's spelling now (`egoTraits`) and the headings stay literal on purpose:
+asking the table for them would make the pin agree with whatever the renderer did.
+`test_character_card` asserted the card's own `"Packs"` for `skill_packs`; it shows "Skill Packs" now,
+with the reason recorded.
+
+**§125.4 — `KIND_BY_CATEGORY` is deleted.** Nothing read it once the kind came from the
+vocabulary, and it was the place an unknown category silently became a skill — D100's second bug. The
+heading names the sections, the select's options come from `sheet_kind_choices()`, and `find_designs`
+returns `kind` and `kind_label`. A reader that wants a kind for a category asks
+`content_kind_service.sheet_kind_for_category()`.
+
+**§125.5 — what was deliberately left for the next slice.** `sheet_entry_service.LINE_FIELDS` is
+still a literal map, and it is the same eleven pairs. Deriving it from the table is **D110.2** because it
+is the **write path** — the function a stored line's document field comes from — and the house
+rule is one mutation at a time. Until then a pin (`test_content_kind.ContentKindCollectionTests`) asserts
+the literal and the table cannot drift apart, which is a stronger statement than deleting the map alone
+would have been.
+
+**§125.6 — the drill.** Blanking `trait`'s heading in 0055 makes **3** pins fail, naming it
+(`'' is not true : a collection with no heading would fall back to a guess`; `'Traits' != ''`; `'' != 'Ego
+Traits'`) — and the middle one is worth reading: with the vocabulary broken, the card **falls back to a
+titlecased guess** and quietly reverts to the page's old word. Blanking `gear`'s collection fails **3**
+more. The migration was restored byte-identical (`cmp`) between runs; the test database is built from
+migrations, which is why patching a migration is a real drill and patching a saved row is not.
+
+**§125.7 — the state.** 113 tests green across the nine affected modules; `manage.py check`
+clean; `makemigrations --check` "No changes detected"; dev DB migrated to head **0055** with 11 named
+collections. Next: **D110.2** (`LINE_FIELDS` derived), then the merge lanes (report-first, `--apply` per
+class on Ari's word), then **D109.1** (the roster onto the primitives).
