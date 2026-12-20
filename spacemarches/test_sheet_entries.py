@@ -7,7 +7,7 @@ and the renderer change will lean on.
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection
-from django.test import SimpleTestCase, TestCase
+from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
 from spacemarches.models import (
@@ -250,7 +250,7 @@ class SheetEntryModelTests(TestCase):
         )
 
 
-class SheetConversionTests(SimpleTestCase):
+class SheetConversionTests(TestCase):
     """The converter's round trip, which is the pin the rest of D72 leans on.
 
     It asserts *equality with the document*, not that the two render alike: a reading that is only
@@ -479,11 +479,24 @@ class BatchedResolutionTests(TestCase):
         self.assertEqual(len(resolved), 1)
         self.assertIsNotNone(resolved["single"])
 
-    def test_many_references_are_one_query(self):
-        references = [f"activeSkill:ep-crb:k{i}" for i in range(20)]
-        with self.assertNumQueries(1):
-            resolved = resolve_entries(references)
+    def test_many_references_are_batched(self):
+        """Many references cost two queries, not one each (D114, 2026-12-19).
+
+        The intent is the *shape* of the answer rather than a number: asking about twenty
+        references must not ask twenty times, so the count is compared against itself at two
+        sizes, the way `WholeSheetWriteQueryTests` does it.
+
+        The number is pinned beside it because a count that moves silently is exactly how this
+        pin broke. D111 added the alias lookup beside the id lookup, the count went from one to
+        two, and the pin still said one -- and nothing noticed, because the pin was only ever
+        run by the module that owns it. The full-suite gate on 2026-12-19 is what found it, on
+        a tree that had not been run whole since 224fe5f.
+        """
+        with self.assertNumQueries(2):
+            resolved = resolve_entries([f"activeSkill:ep-crb:k{i}" for i in range(20)])
         self.assertEqual(len(resolved), 20)
+        with self.assertNumQueries(2):
+            resolve_entries([f"activeSkill:ep-crb:k{i}" for i in range(2)])
 
     def test_nothing_to_resolve_asks_nothing(self):
         """An empty reference is answered, not skipped: a caller reads its own key back, and no query runs."""

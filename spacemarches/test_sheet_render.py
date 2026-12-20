@@ -14,7 +14,7 @@ checks 45/30/45/30/60/60. The rules and the example have to agree, or one of the
 from __future__ import annotations
 
 from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase, TestCase
+from django.test import TestCase
 from django.urls import reverse
 
 from spacemarches.models import CharacterDossier, GeneratedCharacter, SheetRevision
@@ -59,7 +59,7 @@ KEYED = {
 }
 
 
-class DerivedStatTests(SimpleTestCase):
+class DerivedStatTests(TestCase):
     """The four derived numbers, checked against the worked example rather than against itself."""
 
     def derived(self, document):
@@ -123,7 +123,7 @@ class DerivedStatTests(SimpleTestCase):
         self.assertIn("stated 99", render_sheet(document))
 
 
-class SkillNamingTests(SimpleTestCase):
+class SkillNamingTests(TestCase):
     """Q9: never prescriptive, and never a uid pretending to be a name."""
 
     def named(self, document):
@@ -166,7 +166,7 @@ class SkillNamingTests(SimpleTestCase):
         self.assertTrue(any("linked aptitude" in gap for gap in sheet_view(KEYED)["gaps"]))
 
 
-class ToleranceTests(SimpleTestCase):
+class ToleranceTests(TestCase):
     """Whatever the document is, this produces a page -- and says what it could not read."""
 
     BROKEN = [
@@ -207,7 +207,7 @@ class ToleranceTests(SimpleTestCase):
         self.assertTrue(any("Moxie" in gap for gap in view["gaps"]))
 
 
-class FragmentTests(SimpleTestCase):
+class FragmentTests(TestCase):
     """The swap protocol: blocks addressed by name, and no name from outside the map."""
 
     def test_the_bundle_may_ask_for_only_the_fragments_this_module_knows(self):
@@ -238,7 +238,7 @@ class FragmentTests(SimpleTestCase):
         self.assertEqual(render_fragment("sheet", KEYED), render_sheet(KEYED))
 
 
-class TheReportedSheetTests(SimpleTestCase):
+class TheReportedSheetTests(TestCase):
     """The three complaints from reading a real sheet, pinned. Dispositions: `docs/play-layer.md`.
 
     One was ours and is fixed; two are not defects, and the reading that made them look like defects
@@ -305,7 +305,7 @@ class TheReportedSheetTests(SimpleTestCase):
         )
 
 
-class SafetyTests(SimpleTestCase):
+class SafetyTests(TestCase):
     """The sheet is drawn from documents a stranger may have typed into."""
 
     def test_a_name_is_escaped_not_interpreted(self):
@@ -331,7 +331,7 @@ class SafetyTests(SimpleTestCase):
         self.assertIn("40", html)
 
 
-class PoolsAndProvenanceTests(SimpleTestCase):
+class PoolsAndProvenanceTests(TestCase):
     """What the document states about a sheet's condition, and who it belongs to."""
 
     def test_the_pool_the_document_states_is_shown_and_the_ones_it_does_not_are_named(self):

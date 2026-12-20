@@ -11,7 +11,7 @@ What it is *not*: a claim that the rebuilt document equals the frozen `raw_data`
 (D73's check is built around that), and the difference is the insurance copy working.
 """
 
-from django.test import SimpleTestCase
+from django.test import TestCase
 
 from spacemarches.models import SheetEntry
 from spacemarches.services.sheet_entry_service import document_to_rows, rows_to_document
@@ -42,7 +42,7 @@ DOCUMENTS = (
 )
 
 
-class RenderEquivalenceTests(SimpleTestCase):
+class RenderEquivalenceTests(TestCase):
     def test_the_renderer_cannot_tell_the_rows_from_the_document(self):
         """The substitution's contract, document by document.
 

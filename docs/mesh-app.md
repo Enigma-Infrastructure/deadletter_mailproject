@@ -12945,3 +12945,63 @@ inline-style debt is **1,432**, unchanged.
 NODE` not fog-gated (D52), the census and dossier question cards' 533 duplicated lines, `AGENTS.md:388`'s
 stale fixture figures, and `sheet_pk`'s misleading name (it holds a character pk). And the lane this
 followed is not finished: the `article` merge lane's five pairs are applicable and unapplied (§130.5).
+
+## §132 — D114 as built: what the whole-tree gate found (2026-12-19)
+
+Ari's answer to *"how do the 26 unpushed commits get verified before a push?"* was **one full-suite run,
+then push**. The run was the first whole-tree run since `224fe5f`, and it came back **red**.
+
+**§132.1 — the run.** Parallel: **2,350 tests in 81.776s — FAILED (failures=71, skipped=1, expected
+failures=1)**. Serial: **2,350 tests in 862.030s — FAILED (failures=71, skipped=1, expected failures=1)**.
+The same 71 both ways, so they were the tree's behaviour and not an artefact of the parallel run. The count
+is **2,350**: the 2,296 at `224fe5f` plus the 54 pins D105–D113 added.
+
+**§132.2 — seventy of the seventy-one were D110.** `ContentKind` made the vocabulary a **table** (D110),
+and the sheet's renderer and the document converter read it — `sheet_render_service._readouts` asks
+`collection_sections()` for a heading, `sheet_entry_service._readouts` asks `kind_by_collection()` for a
+kind. Nine test classes were written when the renderer was a function of the document alone, and they were
+`SimpleTestCase`s — *database queries to 'default' are not allowed in SimpleTestCase subclasses*. The
+failures were `DatabaseOperationForbidden`, not a wrong answer: the renderer produced the right thing, in a
+place the test was not allowed to ask.
+
+**§132.3 — and one was D111.** `resolve_entries` looks the ids up in one query and, since D111, the
+aliases in a second. The pin that said *one query* was never revised — it lives in the module that owns
+the resolver, and that module's own run never asked the question the pin was asking. A pin is only ever run
+by the module that owns it; the aggregate is the only thing that sees one slice's effect on another slice's
+pin, which is exactly what the gate is for.
+
+**§132.4 — the decision, and the alternative.** The vocabulary **stays a table**. That is D110's ruling
+(§121–§122) and it is what makes an admin able to fix a heading or a label without a deploy; a
+constant beside the table would give that back and put the two copies back where D110 found them. The
+consequence is that **the renderer is no longer a database-free function**, so the nine classes are
+`TestCase`s now — `test_sheet_render` (7), `test_sheet_render_equivalence` (1), `test_sheet_entries`'s
+`SheetConversionTests` (1). The alternative considered and rejected: a constant in the service that the
+migration seeds the table from, which would have kept the renderer pure and made the table a mirror the
+admin could edit without anything changing. That is a lie wearing a table's clothes.
+
+The price is the suite: the serial run went from **862s to 1,033s**, because sixty-four tests now wrap
+in a transaction each. That is what the database-backed classes cost, and it is the honest price — the
+alternative is a renderer that reads a table nobody can change without a deploy.
+
+**§132.5 — the pin, revised in place.** `test_many_references_are_one_query` is now
+`test_many_references_are_batched`: the count is compared against itself at two sizes — the way
+`WholeSheetWriteQueryTests` does it — and the number (two) is pinned beside it. The intent is the *shape*
+of the answer, not a number: twenty references must not ask twenty times. A count that moves silently is how
+this pin broke in the first place.
+
+**§132.6 — what the gate did not find.** Everything else: the merge lane (D111–D111.2), the surface
+defects (D113), the content lane and the naming lane are all green in the aggregate. The two findings are
+both **the tree's** and both are now fixed.
+
+**§132.7 — what this says about the way we verify.** Every slice since `224fe5f` was verified by its own
+modules — 109, 110, 70 green — and every one of those numbers was true. What none of them could see was
+that D110 had made the renderer need a database and D111 had made the resolver cost a second query. The
+modules that *own* the affected code were green; the modules that *use* it were never run. A module-level
+run answers "is this slice's own code correct"; only the aggregate answers "does the tree hold together",
+and the aggregate is the thing that gates a push.
+
+Verified: parallel **2,350 tests in 94.516s, OK (skipped=1, expected failures=1)**, exit 0; serial **2,350 tests in 1,033.139s, OK (skipped=1, expected failures=1)**, exit 0; `manage.py check` clean; `makemigrations --check` "No changes
+detected". The three modules that were red: **82 tests, OK**.
+
+**Still open, not touched:** the `article` merge lane's five pairs are applicable and unapplied (§130.5),
+and D108 — the `pointBuy.config` the vendored components require — is the next slice.
