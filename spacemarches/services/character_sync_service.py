@@ -20,6 +20,7 @@ from spacemarches.services.dossier_service import (
     sync_dossier_ownership,
     unique_dossier_slug,
 )
+from spacemarches.services.point_buy_config_service import config_for
 
 MESHNET_DESIGNS_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "meshnet-pack-designs.json"
 
@@ -1555,12 +1556,10 @@ def normalize_life_path_raw_data(raw_data: dict | None, *, character_name: str =
         "museName": _encode_tagged_input(muse_name) if muse_name else "i_",
         "aptitudes": apts,
         "flexPoints": flex_val,
-        "config": {
-            "canDefault": True,
-            "trackMentalHealth": True,
-            "trackRezPoints": True,
-            "useThreatPool": True,
-        },
+        # D108: the point-buy economics the component's model requires. The four flags that
+        # stood here are the EgoDesign model's fields -- a morph's ego, not the point buy's
+        # budgets -- so the config slot held a model the component does not read.
+        "config": config_for(pb),
         "currentStep": "finalize",  # MeshNet must accept this step for export sheets
         "skills": skills_out,
         "skillPacks": skill_packs_out,
@@ -1633,7 +1632,9 @@ def ensure_valid_point_buy_payload(
         **pb,
         "aptitudes": norm_apts,
         "concept": pb.get("concept") if isinstance(pb.get("concept"), str) else _encode_tagged_input(_unwrap_tagged_text(pb.get("concept"))),
-        "config": pb.get("config") if isinstance(pb.get("config"), dict) else {},
+        # D108: as above -- the point-buy economics, and the server's when the record's own is
+        # not one (the ego design's flags, or nothing at all).
+        "config": config_for(pb),
         "currentStep": str(pb.get("currentStep") or "background"),
         "description": pb.get("description") if isinstance(pb.get("description"), str) else "h_",
         "egoTraits": pb.get("egoTraits") if isinstance(pb.get("egoTraits"), dict) else {},

@@ -22,6 +22,62 @@ def load_contract() -> dict:
     return json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
 
 
+def _config_problems(config, declared: dict) -> list[str]:
+    """Why this is not the point-buy config the component's model requires.
+
+    D108: ``PointBuy.config`` is a required ref to the bundle's ``PointBuyConfig``, and a
+    document without one does not mount at all -- the builder reads the config's node out of
+    the document's tree and throws. The declaration names the model's own fields, so a config
+    that is missing one of them, or that carries a value outside the model's range, is a
+    document the component would refuse.
+    """
+    if not isinstance(config, dict) or not config:
+        return [
+            "pointBuy.config is absent or empty -- PointBuy.config is a required ref to the "
+            "bundle's PointBuyConfig model, and without one the mount throws rather than "
+            "rendering an empty sheet"
+        ]
+    problems: list[str] = []
+    for key in declared.get("required") or []:
+        if key not in config:
+            problems.append(f"pointBuy.config.{key} is absent -- the PointBuyConfig model declares it")
+    currency = config.get("currency")
+    if isinstance(currency, dict):
+        for key in declared.get("currency_keys") or []:
+            if key not in currency:
+                problems.append(f"pointBuy.config.currency.{key} is absent")
+            elif not isinstance(currency[key], int) or not 1 <= currency[key] <= 99:
+                # The model declares these as a positive count, capped at 99.
+                problems.append(f"pointBuy.config.currency.{key} is not a count of points")
+    for block in declared.get("cost_blocks") or []:
+        value = config.get(block)
+        if not isinstance(value, dict):
+            continue
+        if not isinstance(value.get("base"), int) or value.get("base", -1) < 0:
+            problems.append(f"pointBuy.config.{block}.base is not a count")
+        cost = value.get("cost")
+        if not isinstance(cost, dict):
+            problems.append(f"pointBuy.config.{block}.cost is absent")
+            continue
+        amount = cost.get("amount")
+        currency_index = cost.get("currency")
+        if not isinstance(amount, int) or amount < 1:
+            problems.append(f"pointBuy.config.{block}.cost.amount is not a positive count")
+        if not isinstance(currency_index, int) or not 1 <= currency_index <= 9:
+            problems.append(f"pointBuy.config.{block}.cost.currency is not a currency index")
+    for block in declared.get("base_only_blocks") or []:
+        value = config.get(block)
+        if isinstance(value, dict) and (
+            not isinstance(value.get("base"), int) or value.get("base", -1) < 0
+        ):
+            problems.append(f"pointBuy.config.{block}.base is not a count")
+    for key in declared.get("bonus_keys") or []:
+        value = config.get(key)
+        if not isinstance(value, int) or value < 0:
+            problems.append(f"pointBuy.config.{key} is not a count")
+    return problems
+
+
 def hydratable_violations(document, contract: dict | None = None) -> list[str]:
     """Why the vendored component would refuse to mount this document, or ``[]`` if it would not.
 
@@ -52,6 +108,8 @@ def hydratable_violations(document, contract: dict | None = None) -> list[str]:
     for key in contract["pointBuy_legacy_keys"]:
         if key in point_buy:
             problems.append(f"pointBuy.{key} is a pre-`rework` spelling of a renamed key")
+
+    problems.extend(_config_problems(point_buy.get("config"), contract.get("pointBuy_config") or {}))
 
     # Only *unknown* keys are a fault: a partly-built sheet legitimately states fewer than six
     # aptitudes, but one stating a name the summary cannot read renders as NaN.

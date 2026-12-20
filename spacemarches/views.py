@@ -86,6 +86,7 @@ from .questionnaire import (
     get_question,
     get_question_temporal_defaults,
 )
+from .contract_support import hydratable_violations
 from .selectors import get_user_spacemarches_summary
 from .services.character_cross_sync import (
     CENSUS_TO_DOSSIER_MAP,
@@ -1950,26 +1951,25 @@ def _sheet_embed_assets_available() -> bool:
 def _document_can_mount_the_sheet_component(document) -> bool:
     """Whether the sheet component can start on the document we would hand it.
 
-    Measured 2026-12-17 (docs/mesh-app.md section 118): the vendored bundle's own schema requires
-    ``pointBuy.config`` -- ``config: Config.ref`` in its model, read out of the bundle -- and ours is
-    served **empty**, in the dev records and in the bundled fixture alike. With nothing to build that
-    node from, the model throws before it renders anything:
+    D107 made this a guard rather than a fixture: a sheet page shipped 2.9MB of JavaScript that
+    could not start, behind a fallback that made it look like it had not hydrated yet.
+
+    Measured 2026-12-17 (docs/mesh-app.md section 118) for the original fault: the vendored
+    bundle's own schema requires ``pointBuy.config`` -- ``config: Config.ref`` in its model, read
+    out of the bundle -- and ours was served **empty**, in the dev records and in the bundled
+    fixture alike. With nothing to build that node from, the model throws before it renders
+    anything:
 
         [meshnet-embed] could not mount TypeError: Cannot read properties of undefined (reading 'nodes')
 
-    so every sheet page here shipped 2.9MB of JavaScript that could not start, behind a fallback that
-    made it look like it had simply not hydrated yet.
-
-    This is a guard, not a verdict. ``config`` is a Mesh-app-derived block that belongs to Django's
-    half of the rebuild (D108); the moment a document carries one, the component ships again with no
-    other change here -- and the pin on the other side holds that direction.
+    **D108 gave the server that block to state** -- the point-buy economics are a ruleset constant,
+    not per-character data, so a record that carries no config is given one on the way out. The
+    question this guard asks is therefore no longer about one key: it is the declaration's
+    question. The contract names everything the component reads, and the document we serve is one
+    the server has already put right, so what is left for the guard to say is a document that is
+    malformed rather than merely old.
     """
-    if not isinstance(document, dict):
-        return False
-    point_buy = document.get("pointBuy")
-    if not isinstance(point_buy, dict):
-        return False
-    return bool(point_buy.get("config"))
+    return not hydratable_violations(document)
 
 
 def _stats_embed_assets_available() -> bool:

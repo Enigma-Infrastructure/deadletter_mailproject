@@ -24,6 +24,35 @@
 
   "pointBuy_legacy_keys": ["substrains"],
 
+  "pointBuy_config": {
+    "_comment": "The bundle's PointBuyConfig model: the point-buy economics. Read off meshnet-embed.js on 2026-12-19, and off meshnet-stats.js, which declares the same model. PointBuy.config is a required ref to it, so a document without one does not mount at all: the builder reads the config's node out of the document's tree and throws. This block was absent from the declaration, which is why the contract check was green on a document the component could not hydrate.",
+    "required": [
+      "activeSkills",
+      "aptitudes",
+      "currency",
+      "flex",
+      "knowSkills",
+      "languages",
+      "maxEgoTraitCurrencyBonus",
+      "maxMorphTraitCurrencyBonus",
+      "reputations",
+      "sleights",
+      "specializations"
+    ],
+    "currency_keys": ["cp", "mp", "gp"],
+    "cost_blocks": [
+      "activeSkills",
+      "aptitudes",
+      "flex",
+      "languages",
+      "reputations",
+      "sleights",
+      "specializations"
+    ],
+    "base_only_blocks": ["knowSkills"],
+    "bonus_keys": ["maxEgoTraitCurrencyBonus", "maxMorphTraitCurrencyBonus"]
+  },
+
   "aptitude_full_keys": [
     "cognition",
     "intuition",

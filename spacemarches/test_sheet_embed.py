@@ -396,13 +396,21 @@ class SheetEmbedPageTests(SheetEmbedTestCase):
         self.assertIn("could not start on this sheet", body)
 
     def test_a_document_the_component_cannot_mount_does_not_ship_it(self):
-        """The bundle is a condition, not a fixture of the page (D107).
+        """The bundle is a condition, not a fixture of the page (D107; revised by D108).
 
         Measured 2026-12-17 (docs/mesh-app.md section 118): the vendored bundle's model requires
         ``pointBuy.config``, ours is empty, and the mount throws before it renders anything -- so
         every sheet page shipped 2.9MB of JavaScript that could not start, behind a fallback that
         made it look like it had not hydrated yet. The server-rendered sheet is still the page.
+
+        D108 gave the server that block to state, so "cannot mount" is no longer about the config:
+        the guard asks the declaration, which names everything the component reads. What is left
+        for it to refuse is a document the declaration refuses -- here an aptitude the summary
+        cannot read, which the component would render as NaN -- and that still does not ship the
+        bundle.
         """
+        self.sheet.raw_data = {"pointBuy": {"name": "i_Ryker", "aptitudes": {"NOTANAPTITUDE": 15}}}
+        self.sheet.save(update_fields=["raw_data"])
         self.client.force_login(self.owner)
         body = self.client.get(self.embed).content.decode("utf-8")
         self.assertNotIn("meshnet-embed/meshnet-embed.js", body)
@@ -412,20 +420,13 @@ class SheetEmbedPageTests(SheetEmbedTestCase):
     def test_a_document_the_component_can_mount_ships_it(self):
         """The other direction, so the guard is a condition and not a removal.
 
-        Save a document carrying the ``config`` the component's own schema names and the bundle is
-        served again -- no other change. This is the pin that keeps D107 from hardening into "the
-        embed is retired", which is a decision and not a side effect.
+        D107 saved a document carrying the ``config`` the component's own schema names and the
+        bundle was served again. D108: the server states that config itself -- the point-buy rules
+        are a ruleset constant, not per-character data -- so the bundle is served without anybody
+        saving anything, and the guard's question is the declaration's. This is the pin that keeps
+        D107 from hardening into "the embed is retired", which is a decision and not a side effect.
         """
         self.client.force_login(self.owner)
-        document = json.loads(self.client.get(self.api).content)["document"]
-        point_buy = dict(document.get("pointBuy") or {})
-        point_buy["config"] = {"currency": 1000}
-        response = self.client.post(
-            self.api,
-            data=json.dumps({"document": {**document, "pointBuy": point_buy}}),
-            content_type="application/json",
-        )
-        self.assertEqual(response.status_code, 200)
         body = self.client.get(self.embed).content.decode("utf-8")
         self.assertIn("meshnet-embed/meshnet-embed.js", body)
 

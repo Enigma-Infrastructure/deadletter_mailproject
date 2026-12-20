@@ -13005,3 +13005,83 @@ detected". The three modules that were red: **82 tests, OK**.
 
 **Still open, not touched:** the `article` merge lane's five pairs are applicable and unapplied (§130.5),
 and D108 — the `pointBuy.config` the vendored components require — is the next slice.
+## §133 — D108 as built: the config the vendored components require (2026-12-20)
+
+**§133.1 — what the bundle actually requires.** Read out of `meshnet-embed.js`: the component's model
+declares `config: gU.ref` — a **required** reference to a `PointBuyConfig`, not an optional block. That
+model's own defaults are the whole of the point-buy economics: `currency {cp: 20, mp: 6, gp: 20}`,
+`activeSkills {base: 400, cost: {amount: 5, currency: 1}}`, `aptitudes {base: 90, cost: {1, 1}}`,
+`flex {base: 1, cost: {1, 2}}`, `knowSkills {base: 250}`, `languages {base: 2, cost: {1, 1}}`,
+`reputations {base: 100, cost: {5, 1}}`, `sleights {base: 0, cost: {1, 1}}`,
+`specializations {base: 0, cost: {1, 1}}`, `maxEgoTraitCurrencyBonus 6`,
+`maxMorphTraitCurrencyBonus 6`; a cost's `currency` is an index into `{MorphPoints: 'mp',
+GearPoints: 'gp', RezPoints: 'rp', CustomizationPoints: 'cp', Credits}` with MorphPoints at 1.
+**`meshnet-stats.js` declares the same model**, so the hub's stats readout was gated on the same
+absent key: one config reaches both components or neither.
+
+**§133.2 — our documents carried the wrong thing, not nothing.** Measured before this slice: the
+premades' fixture states `pointBuy.config = {}` (all sixteen, `fixtures/ep2e_premade_characters.json`),
+and the export path wrote `{canDefault, trackMentalHealth, trackRezPoints, useThreatPool}` — those four
+are the bundle's **`EgoDesign`** model's fields, read under a key the point-buy model never looks at.
+So the key was present-and-wrong in one path and empty in the other, and both shapes fail the same
+model: `{}` leaves the ref with no block to read, and the four flags leave a config object with no
+`base` anywhere in it. D107 was right that the guard had to exist; the premise that the key was simply
+missing was the part that was wrong.
+
+**§133.3 — the config is the server's to state.** `spacemarches/services/point_buy_config_service.py`
+(new): `POINT_BUY_CONFIG` (the model's defaults, above), `point_buy_config()` (a deep copy, so no
+caller can mutate the ruleset), and `config_for(point_buy)` — **a config that does not carry the
+currency block is not a point-buy config**, so the server's replaces it; one that does carry it is left
+alone. That single rule is what retires the four ego flags. It is applied on **both live paths**: the
+read path (`sheet_embed_service._point_buy_to_meshnet`), so a record saved before this slice mounts too
+and **no data migration is needed**, and the two write sites in `character_sync_service` (the export
+builder and `ensure_valid_point_buy_payload`).
+
+**§133.4 — the guard became the declaration (D107 revised in place).** With the server stating the
+config, `views._document_can_mount_the_sheet_component`'s question is no longer about one key: it is
+`not hydratable_violations(document)`. The declaration names everything the component reads, and since
+this slice it names the config too, so the guard now asks the contract's question — and what is left
+for it to refuse is a document that is *malformed* rather than merely old. Both D107 pins are revised
+with a dated note rather than deleted: the "cannot mount" fixture is now a document the declaration
+refuses (an aptitude the summary cannot read, which the component would render as NaN) and it still
+ships no bundle; the "can mount" pin needs no saved config any more, because the server states one for
+every record.
+
+**§133.5 — the contract gained the block, and a green contract pin is not a live mount.**
+`fixtures/meshnet_document_contract.json` gains `pointBuy_config` (11 `required` fields,
+`currency_keys` `[cp, mp, gp]`, 7 `cost_blocks`, `base_only_blocks` `[knowSkills]`, 2 `bonus_keys`),
+and `contract_support._config_problems` checks it: presence, the eleven fields, the currency keys
+**present and 1..99**, per cost block a `base >= 0`, a `cost.amount >= 1` and a `cost.currency` index
+in 1..9, `knowSkills` base-only, and both bonuses a count `>= 0`. This is the **fifteenth** instance of
+the standing lesson: `docs/meshnet-embed-contract.md` enumerated three known drifts and the config was
+a fourth it never mentioned, so the contract pin stayed green while every sheet page shipped 2.9MB of
+JavaScript that could not start. A declaration cannot catch what it does not name — which is why
+§133.7 measures the surface and not the fixture.
+
+**§133.6 — the pins.** `spacemarches/test_point_buy_config.py` (new, **17** in five classes): the
+config's numbers and its copy semantics; the ego flags replaced and a real config kept; the document
+handed to the component; the contract holding the block; the export path; and the sixteen premades —
+every one hydratable, every one given the config. A pin caught one gap while it was being written: the
+currency check first asserted the keys and not the values.
+
+**§133.7 — walked, both mounts.** On :8812 (the working tree), as `st_probe`, on Dante's sheet:
+`#meshnet-sheet` reaches **`data-meshnet="ready"`** with **1,070 elements** rendered and **no console
+errors** (the `could not mount TypeError: Cannot read properties of undefined (reading 'nodes')` is
+gone), and the component renders its own **36 controls** — 10 step `Select`s, the step buttons, Toggle
+Steps / Toggle Summary / Configure, and its **"Saved"** indicator, which is the save wiring the failed
+constructor never reached. On Dante's hub, `#meshnet-stats` also reaches **`ready`** (176 elements,
+the config in its payload) — and the readout **still shows the same 13 `???`** (10 skills, 3 ego
+traits) recorded in §99, because that component names nothing from our payload. **D108 fixed the
+mount; it did not fix the readout**, and the two must not be read as one.
+
+**§133.8 — what is still open.** The `article` merge lane's five pairs (§130.5). The stats readout's
+13 `???` (§99.2 — the decision there is unchanged, and it can now be measured against a component that
+actually mounts). Ari's autosave failure: the mount threw inside the component's constructor, so the
+save wiring could not have existed on the page he tried — that is a hypothesis with a mechanism, and
+the POST status from the live server is the one thing no local measurement covers.
+
+Verified: **117 tests across five modules, OK** (`test_point_buy_config` 17, `test_sheet_embed` 42,
+`test_premade_characters`, `test_sheet_document_schema`, `test_hub_surface`); `manage.py check` clean;
+`makemigrations --check` "No changes detected"; the **16 premade document digests unchanged** — 0 of
+16 differ from the post-D111.2 run (`d111_2_digests.py`), because the config is injected on the
+component path and `live_document_of` stores what it always stored.

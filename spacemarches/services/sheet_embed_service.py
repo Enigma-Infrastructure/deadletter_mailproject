@@ -43,6 +43,7 @@ from spacemarches.services.clearance_service import (
     merge_overlay_payload,
 )
 from spacemarches.services.content_kind_service import line_fields
+from spacemarches.services.point_buy_config_service import config_for
 from spacemarches.services.protection_service import protection_state
 from spacemarches.services.sheet_entry_service import (
     HALF_POINT_BUY,
@@ -144,6 +145,12 @@ def _point_buy_to_meshnet(point_buy: Any) -> Any:
     # collection the record actually has exactly as it found it.
     for key in _POINT_BUY_COLLECTION_KEYS:
         out.setdefault(key, {})
+    # D108: the component's `PointBuy` model requires a config -- the point-buy economics -- and a
+    # document without one does not mount at all: the builder reads the config's node out of the
+    # document's tree and throws. The config is the server's to state (a ruleset constant rather
+    # than per-character data), so a record that carries none is given one here, and a record
+    # that carries one keeps it.
+    out["config"] = config_for(out)
     return out
 
 
