@@ -21,6 +21,7 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from spacemarches.models import GeneratedCharacter, SheetRevision
+from spacemarches.services.point_buy_config_service import point_buy_config
 from spacemarches.services.sheet_embed_service import diff_sheet_documents
 from spacemarches.services.sheet_entry_service import live_document_of
 from spacemarches.test_sheet_save import legacy_document
@@ -35,11 +36,20 @@ def full_document(**overrides):
     18 changes on the first save of an old record, then quiet. That first report is
     true and worth seeing, so the "nothing changed" cases start from a document that
     is already normalized rather than pretending an old record is.
+
+    D108 made the point-buy config the nineteenth of those defaults: the normalizer now
+    states the server's config on every write, so a stored document carrying
+    ``"config": {}`` -- which is what the export wrote before D108 -- is no longer a
+    normalized one, and the four "nothing changed" pins here started failing on the
+    first save of an untouched sheet (found by the whole-tree gate, §134.1). The fixture
+    states the config the *server* states rather than a frozen copy of it: these pins are
+    about nothing changing, and a hard-coded economics block would go stale the moment
+    the ruleset moved.
     """
     document = legacy_document()
     document["pointBuy"].update(
         {
-            "config": {},
+            "config": point_buy_config(),
             "currentStep": "background",
             "description": "h_",
             "egoTraits": {},

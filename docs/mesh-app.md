@@ -13085,3 +13085,40 @@ Verified: **117 tests across five modules, OK** (`test_point_buy_config` 17, `te
 `makemigrations --check` "No changes detected"; the **16 premade document digests unchanged** — 0 of
 16 differ from the post-D111.2 run (`d111_2_digests.py`), because the config is injected on the
 component path and `live_document_of` stores what it always stored.
+## §134 — D108.1 as built: the fixture that claimed to be normalized (2026-12-20)
+
+**§134.1 — the gate found it, and only the gate could have.** The whole-tree run before the push came
+back **FAILED (failures=4)**, all four in `spacemarches.test_sheet_timeline` — a module D108 never
+touched, and one no slice-level run would have reached. §132.7's lesson landed on schedule: the module
+that *owns* the changed code was green, and the module that *uses* it was not run.
+
+**§134.2 — what actually broke.** `full_document()` is the fixture the "nothing changed" pins start
+from: a document "already normalized", so that saving it reports no changes. D108 made the point-buy
+config the **nineteenth** of the normalizer's schema defaults — `ensure_valid_point_buy_payload` now
+writes `config_for(pb)` on every write — and the fixture still stated `"config": {}`, which is the shape
+the export wrote *before* D108. So the first save of an untouched sheet reported `pointBuy.config`
+changed, and `test_the_state_carries_its_own_account_of_the_change` found `pointBuy.config` sorted ahead
+of `pointBuy.flexPoints` in the change list.
+
+**§134.3 — the fixture states the server's config, not a copy of it.** `full_document()` now sets
+`"config": point_buy_config()` — the same statement the normalizer makes, taken from the service that
+owns it. Hard-coding the eleven blocks would have made a pin about *nothing changing* go stale the
+moment the ruleset moved; asking the server what it states cannot. The four pins are otherwise
+untouched: the rule they assert is the same, and the premise it rests on is now true.
+
+**§134.4 — the alternative, and why not.** The other repair was to stop storing the config at all: drop
+a config equal to the server's own default on the way in, so storage never holds a copy of a ruleset
+constant. Rejected, because the shape `ensure_valid_point_buy_payload` produces **is the export
+document** — MeshNet's own `PointBuyExported`, whose model requires the config — and the same function
+feeds the export path. A stored document without a config would be an invalid export document, and the
+export path would have to re-inject what the storage path had just removed. A stored sheet also keeps
+the economics it was built under when the ruleset moves, which `config_for` already respects.
+
+**§134.5 — what this costs, stated plainly.** One true report per record, once. The first save after
+D108 reports `pointBuy.config` changed, exactly as the first save of a legacy record reports the other
+eighteen defaults — which `full_document`'s own docstring already says is "true and worth seeing". It is
+a real content change (the four `EgoDesign` flags replaced by the config) and it stops after that save.
+
+Verified: parallel **2,367 tests in 142.052s, OK (skipped=1, expected failures=1)**, exit 0; serial
+**2,367 tests in 550.888s, OK (skipped=1, expected failures=1)**, exit 0, from a frozen tree;
+`spacemarches.test_sheet_timeline` **24 tests, OK** on its own before the aggregate.
