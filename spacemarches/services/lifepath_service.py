@@ -12,10 +12,12 @@ from django.utils import timezone
 
 from spacemarches.models import (
     CharacterDossier,
+    DossierTimelineEvent,
     GeneratedCharacter,
     LifepathEntry,
     LifepathSession,
     LifepathTable,
+    SheetRevision,
 )
 
 # Canonical EP2e linked aptitudes & multipliers (from EP2 CRB / meshnet-pack-designs)
@@ -1454,6 +1456,57 @@ def reallocate_step15_overflow(
     return compute_final_sheet(state)
 
 
+def _lifepath_creation_node(dossier, character):
+    """The rail node the first finalize left, which a later walkthrough diverged from.
+
+    D118: the first finalize is the creation and the only finalization that writes a character,
+    so a later walkthrough's node names this one as its parent and the rail can draw the branch
+    (`DossierTimelineEvent.parent` is a self-FK: a fork needs a real row to point at). The
+    earliest node naming a state of this character is that creation -- nothing could have named
+    a state of them before they existed.
+    """
+    return (
+        DossierTimelineEvent.objects.filter(
+            dossier=dossier, character=character, revision__isnull=False
+        )
+        .order_by("id")
+        .first()
+    )
+
+
+def _lifepath_finalization_node(*, dossier, character, title, body, revision):
+    """A finalization on the rail: a note naming the state it produced (D118)."""
+    return DossierTimelineEvent.objects.create(
+        dossier=dossier,
+        character=character,
+        kind=DossierTimelineEvent.KIND_NOTE,
+        title=title[:200],
+        body=body,
+        revision=revision,
+    )
+
+
+def _lifepath_fork_node(*, dossier, standing, name):
+    """A finalization that minted nothing, recorded as a branch (D118).
+
+    Ari: *"The first finalize wins, and further finalizations must be added to the timeline as a
+    entry."* The character stands untouched and this node says what diverged from them. It
+    carries no revision -- it is not a state of anybody -- and it names the character it
+    diverges from so it lands on that character's rail rather than only the dossier's.
+    """
+    return DossierTimelineEvent.objects.create(
+        dossier=dossier,
+        character=standing,
+        kind=DossierTimelineEvent.KIND_FORK,
+        title=(f"Fork: {name}")[:200],
+        body=(
+            "A second Life-Path walkthrough was finalized on this record. The character already "
+            "stood, so this chronology was kept here rather than replacing it."
+        ),
+        parent=_lifepath_creation_node(dossier, standing),
+    )
+
+
 def finalize_and_export_session(
     session: LifepathSession,
     *,
@@ -1466,7 +1519,13 @@ def finalize_and_export_session(
     Every character is saved -- linked or unlinked. When no website user is available the
     sheet is created unclaimed (user=None, discord_owner_id set) and attaches to the
     website user when the Discord account is later linked via /link.
+
+    D118 (2026-12-22): a character is created once. The first finalize on a dossier wins; a
+    session that owns no character and finds the dossier already has one returns ``None``
+    instead of a character, having left a fork on the rail and changed nothing.
     """
+    from spacemarches.services.sheet_embed_service import record_sheet_revision
+
     state = session.state
     if character_name and character_name.strip():
         clean_name = character_name.strip()[:160]
@@ -1569,6 +1628,38 @@ def finalize_and_export_session(
         "skill_count": len(sheet["active_skills"]) + len(sheet["know_skills"]),
         "derived": sheet["derived"],
     }
+    # D118 (2026-12-22): the marker inside the document advances with the state, because
+    # SheetRevision is unique on (character, revision) and two states at one number collide.
+    # ``before`` is the state a re-finalize is a change from; the first finalize has none, which
+    # is what makes it a creation rather than an alteration.
+    latest_state = (
+        SheetRevision.objects.filter(character=gen_char).order_by("-revision").first()
+        if gen_char is not None
+        else None
+    )
+    before: dict[str, Any] = (
+        gen_char.raw_data if gen_char is not None and isinstance(gen_char.raw_data, dict) else {}
+    )
+    revision = (latest_state.revision if latest_state is not None else 0) + 1
+    raw_data["revision"] = revision
+
+    # D118: a session that owns no character, on a dossier that already has one, mints nothing and
+    # overwrites nothing. Ari: "The first finalize wins, and further finalizations must be added to
+    # the timeline as a entry" -- and, on what happens to the document, "the character stands".
+    # Read from the session rather than the local below: this check runs before `dossier` is
+    # bound, and a name read a line early is an UnboundLocalError, not a rule.
+    if gen_char is None and session.dossier is not None:
+        standing = session.dossier.generated_characters.order_by("pk").first()
+        if standing is not None:
+            with transaction.atomic():
+                _lifepath_fork_node(
+                    dossier=session.dossier, standing=standing, name=sheet["character_name"]
+                )
+            session.status = LifepathSession.STATUS_COMPLETED
+            session.current_step = 15
+            session.save()
+            return session, None
+
     dossier = session.dossier
     if create_dossier and dossier is None:
         dossier = CharacterDossier.objects.create(
@@ -1612,7 +1703,19 @@ def finalize_and_export_session(
             events = format_lifepath_events(state.get("history"))
             if events:
                 gen_char.notes = "## History & Events" + chr(10) + chr(10) + chr(10).join(events)
-                gen_char.save(update_fields=["notes", "updated_at"])
+        # D118: the state this finalize produced, and the rail line naming it -- written inside
+        # the same transaction as the change, the way every other state is.
+        record_sheet_revision(gen_char, before, raw_data, actor=effective_user)
+        if dossier is not None:
+            _lifepath_finalization_node(
+                dossier=dossier,
+                character=gen_char,
+                title=f"Life Path: {sheet['character_name']}",
+                body=(
+                    "The Life-Path walkthrough was finalized; this is the state it produced."
+                ),
+                revision=revision,
+            )
 
     session.status = LifepathSession.STATUS_COMPLETED
     session.current_step = 15

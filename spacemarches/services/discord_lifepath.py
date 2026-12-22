@@ -1034,7 +1034,12 @@ async def handle_lifepath_reroll_command(interaction: discord.Interaction) -> No
 def _save_note(session, gen_char) -> str:
     """Compose the post-save confirmation note for the /lifepath save flow."""
     if gen_char is None:
-        return f"Completed **{session.character_name}**."
+        # D118: a finalization that minted nothing -- the record already has a character, so the
+        # walkthrough is kept on the timeline as a fork. "Completed" alone would not say that.
+        return (
+            f"Completed **{session.character_name}** - the record already has a character, so "
+            "this chronology was added to its timeline as a fork instead of replacing it."
+        )
     if gen_char.user_id is None:
         return (
             f"Saved **{session.character_name}** as an unclaimed sheet (Sheet `#{gen_char.pk}`) - "

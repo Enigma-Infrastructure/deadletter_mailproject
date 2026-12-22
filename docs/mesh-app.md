@@ -14214,6 +14214,11 @@ entry names the first finalization's entry as its `parent`.
 3. Section 145.3's refusal is withdrawn. The consequence it recorded -- a pre-existing draft losing
    the race -- no longer exists: that draft still finalizes, and its entry is what it leaves behind.
 
+**ANSWERED the same day, before the build: the character stands.** Ari, asked what a second
+session's finalization does to the document, answered *"The character stands."* That settles the
+second row of the table below -- the character is untouched and the chronology goes onto the rail
+as a fork. The block is kept because it is why the build was held.
+
 **Open, and the reason this section stops short of the build.** "Wins" fixes *which* character the
 dossier has. It does not by itself say what happens to the **document** of a further finalization,
 and the two cases are not the same act:
@@ -14226,3 +14231,159 @@ and the two cases are not the same act:
 Ari's earlier answer ("Overwrite, keep the state") was given about the first row. The second row is
 what "the first finalize wins" most needs to protect, and 145.4 item 2 is written for the first row
 only. Until that is settled, the build is: the entry (both rows), and the state write (first row).
+## §146 — D118 as built: a character is created once (2026-12-22)
+
+Four edits and one new module, on `main`, unpushed.
+
+| file | what |
+| --- | --- |
+| `spacemarches/services/lifepath_service.py` | the rule in the writer: the marker, the fork, the state write |
+| `spacemarches/lifepath_views.py` | the web message for a finalization that minted nothing |
+| `spacemarches/services/discord_lifepath.py` | `_save_note`'s fork sentence |
+| `spacemarches/services/dossier_hub_service.py` | the offer, narrowed to the defect line |
+| `spacemarches/test_character_created_once.py` | **11** pins, new |
+
+### 146.1 The rule in the writer
+
+`finalize_and_export_session` now has three paths, and they are the three rows Ari ruled on.
+
+**The first finalize creates the character.** `gen_char = session.generated_character` (`:1493`) is
+`None`, the dossier has no character, and the existing create path runs. Two things are added to it:
+
+* the **state** -- `record_sheet_revision(gen_char, before, raw_data, actor=effective_user)`, with
+  `before = {}` because a first finalize has no before. This is written inside the same
+  `transaction.atomic()` as the change, the way every other state is.
+* the **rail node** -- a `KIND_NOTE` `DossierTimelineEvent` naming that revision, so the rail has
+  something to show for a save that has no prior state to diff against.
+
+**A re-finalize of the owning session overwrites the document and keeps the state.** Unchanged
+except for the state: the revision number advances, so a re-finalize is recoverable rather than
+destructive. `before` is the character's own `raw_data` -- the state it is a change from.
+
+**A session that owns no character, on a dossier that already has one, mints nothing.** It writes a
+`KIND_FORK` node whose `parent` is the first finalization's node, sets its own status to completed,
+and returns `(session, None)`. The character's document is not read and not written. This is the one
+behaviour that is new rather than extended.
+
+**The marker advances with the state, in one place.** `SheetRevision` is unique on
+`(character, revision)` (`spacemarches_uniq_sheet_revision`), so the marker inside the document and
+the row's own `revision` have to agree or a second finalize collides with the first. The number is
+computed once, before the transaction, and `raw_data["revision"]` is set from it -- so the create
+path writes the marker in its `create()`, the overwrite path in its `save()`, and neither needs a
+second write.
+
+**The first finalize deliberately does not call `ensure_sheet`.** `live_document_of`
+(`sheet_entry_service.py:604`) returns the **rows** whenever a `Sheet` exists and falls back to
+`raw_data` only when none does. A lifepath character has no `Sheet` row (4 of the dev DB's 24), so
+`ensure_sheet` would mint an empty one and every reader would see an empty document. The state is a
+`SheetRevision`, which is keyed on the character and needs no `Sheet`; `raw_data` stays the document.
+
+### 146.2 The fork is a row the rail can draw, and it was measured
+
+The node shapes, printed by the walk's probe:
+
+```
+node 1: kind='note' character=60 revision=1 parent=None title='Life Path: Probe One'
+node 2: kind='fork' character=60 revision=None parent=1   title='Fork: Probe Two'
+characters on the dossier: 1
+states on the character: [(1, 1)]
+```
+
+`character=60` on the fork, not `None`: the node lands on the **standing character's** rail rather
+than only the dossier's, which is where someone looking at that character will find it.
+`revision=None`, so it does not claim to be a state of anybody, and the
+`spacemarches_event_revision_needs_character` constraint is satisfied (it requires the converse).
+`parent=1` is the creation node -- `DossierTimelineEvent.parent` is a self-FK, so a fork needs a real
+row to point at, and the earliest node naming a state of this character is that creation: nothing
+could have named a state of them before they existed.
+
+### 146.3 The offer, narrowed to the defect line -- and a correction of my own first cut
+
+`_lifepath_instrument` offered `"New walkthrough for {subject}"` **exactly when a walkthrough already
+existed** (`if is_owner and entries`). That is the door the duplicate characters came through, and it
+is the `actions` line. It now also requires `not has_character`, fed from
+`console["linked_characters"]` at the call site.
+
+**My first cut changed the primary too, and that was scope creep.** I blanked `primary_url` /
+`primary_label` for a record that has a character and no walkthrough, on the reading that a
+walkthrough can no longer produce one. It is the wrong reading: the primary is a different thing
+from the door. With no walkthrough to open, `"Start a walkthrough"` is the honest entry to the
+first one -- and a walkthrough on a record that already has a character is a **fork**, which Ari
+wants available (*"Allow forking/updating of the character sheets"*). Blanking it would have removed
+a path he asked for while fixing a defect that lives on another line. Reverted; the narrowing is
+pinned by `test_a_character_record_with_no_walkthrough_still_offers_one`, so it is recorded as a
+decision rather than a gap.
+
+### 146.4 The pins and the drill
+
+`test_character_created_once.py`, **11** pins: the creation, its state and its node; a second
+walkthrough minting nothing, leaving a fork, and leaving the first character's state alone; a
+re-finalize overwriting and advancing the state; a walkthrough with no dossier creating as before;
+the instrument's offer with and without a character; and the hub page itself, both ways.
+
+**Non-vacuity, three breakages, each on a copy restored byte-identical** (never `git checkout`):
+
+| broken | red |
+| --- | --- |
+| the fork rule removed | **1** -- `test_a_second_walkthrough_mints_nothing_and_leaves_a_fork` |
+| the state write removed | **4** -- the re-finalize, the second-walkthrough state, the no-dossier state, the creation's state |
+| the offer reverted | **2** -- the instrument's offer and the hub page's |
+
+**Green: 244 tests, serial, exit 0, across fifteen modules** (`test_character_created_once`,
+`test_lifepath`, `test_lifepath_fixes`, `test_lifepath_pack_bridge`, `test_lifepath_web`,
+`test_lifepath_bypass`, `test_lifepath_overflow`, `test_generated_characters`, `test_hub_rail`,
+`test_hub_surface`, `test_hub_copy_for_a_record`, `test_dossier_hub`, `test_dossier_lifepath`,
+`test_dossier_provision`, `test_discord_bot`), `manage.py check` clean. Whole-tree run not
+re-run -- Ari's standing instruction, and the push gate is where that happens.
+
+### 146.5 The walk
+
+Server restarted first (`--noreload` holds the Python), then `/spacemarches/dossier/d118-fork-probe/`
+as `st_probe`:
+
+```
+2 rail entries
+Open walkthrough                                  ->  /spacemarches/lifepath/3/
+New walkthrough                                   ->  absent
+WALKTHROUGHS ON FILE
+  A second Life-Path walkthrough was finalized on this record. The character already
+  stood, so this chronology was kept here rather than replacing it.
+  The Life-Path walkthrough was finalized; this is the state it produced.
+
+THE NARRATIVE RAIL
+What has happened to Probe One
+1 saved state · 1 noted · 1 rail entry.
+SAVES NOBODY HAS DATED YET
+  Fork
+  branch
+  Fork: Probe Two
+  A second Life-Path walkthrough was finalized on this record. ...
+  revision 1
+  saved 2026-12-22 23:39 by st_probe
+  Life Path: Probe One
+  The Life-Path walkthrough was finalized; this is the state it produced.
+  4 changes to the sheet.
+```
+
+The fork reads as a **branch**, on **Probe One's** rail, and it links up to its parent
+(`/dossier/d118-fork-probe/anchor/1/`). The defect door is closed on a live page.
+
+### 146.6 The dev-DB artifact
+
+The walk left a dossier: `CharacterDossier` pk **61**, slug `d118-fork-probe`, owned by `st_probe`;
+`GeneratedCharacter` pk **60** ("Probe One"); two `LifepathSession` rows (pks 2 and 3, both
+completed, the second with `generated_character` NULL); two `DossierTimelineEvent` rows (pk 1 the
+creation note, pk 2 the fork). Kept as evidence, the way D95 kept `LifepathSession` pk 1.
+
+### 146.7 Deliberately not built
+
+* **No uniqueness constraint on `(dossier, character)`.** Multi-actor dossiers are intended (Ari:
+  *"One rail per actor, listed"*), so "created once" is a rule in the writer, not a schema fact.
+* **No fork page of its own.** The node links to its parent's anchor page; a page for the fork's own
+  chronology is the timeline module's.
+* **No merging**, and no way to promote a fork to the character. Ari: forking and merging are the
+  timeline module.
+* **The offer still starts a walkthrough on a character record** -- deliberately, per 146.3.
+
+**Verified:** 244 green serial across fifteen modules; `check` clean; three breakages each redden
+the pins that name them, copies restored byte-identical; walked as `st_probe` on :8812.

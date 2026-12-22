@@ -214,6 +214,7 @@ def _lifepath_instrument(
     start_url: str,
     is_owner: bool,
     is_character_record: bool = True,
+    has_character: bool = False,
 ) -> dict[str, Any]:
     subject = "this character" if is_character_record else "this record"
     """The character's Life-Path walkthrough(s).
@@ -251,9 +252,14 @@ def _lifepath_instrument(
         "tone": tone,
         "primary_url": entries[0]["url"] if entries else (start_url if is_owner else ""),
         "primary_label": "Open walkthrough" if entries else ("Start a walkthrough" if is_owner else ""),
+        # D118 (2026-12-22): the card no longer offers "New walkthrough for {subject}" once the
+        # record has a character. It offered it exactly when a walkthrough already existed -- the
+        # door the duplicate characters came through. The primary stays: with no walkthrough to
+        # open, "Start a walkthrough" is the honest entry to the first one, and a walkthrough on a
+        # record that already has a character is a fork, which Ari wants available.
         "actions": (
             [{"label": f"New walkthrough for {subject}", "url": start_url}]
-            if is_owner and entries
+            if is_owner and entries and not has_character
             else []
         ),
         "chips": _chips(
@@ -562,6 +568,7 @@ def build_dossier_hub(
             start_url=urls["lifepath_start"],
             is_owner=is_owner,
             is_character_record=is_character_record,
+            has_character=bool(console["linked_characters"]),
         ),
         _sheet_instrument(
             sheets=console["linked_characters"],

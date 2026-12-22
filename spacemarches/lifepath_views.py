@@ -502,6 +502,16 @@ def lifepath_finalize(request, session_id):
     except ValueError as err:
         messages.error(request, str(err))
         return redirect("spacemarches:lifepath_detail", session_id=session.pk)
+    if gen_char is None:
+        # D118: the record already has a character, so this walkthrough minted nothing. Its
+        # chronology is on the rail as a fork, and "saved as X" would name a character this
+        # session did not produce.
+        messages.success(
+            request,
+            "This walkthrough is kept as a fork: the record already has a character, so this "
+            "chronology was added to its timeline instead of replacing it.",
+        )
+        return redirect("spacemarches:lifepath_detail", session_id=session.pk)
     if not request.user.is_authenticated:
         messages.success(
             request,
