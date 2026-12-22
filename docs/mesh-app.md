@@ -14044,3 +14044,145 @@ and this section are the two commits; the checkout stays on `main`.
 *and* the reader before writing the brief. Section 143.1 read `record_sheet_revision` and concluded
 the rail had no states, without opening `views._character_rail` or `sheet_history_service`. The
 rail had been rendering states since `8c35eff` -- eighteen commits before this session's first slice.
+
+---
+
+## 145. D118 brief: a character is created once (2026-12-22)
+
+Ari, aligning the engine's flow:
+
+> Ingest: Lifepath / Pointbuy / Manual Entry > all create a: [Dossier]
+>
+> [Dossiers] - Hold all of the character information/rails - Allow forking/updating of the character
+> sheets (and tracking)
+
+The flow is the **recorded design**, not a new one: `spacemarches-dossier-bucket-spec.md` section 7
+(BD1) -- *"A dossier is the tracked entity and a character is one kind of it"* -- and `Sheet` already
+belongs to the dossier with a nullable `character` (`models.py:413`), one per actor, *"each sheet is
+an 'actor' of the larger bucket"*.
+
+Asked which of the three blocks needed work, Ari re-pointed it:
+
+> At the moment, the 'problem' seems to be that the dossier page keeps allowing lifepath/pointbuy
+> creation - after a character is already 'created'. This may be a container problem, or a
+> display/UX problem. Either way, once a character is created - it should not be able to be
+> *re-created* (as that is the domain of a fork/alteration on the timeline)
+
+His three rulings, verbatim:
+
+1. A second walkthrough on a dossier that already has a character is legal **"Only before the first
+   finalize"**.
+2. The no-re-creation rule lives at **"The writer first, then the offer"**.
+3. Re-finalizing overwrites, and **"Overwrite, keep the state"**.
+
+And on forks: *"Hold onto this for now, Forking (re: eclipse phase) and merging are part of the
+'timeline' module we have yet to properly touch."* Out of scope here.
+
+### 145.1 Measured: it is both, and the container half is the real one
+
+**The offer** -- `_lifepath_instrument` (`dossier_hub_service.py`) is the only instrument that offers
+a fresh creation, and it offers it exactly when one already exists:
+
+```python
+"actions": ([{"label": f"New walkthrough for {subject}", "url": start_url}]
+            if is_owner and entries else []),
+```
+
+Empty `entries` gives "Start a walkthrough"; non-empty gives *"New walkthrough for **this
+character**"*. The sheet instrument already had this defect fixed, and its comment names the class:
+*"A bare builder is not the door a character's own page should offer -- and it is the door the
+duplicate sheets came through, because an empty MeshNet has no identity to hand back and mints a new
+one."* The lifepath card never got the same treatment.
+
+**The container** -- the offer is wired. `lifepath_start` honours the posted dossier
+(`lifepath_views.py`; the hub's URL is `lifepath?dossier=<pk>`, `views.py:1477`), and
+`finalize_and_export_session` (`lifepath_service.py:1493`) branches on
+`gen_char = session.generated_character`:
+
+| session state | what finalize does |
+| --- | --- |
+| no character yet | **creates** a `GeneratedCharacter` with `dossier=session.dossier` |
+| already has one | **overwrites** `character_name`, `raw_data`, `summary`, `status` in place |
+
+So a second walkthrough on an existing character's dossier mints a **second character** on it, and a
+re-finalize rewrites the first one's document with **no `SheetRevision` and no rail line** -- the
+finalize never touches the state-keeping save path.
+
+**The data.** 25 dossiers, 24 characters, **0 dossiers with more than one** -- the many-per-dossier
+capability is unused, so a second creation would be its first instance. 20 sheets, 0 with a null
+character. The single `LifepathSession` has `generated_character` set and `dossier` **null**: the two
+links are populated independently and can disagree, so "does this dossier already have a character?"
+cannot be answered from the session alone.
+
+**The document.** A life-path character's `raw_data` is already the sheet document shape --
+`['createdAt', 'lifePath', 'packs', 'pointBuy', 'type']`, `type: "point-buy-exported"` -- but with
+**no revision marker** (`revision: None`) and no `Sheet` row (4 of 24 characters have none). A
+point-buy sheet's `remainder` holds `['createdAt','packs','pointBuy','revisedAt','revision','type']`.
+
+**The constraint.** `SheetRevision` is unique on `(character, revision)`
+(`spacemarches_uniq_sheet_revision`). A re-finalize therefore **must advance the marker** or the
+second state collides with the first. States are openable on their own page
+(`character_sheet_revision`), which renders a revision's document through the same renderer the live
+sheet uses -- so a state kept for a lifepath character is reachable from the rail without a `Sheet`
+row.
+
+### 145.2 The rule
+
+- A dossier may hold several actors. **Unchanged** -- Ari chose "one rail per actor, listed", which
+  requires it, so this must **not** become a uniqueness constraint on `(dossier, character)`.
+- **A character is created once.** The first finalize that produces a character for a dossier *is*
+  the creation. A session that would mint a second character for a dossier that already has one is
+  refused.
+- **A second walkthrough is legal only before the first finalize.** Drafts and re-rolls are fine;
+  once one finalizes, the walkthrough card opens the existing walkthrough and offers nothing new.
+- **Re-finalizing the session that owns the character** overwrites it and keeps the state.
+
+### 145.3 Consequences, stated rather than asked
+
+- **A draft that loses the race is refused.** A session started before the first finalize but
+  finalized after it cannot mint a character. Its content stays in the session and stays exportable
+  (`lifepath_export` is its own door); it just cannot create. This is the direct consequence of
+  "only before the first finalize" and is the one place the rule is stricter than the letter of the
+  answer.
+- **The check consults the dossier, not the session.** `LifepathSession.dossier` is null on the
+  existing session while `generated_character` is set, so the rule reads
+  `dossier.generated_characters` (and the session's own character when it has one).
+- **The other two callers inherit it.** `discord_lifepath.py:218` and `lifepath_import.py:262` pass
+  no dossier today, so the rule does not fire for them -- but because it lives in the writer they
+  cannot bypass it later. The importer is a batch path: if it ever targets a dossier, the refusal
+  applies to it too.
+
+### 145.4 The build
+
+1. **The writer.** `finalize_and_export_session` refuses when the session has no character of its own
+   and `session.dossier` already has one. `ValueError` is the existing refusal channel: the web view
+   already catches it (`lifepath_views.py:497`) and shows the message; the Discord path needs its own
+   message checked.
+2. **The state.** A re-finalize writes the new document through the state-keeping path
+   (`record_sheet_revision`), so a `SheetRevision` lands and the rail shows the state. The first
+   finalize leaves the first state, because a state needs a *before*. The marker must advance
+   (145.1's constraint). Whether the first finalize also creates the `Sheet` row is decided in the
+   build: a finalized life-path character *has* a written document, so D77's "a sheet starts from its
+   first written line" is not violated by creating one here -- it is aimed at an *empty* sheet.
+3. **The offer.** `_lifepath_instrument` drops "New walkthrough" once the dossier has a character and
+   offers "Open walkthrough" instead -- the treatment the sheet instrument already got.
+
+### 145.5 Acceptance criteria
+
+- A dossier with a character cannot gain a second one through the finalize, on any caller.
+- A second walkthrough is still startable on a dossier with no character, and finalizes normally.
+- A re-finalize of the owning session overwrites the character **and** leaves a new `SheetRevision`
+  whose revision marker is greater than the last, visible on the rail.
+- The refusal is a message a person can read, not a 500, on both the web and Discord paths.
+- The hub offers no creation action on a dossier that has a character.
+- Pins ask the **writer** (a second finalize is refused) and the **surface** (the hub's actions), not
+  the template alone: section 142's lesson is that a pin asserting our own declaration is not a pin
+  asserting the mount.
+- Non-vacuity: break the refusal, break the state write, and break the offer; each must fail its own
+  pin and nothing else.
+
+### 145.6 Out of scope
+
+Forks and merges (the timeline module, Ari's ruling). The multi-actor hub -- listing one rail per
+actor -- is its own slice; today `_character_rail` is deliberately the primary sheet's. Nothing here
+changes `Sheet`, `SheetEntry`, or the document schema.
