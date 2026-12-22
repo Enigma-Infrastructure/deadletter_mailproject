@@ -7,14 +7,12 @@ you create first, because a character now brings its own -- while keeping the em
 the Discord intake flow still needs.
 """
 import io
-from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 
-from spacemarches.contract_support import hydratable_violations, load_contract
 from spacemarches.models import (
     CharacterDossier,
     GeneratedCharacter,
@@ -101,84 +99,64 @@ class HubStateTests(HubSurfaceTestCase):
 
 
 class HubStatsEmbedTests(HubSurfaceTestCase):
-    """The hub carries the character's numbers: read-only, and only when there are numbers."""
+    """The hub carries the character's numbers: read-only, the server's own rendering (D116).
+
+    Revised in place 2026-12-22 (docs/mesh-app.md section 137). Until D116 the hub mounted the
+    vendored stats component for the sheet's owner and rendered its own cleared fields for everyone
+    else -- two renderings of one record, and the owner's was the one that could not name anything.
+    The component resolves a design's uid against a catalogue baked into the bundle; our ids are not
+    in it, so it drew its translated "unknown" for every skill and ego trait while the names sat in
+    the summary beside it. Ari: *"'The Record Itself' (as displayed on the dossier page) shows all
+    the skills as ???, motiviations as '+' and Ego traits as ???"*.
+
+    Two pins **retired** with the mount, because their subject is gone rather than changed: the
+    attribute list the declaration names for the stats host, and the deployment-without-the-build
+    case. Nothing mounts the stats bundle now, so nothing can fail to mount it. The bundle is still
+    vendored and still described by the contract fixture's `mounts.stats` entry.
+    """
 
     def hub_url(self, character):
         return reverse("spacemarches:dossier_hub", kwargs={"slug": character.dossier.slug})
 
-    def test_the_hub_mounts_the_stats_component(self):
+    def test_the_hub_ships_no_stats_bundle_and_no_mount(self):
         character = self.character()
         self.client.force_login(self.owner)
         response = self.client.get(self.hub_url(character))
-        self.assertContains(response, "spacemarches/meshnet-embed/meshnet-stats.js")
-        self.assertContains(response, "spacemarches/meshnet-embed/meshnet-stats.css")
-        self.assertContains(response, 'id="meshnet-stats"')
-        self.assertContains(response, 'id="meshnet-stats-payload"')
+        self.assertNotContains(response, "meshnet-stats.js")
+        self.assertNotContains(response, "meshnet-stats.css")
+        self.assertNotContains(response, 'id="meshnet-stats"')
+        self.assertNotContains(response, 'id="meshnet-stats-payload"')
 
-    def test_the_stats_mount_carries_the_attributes_the_declaration_names(self):
-        """Every attribute the stats component reads off its host element is emitted."""
-        character = self.character()
-        self.client.force_login(self.owner)
-        response = self.client.get(self.hub_url(character))
-        for attribute in load_contract()["mounts"]["stats"]["attributes"]:
-            self.assertContains(response, f"{attribute}=")
-
-    def test_the_document_the_hub_hands_the_component_satisfies_the_declared_contract(self):
-        """The hub ships the same document the sheet page does, so it has to mount too."""
+    def test_the_payload_is_the_cleared_summary_and_not_a_document(self):
+        """One source: the same `merged` dict the sheet page's own summary is built from."""
         character = self.character(condition="hobbled")
-        self.client.force_login(self.owner)
-        document = self.client.get(self.hub_url(character)).context["stats_embed"]["document"]
-        self.assertEqual(hydratable_violations(document), [])
-
-    def test_the_stats_payload_carries_the_keys_the_declaration_names(self):
-        character = self.character()
         self.client.force_login(self.owner)
         payload = self.client.get(self.hub_url(character)).context["stats_embed"]
-        for key in load_contract()["mounts"]["stats"]["payload_keys"]:
-            self.assertIn(key, payload)
+        self.assertEqual(sorted(payload), ["fields", "source_label"])
+        self.assertIn("character_name", payload["fields"])
 
-    def test_the_hub_gives_the_component_the_cleared_document_and_no_way_to_write(self):
-        character = self.character(condition="hobbled")
-        self.client.force_login(self.owner)
-        response = self.client.get(self.hub_url(character))
-        payload = response.context["stats_embed"]
-        self.assertIn("pointBuy", payload["document"])
-        self.assertIn("state", payload["document"])
-        # Read-only by construction: this mount has no endpoint and no token.
-        self.assertFalse(payload["editable"])
-        self.assertNotContains(response, "data-sheet-save-api")
-        self.assertNotContains(response, 'id="meshnet-sheet-csrf"')
-
-    def test_a_sheet_with_no_numbers_gets_no_mount(self):
-        # A life path has no point-buy block, so there is nothing for the component to hydrate.
-        character = self.character(document={"lifePath": {"name": "Efriel"}})
-        self.client.force_login(self.owner)
-        response = self.client.get(self.hub_url(character))
-        self.assertIsNone(response.context["stats_embed"]["document"])
-        self.assertNotContains(response, 'id="meshnet-stats"')
-        # The hub is still the record: the section renders, with the server's account of it.
-        self.assertContains(response, "The record itself")
-        self.assertContains(response, character.dossier.character_name)
-
-    def test_a_deployment_without_the_build_still_renders_the_hub(self):
+    def test_the_owner_sees_the_summarys_names_and_no_unknowns(self):
+        """The pin D116 exists for: the names the component could not resolve."""
         character = self.character()
+        character.summary = {
+            "character_name": character.character_name,
+            "traits": ["Adaptability", "Psi Defense"],
+            "skills": ["Athletics", "Kinesics"],
+        }
+        character.save(update_fields=["summary"])
         self.client.force_login(self.owner)
-        with patch("spacemarches.views.STATS_EMBED_ENTRY", "spacemarches/meshnet-embed/missing.js"):
-            response = self.client.get(self.hub_url(character))
-        self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, "meshnet-stats.js")
-        self.assertFalse(response.context["stats_embed_assets"])
-        # The server-rendered account of the record is the whole story, which is the point.
-        self.assertContains(response, "The record itself")
+        response = self.client.get(self.hub_url(character))
+        self.assertContains(response, "Adaptability")
+        self.assertContains(response, "Kinesics")
+        self.assertNotContains(response, "???")
 
-    def test_a_viewer_who_is_not_the_owner_gets_cleared_fields_and_no_document(self):
-        # The sheet service gives the raw document to its owner alone, so a Storyteller reading
-        # an ST-only sheet gets the cleared fields rendered by the server -- never a document to
-        # hydrate, and never a mount that could be talked into writing.
+    def test_a_non_owner_gets_the_same_rendering_as_the_owner(self):
+        # The sheet service gives the raw document to its owner alone. D116 made the owner's hub
+        # render the cleared summary too, so there is one rendering and it is read-only for
+        # everyone: no endpoint, no token, no save path.
         #
-        # Unpublished, which is the case that matters: protection is consent to
-        # Storyteller eyes and publication asks a different question of a different
-        # audience, so the Storyteller reaches this sheet through protection alone.
+        # Unpublished, which is the case that matters: protection is consent to Storyteller eyes
+        # and publication asks a different question of a different audience.
         character = self.character()
         character.summary = {"character_name": character.character_name, "concept": "capsule tech"}
         character.protection = GeneratedCharacter.PROTECTION_ST_ONLY
@@ -191,10 +169,20 @@ class HubStatsEmbedTests(HubSurfaceTestCase):
             reverse("spacemarches:dossier_hub_by_id", kwargs={"pk": character.dossier.pk})
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIsNone(response.context["stats_embed"]["document"])
-        self.assertNotContains(response, 'id="meshnet-stats"')
         self.assertContains(response, "capsule tech")
         self.assertIn("concept", response.context["stats_embed"]["fields"])
+        self.assertNotContains(response, "data-sheet-save-api")
+        self.assertNotContains(response, 'id="meshnet-sheet-csrf"')
+
+    def test_a_sheet_with_no_numbers_still_renders_the_record(self):
+        # A life path has no point-buy block, so there is no document to hydrate -- which no longer
+        # matters here: the section renders the server's account of the record either way.
+        character = self.character(document={"lifePath": {"name": "Efriel"}})
+        self.client.force_login(self.owner)
+        response = self.client.get(self.hub_url(character))
+        self.assertNotContains(response, 'id="meshnet-stats"')
+        self.assertContains(response, "The record itself")
+        self.assertContains(response, character.dossier.character_name)
 
     def test_being_signed_in_is_not_being_allowed(self):
         # A player who is neither the owner nor a Storyteller gets nothing, by the same rule.

@@ -13369,3 +13369,160 @@ and its missing-note refusal, and the trail on the page for the play layer and f
 `test_sheet_errata.py` was rewritten as the retirement's pins (**4**): the model is gone, a line has no
 `revisions` collection, the old URL does not reverse, and the sheet page carries no erratum surface
 while keeping its editor.
+## §137 — D116 brief: the hub renders the record itself (2026-12-22)
+
+### §137.1 — the report
+
+Ari, 2026-12-22, verbatim: *"Unlike the 'editor' page - 'The Record Itself' (as displayed on the
+dossier page) shows all the skills as ???, motiviations as '+' and Ego traits as ???. I think the
+record display menu is borked"*.
+
+"The record itself" is the hub's stats section (`dossier_hub.html`, the `#meshnet-stats` mount). The
+"editor page" that reads correctly is the sheet page, whose component hydrates from the same document
+and whose *summary* is server-rendered. So this is not a new fault: it is the readout D93.1 measured
+and §99 concluded on from the bundle's source, still open after D108 (which fixed the mount, not the
+readout).
+
+### §137.2 — measured: why it cannot name anything
+
+**The `???` is the component's *translated* "unknown".** In `meshnet-stats.js` the literal is a locale
+entry — `"WSS1Eg":["???"]` — and the code holds it as a key: `var iue={id:WSS1Eg}` …
+`return e.translate(iue)`. The component names a design by resolving its **uid** against a catalogue
+baked into the bundle. Our ids are not in it, so it renders "I don't know" — which is why the
+readout is *consistent* rather than garbled: it knows it does not know. The `+` on a motivation is the
+same thing one level down: the sign is in the data, the text behind it is the failed lookup.
+
+That also retro-explains D93.1's five null attempts: the component reads **ids and a catalogue**, and
+we were handing it names in the document it never asked for.
+
+**The names were on our side the whole time.** The two halves of the data sit in two places:
+
+| | carries | Dante |
+| --- | --- | --- |
+| the **document** (what the component is handed) | uids | `pointBuy.egoTraits = {"trait:ep-crb:36N5dXi28w5OUelK": {"design": {"uid": …}}, …}` |
+| the **summary** (what the server renders) | names | `traits = ["Adaptability", "Psi Defense", "Resources"]`, `skills = ["Athletics", "Fray", "Guns", "Interface", "Kinesics", "Melee", "Perceive", "Persuade", "Program", "Research"]` |
+
+That is exactly the 13 `???` of D93.1 — **10 skills + 3 ego traits** — and it holds on Whisper
+(`["Psi", "Alien Behavior Disorder"]`, 9 skills) and the Lifepath Probe (14 skills) too.
+
+**The hub has two paths and the owner gets the worse one.** Owner → the vendored component → ids →
+`???`. Non-owner → `_stats_embed_payload`'s own cleared fields → real names. The section is read-only
+by construction either way: no endpoint, no token, no save path.
+
+### §137.3 — the decision (Ari, 2026-12-22)
+
+**Render our summary on the hub, for everyone.** The component leaves this surface; the sheet page
+keeps it, because there it earns its place — its 36 controls and the save wiring are the editor. The
+two options not taken, recorded: patching the vendored `meshnet-stats.js` (a real change to a
+byte-fingerprinted file, re-applied on every upstream drop), and investigating whether the bundle
+accepts an externally supplied catalogue (an investigation with no guarantee).
+
+### §137.4 — what follows from it
+
+- **The hub stops shipping the stats bundle**: 2,314,373 bytes of JavaScript and 246,825 of CSS,
+  which is what a record page was loading to render thirteen unknowns.
+- **`_stats_embed_assets_available` and `STATS_EMBED_ENTRY` go with the mount** — the hub was their
+  only caller — and with them the hub's last dependency on the vendored build.
+- **The vendored file and the contract's `mounts.stats` entry stay.** They describe the bundle, not
+  our pages, and deleting a vendored artifact is its own decision. What changes is that nothing mounts
+  it today.
+- **The two surfaces agree.** The hub renders `payload["merged"]` — the same dict the sheet page's
+  summary is built from — so a number cannot differ between the page that edits it and the record
+  that shows it.
+
+### §137.5 — the pins this revises
+
+`test_hub_surface.HubStatsEmbedTests` (8 pins) asked the mount's side of the question. Revised in
+place with a dated note: the mount test **inverts** (the hub must not ship the bundle, the mount div or
+the payload script); the attribute and payload-key pins **retire** (there is no mount to carry them);
+the document pins become "the hub's payload carries the cleared fields and **no** document"; the
+read-only pin keeps its assertion (no `data-sheet-save-api`, no `#meshnet-sheet-csrf`) because that is
+the property that matters; the build-availability pin retires — the hub no longer depends on the
+build, and the sheet page's own pin covers the fact where it still applies.
+
+`test_premade_skillpack_embed.py` pins the four lifepath `skillPack` designs on the document. Its
+accessor moves to the **sheet page's** `component_payload`, which is where a document still goes: the
+fact under test is unchanged, only the surface that hands it out.
+
+### §137.6 — what will pin D116
+
+- The owner's hub renders the summary's **names** (`Adaptability`, `Athletics`) and contains **no**
+  `???`.
+- A non-owner of a protected sheet renders the same names, and no document.
+- The page ships **no** `meshnet-stats.js`, no `id="meshnet-stats"` and no
+  `id="meshnet-stats-payload"`.
+- The payload has **no** `document` key, and the section is still the record: the identity, the
+  cleared fields, and the link to the sheet page where it is edited.
+- A sheet with no summary numbers still renders the section rather than vanishing.
+
+### §137.7 — deliberately not built, and the numbering
+
+- **Not built**: the bundle patch, the catalogue hook, and any change to the sheet page's component.
+- **The timeline/forks wiring moves to D117.** The plan had it as D116 (§136.5); this fix was decided
+  first, so it takes the number and the plan moves down one. `DossierTimelineEvent.KIND_FORK`,
+  `parent` and `revision` still have no writer.
+- **D115.1 and D115.2** (the line side, then the surfaces) are unchanged and still ahead.
+## §138 — D116 as built: the hub renders the record itself (2026-12-22)
+
+Ari reported the readout, and the brief (§137) measured it: the hub's stats section handed the
+sheet's owner the vendored stats component, which names a design by resolving its uid against a
+catalogue baked into the bundle — our ids are not in it, so it drew its own translated "unknown"
+(`WSS1Eg` → `"???"`) for every skill and ego trait, while the names sat in the summary beside it. Ari's
+ruling: *"Render our summary on the hub."*
+
+### §138.1 — what changed
+
+- **`_stats_embed_payload` returns the cleared summary and nothing else**: `fields` (`payload["merged"]`,
+  the same dict the sheet page's own summary is built from) and `source_label`. The `document`,
+  `editable` and the `hydratable` test are gone with the component.
+- **`dossier_hub.html` renders those fields for every viewer**, owner included: one rendering, one
+  source. The mount div, the payload script, the `.meshnet-stats-mount` rules and the two asset tags
+  are gone.
+- **`_stats_embed_assets_available` and `STATS_EMBED_ENTRY` are gone** — the hub was their only
+  reader — and with them the hub's last dependency on the vendored build. The hub's `sheet_embed_app_url`
+  and `stats_sheet_id` went the same way: the mount was what read them.
+- **The vendored `meshnet-stats.js`/`.css` and the contract fixture's `mounts.stats` entry stay.** They
+  describe the bundle, not our pages, and deleting a vendored artifact is its own decision. What is
+  true now is that nothing mounts it.
+
+### §138.2 — walked
+
+:8812, `/spacemarches/dossier/dante/` as `st_probe` (Dante's owner), the page Ari reported on:
+
+- `SKILLS` → *Athletics · Fray · Guns · Interface · Kinesics · Melee · Perceive · Persuade ·
+  Program · Research* (the ten the component drew as `???`);
+- `TRAITS` → *Adaptability · Psi Defense · Resources* (the three it drew as `???`);
+- `MOTIVATIONS` → *+ Support: Enjoy Life · + Support: Science · + Support: Venusian Interests* (the
+  `+` with its text back);
+- `REPUTATIONS` `@-rep 25 i-rep 25 r-rep 50`, `LANGUAGES` *English · Mandarin · Spanish*, `GEAR` fifteen
+  named items, `SKILL_PACKS` *background Freelancer / career Genehacker*;
+- **zero `???` on the page**, and **no `meshnet-stats.js`** in it either.
+
+The sheet page still ships the sheet component unchanged — its 36 controls and its save wiring are the
+editor, and D108's mount fix is what makes them reachable.
+
+### §138.3 — the pins
+
+`test_hub_surface.HubStatsEmbedTests` was revised in place (dated note in the class docstring): eight
+pins became six — the mount test **inverts** (no bundle, no mount div, no payload script), the
+payload pin asks the new shape, a new pin asks the names and asserts no `???`, the non-owner pin asks
+the same rendering plus the read-only property, and the no-numbers pin keeps the section. Two pins
+**retired** because their subject is gone rather than changed: the stats host's attribute list and the
+deployment-without-the-build case — nothing mounts the stats bundle now, so nothing can fail to mount
+it. `test_premade_skillpack_embed.py`'s accessor moved to the sheet page's `component_payload`: the
+fact (the four embedded `skillPack` designs reach the document) is unchanged, only the surface that
+hands it out.
+
+**Verified:** 156 green across ten modules (`test_hub_surface`, `test_premade_skillpack_embed`,
+`test_copy_pass`, `test_display_consistency`, `test_sheet_embed`, `test_point_buy_config`,
+`test_dossier_hub`, `test_dossier_review`, `test_premade_characters`, `test_sheet_document_schema`);
+`manage.py check` clean; the walk above. The hub also stops loading 2,314,373 bytes of JavaScript and
+246,825 of CSS.
+
+### §138.4 — what D116 deliberately does not do
+
+- **Not built**: patching the vendored bundle, and the catalogue-hook investigation. Both stay open
+  as recorded options (§137.3) — the component is still shipped and still cannot name our ids, which
+  matters only if something mounts it again.
+- **The sheet page's component is untouched.**
+- **The timeline/forks wiring is D117** (§137.7); **D115.1 and D115.2** are unchanged and still ahead.

@@ -1660,11 +1660,6 @@ def _render_dossier_hub(request, dossier: CharacterDossier, *, by_id: bool = Fal
                 else ""
             ),
             "stats_embed": _stats_embed_payload(request, console["primary_sheet"]),
-            "stats_embed_assets": _stats_embed_assets_available(),
-            "stats_sheet_id": (
-                console["primary_sheet"].pk if console["primary_sheet"] is not None else ""
-            ),
-            "sheet_embed_app_url": getattr(settings, "MESHNET_APP_URL", "") or "",
             "attribution_notice": get_attribution_notice(),
             "rendered_attribution": mark_safe(render_markdown_inline_safe(get_attribution_notice())),
         },
@@ -1934,7 +1929,8 @@ def dossier_census_by_id(request, pk: int, census_pk: int):
 
 SHEET_EMBED_ENTRY = "spacemarches/meshnet-embed/meshnet-embed.js"
 
-STATS_EMBED_ENTRY = "spacemarches/meshnet-embed/meshnet-stats.js"
+# D116: `STATS_EMBED_ENTRY` lived here, and the hub was its only reader. The stats bundle is still
+# vendored and still described by the contract fixture's `mounts.stats` entry; nothing mounts it.
 
 
 def _sheet_embed_assets_available() -> bool:
@@ -1971,21 +1967,24 @@ def _document_can_mount_the_sheet_component(document) -> bool:
     return not hydratable_violations(document)
 
 
-def _stats_embed_assets_available() -> bool:
-    """Whether the built stats component was vendored with this deployment."""
-    return finders.find(STATS_EMBED_ENTRY) is not None
-
-
 def _stats_embed_payload(request, character) -> dict | None:
     """The character's numbers for the hub, as much of them as this viewer may have.
 
     The hub is the authoritative record, so the numbers belong on it rather than a click away.
-    What a viewer gets is decided by the same service that feeds the sheet endpoint, and that
-    service gives the raw document to its **owner only** -- everyone else receives the cleared,
-    server-rendered summary. So there are two shapes here, not one: the component hydrates the
-    owner's document, and for everyone else the hub renders the cleared fields itself.
+    What a viewer gets is decided by the same service that feeds the sheet endpoint: the raw
+    document goes to the sheet's **owner alone**, and everyone else receives the cleared summary.
+    The hub renders that summary -- the same `merged` dict the sheet page's own summary is built
+    from -- so a number cannot differ between the page that edits it and the record that shows it.
 
-    Read-only by construction either way: this mount has no endpoint, no token and no save path.
+    **D116: this used to hand the owner the vendored stats component instead.** Ari, 2026-12-22:
+    *"'The Record Itself' (as displayed on the dossier page) shows all the skills as ???,
+    motiviations as '+' and Ego traits as ???"*. The component names a design by resolving its uid
+    against a catalogue baked into the bundle, and our ids are not in it, so it rendered its own
+    translated "unknown": the document's uids against the summary's names, on one page. The
+    component stays on the sheet page, where its controls and save wiring are the editor; the hub
+    renders the record.
+
+    Read-only by construction: this section has no endpoint, no token and no save path.
     """
     if character is None:
         return None
@@ -1996,18 +1995,9 @@ def _stats_embed_payload(request, character) -> dict | None:
         return None
 
     sheet = payload.get("sheet") or {}
-    document = payload.get("document") or {}
-    hydratable = (
-        isinstance(document, dict)
-        and bool(document.get("pointBuy"))
-        and bool((payload.get("clearance") or {}).get("is_owner"))
-    )
     return {
-        # The component's contract, when there is a document to hand it.
-        "document": document if hydratable else None,
-        "editable": False,
-        # What everyone gets: the cleared summary, as rows the server already rendered for the
-        # sheet page. A sealed block never appears here, because it was never in this dict.
+        # The cleared summary, as rows the server already rendered for the sheet page. A sealed
+        # block never appears here, because it was never in this dict.
         "fields": payload.get("merged") or {},
         "source_label": sheet.get("source_label", ""),
     }
