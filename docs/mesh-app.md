@@ -13889,3 +13889,82 @@ to say one thing happened before the other. Recorded here rather than dressed up
 - A page listing a line's own versions (section 113.8) -- still open.
 - The roster onto the primitives (D109.1).
 - Which tier of a trait a character holds. Nobody states it; section 142.1.
+
+---
+
+## 143. D117 brief: what a save puts on the rail (2026-12-22)
+
+Ari's choice for the next slice: **D117 -- wire `SheetRevision` into the timeline/forks**. The note
+that came with the choice said `KIND_FORK`, `parent` and `revision` exist and nothing writes them.
+**That premise is not true**, and it changes the slice, so it is recorded here before any code.
+
+### 143.1 Measured, not assumed
+
+| fact | where | reading |
+| --- | --- | --- |
+| `DossierTimelineEvent.KIND_NOTE` | `models.py:1765` | "the one kind that belongs to a save rather than standing on its own ... paired with `revision`" |
+| `revision` + `character` | `models.py:1808`, constraint `:1829` | a node naming a state must name whose sheet; enforced in the table |
+| a note **is** written on a save that changes a condition | `condition_service.py:253` | `KIND_NOTE` with the state's `revision`; the comment records why it is one kind and not two |
+| a note **is** written by the console | `bucket_views.py:302` | selecting a state **overrides** the selected kind to `KIND_NOTE` for every kind, including `KIND_FORK` |
+| `KIND_FORK` + `parent` **are** written | `bucket_views.py:293` (POST `parent`), `test_timeline_graph.py` | the narrative rail already has forks; they are not orphan fields |
+| `SheetRevision.from_revision` **is** written | `sheet_embed_service.py:500`, `views.py:2404` | the API save passes the state it continued from |
+| a **plain** save writes no rail node | `record_sheet_revision`, `sheet_embed_service.py:461` | creates only `SheetRevision` |
+
+So the gap is narrow and specific: **a save that changes nothing narrative leaves a state but no note
+on the rail**. The rail today shows narrative events and condition notes, not the sheet's own
+history. That may be deliberate -- the rail is a narrative instrument, and a version history is a
+different thing -- so the first question is whether this slice should fill the gap at all, and how.
+
+### 143.2 What a naive fix would break
+
+`condition_service` already writes a note for the state a condition change produced. If
+`record_sheet_revision` also wrote a note on every save, a condition save would produce **two** nodes
+for one act -- the exact "two kinds for one act" defect `condition_service.py:246-252` fixed, in
+reverse. And with **29+** `SheetRevision` rows on the dev DB, one node per save would also bury the
+narrative rail under bookkeeping.
+
+There is a second seam that a read-only answer cannot cross: `parent` is a **self-FK**, so a fork
+node needs a real parent **row**. If earlier states exist only as virtual nodes joined from
+`SheetRevision`, there is nothing for `parent` to point at. The "forks" half of the ask therefore
+cannot be answered by a read-path join alone.
+
+### 143.3 The choices, before code
+
+**A. States on the rail, read-path only.** Join `SheetRevision` into the rail as state nodes at
+their `created_at`, no new rows. Condition notes keep their own rows; the join must not render the
+same save twice. `KIND_FORK`/`parent` stay as they are -- console-authored narrative forks only.
+Forks from sheet lineage are **deliberately not built** in this slice.
+
+**B. A note row on every save, de-duplicated.** `record_sheet_revision` writes `KIND_NOTE`, and the
+condition lane's note becomes an update of that same row rather than a second one. One note per
+save, and `parent` can point at a real earlier note. Costs: a write in the save transaction, a
+unique constraint on `(character, revision)`, and the condition service has to find the row the
+save just wrote.
+
+**C. Split.** A first slice does the read-path states (A), and a later one gives states real rows so
+forks can point at them (B), once the identity of a "state node" is settled. This matches the
+project's D115/D115.1/D115.2 pattern.
+
+### 143.4 Recommendation and the question
+
+Recommendation: **C, starting with A** -- it is reversible, writes nothing, and the rail is a
+narrative instrument, so showing states without inventing narrative is the smaller claim. But the
+word "forks" in the request points at lineage, and only B can represent it. Ari decides which of A,
+B or C D117 is.
+
+### 143.5 Acceptance criteria, whatever the answer
+
+- No node names a revision of a sheet it does not name a character for (the table constraint).
+- One save produces at most one rail node about that save, including when a condition changes.
+- An event's kind agrees with the node: a node naming a state is a `KIND_NOTE`, never a plain
+  `KIND_EVENT` and never a `KIND_FORK` whose parent is a note.
+- The rail stays gated per entry (`ClearanceGated`); no new read path bypasses it.
+- The pins ask the **rail**, not the service that wrote it -- section 142's lesson.
+- A whole write path is not run for a pin: `save_sheet_document` is the seam, and a pin that calls
+  `record_sheet_revision` directly would pass while the save path stays unchanged.
+
+### 143.6 Out of scope
+
+Per-line editing of a past state, merging two states, budget enforcement, and a page listing a
+line's own versions (section 113.8) stay on the deliberately-not-built list. Nothing here changes
+the stored document or the sheet's schema.
