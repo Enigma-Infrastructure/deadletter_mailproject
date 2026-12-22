@@ -14139,11 +14139,11 @@ row.
 
 ### 145.3 Consequences, stated rather than asked
 
-- **A draft that loses the race is refused.** A session started before the first finalize but
-  finalized after it cannot mint a character. Its content stays in the session and stays exportable
-  (`lifepath_export` is its own door); it just cannot create. This is the direct consequence of
-  "only before the first finalize" and is the one place the rule is stricter than the letter of the
-  answer.
+- **SUPERSEDED 2026-12-22, same day (section 145.7): a draft that loses the race is *not*
+  refused.** It was written as a refusal because "only before the first finalize" reads that way.
+  Ari's ruling replaces the refusal: the first finalize wins the character, and every further
+  finalization is added to the timeline as an entry instead of being turned away. Nothing is lost
+  and the timeline gains the material a fork needs.
 - **The check consults the dossier, not the session.** `LifepathSession.dossier` is null on the
   existing session while `generated_character` is set, so the rule reads
   `dossier.generated_characters` (and the session's own character when it has one).
@@ -14186,3 +14186,43 @@ row.
 Forks and merges (the timeline module, Ari's ruling). The multi-actor hub -- listing one rail per
 actor -- is its own slice; today `_character_rail` is deliberately the primary sheet's. Nothing here
 changes `Sheet`, `SheetEntry`, or the document schema.
+
+---
+
+### 145.7 Ari's ruling: the first finalize wins, and the rest become entries (2026-12-22)
+
+Verbatim:
+
+> The first finalize wins, and further finalizations must be added to the timeline as a entry. (I
+> think that makes sense for forks/extended relationships?)
+
+It does, and the machinery is already there. `DossierTimelineEvent` carries `KIND_FORK`
+(`models.py:1753`), a self-FK `parent` (`:1783`, *"Set for forks: the event this branch diverges
+from"*) and `revision` (`:1808`). The rail already draws a fork as a branch and walks up to the node
+it diverged from -- `test_hub_rail.test_a_fork_reads_as_a_branch` and
+`test_the_branch_chip_walks_up_to_the_node_it_diverged_from`. So a further finalization recorded as
+an entry is a fork the rail can draw **today**, with no schema change: the second walkthrough's
+entry names the first finalization's entry as its `parent`.
+
+**The rule, corrected:**
+
+1. **The first finalize on a dossier wins.** It creates the character; that character is the
+   dossier's actor.
+2. **Every further finalization is added to the timeline as an entry** -- not refused. A re-finalize
+   of the owning session and a finalize of a second session on the same dossier are both "further
+   finalizations", and both leave an entry.
+3. Section 145.3's refusal is withdrawn. The consequence it recorded -- a pre-existing draft losing
+   the race -- no longer exists: that draft still finalizes, and its entry is what it leaves behind.
+
+**Open, and the reason this section stops short of the build.** "Wins" fixes *which* character the
+dossier has. It does not by itself say what happens to the **document** of a further finalization,
+and the two cases are not the same act:
+
+| further finalization | the content is | consequence of overwriting |
+| --- | --- | --- |
+| re-finalize of the session that owns the character | the same character, re-rolled or corrected | an alteration; the state is kept (145.4 item 2), so it is recoverable |
+| a second session on the same dossier | a *different* rolled chronology | it would replace the first character's document with another one's |
+
+Ari's earlier answer ("Overwrite, keep the state") was given about the first row. The second row is
+what "the first finalize wins" most needs to protect, and 145.4 item 2 is written for the first row
+only. Until that is settled, the build is: the entry (both rows), and the state write (first row).
