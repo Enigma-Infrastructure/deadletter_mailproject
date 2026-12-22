@@ -1319,6 +1319,11 @@ table.sm-table tr:last-child td {
 /* The small control: a chip, a label, a compact field. Padding as measured, not invented. */
 .sm-control-sm { padding: 0.22rem 0.4rem; font-size: var(--sm-text-2xs); }
 .sm-control-md { padding: 0.25rem 0.45rem; font-size: var(--sm-text-sm); }
+
+/* A field that fills its container. `sm-control-*` sets the padding and the size; this is the one
+   thing `style="width: 100%"` was being written for, and the erratum form needs it on four fields
+   (D115). Not Bootstrap's `form-control`: the theme is the only stylesheet this page loads. */
+.sm-field { width: 100%; }
 .sm-dim { opacity: 0.75; }
 .sm-clickable { cursor: pointer; }
 

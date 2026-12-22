@@ -15,6 +15,11 @@ urlpatterns = [
     path("archives/<slug:slug>/", views.archive_detail, name="archive_detail"),
     path("compendium/", views.compendium_list, name="compendium_list"),
     path("compendium/<str:entry_id>/", views.compendium_detail, name="compendium_detail"),
+    path(
+        "compendium/<str:entry_id>/erratum/",
+        views.compendium_entry_erratum,
+        name="compendium_entry_erratum",
+    ),
     path("packs/", views.design_pack_list, name="design_pack_list"),
     path(
         "packs/ep2-import-template.csv",
@@ -110,11 +115,6 @@ urlpatterns = [
         "dossier/<slug:slug>/sheet/<int:sheet_pk>/line/<int:line_id>/points/",
         views.dossier_sheet_line_points,
         name="dossier_sheet_line_points",
-    ),
-    path(
-        "dossier/<slug:slug>/sheet/<int:sheet_pk>/line/<int:line_id>/erratum/",
-        views.dossier_sheet_line_erratum,
-        name="dossier_sheet_line_erratum",
     ),
     path(
         "dossier/<slug:slug>/sheet/<int:sheet_pk>/line/<int:line_id>/remove/",

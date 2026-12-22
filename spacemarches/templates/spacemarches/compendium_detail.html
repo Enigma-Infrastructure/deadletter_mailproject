@@ -48,6 +48,73 @@
   {% endif %}
 </section>
 
+{% comment %}
+D115: the compendium's own version trail. An erratum replaces the entry's text and appends the state
+it superseded, so the entry reads its active version with no join and this trail is what says how it
+got there. Only staff and Storytellers write one (`roles.runs_the_play_layer`, D90's door).
+{% endcomment %}
+<section class="sm-card" style="margin-bottom: 1rem;" aria-label="Versions and errata">
+  <h2 class="sm-flush-top">Versions</h2>
+  {% if versions %}
+    <p class="text-muted sm-text-sm">
+      This entry's active text is version {{ versions.0.version }}. Each version states what the
+      erratum changed; the state before it is the version below.
+    </p>
+    {% for version in versions %}
+      <div class="sm-stack sm-gap-1">
+        <div class="sm-row sm-row--wrap sm-gap-2">
+          <span class="sm-stat-chip">v{{ version.version }}</span>
+          <span class="text-muted sm-text-xs">
+            {{ version.created_at|date:"Y-m-d H:i" }}{% if version.author %} &middot; {{ version.author.get_username }}{% endif %}
+          </span>
+        </div>
+        {% if version.note %}<p class="sm-flush sm-text-md">{{ version.note }}</p>{% endif %}
+        {% if version.changes %}
+          <ul class="text-muted sm-text-xs">
+            {% for change in version.changes %}
+              <li><code>{{ change.path }}</code>: {{ change.before|truncatechars:90 }} &rarr; {{ change.after|truncatechars:90 }}</li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="text-muted sm-text-xs sm-flush">No field changed &mdash; the note is the correction.</p>
+        {% endif %}
+      </div>
+    {% endfor %}
+  {% else %}
+    <p class="text-muted sm-flush">No erratum has touched this entry.</p>
+  {% endif %}
+
+  {% if can_revise %}
+    <details>
+      <summary class="sm-clickable">Correct this entry</summary>
+      <p class="text-muted sm-text-sm">
+        A correction replaces the entry's text and appends a version. A sheet that copied the old text
+        is left alone &mdash; what it holds is the line's own copy.
+      </p>
+      <form method="post" action="{{ erratum_url }}">
+        {% csrf_token %}
+        <p class="sm-flush">
+          <label class="sm-text-sm" for="erratum-name">Name</label>
+          <input id="erratum-name" class="sm-field sm-control-md" type="text" name="name" value="{{ entry.name }}">
+        </p>
+        <p class="sm-flush">
+          <label class="sm-text-sm" for="erratum-reference">Reference</label>
+          <input id="erratum-reference" class="sm-field sm-control-md" type="text" name="reference" value="{{ entry.reference }}">
+        </p>
+        <p class="sm-flush">
+          <label class="sm-text-sm" for="erratum-description">Description</label>
+          <textarea id="erratum-description" class="sm-field sm-control-md" name="description" rows="7">{{ entry.description }}</textarea>
+        </p>
+        <p class="sm-flush">
+          <label class="sm-text-sm" for="erratum-note">Why</label>
+          <input id="erratum-note" class="sm-field sm-control-md" type="text" name="note" placeholder="The erratum's own text">
+        </p>
+        <button class="btn btn-primary btn-sm" type="submit">Record version</button>
+      </form>
+    </details>
+  {% endif %}
+</section>
+
 <section class="sm-card" style="margin-bottom: 1rem;">
   <details open>
     <summary style="cursor: pointer; font-weight: 600;">Raw <code>Ep2Entry.system</code> Payload (Datamodel Inspector)</summary>

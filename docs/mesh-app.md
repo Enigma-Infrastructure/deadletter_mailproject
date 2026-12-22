@@ -13270,3 +13270,102 @@ What they measure, and why they matter to this brief:
 - The retired model is **gone**, and the old door 404s rather than silently writing a version of a
   line.
 - A non-vacuity drill: break the "old sheets are not overridden" rule and watch the pin fail.
+## §136 — D115 as built: an erratum is a version of a compendium entry (2026-12-22)
+
+D94 put errata one level down, on a sheet line, and the sheet's own writer deleted those rows
+wholesale — measured before this slice: one revision before a builder save, none after. Ari moved the
+fact: *"Errata is specifically regarding compendium data across game version. Multiple character
+sheet revisions should be part of the timeline tracking/forks."* D115 is the compendium half of that.
+
+### §136.1 — the model
+
+**`Ep2EntryRevision`** (migration **0057**): `entry` FK (`related_name="revisions"`, CASCADE), `version`
+(from 1), `state` (JSON — the entry's revisable fields **after** the erratum), `changes` (JSON,
+`[{path, op, before, after}]`), `note`, `author`, `created_at`; `Meta.ordering = ["entry_id",
+"version"]`; one unique constraint on `(entry, version)`. It is `SheetRevision`'s shape one table
+over, so the timeline can read both histories with one reader when D116 wires them.
+
+`REVISABLE_FIELDS = ("name", "description", "reference", "system")` — what a version holds. An id, the
+pack, and the visibility flags are not text a book can correct, and a version that could move an entry
+between packs would break every reference that names it.
+
+**Replace-on-write** (Ari: *"Replace (using a similar timeline tracking for the compendium data)"*):
+`revise_entry` sets the fields and saves, so the entry reads its active text with no join, and appends
+the version with the diff against the entry as it stood. A field the caller does not name is left
+alone; **an erratum that changes nothing is still a version** — `SheetRevision`'s property, and the
+converted row below is exactly that shape.
+
+### §136.2 — the conversion, and the order `makemigrations` chose
+
+The one live `SheetEntryRevision` row (character 59, line 4033, `ep-crb:actioneer`, note *"the book
+says 25"*) became version 1 of that entry: `state` = the entry's current revisable fields, `changes` =
+`[]`, the note and the author carried over. The number it corrected was a sheet *line's*, which the
+compendium does not carry, so the note is what survives — and that is what the page shows: *"No field
+changed — the note is the correction."*
+
+**`makemigrations` put `RemoveField(entry)` and `RemoveField(author)` before the `RunPython` it was
+generated around** — so the conversion would have read a model with no fields, converted nothing, and
+lost the row without saying so. The operations were reordered by hand: create, add the fields, add the
+constraint, convert, then remove the old model's fields and the model itself. **The seventeenth
+instance of "an instrument's verdict is not the system's behaviour": the generator's output is a
+tool's verdict too.** A migration that converts data has to be read, not accepted.
+
+### §136.3 — the door and the trail (walked)
+
+`compendium/<entry_id>/erratum/` → `views.compendium_entry_erratum`. The door is
+`roles.runs_the_play_layer` (staff + Storyteller — Ari: *"Staff/ST on the compendium entry page"*), and
+the entry is resolved through `visible_ep2_entries_qs` first, so an entry the writer cannot see is a
+404 before the door is asked and the two refusals never leak each other's answer; a visible entry the
+writer may not correct is a 403; a missing note is a message and no version. The form corrects
+**name, description, reference**. `system` is a version field the service accepts and this surface
+does not write: it is the export's own payload, and a form that offered it would invite mangling it.
+
+Walked on :8812 as `st_probe`, on `ep-crb:actioneer`:
+
+- the page showed **v1** — `2026-12-22 00:49 · st_probe`, *"the book says 25"*, *"No field changed — the
+  note is the correction."* — which is the converted D94 row, read by the new model;
+- a correction of the reference recorded **v2**, the entry's own line changed to the corrected text,
+  and the trail showed the diff both ways (`reference: … p. 45 → … p. 45 (verified against the
+  2026 printing)`);
+- a second correction restored it, recording **v3** — the replace works in both directions, and the
+  active text is the export's own again.
+
+The dev DB therefore holds **3 versions** on `ep-crb:actioneer` (the conversion plus the walk's pair),
+**2,903 `Ep2Entry`** (unchanged — an erratum moves no row), migration head **0057**.
+
+### §136.4 — the display ratchet caught the new markup, and that is the point
+
+The erratum panel was written in the page's inline-style idiom and `test_display_consistency` went
+red: **1448 inline `style` attributes against a budget of 1432** (the compendium page 17 → 42, the
+sheet page 50 → 41 as D94's panel left it). The fix is the one the pin's own message names: the
+primitives. The panel now adds **one** inline attribute (the section's bottom margin, the page's own
+idiom), and the total is **1424** — eight below the budget, because a surface left at the same time.
+
+One class was missing and is now in the theme: **`.sm-field`** (`width: 100%`) — the thing four
+`style="width: 100%"` attributes were being written for, and the theme is the only stylesheet this page
+loads (there is no Bootstrap `form-control` to lean on).
+
+### §136.5 — what D115 deliberately does not do
+
+- **The line side** (D115.1): `SheetEntry.entry_version` recorded when a line is added, the opt-in
+  upgrade that rewrites the payload, and the marker that says a line is behind. Nothing on a sheet is
+  rewritten by an erratum — the form says so on the page.
+- **The surfaces** (D115.2): the line editor as a hub instrument with its own endpoint, and the sheet
+  page's centre of gravity left with the builder.
+- **The timeline** (D116): `DossierTimelineEvent.KIND_FORK`, `parent` and `revision` still have no
+  writer.
+- **The snapshot import** (§135.7 #5 and #6): whether `--file`/`--corpus` writes versions, and whether
+  the two `.ods` files are an import source at all. The content lane owns that door.
+- §135.7 #1–#4 are settled by this slice as confirmed: the version holds the state **after** the
+  erratum, "active" is simply **the newest** (no flag to disagree with itself), an upgrade will
+  **rewrite the payload** (D115.1), and a behind line will show a marker with the newer value beside
+  its own (D115.1).
+
+### §136.6 — what pins it
+
+`test_entry_version.py` (**16**): the service's replace, the diff both ways, a non-revisable field
+refused, the no-change version, the snapshot that does not follow a later edit, the door's 403 and 404
+and its missing-note refusal, and the trail on the page for the play layer and for a reader.
+`test_sheet_errata.py` was rewritten as the retirement's pins (**4**): the model is gone, a line has no
+`revisions` collection, the old URL does not reverse, and the sheet page carries no erratum surface
+while keeping its editor.

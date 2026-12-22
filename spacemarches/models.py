@@ -385,59 +385,6 @@ class SheetEntry(models.Model):
         return f"{self.kind} on sheet {self.sheet_id}: {self.reference or self.payload}"
 
 
-class SheetEntryRevision(models.Model):
-    """One erratum: a new version of one sheet line (D94).
-
-    Ari: *"A new revision of the row."* An erratum does not edit the line -- it appends a **version**
-    of it. The sheet reads the newest version; the version before it stays readable. That is the
-    shape a sheet already has one level up (``SheetRevision``), applied to a line rather than to a
-    whole document, and it is why an erratum can be a *step* on a sheet's rail: the change is a
-    state like any other.
-
-    ``snapshot`` holds the revised **fields** -- the ones that changed, not a copy of the line -- so
-    an erratum says what it altered and the line still says what it was imported as. ``note`` is why
-    (the erratum's own text), and ``author`` who wrote it.
-    """
-
-    entry = models.ForeignKey(
-        "SheetEntry",
-        on_delete=models.CASCADE,
-        related_name="revisions",
-    )
-    version = models.PositiveIntegerField(
-        help_text="Which version of this line this is, counting from 1.",
-    )
-    snapshot = models.JSONField(
-        default=dict,
-        blank=True,
-        help_text="The revised fields, and only those that changed.",
-    )
-    note = models.TextField(
-        blank=True,
-        default="",
-        help_text="Why the line was revised -- the erratum's own text.",
-    )
-    author = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        null=True,
-        blank=True,
-        on_delete=models.SET_NULL,
-        related_name="sheet_entry_revisions",
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["entry_id", "version"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["entry", "version"], name="sm_sheet_entry_revision_unique"
-            ),
-        ]
-
-    def __str__(self) -> str:
-        return f"version {self.version} of sheet entry {self.entry_id}"
-
-
 class Sheet(models.Model):
     """One tracked entity's sheet as a record: its lines as rows, and what a row cannot carry.
 
@@ -1266,6 +1213,69 @@ class Ep2EntryAlias(models.Model):
 
     def __str__(self):
         return f"{self.alias} -> {self.entry.name}"
+
+
+class Ep2EntryRevision(models.Model):
+    """One erratum: a version of a compendium entry (D115, docs/mesh-app.md section 135).
+
+    Ari, 2026-12-20: *"Errata is specifically regarding compendium data across game version.
+    Multiple character sheet revisions should be part of the timeline tracking/forks."* and *"Replace
+    (using a similar timeline tracking for the compendium data)."* So an erratum belongs to the
+    **entry** and not to a character's line: the entry is updated to the new values in place -- one
+    read gives the active text -- and the state it held *after* each erratum stays readable here.
+
+    That is deliberately the shape ``SheetRevision`` gives a sheet, and it is what makes the two
+    histories one read model rather than two: a compendium entry's versions and a character's states
+    are the same kind of fact at two depths. ``changes`` holds the diff against the version before,
+    with both sides of every change (``[{path, op, before, after}]``), so the state a version
+    superseded is recoverable even though the entry itself no longer holds it.
+
+    D94 built this one level down, as ``SheetEntryRevision`` on a sheet line, which put the
+    compendium's version on the character's copy. It is retired here; its one live row was converted
+    (migration 0057), and with it went the write path's worst property -- ``write_sheet`` replaces a
+    sheet's rows wholesale, so a builder save silently destroyed every erratum hanging off them.
+    """
+
+    entry = models.ForeignKey(Ep2Entry, on_delete=models.CASCADE, related_name="revisions")
+    version = models.PositiveIntegerField(
+        help_text="Which version of this entry this is, counting from 1.",
+    )
+    #: The entry's revisable fields **as the erratum left them**, so the newest row is the active text.
+    state = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="The entry's fields after this version, and only the revisable ones.",
+    )
+    #: The diff against the version before, with both sides of every change.
+    changes = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="[{path, op, before, after}] against the version before this one.",
+    )
+    note = models.TextField(
+        blank=True,
+        default="",
+        help_text="Why the entry was revised -- the erratum's own text.",
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="ep2_entry_revisions",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["entry_id", "version"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["entry", "version"], name="sm_ep2_entry_revision_unique"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"version {self.version} of {self.entry.name}"
 
 
 class ContentKind(models.Model):
