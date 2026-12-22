@@ -13892,11 +13892,14 @@ to say one thing happened before the other. Recorded here rather than dressed up
 
 ---
 
-## 143. D117 brief: what a save puts on the rail (2026-12-22)
+## 143. D117 brief: what a save puts on the rail (2026-12-22) -- PREMISE WRONG, see section 144
 
 Ari's choice for the next slice: **D117 -- wire `SheetRevision` into the timeline/forks**. The note
 that came with the choice said `KIND_FORK`, `parent` and `revision` exist and nothing writes them.
-**That premise is not true**, and it changes the slice, so it is recorded here before any code.
+**WRONG IN PLACE, 2026-12-22 (section 144): the brief measured the writers and missed the reader.**
+The premise was wrong twice -- the fields are written by two lanes, and `SheetRevision` is already
+joined into the rail by `sheet_history_service.py` (since `8c35eff`). Section 144 has the walk.
+This section is kept as written, with the wrong claim marked, because the mistake is the record.
 
 ### 143.1 Measured, not assumed
 
@@ -13910,10 +13913,10 @@ that came with the choice said `KIND_FORK`, `parent` and `revision` exist and no
 | `SheetRevision.from_revision` **is** written | `sheet_embed_service.py:500`, `views.py:2404` | the API save passes the state it continued from |
 | a **plain** save writes no rail node | `record_sheet_revision`, `sheet_embed_service.py:461` | creates only `SheetRevision` |
 
-So the gap is narrow and specific: **a save that changes nothing narrative leaves a state but no note
-on the rail**. The rail today shows narrative events and condition notes, not the sheet's own
-history. That may be deliberate -- the rail is a narrative instrument, and a version history is a
-different thing -- so the first question is whether this slice should fill the gap at all, and how.
+**WRONG CONCLUSION, corrected in section 144.** It is true that a plain save writes no *row* on
+the rail. It is not true that the rail shows no states: `views._character_rail` (`:1687`) joins
+`SheetRevision` through `sheet_history`, and the walk shows Dante's three revisions rendered as
+rail lines with their table timestamps. The gap was in the note I was handed, not in the system.
 
 ### 143.2 What a naive fix would break
 
@@ -13947,10 +13950,8 @@ project's D115/D115.1/D115.2 pattern.
 
 ### 143.4 Recommendation and the question
 
-Recommendation: **C, starting with A** -- it is reversible, writes nothing, and the rail is a
-narrative instrument, so showing states without inventing narrative is the smaller claim. But the
-word "forks" in the request points at lineage, and only B can represent it. Ari decides which of A,
-B or C D117 is.
+**Ari chose C, starting with A.** Section 144 records that A was already shipped, so the choice
+closed D117 with no code; the lineage-fork half of B is now *deliberately not built*, not pending.
 
 ### 143.5 Acceptance criteria, whatever the answer
 
@@ -13968,3 +13969,78 @@ B or C D117 is.
 Per-line editing of a past state, merging two states, budget enforcement, and a page listing a
 line's own versions (section 113.8) stay on the deliberately-not-built list. Nothing here changes
 the stored document or the sheet's schema.
+
+---
+
+## 144. D117 as built: an absence that wasn't (2026-12-22)
+
+Ari chose **C, starting with A** from section 143.3. A is already shipped, so D117 closes with **no
+code change** and no new tests. This is the twenty-first time an instrument's verdict was not the
+system's behaviour, and a new shape of it: the handoff note asserted an *absence* that the code had
+filled long before. I wrote a brief around the assertion before reading the rail's reader.
+
+### 144.1 The second measurement
+
+Section 143 measured the **writers** and found the first half of the premise wrong. It did not read
+the reader. What the reader already does:
+
+- `sheet_history_service.py` opens with the rule: *"every save is retained as a state ... anchors are
+  rows ... there is no single authoritative clock"*. It groups lines into **dated** (the fiction's
+  order) and **undated** (saves nobody wrote a line about, newest last, capped at `UNDATED_LIMIT =
+  12` with an honest count of what is not shown).
+- `RailLine` carries `revision`, `saved_at`, `saved_by`, the classified change `events`, the URL of
+  the state's own page, the attached `note`, and `fork_url`/`fork_of` for the authored fork edge.
+- `views._character_rail` (`:1687`) gates it through `sheet_visibility` (owner or table), then
+  `character_rail_nodes` clears each authored node through `clearance_service`. The service asks
+  clearance **once**; passing a viewer into `sheet_history` would be a second authorization rule.
+- The rail lines are pinned in `test_hub_rail.py` (28 tests): a state with the table's timestamp,
+  changes behind a disclosure, a dated note moving its save into the fiction order, a sealed note
+  arriving as a stub, an unpublished note the owner's alone, two notes on one save, a fork reading as
+  a branch and walking up to the node it diverged from, and the cap.
+
+Built in `8c35eff` (*"Read a character's history as a rail, and let a note name its save"*), with
+follow-ups `4596851`, `438d75c`, `51c892e`. None of this session's commits touched it.
+
+### 144.2 Walked
+
+As `st_probe` on `:8812`, Dante's hub, after restarting the dev server:
+
+> THE NARRATIVE RAIL
+>
+> 3 saved states. Dates in the fiction order this rail; every save keeps the table's own timestamp
+> beside it, and neither is shown in place of the other.
+>
+> SAVES NOBODY HAS DATED YET
+>
+> revision 4 | saved 2026-12-16 11:37 by st_probe | What this save changed
+> revision 7 | saved 2026-12-22 02:13 by st_probe | What this save changed
+> revision 8 | saved 2026-12-22 02:14 by st_probe | What this save changed
+
+Measured alongside it: **31 `SheetRevision` rows** in the dev DB (Dante **3**), **0
+`DossierTimelineEvent` rows**. So the three state lines the walk saw are the *only* rail lines today,
+and they render with no authored note at all. `render` happened through the real page, not a pin.
+
+### 144.3 What is still not built, and why it is now deliberate
+
+**A save whose `from_revision` continues an earlier state is not written as a `KIND_FORK` node.**
+`from_revision` is recorded (`sheet_embed_service.py:500`, from `views.py:2404`), but the rail's fork
+edge is `DossierTimelineEvent.parent`, a self-FK, which needs a **real parent row**. A read-path
+state has no pk for `parent` to point at. Ari's **C** ruling deferred exactly this: give states real
+rows in a later slice, then lineage forks become representable. It moves from *not yet built* to
+**deliberately not built**, with the seam named here.
+
+Unchanged and still deliberately not built: per-line editing of a past state, merging two states,
+budget enforcement, a page listing a line's own versions (section 113.8).
+
+### 144.4 Verified
+
+No code, no migration, no test run required: the slice is a measurement and a correction. The walk
+is the evidence; section 143 is marked wrong in place rather than rewritten. `e6191a4` (the brief)
+and this section are the two commits; the checkout stays on `main`.
+
+### 144.5 The rule this adds
+
+**A handoff note's claim that something is missing is a claim, not a measurement.** Read the writer
+*and* the reader before writing the brief. Section 143.1 read `record_sheet_revision` and concluded
+the rail had no states, without opening `views._character_rail` or `sheet_history_service`. The
+rail had been rendering states since `8c35eff` -- eighteen commits before this session's first slice.
