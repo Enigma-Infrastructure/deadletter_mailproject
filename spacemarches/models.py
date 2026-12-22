@@ -370,6 +370,14 @@ class SheetEntry(models.Model):
         blank=True,
         help_text="Which half of the source document the line came from, and its collection key.",
     )
+    entry_version = models.PositiveIntegerField(
+        default=0,
+        help_text=(
+            "Which version of the referenced entry this line's own copy came from (0 = no copy). "
+            "A line that names a design keeps the name it was added with, so an erratum reaches "
+            "new lines and leaves old sheets showing what they said."
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

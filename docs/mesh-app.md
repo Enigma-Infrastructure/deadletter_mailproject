@@ -13609,3 +13609,81 @@ displays, and copying it would put book prose into every exported document.
 - **D117**: the timeline/forks wiring.
 - **Copying `system`**: an erratum that changes a cost does not move a line's `points` — what a
   character spent is the character's fact, not the book's.
+## §140 — D115.1 as built: a line records the version it copied (2026-12-22)
+
+### §140.1 — what changed
+
+- **`SheetEntry.entry_version`** — `PositiveIntegerField(default=0)`, migration **0058**. `0` is "no
+  copy taken". It is not a `ROW_FIELDS` member, so it never enters a document, an export or a digest.
+- **`entry_version_service` gains the line side**: `NAME_COPY_KEY`, `name_copy(entry)`,
+  `stamp_for(entry)`, `name_behind(entry, payload)`.
+- **`_store_hand_row` takes the copy and the stamp on a new line only.** The branch is `line.pk is
+  None`; an update leaves both alone, because editing a line is not re-issuing it.
+- **`upgrade_line(character, request, viewer, line_id)`** — the opt-in upgrade, owner-only, through
+  `_hand_write`, so it advances the sheet's revision and records the change like any other write. A
+  line that names no entry raises rather than guessing.
+- **The surface**: `sheet_lines` returns `behind` (both names and the entry's version) and
+  `entry_version`; the sheet page's editor shows the entry's active name beside the line's own and a
+  **Take the erratum** button; `dossier_sheet_line_upgrade` and its URL carry the POST.
+
+### §140.2 — the two decisions
+
+Ari, 2026-12-22, on the brief's two questions (§139.4): the copy is **the entry's name and nothing
+else**, and the lines that already exist are **stamped with their entry's current version with no
+payload rewritten**.
+
+### §140.3 — the marker's rule, sharpened by the copy's shape
+
+§139.3 stated it as `version_of(entry) > entry_version`. Measured against the copy, that is one
+condition too loose: a version that moves **only the description** bumps the number and leaves the line
+showing exactly the right name, and reporting every such line as behind would put a marker on every
+sheet in the app. The rule that shipped compares **what the sheet shows** — the line's copy against the
+entry's active name — and `entry_version` is the provenance beside it. The brief's claim was a claim
+to be measured; this is the measurement.
+
+### §140.4 — the migration's effect, measured
+
+| | |
+| --- | --- |
+| lines stamped | **1** of 770 (line 4033 → `ep-crb:actioneer` v3, the only entry with versions) |
+| linked lines left at 0 | 539 — their entries have no versions, so there is nothing to take |
+| premade document digests | **unmoved** — dante `270c4d5a5c828e7f`, hex `3c4975c7ac15a2e8`, whisper `9e0145d09ce13094` |
+
+### §140.5 — the pins
+
+`spacemarches/test_line_version.py` — **16** new pins, in three groups: the copy and the stamp (a new
+line takes the name and the version; a line added after an erratum takes the newer one; a custom line
+records no version; an edit leaves both alone; an upgrade moves both; a line naming no entry refuses),
+the marker (a rename marks a line behind with both names; a description-only erratum does **not**; an
+upgraded line is no longer behind), the invariant and the surface (the stamp never enters the document;
+a builder save keeps the copy and resets the version; a non-owner is refused; the upgrade advances the
+revision; the owner's page offers the erratum and a stranger's does not).
+
+**Verified:** 211 green across fourteen modules, serial, exit 0; `manage.py check` clean;
+`makemigrations --check` "No changes detected" against the hand-written migration. **Non-vacuity:** a
+drill made an edit re-take the copy and the version, and the module reported **1 failure** — the pin
+that says an edit leaves them alone. The file was restored byte-identical.
+
+**A pin of mine was wrong and the run said so.** `test_a_non_owner_cannot_upgrade_a_line` first
+asserted 403 and got **404**: the fixture's sheet is private, and a sheet the viewer may not see is
+answered 404 before anyone asks whether they may edit it. The pin now asks both — 403 on a readable
+sheet, 404 on a private one — which is the door's real shape.
+
+### §140.6 — the limit a builder save has
+
+`write_sheet` replaces a sheet's rows wholesale (D72), so `entry_version` — a row field — falls back
+to 0 on a document save. The **copy survives**, because it round-trips through the document, which is
+why the sheet goes on showing what it said; only the provenance is lost. Pinned in both directions
+(`test_the_copy_survives_a_builder_save_and_the_version_does_not`) rather than left as a claim. Carrying
+the version across a rebuild needs a row-to-row identity the rebuild does not have, and is not this
+slice.
+
+### §140.7 — what is not done
+
+- **Not walked in a browser.** The marker is server-rendered text and the pins render the real page for
+  the owner and for a stranger, but no browser has been driven through it: the dev database has no line
+  that can be behind today (its only versioned entry's line carries no copy, because it was converted
+  from a document rather than added by hand). Walking it means adding a line by hand and then renaming
+  the entry — two writes on the dev box, next turn.
+- **D115.2**: the line editor as a hub instrument with its own endpoint; the marker and the button move
+  there. **D117**: the timeline/forks wiring.

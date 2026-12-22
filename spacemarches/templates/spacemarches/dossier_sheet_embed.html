@@ -215,8 +215,21 @@
           <span class="sm-wrap">
             {{ line.label }}
             <span class="text-muted" style="font-size: 0.76rem;">{{ line.kind }}{% if line.reference %} &middot; {{ line.reference }}{% endif %} &middot; {{ line.source }}</span>
+            {% if line.behind %}
+              {# D115.1: the entry moved and this line did not. The entry's own name rides beside
+                 the line's, and the button is the whole of the upgrade -- opt-in, owner-only. #}
+              <span class="text-muted" style="font-size: 0.76rem;">
+                the entry now reads &ldquo;{{ line.behind.entry_name }}&rdquo; (v{{ line.behind.entry_version }})
+              </span>
+            {% endif %}
           </span>
           <span style="display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: baseline;">
+            {% if line.behind %}
+              <form method="post" action="{{ line.upgrade_url }}">
+                {% csrf_token %}
+                <button class="btn btn-secondary btn-sm" type="submit">Take the erratum</button>
+              </form>
+            {% endif %}
             <form method="post" action="{{ line.points_url }}" style="display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: baseline;">
               {% csrf_token %}
               <input type="number" name="points" value="{% if line.points is not None %}{{ line.points }}{% endif %}"

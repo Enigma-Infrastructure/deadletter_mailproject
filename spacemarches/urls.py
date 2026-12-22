@@ -117,6 +117,11 @@ urlpatterns = [
         name="dossier_sheet_line_points",
     ),
     path(
+        "dossier/<slug:slug>/sheet/<int:sheet_pk>/line/<int:line_id>/upgrade/",
+        views.dossier_sheet_line_upgrade,
+        name="dossier_sheet_line_upgrade",
+    ),
+    path(
         "dossier/<slug:slug>/sheet/<int:sheet_pk>/line/<int:line_id>/remove/",
         views.dossier_sheet_line_remove,
         name="dossier_sheet_line_remove",

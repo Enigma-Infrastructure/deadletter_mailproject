@@ -58,6 +58,55 @@ def diff_states(before: dict, after: dict) -> list[dict]:
     return changes
 
 
+# -------------------------------------------------------------------------------------------------
+# The line side (D115.1)
+#
+# Ari: *"We should do a foundry-like system, where adding to a sheet adds the current 'active'
+# instance. Thus it will pull the most recent errata, but will not override old sheets."* So a line
+# takes a **copy** of what its entry says when it is added, and records which version it took. The
+# copy is the entry's **name** and nothing else (Ari, 2026-12-22): a name is what a sheet displays,
+# a rename is what an erratum of it changes, and copying a description would put book prose into
+# every exported document.
+#
+# Measured before this was built (section 139.2): of 540 linked lines, **0** carried text in their
+# payload -- every linked line held a design reference, and the 206 text-carrying payloads were all
+# unlinked hand lines. A version column alone would therefore have compared nothing.
+# -------------------------------------------------------------------------------------------------
+
+#: The key a line's copy of its entry's name rides under. It is the same key the document already
+#: uses for a named line, which is why the reader prefers it without being taught to (D91's rule:
+#: the document's own label wins, then our table).
+NAME_COPY_KEY = "name"
+
+
+def name_copy(entry) -> dict:
+    """What a line takes from an entry when it is added: the name, and nothing else."""
+    if entry is None or not getattr(entry, "name", ""):
+        return {}
+    return {NAME_COPY_KEY: entry.name}
+
+
+def stamp_for(entry) -> int:
+    """The version a line records when it takes its copy -- 0 for a line that names nobody."""
+    return version_of(entry) if entry is not None else 0
+
+
+def name_behind(entry, payload) -> dict | None:
+    """The line's own copy against the entry's active name, when they differ.
+
+    The marker's rule, sharpened from the brief (section 139.3) by the copy's own shape: a version
+    the line did not take only matters if it changed **what the sheet shows**. A description-only
+    erratum bumps the version and leaves the line showing the right name, and reporting that line as
+    behind would be noise on every sheet in the app.
+    """
+    if entry is None:
+        return None
+    copy = (payload or {}).get(NAME_COPY_KEY) if isinstance(payload, dict) else None
+    if not copy or copy == entry.name:
+        return None
+    return {"line_name": copy, "entry_name": entry.name, "entry_version": version_of(entry)}
+
+
 def revise_entry(entry, *, fields: dict, note: str = "", author=None) -> Ep2EntryRevision:
     """Apply an erratum: replace the entry's fields and append the version it left behind.
 

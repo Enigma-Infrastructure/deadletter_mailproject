@@ -42,6 +42,7 @@ from spacemarches.services.clearance_service import (
     merge_overlay_payload,
 )
 from spacemarches.services.content_kind_service import line_fields
+from spacemarches.services.entry_version_service import name_behind, name_copy, stamp_for
 from spacemarches.services.point_buy_config_service import config_for
 from spacemarches.services.protection_service import protection_state
 from spacemarches.services.sheet_entry_service import (
@@ -709,8 +710,16 @@ def _hand_write(character, request, viewer, mutate):
 
 
 def _store_hand_row(sheet, row: dict, line=None):
-    """Put a converter-made row on a sheet, creating a line or updating one."""
+    """Put a converter-made row on a sheet, creating a line or updating one.
+
+    D115.1: a **new** line takes its entry's name as its own copy and records the version it came
+    from -- Ari: *"adding to a sheet adds the current 'active' instance. Thus it will pull the most
+    recent errata, but will not override old sheets."* An **update** leaves both alone: editing a
+    line is not re-issuing it, and only the opt-in `upgrade_line` moves them. The copy survives an
+    edit on its own, because `change_hand_line` rebuilds the row from the line's own payload.
+    """
     line = line or SheetEntry(sheet=sheet)
+    creating = line.pk is None
     line.kind = row["kind"]
     line.reference = row["reference"]
     line.entry = resolve_entry(row["reference"])
@@ -718,6 +727,9 @@ def _store_hand_row(sheet, row: dict, line=None):
     line.points = row["points"]
     line.source = SheetEntry.SOURCE_HAND_SUBMITTED
     line.provenance = row["provenance"]
+    if creating:
+        line.payload = {**line.payload, **name_copy(line.entry)}
+        line.entry_version = stamp_for(line.entry)
     line.save()
     return line
 
@@ -738,6 +750,32 @@ def add_hand_line(character, request, viewer, *, kind, reference="", payload=Non
             kind, reference, payload, points, hand_half(sheet, kind), hand_container(sheet, kind)
         )
         return _store_hand_row(sheet, row)
+
+    return _hand_write(character, request, viewer, mutate)
+
+
+def upgrade_line(character, request, viewer, line_id):
+    """Take the entry's active version into a line that is behind. Owner only, and opt-in.
+
+    Ari: *"An optional upgrade makes sense."* The copy the line holds is replaced with the entry's
+    active name and the version is stamped, so the line stops being behind. Nothing else about the
+    line moves: its points, its kind and its position are the sheet's own facts, not the book's.
+
+    A line that names no entry has nothing to upgrade from, and saying so is the whole point --
+    Ari's rule is that a line *references* rather than guesses.
+    """
+
+    def mutate(sheet):
+        line = sheet.entries.get(pk=line_id)
+        if line.entry_id is None:
+            raise ValueError("This line names no compendium entry to upgrade from.")
+        line.payload = {
+            **(line.payload if isinstance(line.payload, dict) else {}),
+            **name_copy(line.entry),
+        }
+        line.entry_version = stamp_for(line.entry)
+        line.save(update_fields=["payload", "entry_version", "updated_at"])
+        return line
 
     return _hand_write(character, request, viewer, mutate)
 
@@ -951,6 +989,11 @@ def sheet_lines(character) -> list[dict[str, Any]]:
                 "points": effective.get("points"),
                 "source": entry.source,
                 "linked": bool(entry.entry_id),
+                # D115.1: what the line's own copy says against what the entry says now. `None` when
+                # the line is not behind -- including when a version moved a field the sheet does not
+                # show, which is a version the line does not need to take.
+                "behind": name_behind(entry.entry, payload) if entry.entry_id else None,
+                "entry_version": entry.entry_version,
             }
         )
     return lines

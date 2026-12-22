@@ -124,6 +124,7 @@ from .services.sheet_embed_service import (
     sheet_embed_payload,
     sheet_lines,
     sheet_visibility,
+    upgrade_line,
 )
 from .services.content_kind_service import sheet_kind_choices
 from .services.design_pack_service import find_designs
@@ -2147,6 +2148,16 @@ def _render_sheet_embed(request, character: GeneratedCharacter):
                             "line_id": line["id"],
                         },
                     ),
+                    # D115.1: the opt-in upgrade. A line that is behind carries the entry's active
+                    # name beside its own, and this is where a person takes it.
+                    "upgrade_url": reverse(
+                        "spacemarches:dossier_sheet_line_upgrade",
+                        kwargs={
+                            "slug": character.dossier.slug,
+                            "sheet_pk": character.pk,
+                            "line_id": line["id"],
+                        },
+                    ),
                 }
                 for line in (sheet_rows if clearance["is_owner"] else [])
             ],
@@ -2281,6 +2292,21 @@ def dossier_sheet_line_points(request, slug, sheet_pk, line_id):
             line_id,
             fields={"points": int(points) if points else None},
         )
+
+    return _hand_change(request, slug, sheet_pk, change)
+
+
+@require_http_methods(["POST"])
+def dossier_sheet_line_upgrade(request, slug, sheet_pk, line_id):
+    """Take the entry's active version into a line that is behind. Owner only, and opt-in.
+
+    Ari, 2026-12-22: *"An optional upgrade makes sense."* The upgrade is the line's own act rather
+    than the entry's: an erratum never rewrites a sheet, and the person holding the sheet decides
+    when to take it. A line that names no entry has nothing to take, and says so.
+    """
+
+    def change(character):
+        upgrade_line(character, request, request.user, line_id)
 
     return _hand_change(request, slug, sheet_pk, change)
 
