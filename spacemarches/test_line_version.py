@@ -224,10 +224,17 @@ class LineVersionTests(TestCase):
         self.assertEqual(line.entry_version, 1)
 
     def test_the_owners_page_offers_the_erratum_and_a_strangers_does_not(self):
+        """Revised 2026-12-22 by D115.2: the marker travels with the editor.
+
+        D115.1 put the marker and the upgrade button on the sheet page, because that is where the
+        editor was. D115.2 moved the editor to the sheet's lines instrument, so the page this pin
+        asks is the lines page -- and the stranger's answer is the page's own refusal (403) rather
+        than a page without the button.
+        """
         line = self.add(kind=SheetEntry.KIND_SKILL, reference="version-pack:actioneer")
         revise_entry(self.entry, fields={"name": "Actioneer II"}, note="the book renames it")
         page = reverse(
-            "spacemarches:dossier_sheet_embed",
+            "spacemarches:dossier_sheet_lines",
             kwargs={"slug": self.character.dossier.slug, "sheet_pk": self.character.pk},
         )
         self.client.force_login(self.owner)
@@ -240,7 +247,14 @@ class LineVersionTests(TestCase):
         self.assertNotIn("opt-in, owner-only", owner_html)
 
         self.client.force_login(self.stranger)
-        self.assertNotIn("Take the erratum", self.client.get(page).content.decode())
+        self.assertEqual(self.client.get(page).status_code, 403)
+        # The sheet page keeps no editor, so it offers no erratum to anyone.
+        sheet_page = reverse(
+            "spacemarches:dossier_sheet_embed",
+            kwargs={"slug": self.character.dossier.slug, "sheet_pk": self.character.pk},
+        )
+        self.client.force_login(self.owner)
+        self.assertNotIn("Take the erratum", self.client.get(sheet_page).content.decode())
 
 
 class LineVersionHelperTests(TestCase):

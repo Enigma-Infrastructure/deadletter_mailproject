@@ -126,133 +126,21 @@
   {% endif %}
 </div>
 
-{% if clearance.editable and sheet_page_url %}
+{% if clearance.editable %}
   {% comment %}
-  The owner edits the sheet here, and the lines listed are the rows themselves -- D72 made the rows
-  the record, so this page shows the record and says where each line came from. It sits outside the
-  component's mount: the bundle replaces the sheet inside that mount, and nothing here may be inside
-  it.
+  D115.2: the line editor moved to an instrument of its own -- the lookup, the add form and the
+  list of lines with their numbers, where each came from and any erratum it is behind. This page
+  keeps the builder (the component inside the mount above). The write endpoints did not move.
   {% endcomment %}
-  <section class="sm-panel" style="margin-top: 0.85rem;" aria-label="Edit this sheet">
-    <p class="sm-eyebrow" style="margin: 0;">Edit this sheet</p>
-    <p class="text-muted" style="margin: 0.2rem 0 0.5rem; font-size: 0.82rem;">
-      These are the sheet's lines. Each one says where it came from; a line you add is marked as added
-      by hand. Adding, changing or removing one leaves every other line exactly as it was.
+  <section class="sm-panel" aria-label="Edit this sheet's lines">
+    <p class="sm-eyebrow">Edit the lines</p>
+    <p class="text-muted">
+      The lines, their numbers, where each came from and any erratum they are behind are on the
+      sheet's lines instrument.
     </p>
-
-    <form method="get" style="display: flex; gap: 0.5rem; margin-bottom: 0.6rem; flex-wrap: wrap; align-items: baseline;">
-      <input type="text" name="q" value="{{ design_query }}" autocomplete="off"
-             placeholder="Find a design: its name, its pack, or words in its description"
-             style="flex: 1; min-width: 12rem; padding: 0.35rem 0.45rem;">
-      <button class="btn btn-secondary btn-sm" type="submit">Look it up</button>
-      {% if design_query %}
-        <a class="btn btn-secondary btn-sm" href="{{ sheet_page_url }}">Clear</a>
-      {% endif %}
-    </form>
-
-    {% if design_matches %}
-      <div style="margin-bottom: 0.7rem;">
-        {% for match in design_matches %}
-          <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; justify-content: space-between; padding: 0.25rem 0; border-top: 1px dashed var(--sm-outline-variant); font-size: 0.85rem;">
-            <span class="sm-wrap">
-              {{ match.name|default:match.entry_id }}
-              <span class="text-muted" style="font-size: 0.78rem;">{{ match.pack }} &middot; {{ match.category }}</span>
-            </span>
-            {% comment %} D99: a template is applied, not added -- it assigns the six aptitudes, and
-               one line cannot carry six. The lookup says so in the button's own word, so nobody has to
-               know why the two behave differently. {% endcomment %}
-            {% if match.applies_template %}
-              <form method="post" action="{{ match.apply_url }}">
-                {% csrf_token %}
-                <input type="hidden" name="reference" value="{{ match.entry_id }}">
-                <button class="btn btn-secondary btn-sm" type="submit"
-                        title="Sets the six aptitudes this approach assigns, and records the approach">Apply</button>
-              </form>
-            {% elif match.kind %}
-            <form method="post" action="{{ match.add_url }}">
-              {% csrf_token %}
-              <input type="hidden" name="kind" value="{{ match.kind }}">
-              <input type="hidden" name="reference" value="{{ match.entry_id }}">
-              <button class="btn btn-secondary btn-sm" type="submit">Add</button>
-            </form>
-            {% else %}
-            {% comment %} D110: a kind that is not a sheet line. The lookup used to hand back "skill"
-               for any category its map did not know, which is how a sub-strain arrived as a skill
-               (D100). It says what it is rather than offering a line that would be wrong.
-               {% endcomment %}
-            <span class="text-muted sm-text-sm">{{ match.kind_label|default:"This" }} is not a sheet
-              line &mdash; it is read in the compendium.</span>
-            {% endif %}
-          </div>
-        {% endfor %}
-      </div>
-    {% elif design_query %}
-      <p class="text-muted" style="margin: 0 0 0.6rem; font-size: 0.82rem;">
-        Nothing in the compendium answers to &ldquo;{{ design_query }}&rdquo;.
-      </p>
-    {% endif %}
-
-    <form method="post" action="{{ sheet_line_add_url }}"
-          style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: baseline; margin-bottom: 0.65rem;">
-      {% csrf_token %}
-      <select name="kind" aria-label="What kind of line is this?"
-              style="padding: 0.35rem 0.45rem;">
-        {% for kind in sheet_kinds %}
-          <option value="{{ kind.value }}">{{ kind.label }}</option>
-        {% endfor %}
-      </select>
-      <input type="text" name="name" autocomplete="off"
-             placeholder="Name this line, or pick a design above"
-             style="flex: 1; min-width: 11rem; padding: 0.35rem 0.45rem;">
-      <input type="number" name="points" placeholder="Points" aria-label="Points"
-             style="width: 6rem; padding: 0.35rem 0.45rem;">
-      <button class="btn btn-secondary btn-sm" type="submit">Add a line</button>
-    </form>
-
-    <div>
-      {% for line in editor_lines %}
-        <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; justify-content: space-between; padding: 0.3rem 0; border-top: 1px dashed var(--sm-outline-variant); font-size: 0.86rem;">
-          <span class="sm-wrap">
-            {{ line.label }}
-            <span class="text-muted" style="font-size: 0.76rem;">{{ line.kind }}{% if line.reference %} &middot; {{ line.reference }}{% endif %} &middot; {{ line.source }}</span>
-            {% if line.behind %}
-              {% comment %}
-                D115.1: the entry moved and this line did not. The entry's own name rides beside
-                the line's, and the button is the whole of the upgrade -- opt-in, owner-only.
-                A `{# ... #}` comment cannot hold this: Django's is single-line, and a two-line one
-                renders as page text. Found by the walk, 2026-12-22, not by the pins.
-              {% endcomment %}
-              <span class="text-muted" style="font-size: 0.76rem;">
-                the entry now reads &ldquo;{{ line.behind.entry_name }}&rdquo; (v{{ line.behind.entry_version }})
-              </span>
-            {% endif %}
-          </span>
-          <span style="display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: baseline;">
-            {% if line.behind %}
-              <form method="post" action="{{ line.upgrade_url }}">
-                {% csrf_token %}
-                <button class="btn btn-secondary btn-sm" type="submit">Take the erratum</button>
-              </form>
-            {% endif %}
-            <form method="post" action="{{ line.points_url }}" style="display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: baseline;">
-              {% csrf_token %}
-              <input type="number" name="points" value="{% if line.points is not None %}{{ line.points }}{% endif %}"
-                     aria-label="Points for {{ line.label }}" style="width: 5.5rem; padding: 0.25rem 0.35rem;">
-              <button class="btn btn-secondary btn-sm" type="submit">Set</button>
-            </form>
-            <form method="post" action="{{ line.remove_url }}">
-              {% csrf_token %}
-              <button class="btn btn-secondary btn-sm" type="submit">Remove</button>
-            </form>
-          </span>
-        </div>
-      {% empty %}
-        <p class="text-muted" style="margin: 0;">This sheet has no lines yet.</p>
-      {% endfor %}
-    </div>
+    <a class="btn btn-primary btn-sm" href="{% url 'spacemarches:dossier_sheet_lines' slug=dossier.slug sheet_pk=character.pk %}">Edit the lines</a>
   </section>
 {% endif %}
-
 {% if locked_overlays %}
   <section class="sm-panel" style="margin-top: 0.85rem;" aria-label="Sealed sub-sheets">
     <p class="sm-eyebrow" style="margin: 0;">Hidden sub-sheets on this sheet</p>

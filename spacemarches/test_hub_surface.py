@@ -15,6 +15,8 @@ from django.urls import reverse
 
 from spacemarches.models import (
     CharacterDossier,
+    DesignPack,
+    Ep2Entry,
     GeneratedCharacter,
     NarrativeCondition,
     SheetEntry,
@@ -182,6 +184,69 @@ class HubStatsEmbedTests(HubSurfaceTestCase):
         # A line with no number of its own is left as its name, not given a made-up one.
         self.assertContains(response, "Adaptability")
         self.assertNotContains(response, "Adaptability 0")
+
+    def test_a_trait_states_its_cost_ladder_and_never_a_bare_number(self):
+        """Ari, 2026-12-22: *"Cost vs level/tier are two different conditions."*
+
+        A trait's row carries no points, so the hub reaches into the entry for what the entry
+        states -- and shows it **named**: `cost 2` for one tier, `costs 1, 2, 3` for a ladder. The
+        tier the character holds is not stated by anyone, so it is not shown.
+        """
+        character = self.character()
+        character.summary = {
+            "character_name": character.character_name,
+            "traits": ["Depression"],
+        }
+        character.save(update_fields=["summary"])
+        pack = DesignPack.objects.create(
+            name="Trait Pack", slug="trait-pack", is_official=True, is_public=True
+        )
+        entry = Ep2Entry.objects.create(
+            design_pack=pack,
+            source="meshnet",
+            pack="trait-pack",
+            entry_id="trait-pack:depression",
+            name="Depression",
+            entry_type="trait",
+            category="trait",
+            system={
+                "levels": [
+                    {"cost": 1, "effects": []},
+                    {"cost": 2, "effects": []},
+                    {"cost": 3, "effects": []},
+                ]
+            },
+        )
+        sheet = ensure_sheet(character)
+        SheetEntry.objects.create(
+            sheet=sheet,
+            kind=SheetEntry.KIND_TRAIT,
+            reference="trait-pack:depression",
+            payload={"name": "Depression"},
+            source=SheetEntry.SOURCE_HAND_SUBMITTED,
+        )
+        self.client.force_login(self.owner)
+        response = self.client.get(self.hub_url(character))
+        self.assertContains(response, "Depression (costs 1, 2, 3)")
+        # Not a bare number: a cost is not a value, and it is not a tier.
+        self.assertNotContains(response, "Depression 1")
+
+    def test_a_trait_with_no_cost_states_is_left_as_its_name(self):
+        character = self.character()
+        character.summary = {"character_name": character.character_name, "traits": ["Bare"]}
+        character.save(update_fields=["summary"])
+        sheet = ensure_sheet(character)
+        SheetEntry.objects.create(
+            sheet=sheet,
+            kind=SheetEntry.KIND_TRAIT,
+            reference="trait-pack:bare",
+            payload={"name": "Bare"},
+            source=SheetEntry.SOURCE_HAND_SUBMITTED,
+        )
+        self.client.force_login(self.owner)
+        response = self.client.get(self.hub_url(character))
+        self.assertContains(response, "Bare")
+        self.assertNotContains(response, "Bare (")
 
     def test_a_non_owner_gets_the_same_rendering_as_the_owner(self):
         # The sheet service gives the raw document to its owner alone. D116 made the owner's hub

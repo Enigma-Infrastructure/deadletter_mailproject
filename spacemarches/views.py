@@ -110,7 +110,7 @@ from .services.dossier_hub_service import build_dossier_hub
 from .services.dossier_index_service import dossier_sections, index_letters
 from .services.entry_version_service import history_of, revise_entry, version_of
 from .services.sheet_history_service import rail_counts, sheet_history
-from .services.sheet_entry_service import sheet_of, store_document
+from .services.sheet_entry_service import resolve_entry, sheet_of, store_document
 from .services.timeline_graph_service import anchor_family
 from .services.sheet_embed_service import (
     SheetNotEditable,
@@ -127,6 +127,7 @@ from .services.sheet_embed_service import (
     upgrade_line,
 )
 from .services.content_kind_service import sheet_kind_choices
+from .services.design_condition_service import cost_phrase, trait_costs
 from .services.design_pack_service import find_designs
 from .services.sheet_render_service import render_sheet
 from .bucket_views import handle_bucket_unlock_post, overlay_stubs_for_publication
@@ -1660,6 +1661,22 @@ def _render_dossier_hub(request, dossier: CharacterDossier, *, by_id: bool = Fal
                 and sheet_embed_allowed(console["primary_sheet"], request, viewer)
                 else ""
             ),
+            # D115.2: the line editor as an instrument of the hub. It is the owner's page -- the
+            # lines page refuses anyone else -- so the hub offers it to the owner alone rather than
+            # to everyone and a 403 later.
+            "primary_sheet_lines_url": (
+                reverse(
+                    "spacemarches:dossier_sheet_lines",
+                    kwargs={
+                        "slug": dossier.slug,
+                        "sheet_pk": console["primary_sheet"].pk,
+                    },
+                )
+                if console["primary_sheet"] is not None
+                and sheet_embed_allowed(console["primary_sheet"], request, viewer)
+                and console["is_owner_view"]
+                else ""
+            ),
             "stats_embed": _stats_embed_payload(request, console["primary_sheet"]),
             "attribution_notice": get_attribution_notice(),
             "rendered_attribution": mark_safe(render_markdown_inline_safe(get_attribution_notice())),
@@ -1968,6 +1985,23 @@ def _document_can_mount_the_sheet_component(document) -> bool:
     return not hydratable_violations(document)
 
 
+def _trait_ladders(character) -> dict[str, str]:
+    """The traits a sheet holds, with the cost ladder the entry states, keyed by the row's label.
+
+    The row's own reference is the join -- never the name: a name is not an identity (section
+    127.1), and the traits this table cannot resolve simply state nothing.
+    """
+    ladders: dict[str, str] = {}
+    for line in sheet_lines(character):
+        if line["kind"] != SheetEntry.KIND_TRAIT or not line["reference"]:
+            continue
+        costs = trait_costs(resolve_entry(line["reference"]))
+        phrase = cost_phrase(costs)
+        if phrase:
+            ladders[line["label"]] = phrase
+    return ladders
+
+
 def _stats_embed_payload(request, character) -> dict | None:
     """The character's numbers for the hub, as much of them as this viewer may have.
 
@@ -2007,9 +2041,17 @@ def _stats_embed_payload(request, character) -> dict | None:
         for line in sheet_lines(character)
         if line["points"] is not None
     }
+    # Ari, 2026-12-22: *"Cost vs level/tier are two different conditions."* So a trait does not get
+    # a bare number beside a skill's value -- it gets the ladder the entry states, named. The join
+    # is by the row's **reference**, never by name: a name is not an identity (section 127.1).
+    ladders = _trait_ladders(character)
     for key, value in list(fields.items()):
         if isinstance(value, list) and value and all(isinstance(item, str) for item in value):
             numbered = [f"{name} {numbers[name]}" if name in numbers else name for name in value]
+            if key == "traits" and ladders:
+                numbered = [
+                    f"{name} ({ladders[name]})" if name in ladders else name for name in numbered
+                ]
             if numbered != value:
                 fields[key] = numbered
     return {
@@ -2457,6 +2499,88 @@ def character_sheet_revision(request, pk: int, revision: int):
             ),
             "review_url": reverse("spacemarches:character_review_by_id", kwargs={"pk": character.pk}),
             "dossier_hub_url": _dossier_hub_link(request, character.dossier_id),
+        },
+    )
+
+
+@require_http_methods(["GET"])
+@login_required
+def dossier_sheet_lines(request, slug: str, sheet_pk: int):
+    """The sheet's lines as a page of their own -- the line editor as a hub instrument (D115.2).
+
+    The sheet page keeps the builder (the component); the editor -- the lookup, the add form, and
+    the list of lines with their numbers, where each came from and any erratum it is behind -- moves
+    here, so the record's hub can offer it as an instrument of its own. The write endpoints do not
+    move: this page posts to the same ones the sheet page has always posted to.
+
+    Owner only. A sheet the viewer may not see is a 404 and one they may read but not change is a
+    403 -- the same two answers the sheet page gives, because it is the same sheet.
+    """
+    _sheet, character = _sheet_for_edit(slug, sheet_pk)
+    try:
+        visibility = sheet_visibility(character, request, request.user)
+    except SheetNotVisible as err:
+        raise Http404(str(err))
+    if not visibility["is_owner"]:
+        return HttpResponseForbidden("Only the sheet's owner can edit its lines.")
+    # The editor's own guard. `sheet_visibility` answers who may read; this answers who may write,
+    # and the page has already refused anyone else.
+    clearance = {"is_owner": True, "editable": True}
+
+    # The lookup is a query on this page rather than an endpoint of its own: one field matching a
+    # design's name, its pack and its description, and the page renders the matches itself.
+    design_query = (request.GET.get("q") or "").strip()
+    design_matches = find_designs(design_query) if design_query else []
+    for match in design_matches:
+        match["add_url"] = reverse(
+            "spacemarches:dossier_sheet_line_add",
+            kwargs={"slug": character.dossier.slug, "sheet_pk": character.pk},
+        )
+        # D99: a template's "Apply" is an "Apply" -- the six numbers it assigns are the whole point
+        # of it, and one line cannot carry six. It posts to its own route, which writes all six.
+        if match.get("applies_template"):
+            match["apply_url"] = reverse(
+                "spacemarches:dossier_sheet_apply_template",
+                kwargs={"slug": character.dossier.slug, "sheet_pk": character.pk},
+            )
+
+    def line_url(name, line_id):
+        return reverse(
+            name,
+            kwargs={
+                "slug": character.dossier.slug,
+                "sheet_pk": character.pk,
+                "line_id": line_id,
+            },
+        )
+
+    return render(
+        request,
+        "spacemarches/dossier_sheet_lines.html",
+        {
+            "character": character,
+            "dossier": character.dossier,
+            "clearance": clearance,
+            "sheet_page_url": reverse(
+                "spacemarches:dossier_sheet_embed",
+                kwargs={"slug": character.dossier.slug, "sheet_pk": character.pk},
+            ),
+            "design_query": design_query,
+            "design_matches": design_matches,
+            "sheet_kinds": sheet_kind_choices(),
+            "sheet_line_add_url": reverse(
+                "spacemarches:dossier_sheet_line_add",
+                kwargs={"slug": character.dossier.slug, "sheet_pk": character.pk},
+            ),
+            "editor_lines": [
+                {
+                    **line,
+                    "points_url": line_url("spacemarches:dossier_sheet_line_points", line["id"]),
+                    "remove_url": line_url("spacemarches:dossier_sheet_line_remove", line["id"]),
+                    "upgrade_url": line_url("spacemarches:dossier_sheet_line_upgrade", line["id"]),
+                }
+                for line in sheet_lines(character)
+            ],
         },
     )
 

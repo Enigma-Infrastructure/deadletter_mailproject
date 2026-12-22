@@ -13759,3 +13759,133 @@ checks the thing you meant to add does not check the page you added it to.
 **91 green** (`test_line_version` 16, `test_hub_surface` 33, `test_sheet_embed` 42), serial, exit 0;
 `manage.py check` clean. Two new pins: the hub shows `Athletics 50` and `Kinesics 35` from the rows and
 leaves a numberless trait as its bare name; and the sheet page never renders the template comment.
+
+---
+
+## 142. D115.2 as built: the line editor is an instrument of its own (2026-12-22)
+
+Ari, in this order:
+
+> Walk the marker + makesure that traits & skills show their skill numbers. (Additionally, there is
+> some line cutting on the 'skill packs' line)
+
+> Cost vs level/tier are two different conditions.
+
+> D115.2 -- the surfaces
+
+The first two sentences produced the trait ladder below; the third is this section's slice. The
+"skill packs" cutting was measured and **not reproduced on this box** (section 141.6): 21 of 21 rows
+at 911px had `scrollWidth == clientWidth`, so it needs a screenshot at Ari's width if it persists.
+
+### 142.1 The trait ladder -- cost and tier are two conditions (D116.2)
+
+The measurement, across all 2,903 `Ep2Entry` rows:
+
+| key | rows | where |
+| --- | --- | --- |
+| `system["levels"]` | **338** | trait only (1 tier 223, 2 tiers 51, 3 tiers 62, 4 tiers 2) |
+| `complexity` | 1,209 | gear 1,149, and the rest |
+| `cost` | 115 | gear 81, substance 17, weapon_accessory 11, morph 5, ego 1 |
+| `points` | 69 | character |
+| `flexPoints` | 5 | -- |
+| `level` | 5 | special |
+
+**Zero rows carry both a cost-ish key and a level-ish key.** The two conditions are disjoint in the
+data, which is what makes Ari's ruling the right shape: a skill's number is its value, and a trait's
+numbers are a *ladder* -- what each tier costs. Reading a trait's `levels` as if it were a value was
+the defect; a bare number beside a skill's value would have said "this trait is 2".
+
+New `spacemarches/services/design_condition_service.py`:
+
+- `trait_costs(entry)` -- the per-level costs from `system["levels"]`. **A level with no cost is
+  skipped, not zeroed**: an absent cost is not a cost of nothing.
+- `cost_phrase(costs)` -- `cost 2` / `costs 1, 2, 3`.
+
+`views._trait_ladders(character)` joins a trait line to its entry **by the row's reference, never by
+its name** -- the D127.1 rule, and the same one D116.1 used for skills. `_stats_embed_payload` shows
+a trait as `name (costs 1, 2, 3)` instead of a bare number.
+
+**The tier the character holds is not stated by anyone**, so it is not shown: no row, no document
+and no summary says which tier of `Adaptability` Dante bought. Inventing one would be the same
+defect in the other direction. Deliberately not built.
+
+Two pins in `test_hub_surface.py`: a trait with a ladder shows the phrase and **no bare number**; a
+trait with no cost is left as its name alone.
+
+### 142.2 The line editor moves off the sheet page (D115.2)
+
+Section 136's decision: the sheet page keeps the builder -- the component, whose controls and save
+wiring are the editor of the *document* -- and the **line editor** (the lookup, the add form, and the
+list of lines with their numbers, where each came from and any erratum it is behind) becomes an
+instrument of the record's hub.
+
+- New page: `/spacemarches/dossier/<slug>/sheet/<sheet_pk>/lines/` (`dossier_sheet_lines`), template
+  `dossier_sheet_lines.html`.
+- **Owner only, with the house's two answers**: **404** for a sheet the viewer may not see, **403**
+  for one they may read but not change -- the same two the sheet page gives, because it is the same
+  sheet.
+- **The write endpoints did not move.** The page posts to the four routes the sheet page has always
+  posted to (`line/add/`, `line/<id>/points/`, `line/<id>/remove/`, `line/<id>/upgrade/`), so this
+  slice adds **no new write path**.
+- The hub offers **Lines** to the owner alone. Offering it to everyone and answering 403 later would
+  be a promise the page does not keep.
+- The sheet page keeps the builder and gains an **Edit the lines** link.
+
+### 142.3 Two things the relocation caught
+
+**The inline-style budget, and a slice that never ran it.** The first version copied the editor block
+and left it on the sheet page as well -- which counted its **twenty** inline styles twice. The
+whole-template count measured **1,444** against the **1,432** budget; the fix was to *complete* the
+move, and the tree is back to **1,424**. The number is the lesson: section 140's slice run (211 green
+across fourteen modules) **did not include `test_display_consistency`**, so D115's own marker styles
+were never counted against the budget by the slice that added them. The relocation surfaced it --
+the twentieth time an instrument's verdict was not the system's behaviour, and this time the
+instrument was *which modules a slice chose to run*.
+
+**A green page with no editor.** The view's first draft passed `sheet_visibility`'s dict as
+`clearance`. That dict has `is_owner`, `protection` and `st_granted` -- **no `editable`** -- so
+`{% if clearance.editable %}` was false, the editor rendered nothing, and the page returned **200**.
+A pin that asked the status code would have passed. The pins that ask the page *for a line* failed,
+which is the whole reason they ask the page for a line.
+
+**And a pin whose fixture was wrong.** The first marker pin built its line with
+`SheetEntry.objects.create`, which takes no copy, so the line was correctly *not* behind -- the pin
+was asserting the marker on a line that had nothing to be behind about. It now adds the line the way
+a person does (`add_hand_line`), which is what takes the copy and the stamp (section 140.2).
+
+### 142.4 A section-140 pin, revised in place
+
+`test_line_version.test_the_owners_page_offers_the_erratum_and_a_strangers_does_not` asked the
+**sheet page**, because that is where the marker was. The marker travels with the editor, so the pin
+now asks the lines page, asserts the stranger's answer is the page's own **403**, and asserts the
+sheet page offers **no** erratum to anyone. Revised in place with the date, per the house rule.
+
+### 142.5 Walked
+
+As `st_probe` on `:8812`, after restarting the server (Python and template changes both):
+
+- The sheet page's **Edit the lines** -> `/spacemarches/dossier/dante/sheet/42/lines/`, which renders
+  the editor: the lookup field, the kind select, the name field, and the lines -- the six aptitudes,
+  the morph, three traits and the gear -- each naming `kind - reference - source`. 79 nodes, 41
+  interactive.
+- The hub offers **Embedded sheet** -> `/dossier/dante/sheet/42/` and **Lines** ->
+  `/dossier/dante/sheet/42/lines/`.
+- Dante's line 4043 (`Fray (corrected)`, `entry_version=1`) shows **no marker**, which is correct:
+  its copy agrees with the entry's active name. Section 140.3's rule, on a real row.
+
+### 142.6 Verified
+
+**148 green**, serial, exit 0, across eight modules: `test_sheet_lines_page` (7, new),
+`test_line_version` (16), `test_sheet_embed` (42), `test_hub_surface` (35, +2 trait ladder),
+`test_display_consistency` (11), `test_sheet_timeline` (24), `test_sheet_hand_submitted`,
+`test_line_resolution`. `manage.py check` clean.
+
+The commit carries the trait ladder and the lines instrument together: they were written against the
+same tree and both touch `views.py`, and splitting them would have meant rewriting the file's history
+to say one thing happened before the other. Recorded here rather than dressed up.
+
+### 142.7 Not built
+
+- A page listing a line's own versions (section 113.8) -- still open.
+- The roster onto the primitives (D109.1).
+- Which tier of a trait a character holds. Nobody states it; section 142.1.

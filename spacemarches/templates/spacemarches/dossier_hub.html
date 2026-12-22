@@ -74,6 +74,11 @@ the sheet page, where its controls and save wiring are the editor.
       {% if primary_has_sheet and primary_sheet_embed_url %}
         <a class="btn btn-secondary btn-sm" href="{{ primary_sheet_embed_url }}">Embedded sheet</a>
       {% endif %}
+      {% if primary_sheet_lines_url %}
+        {% comment %} D115.2: the line editor as an instrument of its own. The hub offers it to the
+           owner alone, because the lines page refuses anyone else. {% endcomment %}
+        <a class="btn btn-secondary btn-sm" href="{{ primary_sheet_lines_url }}">Lines</a>
+      {% endif %}
     </div>
   </div>
 </div>
