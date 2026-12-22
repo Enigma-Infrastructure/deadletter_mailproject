@@ -13526,3 +13526,86 @@ hands it out.
   matters only if something mounts it again.
 - **The sheet page's component is untouched.**
 - **The timeline/forks wiring is D117** (§137.7); **D115.1 and D115.2** are unchanged and still ahead.
+## §139 — D115.1 brief: what a line records, and what it copies (2026-12-22)
+
+### §139.1 — what this slice is
+
+§136.5 names it: **the line side** of D115. Ari's answers already fix the shape — *"A line records
+version id"*, *"An optional upgrade makes sense"*, and §135.7 #3, that an upgrade **rewrites the
+line's payload** rather than relinking alone. §135.7 #4 fixes the display: a line that is behind shows a
+marker with the newer value beside its own.
+
+So the slice is: `SheetEntry.entry_version`, the rule that sets it, the opt-in upgrade, and the marker.
+
+### §139.2 — measured first, because it changes the design
+
+| measured on the dev DB | |
+| --- | --- |
+| stored lines | 770 (540 linked) |
+| top-level payload keys | `design` 558, `points` 436, `type` 163, `name` 116, `skills` 64, `isTracked` 53, `spentFavors` 52, `cause`/`supportCause`/`goals` 45–46, `text` 45, `description` 45 |
+| payloads that carry **text** | 206 — `aptitude`+`name` 105, `motivation`+`description` 45, `language`+`text` 44, `gear`+`name` 8, `skill`+`name` 2, `trait`+`name` 1, `gear`+`text` 1 |
+| **of the 540 linked lines, how many carry text** | **0** |
+| entries that have any version | 1 (`ep-crb:actioneer`, D115's) |
+
+**A linked line carries a reference, not text.** Every text-carrying payload belongs to an *unlinked*
+hand line, which has no entry and therefore nothing to be behind. Which means:
+
+1. **A version column alone compares nothing.** `entry_version < version_of(entry)` is false for every
+   line in the database today, and would stay false however many errata land.
+2. **"Foundry-like" is not what we do today.** Ari: *"adding to a sheet adds the current 'active'
+   instance. Thus it will pull the most recent errata, but will not override old sheets."* A line that
+   holds a reference is read **through the table** (D90/D91), so an erratum reaches every sheet
+   immediately — the opposite of "will not override old sheets". The behaviour he described needs the
+   line to hold a **copy**, which is also what #3 already implies.
+3. **The pre-D115 lines are the asymmetry, and it cannot be repaired by copying.** D115's "replace"
+   overwrote the entry's text in place; the pre-erratum text survives only inside the version's
+   `changes` diff, not as a state a reader can render. There is nothing to pin them *to*.
+
+### §139.3 — the design this brief proposes
+
+- **`SheetEntry.entry_version`** — `PositiveIntegerField(default=0)`, migration **0058**. `0` is "no
+  copy taken" (the export's own text, or a hand line that names nobody). It is **not** in
+  `ROW_FIELDS`, so it does not enter the document, the exports or the premade digests.
+- **The copy is the entry's `name`, and the version is stamped when the copy is taken.** One rule, and
+  it is checkable: an add stamps it, a relink does not (a relink attaches an entry to a line that
+  already had a payload and changes no text — stamping there would report a stale line as current,
+  which is the lie the marker exists to prevent), and an upgrade stamps it.
+- **The marker fires when `version_of(entry) > entry_version`** — the entry has a version the line did
+  not take — and shows the entry's active name beside the line's own.
+- **The upgrade is opt-in, owner-only, and goes through `_hand_write`**, so it advances the sheet's
+  revision and records the change like any other edit to the record. It writes the entry's active name
+  into the payload and stamps the version.
+- **The existing 540 linked lines are stamped with their entry's current version and nothing else.**
+  No payload is touched (so the sixteen premade document digests stay identical — the checkable
+  invariant), and every future erratum makes them *behind* rather than silently overridden. This is
+  the closest thing to "will not override old sheets" that the data still allows, and it is a
+  decision rather than a derivation: the alternative is to leave them unpinned and let errata reach
+  them live.
+
+### §139.4 — the question this brief puts to Ari
+
+**What does a line copy?** The name only (what a sheet shows, and what a rename erratum changes) or the
+name and the entry's `description` as well (the full display text, at ~770 copies of a paragraph in the
+documents)? The recommendation is **the name only**: a description erratum changes nothing a sheet
+displays, and copying it would put book prose into every exported document.
+
+**And do the 540 existing lines get stamped?** The recommendation is yes — stamped, not rewritten.
+
+### §139.5 — what will pin it
+
+- A line added now records the entry's current version and carries its name.
+- A relink leaves the recorded version alone; an upgrade moves it, and the payload's name with it.
+- A line whose entry gained a version after it was added reads as **behind**, and the surface shows the
+  entry's active name beside the line's own.
+- **The sixteen premade document digests are unchanged** by the stamp — `entry_version` is not a row
+  field — which is the pin that says the copy did not leak into the document.
+- A non-owner cannot upgrade a line (403), and the upgrade advances the sheet's revision.
+- Non-vacuity: break the "a relink does not stamp" rule and watch the marker pin fail.
+
+### §139.6 — deliberately not built
+
+- **D115.2**: the line editor as a hub instrument with its own endpoint; the marker and the upgrade
+  button live in the sheet page's existing line list for now.
+- **D117**: the timeline/forks wiring.
+- **Copying `system`**: an erratum that changes a cost does not move a line's `points` — what a
+  character spent is the character's fact, not the book's.
