@@ -13687,3 +13687,75 @@ slice.
   the entry — two writes on the dev box, next turn.
 - **D115.2**: the line editor as a hub instrument with its own endpoint; the marker and the button move
   there. **D117**: the timeline/forks wiring.
+## §141 — D116.1 as built: the numbers on the hub, and the marker walked (2026-12-22)
+
+Ari, after D115.1: *"Walk the marker + makesure that traits & skills show their skill numbers.
+(Additionally, there is some line cutting on the 'skill packs' line)"*.
+
+### §141.1 — where a skill's number actually is
+
+Measured before touching anything: the hub renders `payload["merged"]`, and its `skills` is a list of
+**names**. The number is not in the summary and not in the document either — Dante's
+`pointBuy.activeSkills` is `null`, and `knowSkills` is `null`. It is on the **row**: `SheetEntry.points`,
+the same column the editor's own number field writes (`Athletics 50`, `Kinesics 35`, and a gear line's
+complexity). So the hub joins the summary's names to the sheet's rows **on read** — nothing stored
+changes, and the sheet page's summary and the hub's readout stay one fact.
+
+Walked on :8812, Dante's hub:
+
+| row | now |
+| --- | --- |
+| SKILLS | `Athletics 50 · Fray 50 · Guns 40 · Interface 50 · Kinesics 35 · Melee 40 · Perceive 70 · Persuade 50 · …` |
+| GEAR | `Anonymizer 1 · Archive 1 · Armor Vest (Light) 1 · … Fake Ego ID 3 · Medichines 3 · …` |
+| TRAITS | `Adaptability · Psi Defense · Resources` — unchanged |
+
+**A trait's row carries no number.** Of Dante's three trait lines, `points` is `None` on all three — a
+trait's cost is a different vocabulary (the entry's `system`, the two spellings §116.4 measured: `cost`
+115 rows, `complexity` 1,209), and a line with no number of its own is left as its name rather than
+given a made-up one. Whether the hub should reach into the entry for a cost is a decision, not a
+derivation, and it is **put to Ari** rather than guessed.
+
+### §141.2 — the skill-packs line: measured, not reproduced
+
+The row was measured in the live page rather than eyeballed. `cleared_value`'s mapping branch joins
+**all** the pairs, and the row has **four** — `background Freelancer career Genehacker interest
+Forensics Specialist faction Venusian` — all four chips present in the DOM. Across all 21 rows of the
+readout: `scrollWidth == clientWidth` on every one, `overflowX: visible`, and **no row where the label
+runs past the value box**. So nothing is cut at 911px, and the report is width-dependent.
+
+The value box did have a real weakness for a narrower page: `max-width: 62%` with no wrap guard, so a
+chip wider than the box could only push past the label. It now carries `.sm-wrap` (`min-width: 0;
+overflow-wrap: anywhere`), the D113 primitive, so a long pair breaks rather than overlaps. **Not
+reproduced on this box** — a screenshot at Ari's width would pin it if it persists.
+
+### §141.3 — the marker, walked end to end
+
+The dev database had no line that could be behind (its only versioned entry's line was converted from a
+document, so it carried no copy), so the walk made one:
+
+1. `/spacemarches/dossier/dante/sheet/42/?q=Fray` → the lookup found eleven matches → the **Add** on
+   `kind=skill, reference=ep-crb:fray` → the line was added by hand (row 4043, `source=hand_submitted`).
+2. `/spacemarches/compendium/ep-crb:fray/` → the **Correct this entry** form (visible to `st_probe`,
+   a Storyteller) → name `Fray (corrected)`, note *"the walk renames it"* → recorded as **v1**.
+3. Back on the sheet, the line read **`the entry now reads “Fray (corrected)” (v1)`** beside its own name,
+   with one `Take the erratum` button (`…/line/4043/upgrade/`).
+4. Clicking it: the marker **gone**, `upgrades: 0`, and the row reading `Fray (corrected) · skill ·
+   ep-crb:fray · hand_submitted`.
+
+### §141.4 — the defect the walk found, which the pins could not
+
+The editor row rendered **the comment text itself**: `{# D115.1: the entry moved and this line did not.
+… #}` — Django's `{# … #}` is **single-line**, and mine spanned two, so the second line and the
+closing marker were page text. Fixed with `{% comment %}…{% endcomment %}`, and the pins now say
+`assertNotIn("D115.1", …)` and `assertNotIn("opt-in, owner-only", …)`.
+
+This is **the eighteenth** "an instrument's verdict is not the system's behaviour". The pins asserted
+the marker's **presence** and the button's text; not one asked whether the row was *clean*, and the
+walk that read the whole row saw it immediately. The lesson is the same as D89.1's plural: a pin that
+checks the thing you meant to add does not check the page you added it to.
+
+### §141.5 — verified
+
+**91 green** (`test_line_version` 16, `test_hub_surface` 33, `test_sheet_embed` 42), serial, exit 0;
+`manage.py check` clean. Two new pins: the hub shows `Athletics 50` and `Kinesics 35` from the rows and
+leaves a numberless trait as its bare name; and the sheet page never renders the template comment.

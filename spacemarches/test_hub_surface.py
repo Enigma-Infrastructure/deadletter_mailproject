@@ -17,11 +17,13 @@ from spacemarches.models import (
     CharacterDossier,
     GeneratedCharacter,
     NarrativeCondition,
+    SheetEntry,
     Situation,
     SituationParticipant,
     TestRecord,
 )
 from spacemarches.services.dossier_service import ensure_dossier_for_character
+from spacemarches.services.sheet_entry_service import ensure_sheet
 
 User = get_user_model()
 
@@ -149,6 +151,37 @@ class HubStatsEmbedTests(HubSurfaceTestCase):
         self.assertContains(response, "Adaptability")
         self.assertContains(response, "Kinesics")
         self.assertNotContains(response, "???")
+
+    def test_a_skill_shows_the_number_its_line_spent(self):
+        """D116.1: the summary keeps names, the number is the row's own, joined on read.
+
+        Ari, 2026-12-22: *"make sure that traits & skills show their skill numbers"*. The join is
+        by name and it is a read: nothing stored changes, so the sheet page's summary and the hub's
+        readout stay one fact.
+        """
+        character = self.character()
+        character.summary = {
+            "character_name": character.character_name,
+            "skills": ["Athletics", "Kinesics"],
+            "traits": ["Adaptability"],
+        }
+        character.save(update_fields=["summary"])
+        sheet = ensure_sheet(character)
+        for name, points in (("Athletics", 50), ("Kinesics", 35)):
+            SheetEntry.objects.create(
+                sheet=sheet,
+                kind=SheetEntry.KIND_SKILL,
+                payload={"name": name},
+                points=points,
+                source=SheetEntry.SOURCE_HAND_SUBMITTED,
+            )
+        self.client.force_login(self.owner)
+        response = self.client.get(self.hub_url(character))
+        self.assertContains(response, "Athletics 50")
+        self.assertContains(response, "Kinesics 35")
+        # A line with no number of its own is left as its name, not given a made-up one.
+        self.assertContains(response, "Adaptability")
+        self.assertNotContains(response, "Adaptability 0")
 
     def test_a_non_owner_gets_the_same_rendering_as_the_owner(self):
         # The sheet service gives the raw document to its owner alone. D116 made the owner's hub

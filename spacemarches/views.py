@@ -1996,10 +1996,26 @@ def _stats_embed_payload(request, character) -> dict | None:
         return None
 
     sheet = payload.get("sheet") or {}
+    fields = dict(payload.get("merged") or {})
+    # D116.1: a skill's number is on the **line**, not in the summary. The summary keeps names,
+    # because a name is what a document states; the number a sheet spent is the row's own
+    # (`points`), and Ari, 2026-12-22: *"make sure that traits & skills show their skill
+    # numbers"*. The join is by name and it is a read: nothing stored changes, so the sheet page's
+    # summary and the hub's readout stay one fact.
+    numbers = {
+        line["label"]: line["points"]
+        for line in sheet_lines(character)
+        if line["points"] is not None
+    }
+    for key, value in list(fields.items()):
+        if isinstance(value, list) and value and all(isinstance(item, str) for item in value):
+            numbered = [f"{name} {numbers[name]}" if name in numbers else name for name in value]
+            if numbered != value:
+                fields[key] = numbered
     return {
         # The cleared summary, as rows the server already rendered for the sheet page. A sealed
         # block never appears here, because it was never in this dict.
-        "fields": payload.get("merged") or {},
+        "fields": fields,
         "source_label": sheet.get("source_label", ""),
     }
 

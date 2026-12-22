@@ -216,8 +216,12 @@
             {{ line.label }}
             <span class="text-muted" style="font-size: 0.76rem;">{{ line.kind }}{% if line.reference %} &middot; {{ line.reference }}{% endif %} &middot; {{ line.source }}</span>
             {% if line.behind %}
-              {# D115.1: the entry moved and this line did not. The entry's own name rides beside
-                 the line's, and the button is the whole of the upgrade -- opt-in, owner-only. #}
+              {% comment %}
+                D115.1: the entry moved and this line did not. The entry's own name rides beside
+                the line's, and the button is the whole of the upgrade -- opt-in, owner-only.
+                A `{# ... #}` comment cannot hold this: Django's is single-line, and a two-line one
+                renders as page text. Found by the walk, 2026-12-22, not by the pins.
+              {% endcomment %}
               <span class="text-muted" style="font-size: 0.76rem;">
                 the entry now reads &ldquo;{{ line.behind.entry_name }}&rdquo; (v{{ line.behind.entry_version }})
               </span>

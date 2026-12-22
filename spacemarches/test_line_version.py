@@ -234,6 +234,10 @@ class LineVersionTests(TestCase):
         owner_html = self.client.get(page).content.decode()
         self.assertIn("Take the erratum", owner_html)
         self.assertIn("Actioneer II", owner_html)
+        # A `{# ... #}` comment is single-line in Django; a two-line one renders as page text. The
+        # walk found it, the pins did not (2026-12-22) -- so the pins say it now.
+        self.assertNotIn("D115.1", owner_html)
+        self.assertNotIn("opt-in, owner-only", owner_html)
 
         self.client.force_login(self.stranger)
         self.assertNotIn("Take the erratum", self.client.get(page).content.decode())
