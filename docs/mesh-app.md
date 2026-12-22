@@ -13122,3 +13122,151 @@ a real content change (the four `EgoDesign` flags replaced by the config) and it
 Verified: parallel **2,367 tests in 142.052s, OK (skipped=1, expected failures=1)**, exit 0; serial
 **2,367 tests in 550.888s, OK (skipped=1, expected failures=1)**, exit 0, from a frozen tree;
 `spacemarches.test_sheet_timeline` **24 tests, OK** on its own before the aggregate.
+## §135 — D115 brief: errata as a compendium version, and where the sheet's own history lives (2026-12-20)
+
+### §135.1 — the ruling, in the user's words
+
+Asked 2026-12-20, after D108 was promoted, whether one sheet carrying a point-buy builder, a line
+editor and an errata form was the right shape. Ari:
+
+1. **"Errata is specifically regarding compendium data across game version. Multiple character sheet
+   revisions should be part of the timeline tracking/forks."**
+2. **"We should do a foundry-like system, where adding to a sheet adds the current 'active' instance.
+   Thus it will pull the most recent errata, but will not override old sheets."**
+3. **"I think they are better suited to be instruments? Multiple ways to initilize/alter the same
+   sheet?/Character timeline?"**
+4. On the four questions this brief asks: **"Replace (using a similar timeline tracking for the
+   compendium data)"**; **"A line records version id"**; **"An optional upgrade makes sense."**;
+   **"Staff/ST on the compendium entry page."**
+
+### §135.2 — what that splits, and what D94 ran together
+
+D94 (`5d28960`, §113) built the erratum as a **version of a sheet line**: `SheetEntryRevision(entry FK,
+version, snapshot, note, author)`. That is the wrong owner for the fact. There are three axes here and
+D94 put the compendium's on the character's:
+
+| Axis | Owner | What it is | State measured 2026-12-20 |
+| --- | --- | --- | --- |
+| **Version** | the compendium (`Ep2Entry`) | what the book says, across printings; one version active | **nothing exists** |
+| **State** | the sheet (`SheetRevision`) + the timeline (`DossierTimelineEvent`) | what this character's sheet has been, and where it forked | 29 states, 28 with a diff; **0** timeline events, **0** forks |
+| **Copy** | the line (`SheetEntry.payload`) | the value the line took when it was added | the copy exists; which version it came from does not |
+
+### §135.3 — what the request assumed that is not true
+
+1. **"Adding adds the current active instance" — the copy is already there.** `SheetEntry.payload`
+   holds the line's own value (line 4033: `{"design": {"uid": "ep-crb:actioneer"}}`). What is missing
+   is not the copy but **which version it copied**.
+2. **`SheetEntry.provenance` is not provenance of content.** It holds `{half, container, shape, key}`
+   — *where the line sits in the document*. The name is a misnomer, and it is why "a line records
+   version id" needs a home rather than an existing one.
+3. **The compendium has no version vocabulary at all.** Across 2,903 `Ep2Entry` rows, `system` carries
+   no version, printing, edition or errata key (the only near-hits are gear properties: `blueprint`
+   611, `fabPrintDuration` 250). The only anchor is the human citation: `reference` =
+   `"Eclipse Phase Second Edition p. 322"`.
+4. **The sheet's history already exists and is already separate.** `SheetRevision` has 29 rows with
+   `character / revision / from_revision / document / changes / saved_by`, and `DossierTimelineEvent`
+   already carries `KIND_FORK`, `parent` and `revision`. So "sheet revisions belong to the timeline
+   and the forks" is **wiring, not a new model** — `from_revision` has never been used and no timeline
+   event has ever been written.
+5. **The errata surface destroys its own history.** `write_sheet` replaces a sheet's rows wholesale
+   (`sheet.entries.all().delete()` then `bulk_create`) and `SheetEntryRevision.entry` is `CASCADE` —
+   measured with a throwaway test: **`revisions = 1` before a document save, `0` after**. So the
+   builder's own save silently destroys every erratum. `SheetEntryRevision` is the **only** FK to
+   `SheetEntry`, so retiring it (below) removes the defect rather than patching around it.
+6. **The panels are not instruments.** They are inline forms on the sheet page, which is the drift the
+   hub plan's own line names: *"No new write paths. Instruments keep their existing endpoints; the hub
+   links to them."* (`docs/hub-page-plan.md`).
+
+### §135.4 — the material this lands on (measured 2026-12-20)
+
+Ari pointed at `C:\Users\ariwi\Projects\SpellSage ep2e data files` — two OpenDocument spreadsheets,
+**dated in their filenames**, which is the version axis as a real artefact:
+
+- `Traits - 2E (All 2026-03-18).ods` — 4 sheets (`All` 187 rows, `Core` 96, `CO` 93, `About`).
+  Columns: `Positive Traits | Trait Type | Complexity/GP | Source | Requires | Description`.
+- `Wares - 2E (All 2026-10-27).ods` — 7 sheets (`All` 154, `Core` 126, `CO` 52, `Flex` 9, `M&S` 3,
+  `Duplicates` 5, `About`). Columns: `AUGMENTATIONS | Ware Type | Complexity/GP | Source | Description`.
+
+What they measure, and why they matter to this brief:
+
+- **They are a cleaned view of content we already have, not new content.** 175 of 187 trait names and
+  151 of 154 ware names are already `Ep2Entry.name`; nearly every "new" one is a section heading
+  ('Negative Traits', 'STANDARD AUGMENTATIONS', 'Weapon AUGMENTATIONS'). **So the version axis has a
+  concrete first instance: a later, cleaned snapshot of the same rows.**
+- **They carry the cost vocabulary the customs brief measured as missing.** §116 found no cost field
+  and five `system` keys doing the job (`complexity` 1,209 rows, `cost` 115, `points` 69,
+  `flexPoints` 5). Here it is one column — `Complexity/GP` — with the whole vocabulary in it:
+  `1/2/3`, `2/4`, `Min/1`, `Maj/3`, `Mod/R/2`. **Adjacent to this brief; §116's question, not this
+  one's.**
+- **They carry the citation as a column** (`Source` = `Core 072`, `CO 134`, `Flexbot 009`, `M&S 013`)
+  — the same book+page anchor `Ep2Entry.reference` already holds.
+- **`Requires` / `Restricted To`** names a dependency the schema has no column for ('Biomorphs',
+  'Synthmorphs') — the same shape the sub-strain bundle's "requires negative traits" needs (§21).
+- **A `Duplicates` sheet, written by hand.** Five rows: `Convertible Form` (CO 131 / Flexbot 009),
+  `Oozeware` (CO 131 / Flexbot 009), `Hypermesh Link` (CO 129 / M&S 013), `Multi-Ego Controls`
+  (CO 129 / M&S 013). That is the duplicate-label class (D104's 'Meme Fame', §127.1's 783 clusters)
+  with a human answer already attached: **one design, two printings.** Adjacent; it informs the alias
+  table's use, not this brief's model.
+
+### §135.5 — the model this brief proposes
+
+1. **A version table for the compendium, mirroring `SheetRevision`.** `Ep2EntryRevision(entry FK →
+   `revisions`, version, state, changes, note, author, created_at)`, unique on `(entry, version)`:
+   the **state after** the erratum, its diff against the version before, who wrote it and why. That is
+   what "using a similar timeline tracking for the compendium data" asks for, and it is the same
+   read model the sheet already has — so a compendium entry's history and a character's history are
+   the same shape, which is what makes one timeline UI possible later.
+2. **Replace, so the entry reads its active version.** The entry's own row is updated to the new
+   values and the superseded ones live in the version rows (the pattern D111.2 already uses for merged
+   duplicates, `system["supersededDescription"]`, but as rows rather than a key). One read gives the
+   active text; the history is a query, not a join.
+3. **`SheetEntry` records the version it copied.** A nullable `entry_version` (or the same fact under
+   `provenance`, whose name is already wrong) written when a line is added and left alone after —
+   which is what makes "it will not override old sheets" checkable rather than merely intended.
+4. **An optional upgrade, opt-in.** A line whose `entry_version` is behind the entry's newest version
+   can be updated to it, in the line's own surface, by whoever may edit the sheet. The ruling is that
+   nothing happens by itself.
+5. **The erratum writer is staff/ST on the compendium's entry page** (`views.py:2889`/`:2938` are the
+   entry pages today; the pack pages `:3050`/`:3191`/`:3214`). Not the sheet page.
+6. **D94's `SheetEntryRevision` retires.** Its one live row — character 59, line 4033,
+   `ep-crb:actioneer`, `points 25`, note *"the book says 25"* — is a compendium fact and converts into
+   an `Ep2EntryRevision` on that entry. The cascade defect goes with the model.
+
+### §135.6 — the surfaces, after this
+
+- **The sheet page keeps the builder** — the hub plan's "centre of gravity" — and the **errata panel
+  leaves it** (the writer is staff/ST on the compendium).
+- **The line editor becomes a hub instrument**: a card on the hub with its own endpoint, per the
+  plan's "instruments keep their existing endpoints; the hub links to them". That is Ari's #3 read
+  aloud: several ways to alter one sheet, each named as an instrument rather than stacked as panels.
+- **The character's own history stays where it is** (`SheetRevision`) and gains its **timeline/forks**
+  wiring — `DossierTimelineEvent.KIND_FORK`, `parent` and `revision` already exist; nothing writes
+  them. That is the second half of Ari's #1, and it is its own slice rather than this one's.
+
+### §135.7 — decisions this brief must not invent
+
+1. **Is a version row the state after the erratum, or the state before it?** `SheetRevision` keeps the
+   state the save left behind, so this brief mirrors it — but the compendium's first erratum is the
+   one place the difference is visible, so it is worth saying out loud.
+2. **Is "active" a flag or simply the newest?** A flag allows a reverted erratum without deleting a
+   version; the newest is one fewer column and cannot disagree with itself.
+3. **Does an upgrade rewrite the line's payload or only its `entry_version`?** Foundry rewrites the
+   copy; relinking alone would leave a line claiming a version it does not hold.
+4. **What does a line show when it is behind** — nothing, a marker, or the newer value beside its own?
+5. **Does the snapshot import (`--file`/`--corpus`) write versions, or is it still an apply-once
+   door?** The two `.ods` files are the case that makes this concrete; the content lane
+   (`docs/ep2-content-import.md`) owns that door.
+6. **Are the `.ods` files an import source at all**, or only evidence for the shape? They are `.ods`,
+   not CSV, and the corpus door projects CSVs — so this is a real question, not a formality.
+
+### §135.8 — what will pin it
+
+- A version written and read back: the entry's text is the new one, the version rows hold both, and
+  the count of versions is the count of errata.
+- **A line added before an erratum keeps its own number** (the Foundry property), and a line added
+  after takes the new one — the same fixture, one erratum between them.
+- The upgrade is **opt-in**: nothing changes until it is asked for, and then the payload and the
+  recorded version agree.
+- The retired model is **gone**, and the old door 404s rather than silently writing a version of a
+  line.
+- A non-vacuity drill: break the "old sheets are not overridden" rule and watch the pin fail.
