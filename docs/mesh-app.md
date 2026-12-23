@@ -14387,3 +14387,161 @@ creation note, pk 2 the fork). Kept as evidence, the way D95 kept `LifepathSessi
 
 **Verified:** 244 green serial across fifteen modules; `check` clean; three breakages each redden
 the pins that name them, copies restored byte-identical; walked as `st_probe` on :8812.
+## §147 — D119 brief: the roller reads the sheet's own names (2026-12-22)
+
+**The question.** Ari, 2026-12-22: *"what do we need to do to align everything with player
+usability for an eclipse phase game? (A-la, ignoring maps. What do players need to setup a sheet,
+get it configured, roll dice based on it. Etc- for a 'play over discord')"*
+
+**His three rulings, verbatim.**
+
+| asked | ruling |
+| --- | --- |
+| who rolls where | *"For now - dice will be the player roller. We will integrate all of this another time."* |
+| does a `/dice` roll leave a record | *"No — keep it ephemeral"* |
+| which creation path is the player's | *"Both, first-class"* |
+
+### 147.1 The play lane is built, and that is the first finding
+
+The question reads as though the dice lane does not exist. It does, and the brief has to say so
+before it proposes work:
+
+* `services/success_test.py` — the EP2e rules, ported from `Bubz43/ep2e@88474c5`: the threshold
+  ladder, `Percentile`, `flipFlopRoll`, `target = basePoints + modifiers` clamped 0..99, pool
+  maximum/spend/availability. The source record is `docs/roll-model.md`.
+* `services/roll_service.py` — the one write path for a test, storing who rolled, where it happened,
+  what the target was built from, which pool points went in, and **which revision of the sheet it
+  was read against**; plus `visible_tests` for the read path.
+* `services/sheet_stat_service.py` — the numbers a sheet can roll against. `option_for` here is the
+  function **both** the Discord command and the web roller call, so a name resolves one way.
+* `Situation` / `SituationParticipant` / `TestRecord`, `/spacemarches/situations/` and
+  `/spacemarches/situation/<pk>/` (server-rendered, the roller posts sources and never a target),
+  an access ladder with 404-not-403, and `docs/play-layer.md` — 48KB, Q-numbered, decisions kept.
+* Discord, in `management/commands/run_discord_bot.py`: `/link`, `/dice`, `/dossier
+  open|swap|list|create`, `/intake`, `/debrief`, `/lifepath`, `/bingo`. `/dice` already carries
+  `crit: eclipse phase` and a `source` that reads the caller's own sheet.
+
+**What a table can do tonight**, measured from the source rather than assumed: create a character
+on the web (point-buy, lifepath) or in Discord (`/intake`, `/lifepath`), `/link` the account,
+`/dossier swap` to the character, and roll — `/dice 1d100 target=50`, or `source=COG check`, or
+`/dice 2d6+3`. Nothing in that chain is missing.
+
+### 147.2 The measurement: one break survives the rulings
+
+**Break 1 — the roller cannot see a skill.** `base_options()` is `aptitude_checks()` plus
+`named_skills()`, and `named_skills` keeps only `{name: number}` rows. Measured 2026-12-22 over all
+24 characters on this box: **191 skill rows are stored by identity, 0 by name.** A keyed row is
+`{"design": {"uid": …}, "points": 50}` under a uid key:
+
+```
+'activeSkill:ep-crb:a0JqaPCfT0B5KYDp' -> {"design": {"uid": …}, "points": 50, "type": "activeSkill"}
+```
+
+So `base_options(dante)` is **6** — his six aptitude checks — on a sheet whose hub renders
+"Athletics 50 · Fray 50 · Guns 40 · …", and `option_for(dante, "Fray")` is `None`. Every one of the
+16 premades is the same 6. Even `option_for(dante, "COG")` is `None`: the label is `COG check`, and
+the match is an exact `casefold`, so the obvious word a player would type fails.
+
+**The names are not missing.** The naming lane D90/D91 built resolves them — measured 163 of 163
+keyed skills across the premades, and 188 of the 191 rows box-wide. `sheet_stat_service` simply
+never calls it.
+
+**Break 2 — a player cannot roll on the web.** `test_roll_ui.py:106
+test_a_player_cannot_roll_either`, and `views.py:4545` raises
+`Http404("The play layer's controls are the storyteller's seat.")`. Q4 is open and still accurate:
+the 2026-12-05 visibility slice changed who can *read* a roll, not who can make one.
+**Ruled out of scope** — `/dice` is the player's roller.
+
+**Break 3 — Discord play leaves no record.** `_resolve_dice_source_async` says it outright:
+*"nothing is written either way, since a channel roll is not a `TestRecord`"*. No situation, no rail
+entry, no test row. **Ruled in, deliberately** — keep it ephemeral.
+
+### 147.3 D119 — the roller reads the sheet's own names
+
+**The change, in one function.** `named_skills(source)` resolves a keyed row's uid through the
+naming lane instead of dropping it: `character_sync_service.design_display_name(None, packs, uid,
+names=names)`, the same call the sheet's renderer makes. Two rules are kept:
+
+* a row the lane cannot name is **left out and counted**, never invented (Q9) — `keyed_skill_count`
+  stays as the count of rows stored by identity, and a new `unresolved_skill_count` is the count
+  the lane could not name, which is what a surface must now say;
+* a row whose `points` is not a whole number is not offered — it states no number to roll against.
+  Five such rows exist box-wide (Dante carries one, `Fray (corrected)`).
+
+**`names` is passed in, not queried.** `table_design_names()`'s own docstring settles this (D90):
+*"the table is read **here** and passed in, rather than queried from inside a name lookup"* — the
+renderer is a pure function of its document and what it is handed. So the signature gains
+`*, names=None` and the two call sites thread it: `run_discord_bot.py:136/138/142` and
+`views.py:4406/4628/4641`. The bundled export fixture still resolves first and needs no database,
+which is why the DB-free `SimpleTestCase` pins in `test_sheet_stats.py` keep working.
+
+**Measured, before and after.**
+
+| | now | with D119 |
+| --- | --- | --- |
+| a premade's rollable bases | **6** (its aptitude checks) | **17** (6 checks + 11 skills) |
+| all 16 premades | 96 | **259** |
+| box-wide keyed rows | 191, of which 0 offered | 188 offered, **3 counted as unnameable** |
+| `option_for(dante, "Fray")` | `None` | a `BaseOption` labelled `Fray`, base **50** |
+
+Of the 191, **185 resolve from the bundled export fixture alone and 188 with the table** — so the
+table earns its place for exactly the three rows the export does not know, which is D90's seam
+again.
+
+**The pins that must be revised in place.** `test_sheet_stats.py:110
+test_a_skill_stored_by_identity_is_counted_and_not_offered` asserts
+`named_skills(KEYED) == {"Athletics": 40}` and that the uid is absent. Its fixture's uid is
+`activeSkill:ep-crb:7O13YYJMcejRbw1T`, and the **bundled fixture already names that key**
+("Kinesics", measured) — so the pin's assertion changes and its name becomes a claim about *when*
+nothing can name a row. Revise it with a dated comment; do not delete it.
+
+**Also touched, because it says something that becomes false.** `views.py:4630` counts
+`keyed_skill_count` and `situation_detail.html:179` renders it as *"N skill(s) stored by identity
+is/are not offered here"*. Once keyed rows are offered, that line must count the **unresolved**
+rows and say so instead.
+
+**Acceptance criteria.**
+
+1. `option_for(dante, "Fray")` returns a `BaseOption` whose `base` is the number on his sheet.
+2. `base_options()` on each of the 16 premades returns 17, and the labels are the sheet's own names.
+3. A keyed row the lane cannot name is **absent** from `base_options` and **counted** by
+   `unresolved_skill_count`.
+4. A keyed row whose points are not a whole number is absent and is not counted as unnameable.
+5. A document-only caller (`names=None`) still resolves what the bundled fixture knows and nothing
+   more — the DB-free pins keep passing.
+6. `no_options_reason` still returns a true sentence when a sheet offers nothing.
+7. A name that resolves to a row on **another** character is still refused by the existing rule
+   (`test_a_source_belonging_to_someone_outside_this_situation_is_refused`).
+
+### 147.4 D120 — the player can find the name
+
+`/dice`'s `source` is a plain `Range[str, 1, 120]` with **no autocomplete**, while `/dossier`'s
+`character` already has `_character_autocomplete`. A player must therefore type a label blind, and
+the refusal path truncates its list at 12 with "and N more" — which for a premade is now 17 options.
+Autocompleting `source` from the sheet's own labels is the discovery half of D119 and is a small,
+self-contained slice.
+
+### 147.5 D121 — point-buy first-class
+
+By the ruling, both creation paths are first-class. The lifepath path was finished by D118. The
+point-buy path is the vendored component on the sheet page, and two things about it are unmeasured
+or wrong: its readout names nothing (the 13 `???`, whose mechanism is a locale entry in the
+bundle, `"WSS1Eg":["???"]`) and its autosave POST from the **live** server has never been observed
+from this box (D108 gave it the config and the mount reaches `ready`). The lifepath path's own
+documents are the same keyed shape (measured: character pk 58, 20 keyed / 0 named), so **D119 is
+what makes both paths rollable** — which is what "both, first-class" actually needs.
+
+### 147.6 Out of scope by ruling
+
+* A player roller on the web (`views.py:4545`'s gate stays).
+* `TestRecord`s from Discord — `/dice` stays ephemeral.
+* Maps, grids and range: Ari's question excluded them.
+
+### 147.7 What this brief assumed that was not true
+
+* That the dice lane needed building. It is built, rules ported and tested, with a documented
+  decision log.
+* That a sheet offers what it displays. It does not: the hub renders 11 named skills and the roller
+  is offered 6 aptitude checks, from the same document.
+* That the names were missing from the data. They are not — they are one call away, through a lane
+  built on 2026-12-16 and already used by three other surfaces.
