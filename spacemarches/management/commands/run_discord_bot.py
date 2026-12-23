@@ -28,7 +28,12 @@ from spacemarches.questionnaire import (
     get_question,
     get_question_temporal_defaults,
 )
-from spacemarches.services import dice_roller, hex_engine, sheet_stat_service
+from spacemarches.services import (
+    character_sync_service,
+    dice_roller,
+    hex_engine,
+    sheet_stat_service,
+)
 from spacemarches.services.character_cross_sync import get_primary_linked_character_for_dossier
 from spacemarches.services.discord_lifepath import (
     _find_choose_autocomplete_async,
@@ -133,13 +138,16 @@ def _resolve_dice_source_async(
             f"**{dossier.character_name}** has no character sheet yet, so there is nothing to "
             f"resolve `{wanted}` against. Give a `target` number instead."
         )
-    option = sheet_stat_service.option_for(character, wanted)
+    # D119: the table is read here and passed in, so the name a channel resolves is the same
+    # name the sheet page and the hub use for that design.
+    names = character_sync_service.table_design_names()
+    option = sheet_stat_service.option_for(character, wanted, names=names)
     if option is None:
-        offers = sheet_stat_service.base_options(character)
+        offers = sheet_stat_service.base_options(character, names=names)
         if not offers:
             return None, (
                 f"Nothing on **{dossier.character_name}**'s sheet can be rolled against yet: "
-                f"{sheet_stat_service.no_options_reason(character)}"
+                f"{sheet_stat_service.no_options_reason(character, names=names)}"
             )
         listed = ", ".join(f"`{entry.label}`" for entry in offers[:12])
         remainder = "" if len(offers) <= 12 else f", and {len(offers) - 12} more"

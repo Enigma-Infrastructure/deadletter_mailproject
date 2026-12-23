@@ -176,8 +176,8 @@
         {% for group in roll_sources %}
           {% if group.reason %}
             <span class="text-muted" style="font-size: 0.78rem;">{{ group.participant.label }}: {{ group.reason }}</span>
-          {% elif group.keyed %}
-            <span class="text-muted" style="font-size: 0.78rem;">{{ group.participant.label }}: {{ group.keyed }} skill{{ group.keyed|pluralize }} stored by identity {{ group.keyed|pluralize:"is,are" }} not offered here.</span>
+          {% elif group.unresolved %}
+            <span class="text-muted" style="font-size: 0.78rem;">{{ group.participant.label }}: {{ group.unresolved }} skill{{ group.unresolved|pluralize }} whose name could not be resolved {{ group.unresolved|pluralize:"is,are" }} not offered here.</span>
           {% endif %}
         {% endfor %}
       </label>

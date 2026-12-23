@@ -304,14 +304,56 @@ class TheRollerReadsTheSheetTests(PlayLayerTestCase):
         form = body[body.index('name="base_source"'): body.index("</form>")]
         self.assertNotIn("<script", form)
 
-    def test_a_sheet_whose_skills_are_stored_by_identity_says_so(self):
+    def test_a_sheet_whose_skills_cannot_be_named_says_so(self):
+        # Revised in place 2026-12-22 (D119). The wording changed, not the rule: the count is
+        # now the rows nothing could *name* rather than the rows stored by identity, because
+        # D119 made those two different numbers -- the lane names 188 of the 191 keyed rows on
+        # this box. This fixture's uid ("activeSkill:ep-crb:7O13") is a design neither source
+        # knows, so it is still counted, and the sentence now says why.
         by_identity = sheet(self.player, "Keyed", **BY_IDENTITY)
         situation_service.add_participant(self.scene, character=by_identity, role="corsair")
         self.client.force_login(self.st)
         response = self.client.get(self.url())
-        self.assertContains(response, "Keyed: 1 skill stored by identity is not offered here.")
+        self.assertContains(
+            response, "Keyed: 1 skill whose name could not be resolved is not offered here."
+        )
         # Its aptitudes are still offered: the reader states what it can read.
         self.assertContains(response, "COG check &mdash; base 60")
+
+    def test_a_keyed_skill_the_lane_can_name_is_offered_with_its_number(self):
+        # D119, on the page: the same storage shape as the pin above, and a design the bundled
+        # export knows. Before this slice the roller offered this character its aptitude check
+        # and nothing else, while the hub rendered the skill by name.
+        nameable = sheet(
+            self.player,
+            "Nameable",
+            pointBuy={
+                "aptitudes": {"cog": 20},
+                "skills": {"activeSkill:ep-crb:7O13YYJMcejRbw1T": {"points": 40}},
+            },
+        )
+        participant = situation_service.add_participant(
+            self.scene, character=nameable, role="corsair"
+        )
+        self.client.force_login(self.st)
+        response = self.client.get(self.url())
+        self.assertContains(response, "Kinesics &mdash; base 40")
+        self.assertNotContains(response, "Nameable: 1 skill")
+
+        # And the roll itself: the name is resolved by the server to the sheet's own number.
+        self.client.post(
+            self.url(),
+            {
+                "test_type": TestRecord.TEST_TYPE_SKILL,
+                "base_points": "99",
+                "label": "",
+                "participant": "",
+                "base_source": self.key("Kinesics", participant=participant),
+            },
+        )
+        record = TestRecord.objects.get()
+        self.assertEqual(record.base_points, 40)  # the sheet's, not the form's 99
+        self.assertEqual(record.label, "Kinesics")
 
     def test_a_named_source_is_resolved_by_the_server_and_the_posted_base_is_ignored(self):
         self.client.force_login(self.st)

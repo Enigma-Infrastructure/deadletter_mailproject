@@ -14479,8 +14479,14 @@ which is why the DB-free `SimpleTestCase` pins in `test_sheet_stats.py` keep wor
 
 | | now | with D119 |
 | --- | --- | --- |
-| a premade's rollable bases | **6** (its aptitude checks) | **17** (6 checks + 11 skills) |
-| all 16 premades | 96 | **259** |
+| a premade's rollable bases | **6** (its aptitude checks) | **16** (6 checks + 10 skills) |
+| all 16 premades | 96 | **258** |
+
+**Corrected in place 2026-12-22, by the build.** This table said 17 and 259: the first
+count took Dante's eleven keyed rows as eleven offerable skills, and the eleventh
+(`Fray (corrected)`) states **no number**, so it is not offered. Measured on the built
+code: 16 for Dante and 258 across the sixteen. The count is stated per row, not per
+character, because a character with a numberless row is one short of its row count.
 | box-wide keyed rows | 191, of which 0 offered | 188 offered, **3 counted as unnameable** |
 | `option_for(dante, "Fray")` | `None` | a `BaseOption` labelled `Fray`, base **50** |
 
@@ -14488,8 +14494,9 @@ Of the 191, **185 resolve from the bundled export fixture alone and 188 with the
 table earns its place for exactly the three rows the export does not know, which is D90's seam
 again.
 
-**The pins that must be revised in place.** `test_sheet_stats.py:110
-test_a_skill_stored_by_identity_is_counted_and_not_offered` asserts
+**The pins that must be revised in place.** The brief named **one**; the build found
+**three**, all of them asserting the old rule about a row that was nameable all along.
+`test_sheet_stats.py:110 test_a_skill_stored_by_identity_is_counted_and_not_offered` asserts
 `named_skills(KEYED) == {"Athletics": 40}` and that the uid is absent. Its fixture's uid is
 `activeSkill:ep-crb:7O13YYJMcejRbw1T`, and the **bundled fixture already names that key**
 ("Kinesics", measured) — so the pin's assertion changes and its name becomes a claim about *when*
@@ -14503,7 +14510,8 @@ rows and say so instead.
 **Acceptance criteria.**
 
 1. `option_for(dante, "Fray")` returns a `BaseOption` whose `base` is the number on his sheet.
-2. `base_options()` on each of the 16 premades returns 17, and the labels are the sheet's own names.
+2. `base_options()` on the 16 premades returns 258 between them, and the labels are the
+   sheet's own names. (This criterion said 17 each, which was the corrected number above.)
 3. A keyed row the lane cannot name is **absent** from `base_options` and **counted** by
    `unresolved_skill_count`.
 4. A keyed row whose points are not a whole number is absent and is not counted as unnameable.
@@ -14545,3 +14553,115 @@ what makes both paths rollable** — which is what "both, first-class" actually 
   is offered 6 aptitude checks, from the same document.
 * That the names were missing from the data. They are not — they are one call away, through a lane
   built on 2026-12-16 and already used by three other surfaces.
+## §148 — D119 as built: the roller reads the sheet's own names (2026-12-22)
+
+| file | what |
+| --- | --- |
+| `spacemarches/services/sheet_stat_service.py` | the lane call, `unresolved_skill_count`, `names=` through five functions |
+| `spacemarches/views.py` | the roll view and the roller panel thread the table |
+| `spacemarches/management/commands/run_discord_bot.py` | `/dice` threads the table |
+| `spacemarches/templates/spacemarches/situation_detail.html` | the sentence that went false |
+| `spacemarches/test_sheet_stats.py` | **2** pins revised in place, **3** added |
+| `spacemarches/test_roll_ui.py` | **1** pin revised in place, **1** added (the page and the roll) |
+
+### 148.1 The change
+
+`named_skills` reads both shapes now. A dict row is a keyed row: its number is `points` and its
+name comes from `_skill_label`, which calls the lane the sheet's renderer already calls
+(`design_display_name`) with the **row itself** as the entry -- not `None`, because
+`_extract_design_label` returns early for a non-dict entry and passing `None` would skip the
+document's own packs map, which is the first source D91's order asks.
+
+Two rules are kept: a row the lane cannot name is left out and counted (`unresolved_skill_count`),
+never offered as its uid; a row whose points are not a whole number is left out, because it states
+no number to roll against. When two rows resolve alike the first wins -- stated rather than
+exercised, since 0 of 24 characters has two alike.
+
+`names` is **passed in, not queried**: `table_design_names`'s own rule, and the reason this module
+stays a pure function of its document and what it is handed. The bundled export fixture resolves
+first and needs no database, so a caller that passes nothing still gets every name the export knows
+(measured: 185 of those 191 rows). The table is read once per surface -- once per roll in the roll
+view, once for the whole roller panel, once per `/dice`.
+
+**The sentence that went false.** `situation_detail.html` said *"N skill(s) stored by identity
+is/are not offered here"*. Storage was never the reason to withhold a row; the count now comes from
+`unresolved_skill_count` and the words are *"whose name could not be resolved"*. `keyed_skill_count`
+is kept and still says how a row is stored -- it is a fact about the document, not about the offer.
+
+### 148.2 The build corrected the brief three times
+
+1. **16, not 17.** The brief counted Dante's eleven keyed rows as eleven skills; the eleventh,
+   `Fray (corrected)`, states no number and is not offered. Corrected in place in §147.2.
+2. **258, not 259**, across the sixteen premades, for the same reason. Corrected in place.
+3. **Three pins to revise, not one.** The brief named `test_sheet_stats.py:110`. The build also
+   broke `test_sheet_stats.test_a_sheet_with_no_numbers_says_so_in_words` (its `keyed_only` fixture
+   used the same real export key) and `test_roll_ui.test_a_sheet_whose_skills_are_stored_by_identity
+   _says_so` (which failed on the **wording** alone -- the count was unchanged, because that
+   fixture's uid `activeSkill:ep-crb:7O13` is a design neither source knows). All three revised in
+   place with dated comments; none deleted.
+
+The three rows still unnameable box-wide are all hand-made fixtures, not content: a typed `Fray`
+(twice, on characters 5 and 6) and `knowSkill:ep-crb:notARealDesignKey` (character 5). Every real
+row names.
+
+### 148.3 The pins and the drill
+
+`test_sheet_stats.py` is 20 pins (was 17) and `test_roll_ui.py` is 31 (was 30). The added pins:
+a keyed row nothing can name is counted and not offered; a keyed row with no whole number is not
+offered and **not** called unnameable; the table names a row the bundled export does not know
+(`ep-crb:actioneer`); and on the page, a nameable keyed skill is offered **with its number** and a
+roll named from it records the sheet's 40 rather than the form's 99.
+
+**Non-vacuity, three breakages, each on a copy restored byte-identical:**
+
+| broken | red |
+| --- | --- |
+| the lane call removed (keyed rows dropped again) | **3** |
+| `names` ignored (the bundled fixture only) | **1** -- the table's own row |
+| the whole-number check removed | **1** -- the numberless row |
+
+**Green: 370 tests across twelve modules** (`test_sheet_stats`, `test_roll_ui`, `test_dice_roller`,
+`test_discord_bot`, `test_play_layer`, `test_play_visibility`, `test_play_admin`, `test_success_test`,
+`test_dossier_hub`, `test_hub_surface`, `test_sheet_render`, `test_sheet_embed`), exit 0.
+Whole-tree run not re-run -- Ari's standing instruction.
+
+### 148.4 The walk
+
+The dev DB had **no situations at all**, so the roller panel had no page to be read from. The walk
+built one (`D119 Roll Probe`, pk 1) with Dante in the cast, then read
+`/spacemarches/situation/1/` as `st_probe` with the server restarted first:
+
+```
+optionCount 17
+  | — type the base by hand below —
+  1:COG check | COG check — base 75
+  1:INT check | INT check — base 45
+  ...
+  1:Athletics | Athletics — base 50
+  1:Fray     | Fray — base 50
+  1:Guns     | Guns — base 40
+  1:Interface| Interface — base 50
+  1:Kinesics | Kinesics — base 35
+  1:Melee    | Melee — base 40
+  1:Perceive | Perceive — base 70
+  1:Persuade | Persuade — base 50
+  1:Program  | Program — base 50
+  1:Research | Research — base 60
+identityLines: []
+```
+
+Sixteen bases plus the hand-entry placeholder, the labels are the sheet's own names, and no
+"stored by identity" line is left on the page. `COG check — base 75` is aptitude 25 x 3, which is
+Dante's own aptitude (D113's walk read `cog=25` on the roster).
+
+### 148.5 What is left of the alignment
+
+* **D120** -- `/dice source=` has no autocomplete, so a player still types the label blind. The
+  refusal lists the sheet's offers, now 16 for a premade, truncated at 12.
+* **D121** -- point-buy first-class: the component's readout names nothing (13 `???`) and its
+  autosave POST from the live server has never been observed from this box.
+* Ruled out and still out: a player roller on the web, and `TestRecord`s from Discord.
+
+**Verified:** 370 green across twelve modules; three breakages redden 3/1/1 pins, each copy restored
+byte-identical; walked on :8812 as `st_probe`, where the roller offers Dante 16 of the 17 things his
+sheet states.

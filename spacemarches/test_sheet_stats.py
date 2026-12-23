@@ -105,25 +105,71 @@ class NamedSkillTests(SimpleTestCase):
         self.assertEqual(skills["Interface"], 60)
         self.assertEqual(skills["Athletics"], 40)
 
-    def test_a_skill_stored_by_identity_is_counted_and_not_offered(self):
+    def test_a_skill_stored_by_identity_is_offered_under_the_name_the_lane_gives_it(self):
+        # Revised in place 2026-12-22 (D119). This pin used to assert that a keyed row was
+        # counted and *not* offered, with `named_skills(KEYED) == {"Athletics": 40}`. That was
+        # true of the reader and false of the document: the fixture's uid is
+        # `activeSkill:ep-crb:7O13YYJMcejRbw1T` and the bundled export already names that key
+        # ("Kinesics"), so the row was nameable all along and only this module declined to ask.
+        # `keyed_skill_count` still says how the row is *stored*; what changed is that storage
+        # is no longer a reason to withhold it.
         self.assertEqual(stats.keyed_skill_count(KEYED), 1)
-        # The number is in the document (90) but the name is not, so offering it would mean
-        # offering "activeSkill:ep-crb:7O13YYJMcejRbw1T", which is not a name a table uses.
-        self.assertEqual(stats.named_skills(KEYED), {"Athletics": 40})
+        self.assertEqual(stats.named_skills(KEYED), {"Athletics": 40, "Kinesics": 90})
+        labels = [option.label for option in stats.base_options(KEYED)]
+        self.assertIn("Kinesics", labels)
+        # The uid is still not a name, and never becomes one.
         self.assertNotIn("activeSkill:ep-crb:7O13YYJMcejRbw1T", stats.named_skills(KEYED))
+
+    def test_a_keyed_row_nothing_can_name_is_counted_and_not_offered(self):
+        # D119: the honest half of the pin above. A uid no source can name is left out and
+        # counted -- never offered as its uid, and never silently dropped (Q9).
+        unnamed = sheet(
+            {"pointBuy": {"skills": {"activeSkill:ep-crb:ZZZZnotarealkey": {"points": 90}}}}
+        )
+        self.assertEqual(stats.named_skills(unnamed), {})
+        self.assertEqual(stats.base_options(unnamed), [])
+        self.assertEqual(stats.unresolved_skill_count(unnamed), 1)
+        self.assertIn("could not be resolved", stats.no_options_reason(unnamed))
+
+    def test_a_keyed_row_with_no_whole_number_is_not_offered_and_not_called_unnameable(self):
+        # D119: nameable but numberless is a different sentence from unnameable. Character pk
+        # 42 on this box carries one such row ("Fray (corrected)"), which is why a premade
+        # offers 16 bases and not 17.
+        numberless = sheet(
+            {"pointBuy": {"skills": {"activeSkill:ep-crb:7O13YYJMcejRbw1T": {"points": None}}}}
+        )
+        self.assertEqual(stats.named_skills(numberless), {})
+        self.assertEqual(stats.base_options(numberless), [])
+        self.assertEqual(stats.unresolved_skill_count(numberless), 0)
+        self.assertIn("no numbers", stats.no_options_reason(numberless))
+
+    def test_the_table_names_a_row_the_bundled_export_does_not_know(self):
+        # D119: `names` is the table's own index, passed in rather than queried here
+        # (`table_design_names`'s rule). A corpus row the export never listed is nameable only
+        # this way. Measured on this box: 188 of the 191 keyed rows name, 185 of them from the
+        # bundled fixture alone -- so the table earns its place for exactly three.
+        corpus = sheet({"pointBuy": {"skills": {"ep-crb:actioneer": {"points": 25}}}})
+        self.assertEqual(stats.named_skills(corpus), {})
+        self.assertEqual(
+            stats.named_skills(corpus, names={"ep-crb:actioneer": "Actioneer"}),
+            {"Actioneer": 25},
+        )
 
     def test_a_sheet_with_no_numbers_says_so_in_words(self):
         self.assertEqual(stats.base_options(IN_PROGRESS), [])
         self.assertEqual(stats.keyed_skill_count(IN_PROGRESS), 0)
         self.assertIn("no numbers", stats.no_options_reason(IN_PROGRESS))
 
-        # Keyed skills and nothing else: the roller has a number it cannot name, and the message
-        # has to say that rather than "no numbers", which would be a different and false claim.
+        # Keyed skills and nothing else, none of them nameable: the roller has numbers it cannot
+        # name, and the message has to say that rather than "no numbers", which is a different
+        # and false claim. Revised in place 2026-12-22 (D119): the fixture's uid used to be a
+        # real export key ("Kinesics"), so this asserted the message about a row that was
+        # nameable -- and D119 made such a row offered instead of explained.
         keyed_only = sheet(
-            {"pointBuy": {"skills": {"activeSkill:ep-crb:7O13YYJMcejRbw1T": {"points": 90}}}}
+            {"pointBuy": {"skills": {"activeSkill:ep-crb:ZZZZnotarealkey": {"points": 90}}}}
         )
         self.assertEqual(stats.base_options(keyed_only), [])
-        self.assertIn("by identity", stats.no_options_reason(keyed_only))
+        self.assertIn("could not be resolved", stats.no_options_reason(keyed_only))
 
     def test_a_document_that_is_not_a_document_does_not_raise(self):
         for broken in (sheet({}), sheet({"pointBuy": "nonsense"}), sheet({"pointBuy": None})):

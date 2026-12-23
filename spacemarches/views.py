@@ -4403,9 +4403,14 @@ def _roll_from_form(request, situation):
                 "That base belongs to someone else in the cast. Pick one of them and roll again."
             )
         participant = source_who
-        source_option = sheet_stat_service.option_for(participant.character, source_label)
+        # D119: the table is read here and passed in, the way every other sheet renderer does
+        # (table_design_names's own rule). One query, and only when a source was actually named.
+        names = table_design_names()
+        source_option = sheet_stat_service.option_for(
+            participant.character, source_label, names=names
+        )
         if source_option is None:
-            reason = sheet_stat_service.no_options_reason(participant.character)
+            reason = sheet_stat_service.no_options_reason(participant.character, names=names)
             raise roll_service.TestNotRecordable(
                 f"This sheet does not offer {source_label.strip()!r} to roll against. {reason}".strip()
             )
@@ -4620,14 +4625,18 @@ def situation_detail(request, pk):
     # reader's own words for why, and a sheet whose skills are stored by identity is not handed a
     # plausible-looking number in place of the ones it cannot state.
     roll_sources = []
+    # D119: one read of the table for the whole panel, passed to every sheet it asks about.
+    names = table_design_names()
     for who in participants:
         if who.character is None:
             continue
         options = [
             {"key": f"{who.pk}:{option.label}", "label": option.label, "base": option.base}
-            for option in sheet_stat_service.base_options(who.character)
+            for option in sheet_stat_service.base_options(who.character, names=names)
         ]
-        keyed = sheet_stat_service.keyed_skill_count(who.character)
+        # The count to explain is the rows nothing could name, not the rows stored by identity:
+        # D119 made those two different numbers, and 188 of the 191 keyed rows on this box name.
+        unresolved = sheet_stat_service.unresolved_skill_count(who.character, names=names)
         if not sheet_stat_service.raw_document(who.character):
             # A character with no sheet at all has nothing to say here; one whose sheet merely
             # cannot state a number is listed below with the reader's own words for why.
@@ -4636,9 +4645,11 @@ def situation_detail(request, pk):
             {
                 "participant": who,
                 "options": options,
-                "keyed": keyed,
+                "unresolved": unresolved,
                 "reason": (
-                    sheet_stat_service.no_options_reason(who.character) if not options else ""
+                    sheet_stat_service.no_options_reason(who.character, names=names)
+                    if not options
+                    else ""
                 ),
             }
         )

@@ -39,7 +39,10 @@ exactly the questions the roller asks of the sheet as it stands.
 import math
 from dataclasses import dataclass
 
-from spacemarches.services.character_sync_service import APTITUDE_FULL_KEYS
+from spacemarches.services.character_sync_service import (
+    APTITUDE_FULL_KEYS,
+    design_display_name,
+)
 
 APTITUDE_KEYS = ("cog", "int", "ref", "sav", "som", "wil")
 APTITUDE_LABELS = {
@@ -86,7 +89,21 @@ def raw_document(source) -> dict:
 
 def _documents(source):
     """The two halves of a stored sheet, each an empty dict when it is not there."""
-    raw = raw_document(source)
+    return _documents_from_raw(raw_document(source))
+
+
+def _packs_from_raw(raw):
+    """The document's own packs map: the evidence a reader needs to name a keyed design.
+
+    D119. `_extract_design_label` scans this to name a design from the export's own words, and
+    it is the first source the lane asks, ahead of our table (D91's order).
+    """
+    packs = raw.get("packs") if isinstance(raw, dict) else None
+    return packs if isinstance(packs, dict) else {}
+
+
+def _documents_from_raw(raw):
+    """The two halves of a document already in hand -- so a caller reads it once, not twice."""
     if "pointBuy" not in raw and "lifePath" not in raw:
         # A bare point-buy half is still a document, just a shorter one. Reading it as an empty
         # envelope would report a sheet with numbers as a sheet with none.
@@ -163,18 +180,62 @@ def aptitude_checks(source) -> dict[str, int]:
     return checks
 
 
-def named_skills(source) -> dict[str, int]:
-    """Skills the document states as a name and a number, which are the ones a roller can offer."""
-    point_buy, sheet = _documents(source)
+def _skill_label(key, row, packs, names):
+    """What to call one keyed skill row, or "" when nothing the lane holds can name it.
+
+    The row is passed as the entry rather than `None`, which is what lets the document's own
+    packs map name the design -- the export's words, first in D91's order. `_extract_design_label`
+    returns early for a non-dict entry, so passing `None` would skip that source entirely.
+    """
+    uid = ""
+    design = row.get("design")
+    if isinstance(design, dict):
+        uid = str(design.get("uid") or "").strip()
+    return design_display_name(row, packs, uid or str(key), names=names)
+
+
+def named_skills(source, *, names: dict[str, str] | None = None) -> dict[str, int]:
+    """Skills stated as a name and a number -- in either shape, because only one names itself.
+
+    Two shapes, one answer. The export writes a skill the sheet names (`{"Interface": 60}`); the
+    bundle writes a skill keyed by its design uid with the number beside it
+    (`{"activeSkill:ep-crb:a0JqaPCfT0B5KYDp": {"design": {"uid": ...}, "points": 50}}`).
+    Measured 2026-12-22 over all 24 characters on this box: **191 skill rows are the second
+    shape and 0 are the first** -- every premade, every life-path character and every point-buy
+    character -- so a reader that kept only the first shape offered each of them six aptitude
+    checks and not one of their skills, while the hub rendered those same skills by name.
+
+    The name comes from the naming lane D90/D91 built: `design_display_name`, the call the
+    sheet's renderer already makes. `names` is passed in rather than queried here, for the
+    reason `table_design_names`'s own docstring gives -- this module is a pure function of the
+    document and what it is handed, which is why the pins that read a document with no database
+    work at all. The bundled export fixture needs no database either, so a caller that passes
+    nothing still gets every name the export knows (measured: 185 of those 191 rows).
+
+    A row the lane cannot name is left out, not invented (Q9), and `unresolved_skill_count`
+    counts it so a surface can say so. A row whose points are not a whole number is left out
+    too: it states no number to roll against. When two rows resolve alike the first wins; no
+    character on this box has two alike (measured 2026-12-22: 0 of 24), so the rule is stated
+    rather than exercised.
+    """
+    raw = raw_document(source)
+    point_buy, sheet = _documents_from_raw(raw)
+    packs = _packs_from_raw(raw)
     skills = point_buy.get("skills") or sheet.get("skills") or {}
     if not isinstance(skills, dict):
         return {}
 
     named: dict[str, int] = {}
-    for name, value in skills.items():
+    for key, value in skills.items():
+        if isinstance(value, dict):
+            number = _as_int(value.get("points"))
+            label = _skill_label(key, value, packs, names)
+            if number is not None and label:
+                named.setdefault(label, number)
+            continue
         number = _as_int(value)
         if number is not None:
-            named[str(name)] = number
+            named.setdefault(str(key), number)
     return named
 
 
@@ -192,7 +253,33 @@ def keyed_skill_count(source) -> int:
     return sum(1 for value in skills.values() if isinstance(value, dict))
 
 
-def base_options(source) -> list[BaseOption]:
+def unresolved_skill_count(source, *, names: dict[str, str] | None = None) -> int:
+    """Keyed skill rows this sheet holds that nothing can name -- counted so a surface can say so.
+
+    D119. `keyed_skill_count` says how many rows are stored by identity; this says how many of
+    them are still unnameable once the lane has been asked. The difference is the whole point:
+    before D119 the two were the same number, and a surface said "stored by identity ... not
+    offered here" about rows it could have named all along.
+
+    A row that has a name and no whole number is not counted here -- it is nameable, it simply
+    states nothing to roll against, and that is a different sentence.
+    """
+    raw = raw_document(source)
+    point_buy, sheet = _documents_from_raw(raw)
+    packs = _packs_from_raw(raw)
+    skills = point_buy.get("skills") or sheet.get("skills") or {}
+    if not isinstance(skills, dict):
+        return 0
+    unresolved = 0
+    for key, value in skills.items():
+        if not isinstance(value, dict):
+            continue
+        if not _skill_label(key, value, packs, names):
+            unresolved += 1
+    return unresolved
+
+
+def base_options(source, *, names: dict[str, str] | None = None) -> list[BaseOption]:
     """Everything this sheet could roll against: the aptitude checks, then the named skills."""
     options = [
         BaseOption(
@@ -210,12 +297,14 @@ def base_options(source) -> list[BaseOption]:
             kind=KIND_SKILL,
             source="skills",
         )
-        for name, value in named_skills(source).items()
+        for name, value in named_skills(source, names=names).items()
     ]
     return sorted(options, key=lambda option: (option.kind != KIND_APTITUDE, option.label.casefold()))
 
 
-def option_for(source, label: str) -> BaseOption | None:
+def option_for(
+    source, label: str, *, names: dict[str, str] | None = None
+) -> BaseOption | None:
     """The option a caller named, or None -- the whole thing, not only its number.
 
     A roller needs the kind as well as the base (an aptitude check and a skill are different
@@ -225,31 +314,36 @@ def option_for(source, label: str) -> BaseOption | None:
     wanted = (label or "").strip().casefold()
     if not wanted:
         return None
-    for option in base_options(source):
+    for option in base_options(source, names=names):
         if option.label.casefold() == wanted:
             return option
     return None
 
 
-def base_for(source, label: str) -> int | None:
+def base_for(source, label: str, *, names: dict[str, str] | None = None) -> int | None:
     """The base for the thing a caller named, or None.
 
     None is not a failure: a base may always be typed in, which is how a sheet whose numbers are
     stored by identity, or a character with no sheet at all, still rolls.
     """
-    option = option_for(source, label)
+    option = option_for(source, label, names=names)
     return option.base if option is not None else None
 
 
-def no_options_reason(source) -> str:
-    """Why the roller has nothing to offer for this sheet, in words a storyteller can act on."""
-    if base_options(source):
+def no_options_reason(source, *, names: dict[str, str] | None = None) -> str:
+    """Why the roller has nothing to offer for this sheet, in words a storyteller can act on.
+
+    D119 revised the middle sentence. It said "stores N skill(s) by identity rather than by
+    name", which was true of the storage and false of the offer: the lane can name 188 of the
+    191 such rows on this box, so the only rows left to explain are the ones it could not name.
+    """
+    if base_options(source, names=names):
         return ""
-    keyed = keyed_skill_count(source)
-    if keyed:
+    unresolved = unresolved_skill_count(source, names=names)
+    if unresolved:
         return (
-            f"This sheet stores {keyed} skill(s) by identity rather than by name, so their "
-            "numbers cannot be offered yet. Type a base instead."
+            f"This sheet stores {unresolved} skill(s) whose name could not be resolved, so "
+            "their numbers cannot be offered yet. Type a base instead."
         )
     return "This sheet has no numbers on it yet. Type a base instead."
 
