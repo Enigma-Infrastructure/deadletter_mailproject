@@ -60,9 +60,15 @@ SUPERIOR_RESULTS = frozenset(
     {SUPERIOR_SUCCESS_X2, SUPERIOR_SUCCESS, SUPERIOR_FAILURE, SUPERIOR_FAILURE_X2}
 )
 
-# The target is clamped to this range. 99 is reachable but rolling it is a critical failure.
+# The floor is a rule: a target below zero cannot be made. The ceiling is not one -- a target
+# above 99 cannot be missed either, because 99 is a critical failure before the target is
+# consulted (see `get_success_test_result`), so the percentile ladder has no upper bound at all.
+# `MAX_TARGET` is the bound for *input* instead, so a slipped key cannot store a meaningless
+# number. Deliberate divergence from `successTestTargetClamp` (success-test.ts:240), which clamps
+# to 0..99 -- recorded in docs/roll-model.md. Ari, 2026-12-23: "Target should not be capped at 99
+# (should accept higher numbers, even though 99-crit fail is the only failure option)".
 MIN_TARGET = 0
-MAX_TARGET = 99
+MAX_TARGET = 999
 
 # A pool spent before a test adds this to the target (`pool.testModifier`, pool.ts:79).
 POOL_TEST_BONUS = 20
@@ -125,8 +131,14 @@ def flip_flop(roll: int) -> int:
 
 
 def clamp_target(target: int) -> int:
-    """A target is only ever 0..99 (``successTestTargetClamp``, success-test.ts:240)."""
-    return max(MIN_TARGET, min(MAX_TARGET, int(target)))
+    """The floor only: a target below zero cannot be made, and there is no ceiling to apply.
+
+    Was ``0..99`` (``successTestTargetClamp``, success-test.ts:240). A target above 99 is not a
+    special case the ladder has to know about -- ``roll <= target`` is true of every roll but 99,
+    which is a critical failure before the target is read -- so the ceiling was doing nothing but
+    throwing the number away. The name stays because callers still ask for a usable target.
+    """
+    return max(MIN_TARGET, int(target))
 
 
 def target_from(base_points: int, modifiers: Iterable[Any] = ()) -> int:

@@ -6,7 +6,7 @@ from asgiref.sync import async_to_sync
 import discord
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from spacemarches.management.commands.run_discord_bot import (
     CharacterSelect,
@@ -859,10 +859,11 @@ class DiceCommandTests(TestCase):
         dice_cmd = next(cmd for cmd in client.tree.get_commands() if cmd.name == "dice")
         params = {param.name: param for param in dice_cmd.parameters}
         self.assertEqual(
-            set(params), {"dice", "repeat", "advantage", "crit", "target", "source", "private"}
+            set(params),
+            {"dice", "repeat", "advantage", "crit", "target", "source", "private", "secret"},
         )
         self.assertTrue(params["dice"].required)
-        for optional in ("repeat", "advantage", "crit", "target", "source", "private"):
+        for optional in ("repeat", "advantage", "crit", "target", "source", "private", "secret"):
             self.assertFalse(params[optional].required, optional)
         self.assertEqual(
             sorted(choice.value for choice in params["advantage"].choices),
@@ -872,9 +873,102 @@ class DiceCommandTests(TestCase):
             sorted(choice.value for choice in params["crit"].choices),
             sorted(dice_roller.CRITS),
         )
-        # The target's range is the rules' own, so the command cannot offer one they refuse.
-        self.assertEqual(params["target"].min_value, dice_roller.MIN_TARGET)
-        self.assertEqual(params["target"].max_value, dice_roller.MAX_TARGET)
+        # Revised in place, D120 2026-12-23: the target is text now, because it reads a sum
+        # (`45+10`), so Discord's own Range is gone and the bounds live in `parse_target`, which
+        # the handler calls. The old pin asserted `min_value`/`max_value` on this parameter.
+        self.assertIsNone(getattr(params["target"], "min_value", None))
+        self.assertIsNone(getattr(params["target"], "max_value", None))
+        self.assertEqual(dice_roller.parse_target("45+10"), 55)
+        with self.assertRaises(dice_roller.DiceError):
+            dice_roller.parse_target(str(dice_roller.MAX_TARGET + 1))
+
+    def test_the_ep_command_presumes_eclipse_phase(self):
+        # Nil's ask, verbatim: "on dice that presumes EP dice would be very nice. ex /epdice
+        # instead of /dice + crit: eclipse phase". Presumed means *not offered*: there is no
+        # `crit` to get wrong, and the roll defaults to the Eclipse Phase one.
+        client = build_bot()
+        epdice = next(cmd for cmd in client.tree.get_commands() if cmd.name == "epdice")
+        by_name = {param.name: param for param in epdice.parameters}
+        self.assertNotIn("crit", by_name)
+        self.assertIn("target", by_name)
+        self.assertIn("secret", by_name)
+        self.assertEqual(by_name["dice"].default, "1d100")
+        # And `/dice` keeps all four readings for every other game.
+        dice = next(cmd for cmd in client.tree.get_commands() if cmd.name == "dice")
+        crit = next(param for param in dice.parameters if param.name == "crit")
+        self.assertEqual(
+            sorted(choice.value for choice in crit.choices), sorted(dice_roller.CRITS)
+        )
+
+    def test_epdice_reads_the_ladder_without_being_asked_for_the_reading(self):
+        interaction = _mock_interaction("555000111")
+        async_to_sync(handle_dice_command)(
+            interaction, dice="1d100", crit=dice_roller.CRIT_EP, target="45+10"
+        )
+        said = interaction.response.send_message.call_args.args[0]
+        self.assertIn("eclipse phase:", said)
+        self.assertIn("vs 55", said)
+
+    def test_a_secret_roll_is_answered_to_the_roller_and_copied_to_the_storytellers(self):
+        channel = MagicMock()
+        channel.send = AsyncMock()
+        interaction = _mock_interaction("555000111")
+        interaction.client = MagicMock()
+        interaction.client.get_channel = MagicMock(return_value=channel)
+        with override_settings(DISCORD_ST_CHANNEL_ID="987654321"):
+            async_to_sync(handle_dice_command)(
+                interaction, dice="1d100", crit=dice_roller.CRIT_EP, target=50, secret=True
+            )
+        interaction.client.get_channel.assert_called_once_with(987654321)
+        channel.send.assert_awaited_once()
+        copy = channel.send.call_args.kwargs["content"]
+        self.assertIn("secret roll", copy)
+        self.assertIn("TestAgent", copy)
+        said = interaction.response.send_message.call_args.args[0]
+        self.assertNotIn("no Storyteller saw this", said)
+        self.assertTrue(interaction.response.send_message.call_args.kwargs["ephemeral"])
+
+    def test_a_secret_roll_with_no_channel_configured_says_so(self):
+        # Discord's ephemeral replies are visible to one user, so their half needs a
+        # destination -- and a silent copy reads as "the Storytellers have seen this".
+        interaction = _mock_interaction("555000111")
+        interaction.client = MagicMock()
+        interaction.client.get_channel = MagicMock()
+        with override_settings(DISCORD_ST_CHANNEL_ID=""):
+            async_to_sync(handle_dice_command)(
+                interaction, dice="1d100", crit=dice_roller.CRIT_EP, target=50, secret=True
+            )
+        interaction.client.get_channel.assert_not_called()
+        said = interaction.response.send_message.call_args.args[0]
+        self.assertIn("no Storyteller saw this", said)
+        self.assertIn("DISCORD_ST_CHANNEL_ID", said)
+        self.assertTrue(interaction.response.send_message.call_args.kwargs["ephemeral"])
+
+    def test_a_secret_roll_whose_copy_cannot_be_posted_says_so(self):
+        channel = MagicMock()
+        channel.send = AsyncMock(side_effect=RuntimeError("no permission"))
+        interaction = _mock_interaction("555000111")
+        interaction.client = MagicMock()
+        interaction.client.get_channel = MagicMock(return_value=channel)
+        with override_settings(DISCORD_ST_CHANNEL_ID="987654321"):
+            async_to_sync(handle_dice_command)(
+                interaction, dice="1d100", crit=dice_roller.CRIT_EP, target=50, secret=True
+            )
+        said = interaction.response.send_message.call_args.args[0]
+        self.assertIn("no Storyteller saw this", said)
+        self.assertIn("could not be posted", said)
+
+    def test_a_private_roll_is_not_copied_anywhere(self):
+        # `private` is the ephemeral half on its own: no channel is touched at all.
+        interaction = _mock_interaction("555000111")
+        interaction.client = MagicMock()
+        interaction.client.get_channel = MagicMock()
+        with override_settings(DISCORD_ST_CHANNEL_ID="987654321"):
+            async_to_sync(handle_dice_command)(
+                interaction, dice="1d100", crit=dice_roller.CRIT_EP, target=50, private=True
+            )
+        interaction.client.get_channel.assert_not_called()
+        self.assertTrue(interaction.response.send_message.call_args.kwargs["ephemeral"])
 
     def test_the_old_roll_name_is_gone(self):
         # One name for one act: `/dice` replaced `/roll` rather than sitting beside it.

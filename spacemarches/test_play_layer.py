@@ -61,10 +61,16 @@ class DemoRollTests(PlayLayerTestCase):
         self.assertEqual(record.reproduce(), record.result)
         self.assertEqual(record, self.character.tests.get())
 
-    def test_the_character_own_number_survives_a_clamped_target(self):
+    def test_the_character_own_number_survives_a_target_above_99(self):
+        # Revised in place, D120 2026-12-23 -- was `..._a_clamped_target` and asserted
+        # `record.target == 99` for a base of 140. Ari: "Target should not be capped at 99 (should
+        # accept higher numbers, even though 99-crit fail is the only failure option)". The
+        # character's own number is kept whole, and the floor is still the rules'.
         record = roll_and_record(character=self.character, base_points=140, roller=lambda: 50)
         self.assertEqual(record.base_points, 140)
-        self.assertEqual(record.target, 99)
+        self.assertEqual(record.target, 140)
+        floored = roll_and_record(character=self.character, base_points=-20, roller=lambda: 50)
+        self.assertEqual(floored.target, 0)
 
     def test_a_demo_roll_records_the_revision_it_was_read_against(self):
         record = roll_and_record(character=self.character, base_points=50, roller=lambda: 10)

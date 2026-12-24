@@ -377,6 +377,50 @@ async def _post_to_target_channel(
     return True, f"{_channel_label(target_channel)}{jump_note}"
 
 
+def _secret_channel_id() -> str:
+    """The channel a secret roll's Storyteller copy goes to, or "" when none is configured."""
+    return str(
+        getattr(settings, "DISCORD_ST_CHANNEL_ID", "")
+        or os.environ.get("DISCORD_ST_CHANNEL_ID", "")
+    ).strip()
+
+
+async def _post_secret_copy(
+    interaction: discord.Interaction, message: str, *, actor: str
+) -> tuple[bool, str]:
+    """Post a secret roll to the Storytellers' channel. Returns ``(posted, why not)``.
+
+    Discord's ephemeral replies are visible to exactly one user, so the Storytellers' half of a
+    secret roll needs a channel of its own. With none configured the roll is still answered to the
+    roller, and they are told it reached nobody else -- a copy that silently failed reads as "the
+    Storytellers have seen this", which is the one thing it must never mean.
+    """
+    channel_id = _secret_channel_id()
+    if not channel_id:
+        return False, "no Storyteller channel is configured (DISCORD_ST_CHANNEL_ID)"
+    try:
+        wanted = int(channel_id)
+    except (TypeError, ValueError):
+        return False, "the configured Storyteller channel is not an id"
+    getter = getattr(getattr(interaction, "client", None), "get_channel", None)
+    channel = getter(wanted) if callable(getter) else None
+    if channel is None:
+        return False, "the Storyteller channel is not one this bot can see"
+    send = getattr(channel, "send", None)
+    if not inspect.iscoroutinefunction(send):
+        return False, "the Storyteller channel cannot be posted in"
+    try:
+        await send(
+            content=(
+                f"**(secret roll)** {actor} rolled this, and only they and the Storytellers "
+                f"see it:\n{message}"
+            )
+        )
+    except Exception as err:  # noqa: BLE001 -- a copy that failed must not lose the roll
+        return False, f"the copy could not be posted ({err})"
+    return True, ""
+
+
 # --------------------------------------------------
 # Shared Embed & Intake Builders
 # --------------------------------------------------
@@ -1530,9 +1574,10 @@ async def handle_dice_command(
     repeat: int = 1,
     advantage: str = dice_roller.ADVANTAGE_NONE,
     crit: str = dice_roller.CRIT_NONE,
-    target: int | None = None,
+    target: int | str | None = None,
     source: str | None = None,
     private: bool = False,
+    secret: bool = False,
 ) -> None:
     """Answer a `/dice` in the channel, or to the roller alone when they ask for that.
 
@@ -1551,13 +1596,32 @@ async def handle_dice_command(
     an outcome, none of which a channel roll has -- which is the open question in Q3 of
     `docs/discord-bot.md`.
 
+    `target` reads a sum as well as a number (`45+10`), which is the one piece of arithmetic a
+    player needs at a table: their own modifiers, without having to name a sheet source. The
+    service reads it, so the refusal for `45*10` is the same one a web caller would get.
+
+    `secret` is `private` plus the Storytellers: the roller gets an ephemeral answer and a copy
+    goes to the channel named in `DISCORD_ST_CHANNEL_ID`. Discord's ephemeral replies are visible
+    to exactly one user, so their half needs a destination of its own -- and with none configured
+    the roller is *told* their roll reached nobody else, because a silent copy reads as "the
+    Storytellers have seen this".
+
     The dice are rolled on the event loop. That is bounded by the module's own limits -- at most
     `MAX_DICE` in one command -- and is a few milliseconds at the limit, which is why it is not
     pushed to a thread the way the database work in this module is.
     """
     actor = getattr(interaction.user, "display_name", None) or "Someone"
     named_source = (source or "").strip()
-    if named_source and target is not None:
+    try:
+        # A `target` may arrive as text: `target:45+10` is a sum, read by the service so that a
+        # refusal is the same one a web caller would get for the same number.
+        numeric_target = (
+            target if isinstance(target, int) else dice_roller.parse_target(target or "")
+        )
+    except dice_roller.DiceError as err:
+        await interaction.response.send_message(str(err), ephemeral=True)
+        return
+    if named_source and numeric_target is not None:
         # Refused before the lookup, in the service's own words: two answers to one question.
         await interaction.response.send_message(
             "Name the target once: `target` is a number, `source` is what it is on your sheet.",
@@ -1579,13 +1643,19 @@ async def handle_dice_command(
             advantage=advantage,
             repeat=repeat,
             crit=crit,
-            target=target,
+            target=numeric_target,
             source=roll_source,
         )
     except dice_roller.DiceError as err:
         await interaction.response.send_message(str(err), ephemeral=True)
         return
-    await interaction.response.send_message(message, ephemeral=private)
+    secret_note = ""
+    if secret:
+        posted, why = await _post_secret_copy(interaction, message, actor=actor)
+        secret_note = "" if posted else f"\n*(no Storyteller saw this: {why})*"
+    await interaction.response.send_message(
+        message + secret_note, ephemeral=private or secret
+    )
 
 
 async def handle_link_command(interaction: discord.Interaction, code: str) -> None:
@@ -2483,13 +2553,14 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
         description="Roll dice in the channel: 2d6+3, 4d6kh3+2, 1d20+5 [to hit].",
     )
     @app_commands.describe(
-        dice="What to roll: 4d6kh3+2, 2d20kh1, 1d20+5 [to hit]. Separate several rolls with ;",
+        dice="What to roll: 4d6kh3+2, 2d20kh1, 1d20+5 [to hit]. Case does not matter. Separate several rolls with ;",
         repeat="Roll the same expression this many times",
         advantage="Roll twice and keep the better, or the worse",
         crit="Read the dice as a critical: d&d (20/1), exploding (a maximum face), eclipse phase (1d100)",
-        target="Eclipse Phase target, 0-99: adds the ladder (superiors) to crit:eclipse phase",
+        target="Eclipse Phase target: 45, or a sum like 45+10 (needs crit: eclipse phase)",
         source="Roll against your own sheet, e.g. Infosec (needs crit: eclipse phase)",
         private="Answer only to you, instead of posting the dice in the channel",
+        secret="Answer only to you, and show the Storytellers in their own channel",
     )
     @app_commands.choices(
         advantage=[
@@ -2512,9 +2583,10 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
         repeat: app_commands.Range[int, 1, dice_roller.MAX_REPEAT] = 1,
         advantage: app_commands.Choice[str] | None = None,
         crit: app_commands.Choice[str] | None = None,
-        target: app_commands.Range[int, dice_roller.MIN_TARGET, dice_roller.MAX_TARGET] | None = None,
+        target: str | None = None,
         source: app_commands.Range[str, 1, 120] | None = None,
         private: bool = False,
+        secret: bool = False,
     ):
         await handle_dice_command(
             interaction,
@@ -2525,6 +2597,55 @@ def build_bot(*, guild_id: int | None = None, keep_global: bool = False) -> disc
             target=target,
             source=source,
             private=private,
+            secret=secret,
+        )
+
+    @tree.command(
+        name="epdice",
+        description="Eclipse Phase dice: 1d100 against a target, with the ladder read for you.",
+    )
+    @app_commands.describe(
+        dice="What to roll. Defaults to 1d100, which is the Eclipse Phase roll",
+        repeat="Roll the same expression this many times",
+        advantage="Roll twice and keep the better, or the worse",
+        target="Your target: 45, or a sum like 45+10. Superiors and criticals are read for you",
+        source="Roll against your own sheet instead, e.g. Infosec",
+        private="Answer only to you, instead of posting the dice in the channel",
+        secret="Answer only to you, and show the Storytellers in their own channel",
+    )
+    @app_commands.choices(
+        advantage=[
+            app_commands.Choice(name="no advantage", value=dice_roller.ADVANTAGE_NONE),
+            app_commands.Choice(name="advantage", value=dice_roller.ADVANTAGE_ADVANTAGE),
+            app_commands.Choice(name="disadvantage", value=dice_roller.ADVANTAGE_DISADVANTAGE),
+        ],
+    )
+    async def epdice_cmd(
+        interaction: discord.Interaction,
+        dice: app_commands.Range[str, 1, dice_roller.MAX_INPUT_CHARS] = "1d100",
+        repeat: app_commands.Range[int, 1, dice_roller.MAX_REPEAT] = 1,
+        advantage: app_commands.Choice[str] | None = None,
+        target: str | None = None,
+        source: app_commands.Range[str, 1, 120] | None = None,
+        private: bool = False,
+        secret: bool = False,
+    ):
+        """Eclipse Phase is *presumed* here, not chosen.
+
+        Nil's ask, verbatim: *"on dice that presumes EP dice would be very nice. ex /epdice instead
+        of /dice + crit: eclipse phase"*. So the crit reading is the Eclipse Phase one and there is
+        no `crit` option to get wrong -- `/dice` keeps all four for every other game.
+        """
+        await handle_dice_command(
+            interaction,
+            dice=dice,
+            repeat=repeat,
+            advantage=advantage.value if advantage else dice_roller.ADVANTAGE_NONE,
+            crit=dice_roller.CRIT_EP,
+            target=target,
+            source=source,
+            private=private,
+            secret=secret,
         )
 
     dossier_group = app_commands.Group(

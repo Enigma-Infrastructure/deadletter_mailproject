@@ -14757,3 +14757,121 @@ meaningless number -- which is a different job from the Foundry clamp it replace
   path that writes a row. Ari's ruling stands -- *"No -- keep it ephemeral"*.
 * **Not** a permission check on the Storytellers' channel. Who may read it is Discord's business
   (the channel's own permissions), not the bot's; recorded rather than half-built.
+## §150 — D120 as built: the dice adjustments (2026-12-23)
+
+| file | what |
+| --- | --- |
+| `spacemarches/services/success_test.py` | the ceiling becomes an input guard; `clamp_target` floors only |
+| `spacemarches/services/roll_service.py` | the play layer's **second copy** of the bound goes |
+| `spacemarches/services/dice_roller.py` | `_lowered_notation`, `parse_target`, the floor applied where the target is named |
+| `spacemarches/management/commands/run_discord_bot.py` | `target` reads a sum, `secret`, `/epdice`, `_post_secret_copy` |
+| `spacemarches/templates/spacemarches/situation_detail.html` | the sentence that went false |
+| `docs/roll-model.md` | decision 6, and the ladder's clamp sentence corrected in place |
+| `.env.example` | `DISCORD_ST_CHANNEL_ID` |
+| five test modules | **14** pins added, **7** revised in place (**4** renamed), **0** deleted |
+
+### 150.1 The five changes
+
+1. **The target has a floor and no ceiling.** `clamp_target` was
+   `max(MIN_TARGET, min(MAX_TARGET, int(target)))`; it is now `max(MIN_TARGET, int(target))`.
+   `MAX_TARGET` becomes **999** and stops being a rule: it is the bound on *input*, so a slipped
+   key cannot store a meaningless number. The ladder needed nothing else, because `roll == 99` is
+   a critical failure *before* the target is read -- which is Ari's own reason.
+2. **The die marker is read whatever its case.** `_lowered_notation` folds case *outside brackets*
+   only, so `1D6`/`D20`/`4D6KH3` roll and `1D6 [To Hit]` becomes `1d6 [To Hit]` -- the note is
+   quoted back exactly as it was typed. `_checked_plan` parses the folded form and returns it,
+   because `roll_notation` re-parses each expression when it rolls.
+3. **`target` reads a sum.** `dice_roller.parse_target` reads `45+10` as 55, refuses `45*10`/`abc`/
+   `45+`/`45--10`/`1d6` with a message that says what `target` reads, and refuses only **above**
+   the guard. The floor is left to the rules, so `45-50` is a roll that needs a critical rather
+   than a number the command will not take.
+4. **`/epdice` presumes Eclipse Phase.** `crit` is not offered at all -- presumed means not
+   choosable -- and `dice` defaults to `1d100`. `/dice` keeps all four readings for every other
+   game.
+5. **`secret` is `private` plus the Storytellers.** The roller gets an ephemeral answer and a copy
+   goes to the channel in `DISCORD_ST_CHANNEL_ID` (settings first, then the environment, the way
+   `DISCORD_GUILD_ID` is read -- so `settings_production.py` is untouched). With no channel
+   configured, or a channel the bot cannot post in, the roller is **told** their roll reached
+   nobody else: a silent copy reads as "the Storytellers have seen this", which is the one thing
+   it must never mean.
+
+### 150.2 The build corrected the brief twice, and me once
+
+* **The play layer kept its own copy of the bound.** `roll_service.py:193` was
+  `target = max(0, min(99, target + bonus))` -- a second clamp that the brief never named. Fixing
+  `success_test` alone left a base of 140 storing **99**: the pin
+  `test_a_target_above_99_is_stored_as_itself` went red and said so. It now asks
+  `clamp_target`, which is what "one rule -- the play layer too" has to mean. **This is the
+  nineteenth time an instrument's verdict was not the system's behaviour**, and the instrument was
+  my own reading of the code: the ceiling had two homes and I had looked at one.
+* **My own display clamp coerced.** The first cut clamped the target in `roll_notation` where the
+  number is *named*, so the sentence and the ladder agree about `-5`. But `clamp_target` coerces:
+  `int(True)` is 1, `int("50")` is 50, `int(50.5)` is 50 -- so it sanitised exactly the values
+  `_checked_plan`'s type check exists to refuse. Three subTests in the range pin caught it, and the
+  guard is now `isinstance(resolved, int) and not isinstance(resolved, bool)`.
+* **The first drill was wrong, and a wrong drill proves nothing.** Drill 1 restored
+  `max(MIN_TARGET, min(MAX_TARGET, int(target)))` -- the *form* of the old line with the *new*
+  `MAX_TARGET`, which clamps nothing at 99. It reddened two pins for the wrong reason (the
+  coercion above). The honest drill restores `min(99, ...)` and reddens six.
+
+### 150.3 The pins and the drills
+
+14 pins added, 7 revised in place, none deleted. The four renamed revisions each record the name
+they had (`test_the_target_is_clamped_to_the_dice` -> `..._has_a_floor_and_no_ceiling`,
+`test_the_target_is_clamped_into_the_outcome` -> `..._has_no_ceiling_and_99_still_critically_fails`,
+`test_the_rules_clamp_the_target` -> `test_a_target_above_99_is_stored_as_itself`,
+`test_the_character_own_number_survives_a_clamped_target` -> `..._a_target_above_99`), because a pin
+whose name asserts a superseded rule is a hazard of its own.
+
+**Non-vacuity, six breakages, each on a copy restored byte-identical:**
+
+| broken | red |
+| --- | --- |
+| `clamp_target` clamps to 99 again | **6** across four modules |
+| `roll_service` keeps its own `min(99, ...)` | **2** -- the play layer's copy was live |
+| the die marker is parsed as typed | **1** -- the case pin |
+| `parse_target` stops refusing what is not a sum | **4** |
+| a secret roll claims the Storytellers were shown it | **1** |
+
+**Green: 230 tests across eight modules** (`test_dice_roller`, `test_success_test`,
+`test_discord_bot`, `test_roll_ui`, `test_play_layer`, `test_play_visibility`, `test_play_admin`,
+`test_sheet_stats`), exit 0, `check` clean. The whole-tree run is the release gate and was not
+re-run -- Ari's standing instruction.
+
+### 150.4 The walk
+
+The situation roller is the one surface of the five that has a page, so it was walked as `st_probe`
+on :8812 (server restarted first, because `--noreload` caches the Python). The roll form was
+submitted with a base of **99** and a modifier of **+40**, and the page then read:
+
+```
+Dante (st_probe) (Dante) Other · D120 ceiling probe
+ROLL 86
+TARGET 139
+Superior success (x2)
+2 superior effects
+
+base 99 · modifier +40 · read against revision 8 · rolled by st_probe
+```
+
+`TARGET 139` is the change: the old ceiling would have stored 99 and said so. The arithmetic is
+shown, the ladder read the roll as a superior success (86 >= 66), and the record kept the sheet
+revision it was read against.
+
+**The page's own copy said "clamps the target" and was fixed**, because D120 is exactly what made
+it half-false: it now reads *"rolls against the total ... A target above 99 can only be missed by a
+critical failure, and one below zero is read as zero"*, with the dated note that it said otherwise
+before this slice.
+
+**Not walkable on this box:** `/dice`, `/epdice` and `secret`. They are Discord-only surfaces with
+no local bot connection, so their evidence is the pins and the drills above -- stated rather than
+implied.
+
+### 150.5 What is left
+
+* **The `source` autocomplete** (the discovery half of D119) is still unbuilt: a player types a
+  sheet name blind. Less urgent now that `target` reads a sum, and its own slice.
+* **The PDF export** is not ours (150 in §149.1.4); the vendored bundle's readout is D121's.
+* **A `TestRecord` from a channel roll** stays unbuilt, deliberately: Ari's ruling is *"No -- keep
+  it ephemeral"*, and `dice_roller`'s docstring states why a channel roll is not a test.
+* **Who may read the Storytellers' channel** is Discord's business, not the bot's.

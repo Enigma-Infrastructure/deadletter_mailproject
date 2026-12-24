@@ -36,6 +36,8 @@ channel has no situation, no actor, no target and no sheet revision behind it, s
 """
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass
 from typing import Any, Iterator, Sequence
 
@@ -280,6 +282,53 @@ def _reading(
     return None
 
 
+def _lowered_notation(part: str) -> str:
+    """The notation with its die marker lowercased, and a `[Note]` left exactly as it was typed.
+
+    The engine reads `d` case-sensitively -- `1D6` is not a die to it -- while a reader types
+    whichever their keyboard gives them, and a note's capitalisation is theirs, not ours. So case
+    is folded only *outside* brackets: `1D6 [To Hit]` becomes `1d6 [To Hit]`, and the note is
+    quoted back the way they wrote it.
+    """
+    out: list[str] = []
+    depth = 0
+    for character in part:
+        if character == "[":
+            depth += 1
+        elif character == "]":
+            depth = max(0, depth - 1)
+        out.append(character if depth else character.lower())
+    return "".join(out)
+
+
+def parse_target(text: str, *, word: str = "target") -> int | None:
+    """Read a `target` the reader typed: a whole number, or a sum of them like `45+10`.
+
+    Addition and subtraction only, and read here rather than by `eval`: `45+10` is a sum of two
+    numbers and `45*10` is refused rather than guessed at, because a target that arrives by a rule
+    nobody stated is worse than one that is refused. The number this returns is one a reader could
+    have typed by hand -- the arithmetic is a convenience, not a second kind of target.
+    """
+    raw = (text or "").strip()
+    cleaned = raw.replace(" ", "")
+    if not cleaned:
+        return None
+    terms = re.findall(r"[+-]?[0-9]+", cleaned)
+    if not terms or "".join(terms) != cleaned:
+        raise DiceError(
+            f"I cannot read `{raw}` -- `{word}` reads a sum of whole numbers, like `45+10`."
+        )
+    total = sum(int(term) for term in terms)
+    if total > MAX_TARGET:
+        # Only the ceiling is refused here. The floor is the rules' job, not the reader's:
+        # `clamp_target` reads anything below zero as zero, so `45-50` is a roll that needs a
+        # critical rather than a number the command will not accept.
+        raise DiceError(
+            f"`{word}` must be a whole number no higher than {MAX_TARGET}; `{raw}` is {total}."
+        )
+    return total
+
+
 def _unreadable(part: str) -> DiceError:
     return DiceError(
         f"I cannot read `{part.strip('`')}` -- notation looks like {NOTATION_EXAMPLES}."
@@ -318,10 +367,13 @@ def _checked_plan(
         if (
             not isinstance(target, int)
             or isinstance(target, bool)
-            or not MIN_TARGET <= target <= MAX_TARGET
+            or target > MAX_TARGET
         ):
+            # The ceiling only. The floor is the rules': `success_test.clamp_target` reads
+            # anything below zero as zero, so `45-50` is a roll that needs a critical rather
+            # than a target the command refuses. (D120, 2026-12-23: was `MIN <= t <= 99`.)
             raise DiceError(
-                f"`{target_word}` must be a whole number from {MIN_TARGET} to {MAX_TARGET}."
+                f"`{target_word}` must be a whole number no higher than {MAX_TARGET}."
             )
 
     raw = (text or "").strip()
@@ -343,14 +395,16 @@ def _checked_plan(
         )
 
     total_dice = 0
-    for part in parts:
+    for index, part in enumerate(parts):
         try:
             # The engine's own parse, so that the notation this module advertises is read by the
             # same rules that will read it a moment later. Strict: see the module docstring for why
             # a bare comment is refused rather than swallowed as one.
-            tree = _ROLLER.parse(part)
+            readable = _lowered_notation(part)
+            tree = _ROLLER.parse(readable)
         except d20.RollError:
             raise _unreadable(part) from None
+        parts[index] = readable
         total_dice += _count_dice(tree) * repeat
         if total_dice > MAX_DICE:
             raise DiceError(
@@ -409,6 +463,16 @@ def roll_notation(
             "sheet. Name one of them."
         )
     resolved = source.value if source is not None else target
+    if resolved is not None and isinstance(resolved, int) and not isinstance(resolved, bool):
+        # The rules' own floor, applied where the number is *named* rather than only where it is
+        # compared, so the sentence and the ladder agree: `success_test` reads a target of -5 as
+        # 0, and printing "-5" beside a ladder that used 0 is exactly the quiet difference this
+        # module exists to avoid. (D120, 2026-12-23.)
+        #
+        # Guarded by type, because `clamp_target` *coerces*: `int(True)`, `int("50")` and
+        # `int(50.5)` all succeed, so clamping before the check would sanitise exactly the values
+        # `_checked_plan` exists to refuse.
+        resolved = success_test.clamp_target(resolved)
     label = source.label if source is not None else ""
     plan = _checked_plan(
         text,

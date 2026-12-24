@@ -23,6 +23,7 @@ from spacemarches.services.success_test import (
     POOL_TEST_BONUS,
     POOLS,
     flip_flop,
+    clamp_target,
     get_success_test_result,
     roll_percentile,
     succeeded,
@@ -190,7 +191,10 @@ def roll_and_record(
     target = base_points if ignoring_modifiers else base_points + sum(
         int(part["value"]) for part in parts
     )
-    target = max(0, min(99, target + bonus))
+    # The floor is the rules', asked of the rules rather than kept as a second copy of the
+    # bound here: the two copies had already drifted (this one clamped to 99 after D120 lifted
+    # the ceiling in `success_test`). (D120, 2026-12-23.)
+    target = clamp_target(target + bonus)
 
     roll = int((roller or roll_percentile)()) % 100
     spent: list[dict[str, int | str]] = []

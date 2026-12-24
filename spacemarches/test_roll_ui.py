@@ -185,12 +185,16 @@ class TheRollerRecordsTheArithmeticTests(PlayLayerTestCase):
         self.assertIsNone(record.character)
         self.assertEqual(record.actor_label, "a passing drone")
 
-    def test_the_rules_clamp_the_target(self):
+    def test_a_target_above_99_is_stored_as_itself(self):
+        # Revised in place, D120 2026-12-23 -- was `test_the_rules_clamp_the_target`, which
+        # asserted the record equalled `clamp_target(99 + 40)`. Nothing is clamped above any
+        # more, so the pin names the number rather than the function that used to produce it.
         self.client.force_login(self.st)
         self.roll(participant=str(self.participant.pk), base_points="99", modifiers="+40")
         record = TestRecord.objects.get()
         self.assertEqual(record.base_points, 99)
-        self.assertEqual(record.target, success_test.clamp_target(99 + 40))
+        self.assertEqual(record.target, 139)
+        self.assertEqual(record.target, success_test.clamp_target(139))
 
     def test_a_defaulting_test_is_recorded_as_defaulting(self):
         self.client.force_login(self.st)

@@ -47,8 +47,9 @@ ever printed.
 Two consequences worth knowing before someone argues about them: **defaulting suppresses
 criticals entirely** (zero included), and **a target of 99 does not survive rolling 99**.
 
-Targets are clamped to 0..99 (`successTestTargetClamp`, `:240`), and a target is
-`basePoints + modifiers` (`success-test-base.ts:129,133`). Base points by test type:
+A target is `basePoints + modifiers` (`success-test-base.ts:129,133`) with a **floor** of 0.
+Upstream also clamps it to 99 (`successTestTargetClamp`, `:240`) and **we deliberately do not** --
+decision 6 below. Base points by test type:
 
 - **Skill** (`skill-test.ts:81`): `skill.points + skill.aptitudePoints * aptitudeMultiplier`,
   halved on request, `+10` for specialization, plus a complementary-skill bonus of `30/20/10`
@@ -132,6 +133,19 @@ That the spend is recorded nowhere else is a problem for a server-authoritative 
    settled by them.
 5. No deterministic/seeded PRNG: nothing upstream to match, and reproducibility comes from the
    stored `(roll, target, defaulting)`, not from replaying a stream.
+6. **A target is not capped at 99** (D120, 2026-12-23). Upstream's `successTestTargetClamp`
+   clamps both ends; we keep the floor and drop the ceiling. Ari, verbatim: *"Target should not
+   be capped at 99 (should accept higher numbers, even though 99-crit fail is the only failure
+   option)"* -- and the ladder already agreed with him, because `roll == 99` is a critical
+   failure *before* the target is consulted, so a target above 99 is missed only by a critical.
+   `success_test.MAX_TARGET` survives as an **input** guard (999) and not as a rule, so a slipped
+   key cannot store a meaningless number.
+
+   One rule, one home: the play layer's `roll_service` kept its own copy of `max(0, min(99, ...))`
+   and now asks `success_test.clamp_target`, which is what makes the two surfaces agree. The
+   input side reads a sum where a sum is useful (`target:45+10`, refused above the guard, with
+   the floor left to the rules) and never coerces a value the type check exists to refuse.
+   Walked on the situation roller: base 99 + modifier +40 stored `TARGET 139`.
 
 ## Still open, and deliberately not guessed
 

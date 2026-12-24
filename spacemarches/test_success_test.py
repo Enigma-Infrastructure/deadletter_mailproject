@@ -74,12 +74,20 @@ class ThresholdLadderTests(SimpleTestCase):
                     expected,
                 )
 
-    def test_the_target_is_clamped_to_the_dice(self):
-        self.assertEqual(clamp_target(120), 99)
+    def test_the_target_has_a_floor_and_no_ceiling(self):
+        # Revised in place, D120 2026-12-23 -- was `test_the_target_is_clamped_to_the_dice`, which
+        # asserted `clamp_target(120) == 99`. Ari: "Target should not be capped at 99 (should
+        # accept higher numbers, even though 99-crit fail is the only failure option)". The floor
+        # is still a rule; the ceiling is now the input's, not the ladder's.
+        self.assertEqual(clamp_target(120), 120)
         self.assertEqual(clamp_target(-5), 0)
         self.assertEqual(clamp_target(50), 50)
         # A huge target cannot buy a critical: 99 stays a critical failure.
         self.assertEqual(get_success_test_result(99, 120), CRITICAL_FAILURE)
+        # And every other roll under a target above 99 succeeds. The superior reading is the
+        # roll's own, so 40 against 120 is a superior success and 88 is a critical one.
+        self.assertEqual(get_success_test_result(40, 120), SUPERIOR_SUCCESS)
+        self.assertEqual(get_success_test_result(88, 120), CRITICAL_SUCCESS)
         # And a target below zero is still a target of zero.
         self.assertEqual(get_success_test_result(0, -5), CRITICAL_SUCCESS)
 
@@ -165,10 +173,14 @@ class RollingTests(SimpleTestCase):
         self.assertEqual(outcome["result"], SUCCESS)
         self.assertTrue(outcome["defaulting"])
 
-    def test_the_target_is_clamped_into_the_outcome(self):
+    def test_the_target_has_no_ceiling_and_99_still_critically_fails(self):
+        # Revised in place, D120 2026-12-23 -- was `test_the_target_is_clamped_into_the_outcome`,
+        # which asserted `outcome["target"] == 99` for a submitted 500. Ari: "Target should not be
+        # capped at 99". The floor is still applied, and 99 is still a critical failure.
         outcome = roll_success_test(500, roller=lambda: 99)
-        self.assertEqual(outcome["target"], 99)
+        self.assertEqual(outcome["target"], 500)
         self.assertEqual(outcome["result"], CRITICAL_FAILURE)
+        self.assertEqual(roll_success_test(-5, roller=lambda: 40)["target"], 0)
 
 
 class PoolTests(SimpleTestCase):

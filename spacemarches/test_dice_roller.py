@@ -65,6 +65,19 @@ class NotationTests(DiceRollerTestCase):
                 self.assertEqual(roll.total, total)
                 self.assertEqual(roll.expression, text)
 
+    def test_the_die_marker_is_read_whatever_its_case(self):
+        # D120, 2026-12-23. The engine reads `d` case-sensitively, so `1D6` was refused with
+        # "I cannot read" -- and it is the form a reader's keyboard gives them. Case is folded
+        # outside brackets only, so a note keeps the capitalisation its author typed.
+        self.assertEqual(self.one("1D6").total, self.one("1d6").total)
+        self.assertEqual(self.one("D20", seed=5).total, self.one("d20", seed=5).total)
+        self.assertEqual(self.one("4D6KH3").expression, "4d6kh3")
+        self.assertEqual(self.one("1D6 [To Hit]").expression, "1d6 [To Hit]")
+        random.seed(5)
+        message = dr.roll_message("1D20+5 [To Hit]", actor="TestAgent")
+        self.assertIn("[To Hit]", message)
+        self.assertNotIn("1D20", message)
+
     def test_the_total_is_a_number_as_well_as_a_sentence(self):
         # So that a caller never has to read the sentence to get the number.
         roll = self.one("4d6kh3 + 2")
@@ -193,6 +206,32 @@ class RefusalTests(DiceRollerTestCase):
             with self.subTest(text=text):
                 with self.assertRaises(dr.DiceError):
                     self.roll(text)
+
+
+    def test_a_target_reads_a_sum_and_refuses_anything_else(self):
+        # D120, 2026-12-23: Ari, "Dice commands should allow syntax (ie: internal addition)".
+        # Addition and subtraction, read here rather than by `eval`, so `45*10` is refused
+        # rather than guessed at.
+        self.assertEqual(dr.parse_target("45+10"), 55)
+        self.assertEqual(dr.parse_target("45 + 10"), 55)
+        self.assertEqual(dr.parse_target("100"), 100)
+        self.assertEqual(dr.parse_target("45-50"), -5)  # the floor is the rules', applied later
+        self.assertIsNone(dr.parse_target(""))
+        self.assertIsNone(dr.parse_target("   "))
+        for bad in ("45*10", "abc", "45+", "45--10", "1d6"):
+            with self.subTest(target=bad):
+                with self.assertRaises(dr.DiceError) as caught:
+                    dr.parse_target(bad)
+                self.assertIn("reads a sum of whole numbers", str(caught.exception))
+        with self.assertRaises(dr.DiceError) as caught:
+            dr.parse_target(str(dr.MAX_TARGET + 1))
+        self.assertIn(f"no higher than {dr.MAX_TARGET}", str(caught.exception))
+
+    def test_a_sum_reaches_the_ladder_as_one_number(self):
+        # The command hands `parse_target`'s answer to the roller, so a sum is one target and
+        # not a second kind of target.
+        rolls = self.roll("1d100", seed=5, crit=dr.CRIT_EP, target=dr.parse_target("45+10"))
+        self.assertIn("vs 55", rolls[0].reading)
 
 
 class RenderingTests(DiceRollerTestCase):
@@ -410,12 +449,27 @@ class CritModeRefusalTests(DiceRollerTestCase):
         self.assertIn("`target` only means something with `crit:ep`", message)
 
     def test_a_target_is_a_whole_number_in_the_rules_own_range(self):
+        # Revised in place, D120 2026-12-23. The ceiling was 99 and 100 was refused; Ari ruled
+        # "Target should not be capped at 99 (should accept higher numbers, even though 99-crit
+        # fail is the only failure option)", so 100 is an ordinary target now and the ceiling is
+        # a typo guard. The floor moved to the rules: a target below zero is read as zero by
+        # `success_test.clamp_target`, so it is no longer refused here.
         self.assertEqual(dr.MIN_TARGET, 0)
-        self.assertEqual(dr.MAX_TARGET, 99)
-        for bad in (100, -1, True, "50", 50.5):
+        self.assertEqual(dr.MAX_TARGET, 999)
+        for bad in (1000, True, "50", 50.5):
             with self.subTest(target=bad):
                 message = self.refused("1d100", crit=dr.CRIT_EP, target=bad)
-                self.assertIn("`target` must be a whole number from 0 to 99", message)
+                self.assertIn("`target` must be a whole number no higher than 999", message)
+        for good in (100, 120, 999):
+            with self.subTest(target=good):
+                self.roll("1d100", seed=5, crit=dr.CRIT_EP, target=good)
+
+    def test_a_target_below_zero_is_the_rules_floor_and_not_a_refusal(self):
+        # The floor belongs to `clamp_target`, and it is applied where the number is named, so
+        # the sentence and the ladder agree. (D120, 2026-12-23.)
+        rolls = self.roll("1d100", seed=5, crit=dr.CRIT_EP, target=-5)
+        self.assertIn("vs 0 ", rolls[0].reading + " ")
+        self.assertNotIn("vs -5", rolls[0].reading)
 
     def test_an_unknown_crit_mode_is_refused(self):
         message = self.refused("1d20", crit="lucky")
@@ -476,10 +530,18 @@ class SourceTests(DiceRollerTestCase):
         self.assertIn("`source` only means something with `crit:ep`", message)
 
     def test_a_source_out_of_range_is_refused_in_its_own_word(self):
+        # Revised in place, D120 2026-12-23: 120 was out of range while the ceiling was 99, and
+        # is an ordinary source now. The ceiling is the typo guard's, and the word is still
+        # `source` rather than `target`.
         message = self.refused(
-            "1d100", crit=dr.CRIT_EP, source=dr.RollSource("Infosec", 120)
+            "1d100", crit=dr.CRIT_EP, source=dr.RollSource("Infosec", dr.MAX_TARGET + 1)
         )
-        self.assertIn("`source` must be a whole number from 0 to 99", message)
+        self.assertIn(f"`source` must be a whole number no higher than {dr.MAX_TARGET}", message)
+        # And a source above 99 is read, not clamped away.
+        reading = self.one(
+            "1d100", seed=5, crit=dr.CRIT_EP, source=dr.RollSource("Infosec", 120)
+        ).reading
+        self.assertIn("vs Infosec (120)", reading)
 
     def test_a_source_does_not_change_what_is_rolled(self):
         # The reading is not an action: the same seed rolls the same dice with and without a name,

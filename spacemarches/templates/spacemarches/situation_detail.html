@@ -100,7 +100,10 @@
     <p class="text-muted" style="margin-top: 0;">
       The die is the server's, not the browser's. You submit the sources &mdash; the number the
       character is rolling against and what is modifying it &mdash; and the server adds them up,
-      clamps the target, rolls, and writes down the result with the arithmetic that produced it.
+      rolls against the total, and writes down the result with the arithmetic that produced it.
+      A target above 99 can only be missed by a critical failure, and one below zero is read as
+      zero. (The sentence here said "clamps the target" until D120, 2026-12-23, when the ceiling
+      went: see &sect;150 of <code>docs/mesh-app.md</code>.)
       A base can also come from a character's own sheet &mdash; pick one from the list below and
       the server resolves the number when the roll is recorded, so what is stored is the sheet's
       number and not the browser's.
