@@ -14955,3 +14955,9 @@ version) and so is recorded rather than lost.
 D115.2, D116.2, D117, D118, D119 and D120 were each verified by their relevant modules only, and five
 slices of green slices hid eight red pins. **A slice's own module set is chosen by the author of the
 change** — the instrument is again the thing that lied.
+
+**Ari's ruling on the cadence, 2026-12-24, asked of this slice:** the whole-tree run **stays a
+push-time gate**. A slice goes on being verified by its relevant modules — his standing instruction —
+and the whole tree runs when a push or a promotion is asked for. The price of the choice is this
+slice's own history: eight pins red for five slices, found by the gate and by none of the five. It is
+recorded rather than argued, and the counter is the twelve minutes.
