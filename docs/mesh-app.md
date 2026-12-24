@@ -15025,8 +15025,13 @@ is the only reason this § names a real cause.
   page's "Export Markdown", which names through our table. That would make the comparison
   app-HTML-sheet versus server-markdown, which is a different and larger question than "two buttons
   disagree".
-* **The three fix paths, for Ari's word:** patch the vendored `point-buy-export` chunk (it is not
-  byte-fingerprinted — only `meshnet-embed/**` is `-text` — so a patch is possible but is a change to a
-  build artifact and belongs in `README_DROPIN.md`'s vendor story); fix it upstream in
-  `TheGam1ngWizard/mesh-net` and rebuild; or serve the HTML sheet from Django, which already renders a
-  sheet server-side and names through our own table.
+* **The three fix paths, for Ari's word.** Note first that **patching the renderer is not one of them**: the
+  names are absent from the payload, so no change inside `point-buy-export` can supply them — at most it
+  changes the fallback label, which is cosmetic. The real choice is which side of the seam moves.
+  (1) **Alias in the packs payload** — serve the reference spellings (`tech:ep-crb:autocook`) beside the
+  pack's own keys, so the app's exact-match lookup finds them. Additive, no data migration, our API.
+  (2) **Migrate the documents' spellings** to the payload's key form — a data migration across stored
+  characters, and it would move the references the sheet side's resolver reads. (3) Leave it and record
+  it. A fourth, larger option stands beside these: **serve the HTML sheet from Django**, which already
+  renders a sheet server-side and names through our own table, retiring the vendored renderer from this
+  path altogether.
