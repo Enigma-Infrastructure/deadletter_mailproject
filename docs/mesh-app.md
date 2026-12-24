@@ -14665,3 +14665,95 @@ Dante's own aptitude (D113's walk read `cog=25` on the roster).
 **Verified:** 370 green across twelve modules; three breakages redden 3/1/1 pins, each copy restored
 byte-identical; walked on :8812 as `st_probe`, where the roller offers Dante 16 of the 17 things his
 sheet states.
+## §149 — D120 brief: the dice adjustments (2026-12-23)
+
+Ari, from the notes/feedback channel, verbatim -- five dice items and one that is not a dice item:
+
+> Meshnet export as pdf has wrong attributes, while export-as-markdown shows correct attributes
+
+> Dice commands should allow syntax (ie: internal addition)
+
+> **Nil:** on dice that presumes EP dice would be very nice. ex /epdice instead of /dice + crit:
+> eclipse phase
+
+> **Nil:** and I think it was mentioned before but I'm always a huge fan of having a comment
+> function so I can attach notes to rolls to be like "infection influence check" so I can just roll
+> that in the background and only draw attention to it if it's a success and I need to suffer the
+> consequences
+
+> Dice need a 'secret' dice roll option that responds to you/Storytellers with Ephemeral responses
+
+> Target should not be capped at 99 (should accept higher numbers, even though 99-crit fail is the
+> only failure option)
+
+### 149.1 What the tree already does (measured 2026-12-23, at `0364646`)
+
+Four of the six premises are not what they look like. Each was measured rather than reasoned about.
+
+1. **"Dice commands should allow syntax (ie: internal addition)" -- the dice field already accepts
+   it.** Sixteen forms were tried; fifteen are read. `1d6+1d4` ok, `1d6 + 1d6 + 1d6` ok,
+   `2d6+1d6` ok, `1d6-1d4` ok, `1d6*2+1d4` ok, `1d6+1d4+2` ok, `1d100+15 [Infection]` ok. The
+   engine is Avrae's `d20` (formaldice), so the notation a tabletop player already knows is read
+   by the same parser. The refusals are `(1d4)d6` (a parenthesised dice *count*), `2(1d6)`, a
+   leading bracket, and -- the only one a player is likely to type -- **`1D6` / `D20`**, because
+   the engine reads the die marker case-sensitively.
+2. **Nil's comment function already exists.** `1d20+5 [to hit]` -- the bracket *is* the note, it is
+   advertised in `/dice`'s own description and in its `dice` help text, and the module docstring
+   records the one deliberate divergence from Avrae: a *bare* comment (`1d100 to hit`) is refused,
+   because a stray word read as a comment is a silent loss of what the reader typed.
+3. **`private` is already the ephemeral half of the secret roll.**
+   `interaction.response.send_message(message, ephemeral=private)` at
+   `run_discord_bot.py:1590`. What is missing is the Storytellers' half -- and Discord's ephemeral
+   replies are visible to exactly one user, so their copy needs a destination. There is **no
+   configured channel of any kind** in the bot today (measured: no `CHANNEL`/`channel_id`/
+   `ST_CHANNEL` reference outside the `channel` argument of `/dossier`).
+4. **"Meshnet export as pdf has wrong attributes" is not ours to fix.** There is **no PDF export in
+   this repository**. Every export we own is HTML or markdown: `dossier_export`,
+   `dossier_export_by_id`, `character_export`, `design_pack_export`, `census_export`,
+   `lifepath_export`. The only PDF in the tree is a *source asset*
+   (`spacemarches/static/spacemarches/assets/EP2_MultiplicityandSynthesis_Patreon.pdf`). So the PDF
+   side is either the vendored MeshNet bundle's own export or a browser print of the bundle's
+   render -- and the bundle's readout is the thing §133.7 already records as naming nothing (13
+   `???`). That is D121's subject, not this brief's. **Claim to be measured** on the surface before
+   anything is built there.
+
+The fifth item, **the target cap**, is real and exact: `success_test.MIN_TARGET/MAX_TARGET` are
+`0/99`, `clamp_target` clamps both ends, the Discord field is
+`Range[int, dice_roller.MIN_TARGET, dice_roller.MAX_TARGET]` so 100+ is refused at the slash-command
+layer, and `_checked_plan` refuses it a second time in the service. Ari's own reason is a rules
+reason and it is already true of the ladder: `roll <= target` succeeds for every roll but 99, and
+99 is a critical failure *before* the target is consulted.
+
+### 149.2 Ari's rulings (2026-12-23, verbatim)
+
+* notation -- *"Arithmetic in target, Uppercase dice (1D6, D20)"*
+* the Storytellers' copy of a secret roll -- *"A configured ST channel"*
+* the scope of the uncapped target -- *"One rule -- the play layer too"*
+
+### 149.3 The five changes
+
+| # | change | acceptance criterion |
+| --- | --- | --- |
+| 1 | the target is not capped at 99 | `clamp_target(120) == 120`; a `TestRecord` may store a target above 99; the ladder reads a target above 99 as success unless the roll is 99 |
+| 2 | the die marker is read whatever its case | `1D6`, `D20`, `4D6KH3` roll; a `[Note]`'s own capitalisation survives |
+| 3 | `target` reads a sum | `target=45+10` is 55; `45*10` is refused with a message that says what `target` reads |
+| 4 | `/epdice` | EP is presumed, not chosen: `dice` defaults to `1d100` and the crit reading is Eclipse Phase's, with no `crit` choice offered |
+| 5 | `secret` | the roller gets an ephemeral answer and the Storytellers get a copy in the configured channel; with no channel configured the roller is *told* their roll reached nobody else |
+
+**The ceiling stays, as an input guard and not a rule.** `MAX_TARGET` becomes **999** and
+`clamp_target` keeps only the floor: a target below zero cannot be made, and a target above 99 is
+not a case the ladder has to know about. The ceiling exists so a slipped key cannot store a
+meaningless number -- which is a different job from the Foundry clamp it replaces, and is why
+`docs/roll-model.md` records the divergence.
+
+### 149.4 What this deliberately does not do
+
+* **Not** the `source` autocomplete (the discovery half of D119): a player still types a sheet name
+  blind. With `target` reading a sum, that is now the less urgent of the two ways to get a number,
+  and it is its own slice.
+* **Not** the PDF export -- see 149.1.4.
+* **Not** a `TestRecord` from a channel roll. `dice_roller`'s docstring states it: a roll typed into
+  a channel has no situation, no actor and no target behind it, and `roll_service` stays the only
+  path that writes a row. Ari's ruling stands -- *"No -- keep it ephemeral"*.
+* **Not** a permission check on the Storytellers' channel. Who may read it is Discord's business
+  (the channel's own permissions), not the bot's; recorded rather than half-built.
