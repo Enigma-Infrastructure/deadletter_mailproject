@@ -14961,3 +14961,72 @@ push-time gate**. A slice goes on being verified by its relevant modules — his
 and the whole tree runs when a push or a promotion is asked for. The price of the choice is this
 slice's own history: eight pins red for five slices, found by the gate and by none of the five. It is
 recorded rather than argued, and the counter is the twelve minutes.
+
+## §152 — D123: the export screen, measured (2026-12-24)
+
+**The complaint, restated.** Ari: *"The broken PDF export. This is from the Meshnet character page. The
+final screen allows exporting in a number of forms. The Markdown page export works correctly - however
+the 'PDF' export does not."* §149.1.4 recorded "not ours" on the strength of "no PDF writer in this
+repo". The first half of that holds; the test was bad. **There is no PDF control anywhere we serve** — a
+case-insensitive search for "pdf" across `spacemarches/static/` returns exactly one hit, the
+`EP2_MultiplicityandSynthesis_Patreon.pdf` source asset — and the final screen's three buttons are
+`Download HTML Sheet` / `Download Markdown` / `Download JSON`, in the vendored point-buy v2 app at
+`/terminal/` (`static/spacemarches/assets/`). **Ari's answer: the control he calls the PDF export is
+"Download HTML Sheet".** So the surface is ours, and §149.1.4's "not ours" is retired here.
+
+**The screen, walked.** `#/character-creation` → the cloud roster's "Open in Builder" → the step rail's
+`13 Finalize`. Whisper's two files were captured in-page by hooking `URL.createObjectURL`, so both come
+from the running app rather than from a hand-fed document.
+
+**The three exports share one pipeline.** All three call `f = () => mn(r.store, t)` — one document — and
+the HTML and Markdown both open `An(f(), cb)` / `Fn(f(), cb)`, where `An = L` and `Fn = C` in
+`point-buy-export-CMogtg7j.js` and each begins `const e = j(n, o)` — **one view builder**. The two
+cannot disagree on values for the same input, so no difference between them can be a renderer bug. That
+is a structural fact and it is what sent the search to the input instead.
+
+**What the two files say.** Identical in every section, and identically wrong in exactly three places:
+
+| section | what the file prints | what it should print |
+| --- | --- | --- |
+| Morphs | `Morph` | the morph's name |
+| Reputation Networks | `i-rep: 25`, `r-rep: 50`, `x-rep: 40` | the networks' display names |
+| Gear & Assets | `Gear` ×13, then `TacNet` | thirteen item names |
+
+Everything else is right: the character's name, Ego Type, the six aptitudes, the four origin packs, all
+nine skills, the ego traits, the six psi sleights, the motivations, the languages. The reputation line
+is §128's finding arriving on a second surface — `i-rep` is the network's own key, the spelling the
+table has since replaced with a display name.
+
+**The cause, measured: the id-space seam again.** The app names a design by an **exact key match**
+against the pack payload. Our `/spacemarches/api/meshnet/packs/` (1.33 MB) keys a gear design
+**`ep-crb-autocook`** and a morph **`ep-crb-olympian`**, while the character documents reference
+**`tech:ep-crb:autocook`** and **`tech:ep-crb:ep-crb-olympian`**. The skills resolve because their
+spellings coincide — `activeSkill:ep-crb:<uid>` is in the payload verbatim. Where the spelling misses,
+the resolver returns its fallback label and the sheet prints "Gear"/"Morph". This is D98's four
+spellings and D111's alias table, which the **sheet side** has and the **packs payload has no
+equivalent of**; it is the same seam §115 recorded as *"eighteen morph/tech-form ids in an id space we
+do not have"*.
+
+**Two of my own readings died on the way here, and they are recorded rather than quietly dropped.**
+"The markdown normalises 34 times and the HTML zero" was a **substring artifact** — `length(` contains
+`h(` — and "the HTML renderer forgets to strip `i_`" was **refuted by measurement**: both renderers
+print the same tags on the same document. Both were caught by measuring rather than by reasoning, which
+is the only reason this § names a real cause.
+
+### 152.7 What is open
+
+* **Which side of the seam to move.** The payload's key spelling (`ep-crb-autocook`, the MeshNet pack
+  format) or the documents' reference spelling (`tech:ep-crb:autocook`, produced by the conversion
+  script that is not in this repo — `seed_premade_characters`' own docstring says so). The sheet side
+  answers this with D98's four spellings plus D111's alias table; the packs payload answers it with
+  nothing.
+* **Whether the markdown Ari compares against is the app's.** Measured: the app's own markdown is wrong
+  in the same three places. If the markdown he reads shows gear names, it is **ours** — the dossier
+  page's "Export Markdown", which names through our table. That would make the comparison
+  app-HTML-sheet versus server-markdown, which is a different and larger question than "two buttons
+  disagree".
+* **The three fix paths, for Ari's word:** patch the vendored `point-buy-export` chunk (it is not
+  byte-fingerprinted — only `meshnet-embed/**` is `-text` — so a patch is possible but is a change to a
+  build artifact and belongs in `README_DROPIN.md`'s vendor story); fix it upstream in
+  `TheGam1ngWizard/mesh-net` and rebuild; or serve the HTML sheet from Django, which already renders a
+  sheet server-side and names through our own table.
