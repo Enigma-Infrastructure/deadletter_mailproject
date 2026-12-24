@@ -103,6 +103,17 @@ class SheetOwnerCase(TestCase):
             kwargs={"slug": self.character.dossier.slug, "sheet_pk": self.character.pk},
         )
 
+    def lines_url(self):
+        """D122: the page that carries the lookup and the add form since D115.2.
+
+        The lookup moved to the lines instrument; the write endpoints did not, so `apply_url` below
+        is unchanged. A pin that asks what the *lookup* offers fetches this page.
+        """
+        return reverse(
+            "spacemarches:dossier_sheet_lines",
+            kwargs={"slug": self.character.dossier.slug, "sheet_pk": self.character.pk},
+        )
+
     def apply_url(self):
         return reverse(
             "spacemarches:dossier_sheet_apply_template",
@@ -212,7 +223,7 @@ class ThePageOffersApplyAndTheSheetShowsTheTrope(SheetOwnerCase):
     def test_the_lookup_offers_apply_and_posts_it(self):
         template_row()
         self.client.force_login(self.owner)
-        page = self.client.get(self.page_url(), {"q": "Actioneer"})
+        page = self.client.get(self.lines_url(), {"q": "Actioneer"})
         self.assertEqual(page.status_code, 200)
         html = page.content.decode("utf-8")
         self.assertIn(self.apply_url(), html)

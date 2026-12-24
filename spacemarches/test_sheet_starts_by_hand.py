@@ -67,6 +67,13 @@ class SheetStartsByHandTests(TestCase):
             "spacemarches:dossier_sheet_embed",
             kwargs={"slug": self.dossier.slug, "sheet_pk": self.character.pk},
         )
+        # D122: the editor's own page (D115.2). The pins that ask *where the editor is* fetch this
+        # one; the pins that ask what a write does still post to the same endpoints, which did not
+        # move -- so `add_url` is unchanged.
+        self.lines_page = reverse(
+            "spacemarches:dossier_sheet_lines",
+            kwargs={"slug": self.dossier.slug, "sheet_pk": self.character.pk},
+        )
         self.add_url = reverse(
             "spacemarches:dossier_sheet_line_add",
             kwargs={"slug": self.dossier.slug, "sheet_pk": self.character.pk},
@@ -74,13 +81,20 @@ class SheetStartsByHandTests(TestCase):
         self.client.force_login(self.owner)
 
     def test_the_editor_renders_on_a_record_with_no_sheet(self):
-        """Pin 1: the page the product advertises has an editor on it."""
+        """Pin 1: the pages the product advertises have an editor on them.
+
+        D122: two pages now, because D115.2 split the pair -- the sheet page advertises the editor
+        and the lines instrument carries it. Asking only the sheet page is what made this pin red.
+        """
         self.assertFalse(Sheet.objects.filter(character=self.character).exists())
 
-        response = self.client.get(self.page)
+        sheet_page = self.client.get(self.page)
+        self.assertEqual(sheet_page.status_code, 200)
+        self.assertContains(sheet_page, "Edit this sheet")
+
+        response = self.client.get(self.lines_page)
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Edit this sheet")
         self.assertContains(response, "Add a line")
         # The form posts to the character's own address, which is the whole of D77.
         self.assertContains(response, self.add_url)
@@ -136,7 +150,7 @@ class SheetStartsByHandTests(TestCase):
         """Pin 4: looking a design up is about the compendium, not about the sheet."""
         self.assertFalse(Sheet.objects.filter(character=self.character).exists())
 
-        response = self.client.get(self.page, {"q": "Fray"})
+        response = self.client.get(self.lines_page, {"q": "Fray"})
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, self.design.entry_id)

@@ -14875,3 +14875,83 @@ implied.
 * **A `TestRecord` from a channel roll** stays unbuilt, deliberately: Ari's ruling is *"No -- keep
   it ephemeral"*, and `dice_roller`'s docstring states why a channel roll is not a test.
 * **Who may read the Storytellers' channel** is Discord's business, not the bot's.
+
+## §151 — D122: the pins D115.2 left behind (2026-12-24)
+
+**This slice exists because D120's push gate went red** (§150). It was not D120's: the same eight pins
+fail at `0364646`, the commit before it, in a throwaway worktree. Bisecting the five modules that own
+them gave `6924747` OK (52 tests), `44b79f5` OK (52), **`263380e` FAILED (43, 7 failures + 1 error)** —
+so the regression arrived with D115.2, and the count falling 52 → 43 says D115.2 deleted nine pins in
+those modules while revising only one of the five (`test_sheet_errata`, 58 insertions / 161 deletions).
+
+**Measured on the surface before touching a pin** — an instrument's verdict is not the system's
+behaviour, the twentieth time: the sheet page carries no `Add a line`, no kind select and no catalogue
+lookup; `/spacemarches/dossier/dante/sheet/42/lines/` carries all three, and the kind select with the
+exact `aria-label` the pin greps for is at `dossier_sheet_lines.html:81`. D115.2 moved the editor out of
+`dossier_sheet_embed.html` (−148 lines) into a new `dossier_sheet_lines.html` (+138). **The eight pins
+assert a superseded surface; the product is as designed.**
+
+**Eight pins in five modules, in three classes** — and only one of the three is the move:
+
+| class | pins | what was actually wrong |
+| --- | --- | --- |
+| A — the page moved | 6 | the pin fetches the sheet page and asserts the editor or the lookup on it |
+| B — the word, not the surface | 1 | `assertNotIn("erratum", body.lower())`; the panel left, but the hand-off sentence says "any erratum they are behind are on the sheet's lines instrument" |
+| C — a superseded rule | 1 | the substrain box now states the entry's name beside the design (D115.1) |
+
+**A** — `test_content_kind` (3), `test_sheet_starts_by_hand` (2), `test_aptitude_template_apply` (1).
+Each gains the lines page beside the sheet page (`self.lines`, `self.lines_page`, `lines_url()`), and the
+pin that asks *where the editor is* asks **both** pages, because D115.2 split the pair: the sheet page
+advertises it ("Edit this sheet", `dossier_sheet_embed.html:135`) and the lines instrument carries it.
+
+**B** — `test_sheet_errata.test_the_page_renders_and_carries_no_erratum_surface`. The assertion is now
+on the panel's own markup, measured at `44b79f5` where the panel lived on this page: its
+`aria-label="Errata"`, its "Corrections — errata" eyebrow, its `aria-label="Corrected points for …"`
+field, its "Take the erratum" button. D85's lesson one level up — keep markup and text apart. The pin's
+own docstring was also wrong about its own slice: "the builder and the line editor are what remain" —
+the line editor left in the same commit.
+
+**C** — `test_substrain_box.test_a_line_written_from_the_lookup_lands_in_the_box`. The box now states
+`{"design": {"uid": …}, "name": "The Architect"}`. That is D115.1's rule in the code's own words,
+`_store_hand_row` (`sheet_embed_service.py:730`): a **new** line takes its entry's active name as its own
+copy and records the version it came from — Ari: *"adding to a sheet adds the current 'active' instance.
+Thus it will pull the most recent errata, but will not override old sheets."* The pin (D100, `0bff583`)
+predates it. The reference is unchanged: `design.uid` is still the uid the document states.
+
+**One pin added, none deleted.**
+`test_content_kind.test_the_sheet_page_hands_the_editor_off_instead_of_holding_it` — without it the
+three class-A pins would also be green on a sheet page that had simply *lost* its editor, which is the
+ambiguity that let them stay red for five slices.
+
+**Verified.** The five modules: **44 green** (43 + the new pin), exit 0, `check` clean. Four drills, one
+per class plus the new pin: each reddens exactly one pin (`failures=1`) and each copy restores
+byte-identical. The whole tree: **2,423 tests — parallel 93.354s `OK (skipped=1, expected failures=1)`,
+serial 633.517s `OK (skipped=1, expected failures=1)`, exit 0 both.**
+
+### 151.7 The 13 pins D115.2 deleted are not a loss
+
+`test_sheet_errata` went from 13 pins to 4. It lost `test_the_owner_may_correct`,
+`test_the_play_layer_may_correct`, `test_a_stranger_may_not_correct`,
+`test_a_stranger_is_refused_with_the_writers_own_refusal`, `test_a_private_sheet_is_not_even_reached`,
+`test_a_line_that_is_not_on_this_sheet_is_refused`, `test_the_sheet_reads_the_newest_version`,
+`test_the_version_before_it_stays_readable`, `test_a_second_correction_is_a_second_version`,
+`test_the_editor_says_the_line_was_revised`, `test_the_correction_is_a_step_on_the_sheets_rail`,
+`test_a_correction_that_changes_nothing_is_refused` and
+`test_a_correction_of_a_field_a_line_has_no_such_field_is_refused`, and gained `test_the_model_is_gone`,
+`test_no_related_name_survives_on_a_line`, `test_the_url_is_gone` and the pin above. **None of the
+thirteen names survives anywhere in the tree**, so they were deleted rather than moved — but D115 ruled
+that **an erratum is a compendium fact, not a sheet-line fact**, and the guards were re-expressed on the
+new subject rather than dropped: `test_entry_version.py` (16) has
+`test_a_reader_who_is_not_the_play_layer_is_refused` (403), `test_an_entry_the_writer_cannot_see_is_a_404`,
+`test_a_field_that_is_not_revisable_is_refused`, `test_an_erratum_without_a_note_is_refused`,
+`test_versions_accumulate_and_the_one_before_stays_readable`. **One rule changed outcome as well as
+subject** — "a correction that changes nothing is refused" became
+`test_a_correction_that_changes_nothing_is_still_a_version`, which is D115's design (a correction *is* a
+version) and so is recorded rather than lost.
+
+### 151.8 What this slice says about the gate
+
+**The lesson is the gate's, again** (§132.7). The last whole-tree run before this one was at `6924747`.
+D115.2, D116.2, D117, D118, D119 and D120 were each verified by their relevant modules only, and five
+slices of green slices hid eight red pins. **A slice's own module set is chosen by the author of the
+change** — the instrument is again the thing that lied.

@@ -167,9 +167,15 @@ class TheSheetShowsTheBoxAndTheEditorWritesIt(TestCase):
             kind=SheetEntry.KIND_SUBSTRAIN,
             reference=DOCUMENT_UID,
         )
+        # D122: the design now rides *with* the name the line copied from it. That is D115.1's rule --
+        # a new line takes its entry's active name and records the version it came from
+        # (`_store_hand_row`, sheet_embed_service.py:730, Ari: "adding to a sheet adds the current
+        # 'active' instance") -- so the box states both. This pin's pre-D115.1 expectation of a design
+        # and nothing else went red at `263380e`. The reference is unchanged: `design.uid` is still
+        # the uid the document states, which is what the box is keyed by.
         self.assertEqual(
             live_document_of(self.character)["pointBuy"]["substrains"],
-            {DOCUMENT_UID: {"design": {"uid": DOCUMENT_UID}}},
+            {DOCUMENT_UID: {"design": {"uid": DOCUMENT_UID}, "name": SUBSTRAIN_NAME}},
         )
         lines = [line for line in sheet_lines(self.character) if line["kind"] == "substrain"]
         self.assertEqual(len(lines), 1)

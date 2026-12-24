@@ -66,12 +66,24 @@ class TheSheetPageHasNoErrataPanelTests(TestCase):
         )
 
     def test_the_page_renders_and_carries_no_erratum_surface(self):
-        """The panel left the sheet page; the builder and the line editor are what remain."""
+        """The panel left the sheet page; the builder is what remains, and it points at the editor.
+
+        D122: this pin asserted the **word** was absent and went red at D115.2, because the panel that
+        now names where the editor went says "any erratum they are behind are on the sheet's lines
+        instrument". A word in a sentence that points at the live surface is not the surface, so the
+        assertion is on the markup the panel was made of -- the label, the eyebrow, the form's own
+        field -- which is what "the panel left" means. (D85's lesson one level up: keep markup and
+        text apart.) D115.2 also took the line editor off this page, so the second sentence of this
+        docstring used to be wrong about its own slice.
+        """
         self.client.force_login(self.owner)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
         body = response.content.decode("utf-8")
+        # The panel's own parts, all four of them (measured at 44b79f5, where it lived here).
+        self.assertNotIn('aria-label="Errata"', body)
         self.assertNotIn("Corrections", body)
-        self.assertNotIn("erratum", body.lower())
-        # The editor's own line panel is still there, so this is a removal and not a hollowed page.
+        self.assertNotIn('aria-label="Corrected points for', body)
+        self.assertNotIn("Take the erratum", body)
+        # The editor's panel is still there, so this is a removal and not a hollowed page.
         self.assertIn("Edit this sheet", body)

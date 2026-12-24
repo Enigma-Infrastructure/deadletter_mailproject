@@ -105,7 +105,14 @@ class ContentKindVocabularyTests(TestCase):
 
 
 class ContentKindSurfaceTests(TestCase):
-    """What the lookup and the page do with a kind, on a real sheet page."""
+    """What the lookup and the page do with a kind, on the page that carries the editor.
+
+    D122: that page is the **lines instrument** (`dossier_sheet_lines`), not the sheet page. D115.2
+    moved the lookup, the add form and the kind select there and left these three pins fetching the
+    sheet page, where they had been green since D110 -- so they were red from `263380e` until here,
+    across five slices, because the whole-tree gate was not run in between. The surfaces are the
+    same ones; only the page that renders them changed.
+    """
 
     def setUp(self):
         self.owner = User.objects.create_user(username="kind-owner", password="pw-kind-12345")
@@ -121,6 +128,12 @@ class ContentKindSurfaceTests(TestCase):
         )
         self.embed = reverse(
             "spacemarches:dossier_sheet_embed",
+            kwargs={"slug": self.dossier.slug, "sheet_pk": self.sheet.pk},
+        )
+        # The editor's page. The sheet page is still fetched above -- `test_display_consistency` and
+        # the display pins read it -- but nothing in this class asserts an editor on it any more.
+        self.lines = reverse(
+            "spacemarches:dossier_sheet_lines",
             kwargs={"slug": self.dossier.slug, "sheet_pk": self.sheet.pk},
         )
 
@@ -143,7 +156,7 @@ class ContentKindSurfaceTests(TestCase):
         """
         self._design("Probe Creature", Ep2Entry.CATEGORY_CHARACTER, "ep-crb:probe-creature")
         self.client.force_login(self.owner)
-        response = self.client.get(self.embed, {"q": "Probe Creature"})
+        response = self.client.get(self.lines, {"q": "Probe Creature"})
         # The note wraps across lines in the template, so the assertion is on the parts, not the run.
         self.assertContains(response, "is not a sheet")
         self.assertContains(response, "it is read in the compendium")
@@ -153,14 +166,18 @@ class ContentKindSurfaceTests(TestCase):
     def test_a_substance_is_offered_as_the_gear_line_it_is(self):
         self._design("Probe Toxin", Ep2Entry.CATEGORY_SUBSTANCE, "ep-crb:probe-toxin")
         self.client.force_login(self.owner)
-        response = self.client.get(self.embed, {"q": "Probe Toxin"})
+        response = self.client.get(self.lines, {"q": "Probe Toxin"})
         self.assertContains(response, 'name="kind" value="gear"')
         self.assertContains(response, ">Add</button>")
 
     def test_the_page_still_renders_its_own_manual_add_form(self):
-        """The table's select is what the page offers a hand-written line with, in the sheet's order."""
+        """The table's select is what the page offers a hand-written line with, in the sheet's order.
+
+        D122: asked of the lines instrument, which is where D115.2 put the form. The page under test
+        is still "the page", so the assertion is unchanged.
+        """
         self.client.force_login(self.owner)
-        response = self.client.get(self.embed)
+        response = self.client.get(self.lines)
         body = response.content.decode("utf-8")
         select = body.split('aria-label="What kind of line is this?"', 1)[1]
         options = select.split("</select>", 1)[0]
@@ -169,6 +186,20 @@ class ContentKindSurfaceTests(TestCase):
         self.assertLess(options.index("Skill"), options.index("Gear"))
         self.assertLess(options.index("Gear"), options.index("Sub-strain"))
         self.assertNotIn("Actor", options)
+
+    def test_the_sheet_page_hands_the_editor_off_instead_of_holding_it(self):
+        """D122: the move itself, pinned -- so a hollowed sheet page cannot pass this class.
+
+        D115.2 took the editor off the sheet page and left a panel naming where it went. Without this
+        pin the three above would also be green on a sheet page that had simply *lost* its editor,
+        which is the ambiguity that let them stay red for five slices: the sheet page is supposed to
+        have no add form now, and this is the assertion that says so and says where it went.
+        """
+        self.client.force_login(self.owner)
+        response = self.client.get(self.embed)
+        body = response.content.decode("utf-8")
+        self.assertNotIn('aria-label="What kind of line is this?"', body)
+        self.assertIn(self.lines, body)
 
 
 class ContentKindCollectionTests(TestCase):
