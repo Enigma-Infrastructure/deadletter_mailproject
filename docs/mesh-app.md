@@ -15035,3 +15035,82 @@ is the only reason this § names a real cause.
   it. A fourth, larger option stands beside these: **serve the HTML sheet from Django**, which already
   renders a sheet server-side and names through our own table, retiring the vendored renderer from this
   path altogether.
+
+## §153 — D123 brief: the reference spelling, and the three surfaces that miss it (2026-12-24)
+
+Ari's scope ruling: **"Seam first, sheet later"**, and the route: **"Migrate the documents"**. The
+Django-rendered HTML sheet becomes its own slice, judged on its own merits.
+
+### 153.1 What the request assumed that was not true
+
+* **"The PDF export"** — there is no PDF control anywhere we serve. The button is the vendored point-buy
+  app's **"Download HTML Sheet"**. (§152.)
+* **"The markdown is correct and the HTML is not"** — measured on Whisper, live: the app's own markdown
+  is wrong in exactly the same three places. The comparison that shows correct names is against a
+  *different* markdown, almost certainly ours on the dossier page.
+* **"It is the export screen"** — the builder's own step 11 shows the morph as **`???`**. The export
+  screen is one of at least two surfaces inheriting the same miss.
+* **"The renderers disagree"** — they share one view builder `j(n, o)`; they cannot.
+
+### 153.2 The seam, named
+
+| what | spelling |
+| --- | --- |
+| our `Ep2Entry.entry_id` (the row) | `tech:ep-crb:ep-crb-autocook` |
+| the payload's design key (`_make_design_key`, `meshnet_adapter_service.py:276`) | `ep-crb-autocook` |
+| what the documents reference | `tech:ep-crb:autocook` |
+
+The documents carry a **truncated third segment** — the corpus key without the `ep-crb-` prefix. The
+payload's key is that same segment *with* the prefix, and the app looks a name up by an **exact key
+match**. Where the two miss, the fallback prints: the builder's `???`, the export's `Gear`/`Morph`.
+
+### 153.3 The census (read-only, this dev DB)
+
+* **Documents** (`GeneratedCharacter.raw_data.pointBuy.*`): **73 distinct references that match no
+  payload key, across 147 rows**, on **17 characters** (pks 9, 42–57). By field: **gear 71 distinct /
+  145 rows**, morphs 1/1, ego traits 1/1.
+* **72 of the 73 resolve as `<pack>-<key>`** — the one that does not is **`ep-copt:alpiner`**, a two-part
+  spelling the dash rule cannot reach.
+* **Sheet side** (`SheetEntry.reference`): 666 rows with a reference, 223 distinct; **86 distinct / 160
+  rows** carry the same `tech:`/`armorMod:`/`chemical:` spellings — the same ids D103 recorded as
+  *"eighteen morph/tech-form ids in an id space we do not have"*. So this seam is not new; it was
+  measured as an honest absence in §115 and left.
+
+### 153.4 The slice, in order
+
+1. **Record aliases first** (`Ep2EntryAlias`, D111's table) — for each distinct unresolved reference that
+   maps to exactly one row, an alias carrying the *document's* spelling. Nothing loses resolution while
+   the next step changes the spelling under it.
+2. **Rewrite the documents' references** to the payload's key spelling (`tech:ep-crb:autocook` →
+   `ep-crb-autocook`), so the app's exact-match lookup finds them and every surface names them at once —
+   the builder, the export, and the sheet readout.
+3. **Re-run `relink_sheet_entries`** (report-first, D103's command) — with the aliases in place it can now
+   link the 160 sheet rows that were honest absences.
+
+One command, report-first and one at a time, following D92.1's rule: **the report and the apply ask the
+same question.** The pairing is mechanical — compute the candidate key, look for the one row whose
+`_make_design_key` equals it — and a reference that pairs with zero or with more than one row is
+**reported, never guessed**.
+
+### 153.5 What the brief assumes, and how each is checked
+
+* *That the payload's key is the right target* — checked by the walk, not by reasoning: step 11's `???`
+  and the export's `Gear`/`Morph` must become names. The bundle's exact lookup rule is **not** fully
+  pinned: the census's "resolves by its last segment" reading is contradicted by the morph, whose last
+  segment *is* a payload key and which still printed `Morph`. The brief therefore targets the spelling
+  that is a payload key outright, which needs no tail-matching.
+* *That an alias keeps the sheet side whole* — checked by a pin that resolves the new spelling through
+  `resolve_entries`, and by `relink_sheet_entries`' own report moving.
+* *That the documents are the only place the old spelling is read by the app* — checked by re-running the
+  census after the migration: unresolved must go to 1 (`ep-copt:alpiner`).
+
+### 153.6 Acceptance
+
+* The census: **73 → 1** unresolved document references; the 160 sheet rows become linkable.
+* The walk, on :8812: the builder's step 11 names the morph; the export screen's three sections name
+  their gear, morphs and reputations; the sheet readout's `???` re-measured (its own cause may differ —
+  D121 keeps its own slice until this is measured).
+* Pins: the alias resolves; a reference pairing with two rows is refused, not guessed; the report and the
+  apply agree.
+* Nothing in the sheet side's *content* moves — a spelling change alters the link, never the line. The
+  invariant D103 checked on real data, checked again here.
